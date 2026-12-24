@@ -106,28 +106,75 @@ def required_blockers(host,blockers_by_ref,domains):
 
 
 def issue_block_payment(host,*,defender,chooser,blocks,requirements,selected_costs):
-    if defender==chooser or not sum(requirements.values()):
+    costs = tuple(selected_costs)
+    if (defender == chooser or any(cost.payer != defender for cost in costs)
+            or any(type(value) is not int or value < 0 for value in requirements.values())):
         raise GameRuleError('Delegated block payment requires a distinct payer and positive cost')
+    quote = {"costs": [cost.to_dict() for cost in costs],
+             "requirements": {key: value for key, value in requirements.items() if value}}
+    # The issued selection must be resumable before suspending declaration.
+    _restore_payment(defender, {"blocks": blocks}, quote)
     host.permissions.issue(kind='combat.block_payment',role='pilot',actors=[defender],allowed_actions=['choose'],
         payload_by_actor={defender:{'chooser':chooser,'defender':defender,'blocks':blocks,
-            'costs':[cost.to_dict() for cost in selected_costs],
-            'requirements':{key:value for key,value in requirements.items() if value},
+            **quote,
             'payable':host._cost_is_affordable(defender,requirements,spend_context='combat_declaration'),
             'payment':{'default':'auto','manual_fields':['mana','payment'],'spend_context':'combat_declaration'}}},
         continuation={'schema_version':1,'defender':defender,'chooser':chooser,'blocks':blocks,
                       'turn_sequence':host.state.turn_sequence,'blocker_cursor':host.state.combat.blocker_cursor})
 
 
+def _restore_payment(seat, frame, quote):
+    """Rebuild only the server-issued selection, never a client cost vector."""
+    from ..declaration_costs import DeclarationCost
+    from .protected_attack_payments import LockedDeclarationPayment
+
+    try:
+        if not isinstance(quote, Mapping) or set(quote) != {"costs", "requirements"}:
+            raise ValueError
+        rows = quote["costs"]
+        costs = []
+        for row in rows:
+            if any(type(row[key]) is not str or not row[key] for key in ("id", "variable", "option")):
+                raise ValueError
+            mana = tuple(row["mana"].items())
+            if not mana or any(type(amount) is not int for _, amount in mana):
+                raise ValueError
+            cost = DeclarationCost(row["id"], row["variable"], row["option"], seat,
+                                   mana, row["source"], row["label"])
+            if cost.to_dict() != dict(row):
+                raise ValueError
+            costs.append(cost)
+        mapping = {key: tuple(value) if isinstance(value, list) else value
+                   for key, value in frame["blocks"].items()}
+        plan = LockedDeclarationPayment.capture(seat, costs, mapping, {})
+        due = {key: amount for key, amount in plan.mana if amount}
+        if (len({cost.cost_id for cost in costs}) != len(costs)
+                or not due or tuple(costs) != plan.selected or quote["requirements"] != due
+                or any(type(value) is not int for value in quote["requirements"].values())):
+            raise ValueError
+        return plan
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise GameRuleError("Delegated block payment lost its locked selection") from exc
+
+
+def _validate_payment_frame(host, frame, actors):
+    from .master_warcraft import effective_block_chooser
+
+    combat = host.state.combat
+    required = {'schema_version', 'defender', 'chooser', 'blocks', 'turn_sequence', 'blocker_cursor'}
+    if (combat is None or not isinstance(frame, Mapping) or set(frame) != required
+            or type(frame['schema_version']) is not int or frame['schema_version'] != 1
+            or type(frame['turn_sequence']) is not int or frame['turn_sequence'] != host.state.turn_sequence
+            or type(frame['blocker_cursor']) is not int or frame['blocker_cursor'] != combat.blocker_cursor
+            or actors != [frame['defender']] or frame['defender'] == frame['chooser']
+            or effective_block_chooser(host.state, frame['defender']) != frame['chooser']
+            or not isinstance(frame['blocks'], Mapping)):
+        raise GameRuleError('Delegated block payment lost its exact original defender and assignment')
+
+
 def complete_block_payment(host,decision):
     frame=decision.continuation
-    required={'schema_version','defender','chooser','blocks','turn_sequence','blocker_cursor'}
-    if (not isinstance(frame,Mapping) or set(frame)!=required or type(frame['schema_version']) is not int
-            or frame['schema_version']!=1 or type(frame['turn_sequence']) is not int
-            or frame['turn_sequence']!=host.state.turn_sequence
-            or type(frame['blocker_cursor']) is not int or frame['blocker_cursor']!=host.state.combat.blocker_cursor
-            or decision.actors!=[frame['defender']] or chooser(host.state,frame['defender'])!=frame['chooser']
-            or not isinstance(frame['blocks'],Mapping)):
-        raise GameRuleError('Delegated block payment lost its exact original defender and assignment')
+    _validate_payment_frame(host, frame, decision.actors)
     response=decision.responses[frame['defender']]
     if type(response.get('pay')) is not bool:raise GameRuleError('Choose whether to pay the blocker costs')
     if response['pay'] is False:
@@ -137,6 +184,12 @@ def complete_block_payment(host,decision):
     from ..mana_payment_continuations import execute_mana_choice_capable_priority_action
     payload={**{key:value for key,value in response.items() if key not in {'action','action_id','choice_schema','pay'}},
              '_delegated_blocker_frame':dict(frame)}
+    quote = decision.payload_by_actor[frame["defender"]]
+    if not isinstance(quote, Mapping) or any(
+        quote.get(key) != frame[key] for key in ("blocks", "defender", "chooser")
+    ):
+        raise GameRuleError("Block payment quote no longer matches the delegated assignment")
+    payload["_block_cost_lock"] = {key: quote.get(key) for key in ("costs", "requirements")}
     execute_mana_choice_capable_priority_action(host,seat=frame['defender'],action='combat_block_payment',
         response=payload,payment_id=f"combat-block:{frame['turn_sequence']}:{frame['blocker_cursor']}:{frame['defender']}",
         trusted_resume=True)
@@ -224,12 +277,9 @@ def block_payment_cost_event_ids(batch, response, seat):
 def commit_accepted_block_payment(host,seat,response):
     from types import SimpleNamespace
     frame=response.get('_delegated_blocker_frame')
-    if (not isinstance(frame,Mapping) or set(frame)!={'schema_version','defender','chooser','blocks','turn_sequence','blocker_cursor'}
-            or frame['schema_version']!=1 or type(frame['schema_version']) is not int or frame['defender']!=seat
-            or frame['turn_sequence']!=host.state.turn_sequence or frame['blocker_cursor']!=host.state.combat.blocker_cursor
-            or chooser(host.state,seat)!=frame['chooser'] or not isinstance(frame['blocks'],Mapping)):
-        raise GameRuleError('The accepted blocker payment changed its original frame')
+    _validate_payment_frame(host, frame, [seat])
     payment = {key: value for key, value in response.items()
-               if key not in {"_delegated_blocker_frame", BLOCK_PAYMENT_EVENTS}}
+               if key not in {"_delegated_blocker_frame", "_block_cost_lock", BLOCK_PAYMENT_EVENTS}}
     synthetic=SimpleNamespace(actors=[seat],responses={seat:{**payment,'blocks':dict(frame['blocks'])}},continuation={})
-    host._complete_blockers(synthetic)
+    plan = _restore_payment(seat, frame, response.get("_block_cost_lock"))
+    host._complete_blockers(synthetic, accepted_plan=plan)

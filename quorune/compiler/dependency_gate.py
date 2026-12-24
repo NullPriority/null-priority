@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Iterable, Mapping, Sequence
 
+from ..bloodthirst import BLOODTHIRST_MECHANIC, BloodthirstSpec
 from ..aura import is_enchant_keyword_line, parse_enchant_line
 from ..enchant_spec import TypedEnchantSpec
 from ..ability_fragments import parse_protection_line
@@ -19,9 +20,10 @@ from ..rules.capabilities import (
     capability_dependencies_for_node,
 )
 
+from .ir_model import OracleResidual, SourceSpan, append_residual
+
 
 _PROWESS_MECHANIC = "prowess"
-_BLOODTHIRST_MECHANIC = "bloodthirst"
 _AFTERLIFE_MECHANIC = "afterlife"
 
 
@@ -30,6 +32,49 @@ class DependencyGate:
     blockers: tuple[str, ...]
     capabilities: tuple[str, ...] = ()
     closure: CapabilityClosure | None = None
+
+
+    def node_capabilities(self, *, closure_is_not_none: bool = False) -> dict[str, Any]:
+        """Project this gate's exact capability closure into OracleNode fields."""
+        closure = self.closure
+        has_closure = closure is not None if closure_is_not_none else bool(closure)
+        return {
+            "capability_dependencies": self.capabilities,
+            "capability_closure": closure.reachable if has_closure else (),
+            "capability_profile": closure.profile if has_closure else None,
+            "capability_fingerprint": closure.fingerprint if has_closure else None,
+        }
+
+    def blocked_residuals(
+        self,
+        residuals: list[OracleResidual],
+        *,
+        text: str,
+        span: SourceSpan,
+        reason: str,
+        kind: str = "dependency_contract",
+    ) -> tuple[str, ...]:
+        """Append the canonical diagnostic only when this gate has blockers."""
+        if not self.blockers:
+            return ()
+        return (
+            append_residual(
+                residuals,
+                kind=kind,
+                text=text,
+                span=span,
+                reason=reason,
+                blockers=self.blockers,
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BloodthirstGate(DependencyGate):
+    """Bind the parsed printed value to the closure requested for that line."""
+
+    material_line: str
+    spec: BloodthirstSpec
 
 
 def dependency_gate(
@@ -127,17 +172,21 @@ def _bloodthirst_dependency_gate(
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
 ) -> DependencyGate | None:
-    if mechanics != (_BLOODTHIRST_MECHANIC,):
+    if mechanics != (BLOODTHIRST_MECHANIC,):
         return None
-    if re.fullmatch(
-        rf"{re.escape(_BLOODTHIRST_MECHANIC)}\s+[1-9]\d*\.?",
-        material_line,
-        re.IGNORECASE,
-    ):
-        return explicit_capability_gate(
-            "counter.producer.bloodthirst",
+    spec = BloodthirstSpec.parse(material_line)
+    if spec is not None:
+        gate = explicit_capabilities_gate(
+            spec.capabilities,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
+        )
+        return BloodthirstGate(
+            blockers=gate.blockers,
+            capabilities=gate.capabilities,
+            closure=gate.closure,
+            material_line=material_line,
+            spec=spec,
         )
     return DependencyGate(
         blockers=("mechanic:bloodthirst-unsupported-wording",),
@@ -152,6 +201,7 @@ def _ward_dependency_gate(
     trusted_mechanics: frozenset[str],
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
+    source_name: str | None = None,
 ) -> DependencyGate | None:
     if "ward" not in mechanics:
         return None
@@ -160,7 +210,7 @@ def _ward_dependency_gate(
         for part in printed_keyword_parts(material_line)
         if part.strip().casefold().startswith("ward")
     )
-    specs = tuple(fixed_ward_spec(part) for part in ward_parts)
+    specs = tuple(fixed_ward_spec(part, source_name=source_name) for part in ward_parts)
     if (
         len(ward_parts) != mechanics.count("ward")
         or not ward_parts
@@ -328,6 +378,7 @@ def keyword_dependency_gate(
     trusted_mechanics: frozenset[str],
     capability_registry: CapabilityRegistry | None,
     capability_profile: str,
+    source_name: str | None = None,
 ) -> DependencyGate:
     """Select a reviewed keyword capability before generic mechanic gating."""
 
@@ -335,6 +386,65 @@ def keyword_dependency_gate(
         return DependencyGate(
             blockers=("mechanic:afterlife-dedicated-lowering-required",),
             capabilities=("trigger.keyword.afterlife.fixed",),
+        )
+
+    if "fortify" in mechanics:
+        return DependencyGate(blockers=("mechanic:fortify-dedicated-lowering-required",))
+    if mechanics == ("epic",):
+        from ..rules.epic import EPIC_CAPABILITY, parse_epic_line
+
+        if parse_epic_line(material_line):
+            return DependencyGate(
+                blockers=("mechanic:epic-dedicated-lowering-required",),
+                capabilities=(EPIC_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:epic-unsupported-wording",),
+            capabilities=(EPIC_CAPABILITY,),
+        )
+    if mechanics == ("haunt",):
+        from ..rules.haunt import HAUNT_CAPABILITY, parse_haunt_line
+
+        if parse_haunt_line(material_line):
+            return DependencyGate(
+                blockers=("mechanic:haunt-dedicated-lowering-required",),
+                capabilities=(HAUNT_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:haunt-unsupported-wording",),
+            capabilities=(HAUNT_CAPABILITY,),
+        )
+    if mechanics == ("aura swap",):
+        from ..rules.aura_swap import AURA_SWAP_CAPABILITY, parse_aura_swap_line
+
+        if parse_aura_swap_line(material_line) is not None:
+            return DependencyGate(
+                blockers=("mechanic:aura-swap-dedicated-lowering-required",),
+                capabilities=(AURA_SWAP_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:aura-swap-unsupported-wording",),
+            capabilities=(AURA_SWAP_CAPABILITY,),
+        )
+    if mechanics == ("transfigure",):
+        from ..rules.transfigure import TRANSFIGURE_CAPABILITY, parse_transfigure_line
+
+        if parse_transfigure_line(material_line) is not None:
+            return DependencyGate(
+                blockers=("mechanic:transfigure-dedicated-lowering-required",),
+                capabilities=(TRANSFIGURE_CAPABILITY,),
+            )
+        return DependencyGate(
+            blockers=("mechanic:transfigure-unsupported-wording",),
+            capabilities=(TRANSFIGURE_CAPABILITY,),
+        )
+    if "space sculptor" in mechanics:
+        from ..rules.sectors import SCULPTOR_KEYWORD
+        if mechanics != (SCULPTOR_KEYWORD,) or material_line.strip().removesuffix(".").casefold() != SCULPTOR_KEYWORD:
+            return DependencyGate(blockers=("mechanic:space-sculptor-unsupported-wording",))
+        return explicit_capability_gate(
+            "state.sector.space_sculptor", capability_registry=capability_registry,
+            capability_profile=capability_profile,
         )
 
     equip = fixed_equip_ability_spec(material_line)
@@ -411,6 +521,7 @@ def keyword_dependency_gate(
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        source_name=source_name,
     ):
         return ward
     if mechanics in {(_PERSIST_MECHANIC,), (_UNDYING_MECHANIC,)}:
@@ -453,6 +564,7 @@ def keyword_dependency_gate(
 
 
 __all__ = [
+    "BloodthirstGate",
     "DependencyGate",
     "dependency_gate",
     "explicit_capabilities_gate",

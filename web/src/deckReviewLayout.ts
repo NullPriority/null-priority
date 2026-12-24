@@ -18,12 +18,30 @@ const companion: Section = { title: "Companion", icon: "creature", order: -.5 };
 // Count each row once. Use the front face of modal cards, keep artifact
 // creatures with creatures and group lands like Urza's Saga with lands.
 export function deckSection(row: EditableDeckEntry, card?: DeckCardSummary): Section {
-  if (row.board === "commander") return leader;
-  if (row.board === "companion") return companion;
-  const words = card?.type_line?.split(/—|\/\//, 1)[0].trim().split(/\s+/) ?? [];
+  return sectionFor(row.board, card?.type_line);
+}
+
+function sectionFor(board: DeckBoard, typeLine?: string): Section {
+  if (board === "commander") return leader;
+  if (board === "companion") return companion;
+  const words = typeLine?.split(/—|\/\//, 1)[0].trim().split(/\s+/) ?? [];
   if (words.includes("Land")) return sections.get("Land")!;
   for (const [kind] of types) if (words.includes(kind)) return sections.get(kind)!;
   return other;
+}
+
+const naturalName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+type OrderedCard = { board: DeckBoard; name: string };
+
+export function compareDeckCards(a: OrderedCard, b: OrderedCard, aType?: string, bType?: string) {
+  const rank = (card: OrderedCard, type?: string) =>
+    card.board === "tokens" ? types.length + 1 : sectionFor(card.board, type).order;
+  return rank(a, aType) - rank(b, bType) || naturalName.compare(a.name, b.name);
+}
+
+export function orderedDeckRows(entries: EditableDeckEntry[], details: Record<string, DeckCardSummary>) {
+  return entries.map((value, index) => ({ value, index })).sort((a, b) =>
+    compareDeckCards(a.value, b.value, details[a.value.name]?.type_line, details[b.value.name]?.type_line));
 }
 
 export function sortDeckRows(rows: DeckRow[], order: SortOrder, details: Record<string, DeckCardSummary>,
@@ -32,7 +50,6 @@ export function sortDeckRows(rows: DeckRow[], order: SortOrder, details: Record<
     const n = details[value.name]?.mana_value;
     return Number.isFinite(n) ? sign * n : Infinity;
   };
-  const section = ({ value }: DeckRow) => deckSection(value, details[value.name]).order;
   const name = (a: DeckRow, b: DeckRow) => a.value.name.localeCompare(b.value.name);
   // Only reorder this presentation array. Artwork, advice and edit events
   // keep the original index from the draft, including duplicate printings.
@@ -41,7 +58,7 @@ export function sortDeckRows(rows: DeckRow[], order: SortOrder, details: Record<
     if (tokens) return tokens;
     switch (order) {
       case "list": return a.index - b.index;
-      case "type": return section(a) - section(b) || mana(a) - mana(b) || name(a, b);
+      case "type": return compareDeckCards(a.value, b.value, details[a.value.name]?.type_line, details[b.value.name]?.type_line);
       case "name": return name(a, b);
       case "name-desc": return name(b, a);
       case "board": return boards.indexOf(a.value.board) - boards.indexOf(b.value.board) || name(a, b);

@@ -1,4 +1,5 @@
 """Original death-LKI and private land-entry witnesses for the pending family."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,12 +8,10 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -39,10 +38,7 @@ class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "countered-death-land.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Death LKI", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Death LKI")
 
     def test_other_players_countered_death_offers_private_hand_land_and_replays(self):
         game = self.session(903153)
@@ -55,8 +51,7 @@ class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
         dying.counters["-1/-1"] = 1
         self.assert_closed(game, source)
         removal = self.add(game.engine, "Marshyard Removal", zone="hand")
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast(game, "A", removal, [dying.ref])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
@@ -70,8 +65,7 @@ class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "card": hand_land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": hand_land.ref})
         self.assertEqual(("battlefield", True),
                          (game.state.cards[hand_land.object_id].zone, game.state.cards[hand_land.object_id].tapped))
         self.assertEqual("graveyard", game.state.cards[grave_land.object_id].zone)
@@ -100,14 +94,12 @@ class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
         source.counters["-1/-1"] = 1
         self.assert_closed(game, source)
         removal = self.add(game.engine, "Marshyard Removal", zone="hand")
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast(game, "A", removal, [source.ref])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "card": land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": land.ref})
         self.assertEqual(("battlefield", True),
                          (game.state.cards[land.object_id].zone, game.state.cards[land.object_id].tapped))
         self.replay(game, load=True)
@@ -119,8 +111,7 @@ class CounteredDeathLandWitnesses(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Mistbound Field", zone="hand", ref="PRIVATE-LAND")
         self.assert_closed(game, source)
         removal = self.add(game.engine, "Marshyard Removal", zone="hand")
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast(game, "A", removal, [dying.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, self.trigger_count(game, source))

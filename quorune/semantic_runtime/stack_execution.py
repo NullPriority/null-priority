@@ -7,10 +7,10 @@ from ..errors import GameRuleError
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent, queue_paid_damage
 from ..replacement.immutable import thaw_value
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
-from ..reflexive_trigger_model import QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent
+from ..reflexive_trigger_model import CollectEvidenceIntent, QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent
 
 
-STACK_INTENT_TYPES = (CounterStackIntent, CopyStackItemIntent, RetargetStackItemIntent,
+STACK_INTENT_TYPES = (CollectEvidenceIntent, CounterStackIntent, CopyStackItemIntent, RetargetStackItemIntent,
                       QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent, ResolveQualifiedLibraryCastIntent, PaidDepartureDamageIntent)
 
 
@@ -34,14 +34,28 @@ def execute_stack_counter(host, intent: CounterStackIntent) -> None:
             actor=intent.actor, reason=intent.reason,
         )
         return
+    if intent.ability_source_destroy is not None:
+        from ..stack_counter import counter_ability_with_source_destroy
+
+        counter_ability_with_source_destroy(
+            host, intent.stack_ref, source=intent.ability_source_destroy,
+            actor=intent.actor, reason=intent.reason,
+            replacement_selections=intent.replacement_selections,
+        )
+        return
     if intent.counter_destination is not None:
         from ..stack_counter import counter_stack_item
-        from ..zone_trigger_events import COUNTER_SUSPEND_DESTINATION
+        from ..zone_trigger_events import COUNTER_SPELLJACK_DESTINATION, COUNTER_SUSPEND_DESTINATION
 
         if intent.counter_destination == COUNTER_SUSPEND_DESTINATION:
             from ..effect_runtime.cast_spell_suspend import apply_counter_spell_suspend
 
             apply_counter_spell_suspend(host, intent)
+            return
+        if intent.counter_destination == COUNTER_SPELLJACK_DESTINATION:
+            from ..rules.counter_spelljack import apply_counter_spelljack
+
+            apply_counter_spelljack(host, intent)
             return
         counter_stack_item(
             host, intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,
@@ -98,6 +112,9 @@ def execute_stack_copy(host, intent: CopyStackItemIntent) -> str | None:
 
 
 def execute_stack_intent(sink, intent):
+    if isinstance(intent, CollectEvidenceIntent):
+        from ..semantic_choices.memory_evidence import pay_and_queue
+        return intent.actor, pay_and_queue(sink, intent)
     if isinstance(intent, ResolveQualifiedLibraryCastIntent):
         from ..rules.qualified_library_cast import execute_qualified_library_cast
         return intent.actor, execute_qualified_library_cast(sink, intent)

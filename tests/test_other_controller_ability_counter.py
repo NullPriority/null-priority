@@ -1,4 +1,6 @@
 """Native evidence for the fixed counter of an ability another player controls."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -123,8 +125,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
         if payment is not None:
             command.update(pay="manual", payment=payment)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def _cycle(self, game, source):
         before = len(game.state.players["A"].draw_history)
@@ -141,8 +142,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
             wrong = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": [ref]})
             self.assertFalse(wrong.ok)
             self.assertEqual(digest, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target]})
 
     def _sorcerer(self, game, seat):
         source = self.add(game.engine, SORCERER, seat=seat, ref=f"{seat.lower()}-ability-source")
@@ -160,8 +160,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
         nimble = self.add(game.engine, NIMBLE, zone="hand")
         shock = self.add(game.engine, "Shock", zone="hand")
         first, second, third = [self._sorcerer(game, seat) for seat in "ABC"]
-        self.prepare(game, mana={"C": 2, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1, "U": 1})
         self.cast(game, "A", shock, ["D"])
         spell = game.state.stack[-1].ref
         self._activate(game, "A", first, ["D"])
@@ -212,8 +211,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
         game = self.session(77158030)
         nimble = self.add(game.engine, NIMBLE, zone="hand")
         own = self._sorcerer(game, "A")
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self._activate(game, "A", own, ["B"])
         before = self._hand(game)
         self._cycle(game, nimble)
@@ -252,8 +250,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
     def test_actual_nimble_can_still_be_cast_with_flash_and_has_flying(self):
         game = self.session(77158050)
         nimble = self.add(game.engine, NIMBLE, zone="hand")
-        self.prepare(game, active="B", actor="A", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C": 2, "U": 1})
         self.assertEqual("B", game.state.active_player)
         self.cast(game, "A", nimble)
         self.assertIsNone(self.resolve(game))
@@ -277,7 +274,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (COUNTER, TARGET, CYCLING):

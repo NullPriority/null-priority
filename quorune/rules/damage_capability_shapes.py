@@ -31,7 +31,7 @@ from ..fixed_damage_set_model import (
     PermanentControllerRelation,
     PermanentDamageGroup,
     PlayerDamageGroup, DEALT_LIFE_GAIN_FIELD, DEALT_LIFE_GAIN_CAPABILITY,
-    TARGETED_DEALT_LIFE_GAIN_VERSION, dealt_life_gain_group_is_closed,
+    TARGETED_DEALT_LIFE_GAIN_VERSION, TargetPlayerDamageGroup, dealt_life_gain_group_is_closed,
 )
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed,
@@ -45,6 +45,37 @@ NONCOMBAT_PREVENTION_LIFE_GAIN_TEMPLATE = "noncombat-prevention-controller-life-
 HALF_DAMAGE_PREVENTION_CAPABILITY = "damage.prevention.half_rounded_up_controller"
 HALF_DAMAGE_PREVENTION_HANDLER = "prevention.damage.half_rounded_up.v1"
 HALF_DAMAGE_PREVENTION_TEMPLATE = "static-half-damage-prevention-rounded-up-v1"
+
+
+_CORE_DAMAGE_DEPS = ("damage.amount.positive", "damage.source.stack_current_or_lki")
+_PLAYER_DAMAGE_DEPS = ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
+
+
+def _template_ids(program) -> list[str]:
+    return str(program.provenance.get("template_id") or "").split("+")
+
+
+def _is_exact_battlefield_handler(program, *, event: str, descriptor: Mapping[str, Any], strict_version: bool = False) -> bool:
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if ((program.event, program.active_zone) != (event, "battlefield")
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.event_condition is not None or program.effects
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or len(program.handlers) != 1):
+        return False
+    handler = program.handlers[0]
+    if strict_version:
+        return type(handler.get("schema_version")) is int and FrozenMap(handler) == FrozenMap(descriptor)
+    return dict(handler) == descriptor
+
+
+def _is_source_damage_effect(effect: Mapping[str, Any], target: Any, *, positive: bool = False) -> bool:
+    return (set(effect) == {"op", "source", "target", "amount"}
+            and effect.get("op") == "damage"
+            and effect.get("source") == "$source"
+            and effect.get("target") == target
+            and (not positive or _positive_int(effect.get("amount"))))
 
 
 def half_damage_prevention_descriptor() -> dict[str, Any]:
@@ -61,14 +92,9 @@ def half_damage_prevention_runtime_dependencies(program):
     if (HALF_DAMAGE_PREVENTION_CAPABILITY not in program.capability_dependencies
             and not any(handler.get("handler_id") == HALF_DAMAGE_PREVENTION_HANDLER for handler in program.handlers)):
         return ()
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-
-    if ((program.event, program.active_zone) != ("damage", "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None
-            or program.event_condition is not None or program.effects
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or len(program.handlers) != 1 or type(program.handlers[0].get("schema_version")) is not int
-            or FrozenMap(program.handlers[0]) != FrozenMap(half_damage_prevention_descriptor())):
+    if not _is_exact_battlefield_handler(
+        program, event="damage", descriptor=half_damage_prevention_descriptor(), strict_version=True,
+    ):
         raise ValueError("Rounded-up half prevention requires its exact live battlefield damage component")
     return (HALF_DAMAGE_PREVENTION_CAPABILITY,)
 
@@ -84,20 +110,13 @@ def noncombat_prevention_life_gain_descriptor() -> dict[str, Any]:
 
 
 def noncombat_prevention_life_runtime_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-
-    handlers = program.handlers
     if not (
-        NONCOMBAT_PREVENTION_LIFE_GAIN_TEMPLATE in str(program.provenance.get("template_id") or "").split("+")
-        or any(handler.get("handler_id") == NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER for handler in handlers)
+        NONCOMBAT_PREVENTION_LIFE_GAIN_TEMPLATE in _template_ids(program)
+        or any(handler.get("handler_id") == NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER for handler in program.handlers)
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != ("damage", "battlefield")
-        or program.target_schema is not None or program.cost_schema is not None
-        or program.event_condition is not None or program.effects
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(handlers) != 1 or dict(handlers[0]) != noncombat_prevention_life_gain_descriptor()
+    if not _is_exact_battlefield_handler(
+        program, event="damage", descriptor=noncombat_prevention_life_gain_descriptor(),
     ):
         raise ValueError("Intrinsic prevention life gain requires a current battlefield ability and its complete result")
     return (NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY,)
@@ -118,20 +137,13 @@ def controller_damage_result_life_floor_descriptor() -> dict[str, Any]:
 
 
 def controller_damage_result_life_floor_runtime_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-
-    handlers = program.handlers
     if not (
-        CONTROLLER_DAMAGE_LIFE_FLOOR_TEMPLATE in str(program.provenance.get("template_id") or "").split("+")
-        or any(handler.get("handler_id") == CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER for handler in handlers)
+        CONTROLLER_DAMAGE_LIFE_FLOOR_TEMPLATE in _template_ids(program)
+        or any(handler.get("handler_id") == CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER for handler in program.handlers)
     ):
         return ()
-    if (
-        (program.event, program.active_zone) != ("damage.results", "battlefield")
-        or program.target_schema is not None or program.cost_schema is not None
-        or program.event_condition is not None or program.effects
-        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-        or len(handlers) != 1 or dict(handlers[0]) != controller_damage_result_life_floor_descriptor()
+    if not _is_exact_battlefield_handler(
+        program, event="damage.results", descriptor=controller_damage_result_life_floor_descriptor(),
     ):
         raise ValueError("Controller life floor requires its exact current battlefield damage-result ability")
     return (DAMAGE_RESULT_REPLACEMENT_CAPABILITY,)
@@ -180,14 +192,14 @@ def source_relative_damage_role(effect) -> str:
 
 
 def _source_relative_damage_dependencies(role):
-    common = ("damage.amount.positive", "damage.source.stack_current_or_lki")
     if role == "source":
-        return (*common, "damage.result.multitype_permanent")
+        return (*_CORE_DAMAGE_DEPS, "damage.result.multitype_permanent")
     from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
     from ..received_damage_model import RECEIVED_DAMAGE_CAPABILITY
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
 
-    return (*common, "damage.result.player_life", ENTRY_DESIGNATION_CAPABILITY, RECEIVED_DAMAGE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY)
+    return (*_CORE_DAMAGE_DEPS, "damage.result.player_life",
+            ENTRY_DESIGNATION_CAPABILITY, RECEIVED_DAMAGE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY)
 
 
 def source_relative_damage_runtime_dependencies(program):
@@ -195,8 +207,7 @@ def source_relative_damage_runtime_dependencies(program):
     from ..entry_designations import LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE
     from .effect_shape_walkers import contains_nested_key
 
-    template = str(program.provenance.get("template_id") or "")
-    marked = {SOURCE_SELF_DAMAGE_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE}.intersection(template.split("+"))
+    marked = {SOURCE_SELF_DAMAGE_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_PROGRAM_TEMPLATE}.intersection(_template_ids(program))
     if not marked and not contains_nested_key((program.effects, program.handlers), SOURCE_RELATIVE_DAMAGE_VERSION_FIELD):
         return ()
     if program.active_zone != "battlefield" or program.target_schema is not None or len(program.effects) != 1:
@@ -320,7 +331,11 @@ def _fixed_set_damage_capabilities(
     from .combat_player_creature_damage import (
         combat_player_creature_damage_capabilities, uses_combat_player_creature_damage,
     )
+    from .paid_exile_creature_power import is_paid_exile_power_damage, paid_exile_power_damage_capabilities
     from .random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD, random_opponent_damage_capabilities
+
+    if is_paid_exile_power_damage(effect):
+        return paid_exile_power_damage_capabilities(effect, target_schema)
 
     if uses_artifact_arrival_damage(effect):
         return artifact_arrival_damage_capabilities(effect, target_schema, mechanics)
@@ -354,31 +369,22 @@ def _fixed_set_damage_capabilities(
     except FixedDamageSetError:
         return ()
     targeted = any(
-        isinstance(group, PermanentDamageGroup)
-        and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        isinstance(group, TargetPlayerDamageGroup)
+        or (
+            isinstance(group, PermanentDamageGroup)
+            and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        )
         for group in spec.groups
     )
-    player_targets = (
-        {
-            "zones": ["player"],
-            "categories": ["player"],
-            "count": 1,
-        },
-        {
-            "zones": ["player"],
-            "categories": ["player"],
-            "player_relation": "opponent",
-            "count": 1,
-        },
-    )
+    player_targets = (_FIXED_DAMAGE_TARGET_SCHEMAS["player"], _FIXED_DAMAGE_TARGET_SCHEMAS["opponent"])
     valid_target = (
         not targeted and target_schema is None
         or targeted and dict(target_schema or {}) in player_targets
     )
     if not valid_target or targeted and "cr-115-targets" not in mechanics:
         return ()
-    dependencies = {"damage.amount.positive", "damage.batch.fixed_set", "damage.source.stack_current_or_lki"}
-    if any(isinstance(group, PlayerDamageGroup) for group in spec.groups):
+    dependencies = {*_CORE_DAMAGE_DEPS, "damage.batch.fixed_set"}
+    if any(isinstance(group, (PlayerDamageGroup, TargetPlayerDamageGroup)) for group in spec.groups):
         dependencies.add("damage.result.player_life")
     permanent_groups = tuple(
         group for group in spec.groups if isinstance(group, PermanentDamageGroup)
@@ -419,11 +425,7 @@ def _fixed_direct_damage_capabilities(
 ) -> tuple[str, ...]:
     if (
         "cr-115-targets" not in mechanics
-        or set(effect) != {"op", "source", "target", "amount"}
-        or effect.get("op") != "damage"
-        or effect.get("source") != "$source"
-        or effect.get("target") != "$target.0"
-        or not _positive_int(effect.get("amount"))
+        or not _is_source_damage_effect(effect, "$target.0", positive=True)
     ):
         return ()
     schema = dict(target_schema or {})
@@ -444,7 +446,7 @@ def _fixed_direct_damage_capabilities(
         direct_target = DirectPermanentTargetSpec.from_target_schema(schema)
     if domain is None and direct_target is None:
         return ()
-    dependencies = {"damage.amount.positive", "damage.source.stack_current_or_lki"}
+    dependencies = set(_CORE_DAMAGE_DEPS)
     if domain in _PLAYER_DAMAGE_DOMAINS:
         dependencies.add("damage.result.player_life")
     if domain in _PERMANENT_DAMAGE_DOMAINS or direct_target is not None:
@@ -560,8 +562,8 @@ def excess_trample_damage_capabilities(effect, target_schema):
             or not _positive_int(effect["amount"])):
         return ()
     return (
-        EXCESS_TRAMPLE_CAPABILITY, "damage.amount.positive", "damage.result.multitype_permanent",
-        "damage.source.stack_current_or_lki", "target.revalidate_resolution",
+        EXCESS_TRAMPLE_CAPABILITY, *_CORE_DAMAGE_DEPS[:1], "damage.result.multitype_permanent",
+        _CORE_DAMAGE_DEPS[1], "target.revalidate_resolution",
         "continuous.resolution.fixed_characteristics_until_end_of_turn", "combat.damage.assignment.trample",
     )
 
@@ -737,6 +739,32 @@ def turn_damage_prevention_runtime_dependencies(program):
     if (program.event, program.active_zone) != ("resolve", "stack") or handlers:
         raise ValueError("Turn damage prevention prohibition requires a complete spell resolution")
     required = _turn_damage_prevention_capabilities(program.effects, program.target_schema)
+    if not required and program.effects and any(e.get("op") == "apply_if_public_condition" for e in program.effects):
+        if program.effects[-1].get("schema_version") == 10:
+            from .kicked_target_shapes import kicked_target_capabilities
+            candidate = kicked_target_capabilities(
+                effects=program.effects, target_schema=program.target_schema,
+                mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+            )
+        else:
+            from .resolution_condition_shapes import resolution_condition_node_capabilities
+            if len(program.effects) == 2 and program.effects[0].get("op") == "apply_if_public_condition":
+                cond = resolution_condition_node_capabilities(
+                    effects=program.effects[:1], target_schema=None,
+                    mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+                )
+                tail = fixed_damage_node_capabilities(
+                    effects=program.effects[1:], target_schema=program.target_schema,
+                    mechanic_ids=program.coverage,
+                )
+                candidate = tuple(sorted({*cond, *tail})) if cond and tail else ()
+            else:
+                candidate = resolution_condition_node_capabilities(
+                    effects=program.effects, target_schema=program.target_schema,
+                    mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+                )
+        if UNPREVENTABLE_CAPABILITY in candidate:
+            required = candidate
     if not required:
         raise ValueError("Turn damage prevention prohibition requires the exact order and target domain")
     return required
@@ -778,6 +806,10 @@ def fixed_damage_node_capabilities(
 
     if DEFENDING_ARTIFACT_FIELD in effect:
         return artifact_damage(effect, target_schema)
+    from .defending_equipped_damage import FIELD as DEFENDING_EQUIPPED_FIELD, damage_capabilities as equipped_damage
+
+    if DEFENDING_EQUIPPED_FIELD in effect:
+        return equipped_damage(effect, target_schema)
     from .announced_x_damage_protection import FIELD as PROTECTED_DAMAGE_FIELD, node_dependencies as protected_damage
 
     if PROTECTED_DAMAGE_FIELD in effect:
@@ -842,11 +874,9 @@ def fixed_damage_node_capabilities(
         body = {key: value for key, value in effect.items() if key != DAMAGE_DEATH_EXILE_FIELD}
         base = fixed_damage_node_capabilities(effects=(body,), target_schema=target_schema, mechanic_ids=mechanics)
         return (*base, DAMAGE_DEATH_EXILE_CAPABILITY) if base else ()
-    if (target_schema is None and set(effect) == {'op', 'source', 'target', 'amount'}
-            and effect.get('op') == 'damage' and effect.get('source') == '$source'
-            and effect.get('target') == '$event.block_counterpart' and _positive_int(effect.get('amount'))):
-        return ('damage.amount.positive', 'damage.result.multitype_permanent',
-                'damage.source.stack_current_or_lki', 'trigger.event.block_pair_counterpart')
+    if (target_schema is None and _is_source_damage_effect(effect, "$event.block_counterpart", positive=True)):
+        return (*_CORE_DAMAGE_DEPS[:1], 'damage.result.multitype_permanent',
+                _CORE_DAMAGE_DEPS[1], 'trigger.event.block_pair_counterpart')
     if (target_schema is None and isinstance(effect.get('target'),Mapping)
             and effect['target'].get('kind')=='target_controller_information'):
         from ..target_controller_information import controller_reference_index,TARGET_CONTROLLER_INFORMATION_CAPABILITY,TARGET_CONTROLLER_INFORMATION_MECHANIC
@@ -855,7 +885,7 @@ def fixed_damage_node_capabilities(
         if (TARGET_CONTROLLER_INFORMATION_MECHANIC not in mechanics or index!=0
                 or set(effect)!={'op','source','target','amount'} or effect['op']!='damage'
                 or effect['source']!='$source' or not _positive_int(effect['amount'])):return ()
-        return (TARGET_CONTROLLER_INFORMATION_CAPABILITY,'damage.amount.positive','damage.result.player_life','damage.source.stack_current_or_lki')
+        return (TARGET_CONTROLLER_INFORMATION_CAPABILITY, *_PLAYER_DAMAGE_DEPS)
     from .excess_damage_treasure import EXCESS_TREASURE_FIELD, excess_treasure_base_damage
     if EXCESS_TREASURE_FIELD in effect:
         base = excess_treasure_base_damage(effect, target_schema, mechanics)
@@ -871,10 +901,8 @@ def fixed_damage_node_capabilities(
     )
     if fixed_set is not None:
         return fixed_set
-    if (target_schema is None and set(effect)=={'op','source','target','amount'}
-            and effect.get('op')=='damage' and effect.get('source')=='$source'
-            and effect.get('target')=='$controller' and _positive_int(effect.get('amount'))):
-        return ('damage.amount.positive','damage.result.player_life','damage.source.stack_current_or_lki')
+    if target_schema is None and _is_source_damage_effect(effect, "$controller", positive=True):
+        return _PLAYER_DAMAGE_DEPS
     if (
         target_schema is None
         and set(effect) == {"op", "source", "amount"}
@@ -882,7 +910,7 @@ def fixed_damage_node_capabilities(
         and effect.get("source") == "$source"
         and _positive_int(effect.get("amount"))
     ):
-        return ("damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki")
+        return _PLAYER_DAMAGE_DEPS
     return _fixed_direct_damage_capabilities(effect, target_schema, mechanics)
 
 

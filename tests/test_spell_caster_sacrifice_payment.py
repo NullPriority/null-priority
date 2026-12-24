@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -130,8 +132,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         return game.packet("pilot:" + actor, full=True)["decision"]["ctx"]
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _reject_unchanged(self, game, actor, command):
         before = authoritative_state_hash(game.state)
@@ -148,8 +149,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, "Island", seat="B")
         for card in (source, cast, later):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
 
         self.cast(game, "A", cast)
         self._trigger(game, source, "A", "A")
@@ -181,9 +181,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         borrowed = self.add(game.engine, "Forest", seat="B", ref="spelltithe-borrowed-green")
         borrowed.owner = "D"
         private = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="spelltithe-private-card")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         self.cast(game, "B", cast, [target.ref])
         self._trigger(game, source, "B", "A")
@@ -215,9 +213,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         island = self.add(game.engine, "Island", seat="B", ref="spelltithe-paid-blue-source")
         forest = self.add(game.engine, "Forest", seat="B", ref="spelltithe-paid-generic-source")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4})
         self.cast(game, "B", spell, [target.ref])
         self._trigger(game, source, "B", "A")
         self.assertIsNotNone(self.resolve(game))
@@ -240,8 +236,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         existing = self.add(game.engine, "Grizzly Bears", ref="aether-only-sacrifice-choice")
         for card in (source, seal, cast):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast(game, "A", cast)
         self._trigger(game, source, "A", "B")
         self.priority(game, "C")
@@ -313,7 +308,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_EFFECT_PAYMENT_CAPABILITY, FIXED_AFFECTED_PLAYER_SACRIFICE_CAPABILITY):

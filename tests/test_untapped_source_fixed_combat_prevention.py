@@ -1,29 +1,25 @@
 """Thunderstaff's live untapped prevention uses the normal per-event damage owner."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.damage_replacements import (
     FixedDamagePreventionHandler,
     FixedUntappedDamagePreventionHandler,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -34,18 +30,11 @@ PROFILE = "commander_review"
 
 
 class UntappedSourceFixedCombatPreventionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "untapped-static-prevention.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/untapped-source-fixed-combat-prevention-cards.json"], db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Untapped source prevention", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="untapped-static-prevention.sqlite3",
+        sources=("untapped-source-fixed-combat-prevention-cards.json",),
+        deck_name="Untapped source prevention",
+    )
 
     def program(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -115,8 +104,7 @@ class UntappedSourceFixedCombatPreventionTests(InheritedNativeFixture, unittest.
         private = self.add(engine, "Counterspell", seat="D", zone="hand", ref="thunderstaff-hidden")
         for card in (staff, key, ace, bolt):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         return game, staff, key, (ace, *bears), bolt, private
 
     def combat(self, game, attackers):
@@ -124,15 +112,13 @@ class UntappedSourceFixedCombatPreventionTests(InheritedNativeFixture, unittest.
         command = {"action_id": "attack", "attackers": {
             card.ref: defender for card, defender in zip(attackers, ("A", "A", "A", "C"))
         }}
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         defenders = []
         for _ in range(2):
             self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
             principal, = game.pending_principals()
             defenders.append(principal)
-            result = game.act(principal, {"action_id": "block", "blocks": {}})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "block", "blocks": {}})
         self.assertCountEqual(("pilot:A", "pilot:C"), defenders)
 
     def activate(self, game, source, targets=()):
@@ -143,8 +129,7 @@ class UntappedSourceFixedCombatPreventionTests(InheritedNativeFixture, unittest.
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.resolve_top(game)
 

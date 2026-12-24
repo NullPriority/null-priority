@@ -1,8 +1,10 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed CR 702.184 Station activation and resolution references."""
 
 from dataclasses import dataclass, replace
+from enum import Enum
 import re
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -59,11 +61,7 @@ class OrdinaryStationAbilitySpec:
             raise StationAbilityError("Station oracle_line must be nonempty")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(
@@ -173,7 +171,76 @@ class StationHost(Protocol):
     ) -> Any: ...
 
 
-def _current_power(host: StationHost, card: Any) -> int:
+@dataclass(frozen=True, slots=True)
+class StationValues:
+    power: int
+    toughness: int | None = None
+    use_greater: bool = False
+
+    def __post_init__(self) -> None:
+        if type(self.power) is not int or type(self.use_greater) is not bool:
+            raise StationAbilityError("Invalid Station characteristic data")
+        if self.toughness is not None and type(self.toughness) is not int:
+            raise StationAbilityError("Station toughness must be an exact integer")
+        if self.use_greater and self.toughness is None:
+            raise StationAbilityError("Station creature toughness is unresolved")
+
+    def quantity(self) -> int:
+        if self.use_greater and self.toughness is not None:
+            return max(0, self.power, self.toughness)
+        return max(0, self.power)
+
+
+_GREATER_STATION_TEXT = (
+    "Each creature you control with toughness greater than its power "
+    "stations permanents using its toughness rather than its power."
+)
+
+
+class StationModifier(Enum):
+    """Closed static forms shared by source binding and effective abilities."""
+
+    GREATER_CHARACTERISTIC = "station-greater-characteristic-v1"
+
+    @classmethod
+    def bind(cls, line: str) -> StationModifier | None:
+        if line.strip() == _GREATER_STATION_TEXT:
+            return cls.GREATER_CHARACTERISTIC
+        return None
+
+
+def _uses_greater_station(host: StationHost, controller: str) -> bool:
+    # The effect changes how the creature stations, not the Station
+    # permanent. Evaluate control and ability loss at the same instant.
+    for source in host.state.cards.values():
+        if (
+            source.zone != "battlefield"
+            or source.phased_out
+            or source.controller != controller
+        ):
+            continue
+        data = host._effective_card_data(source)
+        if not isinstance(data, Mapping):
+            raise StationAbilityError("Station modifier source must be an object")
+        text = data.get("executable_oracle_text")
+        if text is not None and not isinstance(text, str):
+            raise StationAbilityError("Station modifier text is malformed")
+        if isinstance(text, str) and any(
+            StationModifier.bind(line) is StationModifier.GREATER_CHARACTERISTIC
+            for line in text.splitlines()
+        ):
+            return True
+    return False
+
+
+def _station_power(card: Any, effective: Mapping[str, Any]) -> int:
+    power = exact_numeric_characteristic(card, effective, "power")
+    if power is None:
+        raise StationAbilityError("Station creature power is unresolved")
+    return power
+
+
+def _current_values(host: StationHost, card: Any) -> StationValues:
     effective = host._effective_card_data(card)
     if not isinstance(effective, Mapping):
         raise StationAbilityError(
@@ -186,14 +253,15 @@ def _current_power(host: StationHost, card: Any) -> int:
         )
     card_types = host._type_parts(type_line)[0]
     if "creature" not in {value.casefold() for value in card_types}:
-        raise StationAbilityError(
-            "Station cost-creature type changes before resolution are outside "
-            "the trusted slice"
-        )
-    power = exact_numeric_characteristic(card, effective, "power")
-    if power is None:
-        raise StationAbilityError("Station creature power is unresolved")
-    return power
+        # CR 608.2h, CR 208.3, CR 107.2: if the tapped permanent remains on
+        # the battlefield but is no longer a creature, it has no power or
+        # toughness (and CR 702.184c applies only to creatures), so use 0.
+        return StationValues(0)
+    return StationValues(
+        _station_power(card, effective),
+        exact_numeric_characteristic(card, effective, "toughness"),
+        _uses_greater_station(host, card.controller),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,9 +298,11 @@ class StationPowerReference:
     reference: str
     last_known_power: int | None = None
     schema_version: int = 1
+    last_known_toughness: int | None = None
+    use_greater: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2):
             raise StationAbilityError(
                 "Unsupported Station power-reference schema version"
             )
@@ -253,6 +323,16 @@ class StationPowerReference:
             raise StationAbilityError(
                 "Station last-known power must be an exact integer or null"
             )
+        if self.schema_version == 1:
+            if self.last_known_toughness is not None or self.use_greater is not False:
+                raise StationAbilityError("Unexpected Station v1 departure facts")
+        else:
+            self.departure_values()
+
+    def departure_values(self) -> StationValues:
+        if self.last_known_power is None:
+            raise StationAbilityError("Station departed creature lacks last-known power")
+        return StationValues(self.last_known_power, self.last_known_toughness, self.use_greater)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -261,6 +341,10 @@ class StationPowerReference:
             "logical_object_id": self.logical_object_id,
             "reference": self.reference,
             "last_known_power": self.last_known_power,
+            **({
+                "last_known_toughness": self.last_known_toughness,
+                "use_greater": self.use_greater,
+            } if self.schema_version == 2 else {}),
         }
 
     @classmethod
@@ -273,7 +357,11 @@ class StationPowerReference:
                 "logical_object_id",
                 "reference",
                 "last_known_power",
-            },
+            } | (
+                {"last_known_toughness", "use_greater"}
+                if value.get("schema_version") == 2
+                else set()
+            ),
             field="Station power reference",
         )
         return cls(**dict(value))
@@ -339,11 +427,9 @@ def station_candidates(
         card_types = host._type_parts(
             str(effective.get("type_line") or "")
         )[0]
-        if "creature" not in card_types:
+        if "creature" not in {value.casefold() for value in card_types}:
             continue
-        power = exact_numeric_characteristic(card, effective, "power")
-        if power is None:
-            raise StationAbilityError("Station creature power is unresolved")
+        power = _station_power(card, effective)
         result.append(
             StationCandidate(
                 object_id=card.object_id,
@@ -499,13 +585,15 @@ def station_reference_identities(
 
 def pin_station_departures(
     stack_items: Sequence[Any],
-    departures: Sequence[tuple[str, str, int]],
+    departures: Sequence[tuple[str, str, StationValues | int]],
 ) -> int:
-    """Pin predeparture power for every matching pending Station ability."""
+    """Pin both characteristics and active static effects before any move."""
 
     by_identity = {
-        (object_id, logical_object_id): power
-        for object_id, logical_object_id, power in departures
+        (object_id, logical_object_id): (
+            values if isinstance(values, StationValues) else StationValues(values)
+        )
+        for object_id, logical_object_id, values in departures
     }
     if len(by_identity) != len(tuple(departures)):
         raise StationAbilityError(
@@ -520,10 +608,10 @@ def pin_station_departures(
         if not isinstance(raw, Mapping):
             continue
         reference = StationPowerReference.from_dict(raw)
-        power = by_identity.get(
+        values = by_identity.get(
             (reference.object_id, reference.logical_object_id)
         )
-        if power is None:
+        if values is None:
             continue
         prepared.append(
             (
@@ -532,7 +620,10 @@ def pin_station_departures(
                     **dict(context),
                     STATION_CONTEXT_KEY: replace(
                         reference,
-                        last_known_power=power,
+                        schema_version=2,
+                        last_known_power=values.power,
+                        last_known_toughness=values.toughness,
+                        use_greater=values.use_greater,
                     ).to_dict(),
                 },
             )
@@ -556,7 +647,7 @@ def pin_host_station_departures(
             (
                 card.object_id,
                 card.logical_object_id,
-                _current_power(host, card),
+                _current_values(host, card),
             )
             for card in cards
             if getattr(card, "zone", None) == "battlefield"
@@ -570,7 +661,7 @@ def pin_host_station_departures(
 
 
 def station_resolution_power(host: StationHost, item: Any) -> int:
-    """Return current or predeparture Station power, clamped at zero."""
+    """Resolve the legacy $station.power operand under CR 702.184a,c."""
 
     context = getattr(item, "context", None)
     if not isinstance(context, Mapping):
@@ -586,15 +677,15 @@ def station_resolution_power(host: StationHost, item: Any) -> int:
         and card.logical_object_id == reference.logical_object_id
     ):
         if card.phased_out:
+            if reference.last_known_power is not None:
+                return reference.departure_values().quantity()
             raise StationAbilityError(
                 "Station cost-creature phasing is outside the trusted slice"
             )
-        return max(0, _current_power(host, card))
-    if reference.last_known_power is None:
-        raise StationAbilityError(
-            "Station departed creature lacks last-known power"
-        )
-    return max(0, reference.last_known_power)
+        values = _current_values(host, card)
+    else:
+        values = reference.departure_values()
+    return values.quantity()
 
 
 __all__ = [
@@ -607,6 +698,7 @@ __all__ = [
     "StationAbilityError",
     "StationCandidate",
     "StationCostPlan",
+    "StationModifier",
     "StationPowerReference",
     "commit_station_cost",
     "compile_ordinary_station_ability",

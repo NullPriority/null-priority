@@ -1,4 +1,5 @@
 """A timing permission never substitutes for its additional mana payment."""
+from quorune.rules.capabilities import read_capability_registry_document
 from types import SimpleNamespace
 from pathlib import Path
 import json,tempfile
@@ -53,7 +54,7 @@ class FlashSurchargeCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.surcharge_flash_nodes.surcharge_flash_node',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record(self.text,'Creature'),capability_registry=registry).status)
         for missing in (SURCHARGE_FLASH_CAPABILITY,'timing.cast.printed_flash'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==missing).update(status='blocked',blockers=['Surcharge dependency withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record(self.text,'Creature'),capability_registry=CapabilityRegistry(raw)).status)
 
@@ -183,6 +184,10 @@ class FlashSurchargeNativeTests(InheritedNativeFixture,unittest.TestCase):
         witness()
         def omit(host,seat,card,options,**kwargs):return options
         with patch('quorune.rules.casting.surcharge_flash_costs.mana_surcharge_flash_variants',side_effect=omit):
+            witness()
+        with patch('quorune.rules.casting.surcharge_flash_costs.mana_surcharge_flash_variants',side_effect=omit),patch(
+            'quorune.rules.casting.proposal._timed_prices',side_effect=lambda _h,_s,_c,_f,_l,options,**_kw:options
+        ):
             with self.assertRaises(AssertionError):witness()
         self.finish(s,private)
 

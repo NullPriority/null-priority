@@ -1,5 +1,6 @@
 """Native face-down library entry, Ward, and paid turn-up behavior."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,6 +18,7 @@ from quorune.semantic_choices.intent_replacement import semantic_intent_identity
 from quorune.semantic_runtime.zone_move_intent import ZoneMoveIntent
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -44,10 +46,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry(basic, 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cloak(self, game, card):
         intent = ZoneMoveIntent(
@@ -91,8 +90,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual((decision.kind, decision.actors), ("semantic.choice", ["B"]))
         game = self.replay(game, load=True)
-        decline = game.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(decline.ok, decline.summary)
+        decline = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(game.state.cards[target_spell.object_id].zone, "graveyard")
         self.until(game, lambda state: state.pending_principals() == ["pilot:A"])
@@ -109,8 +107,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             "offers": [offer.to_dict() for offer in build_turn_face_up_offers(game.engine, "A", card)],
             "method_actions": [entry["id"] for entry in actions if "face-up" in entry["id"]],
         })
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         returned = game.state.cards[hidden.object_id]
         self.assertFalse(returned.face_down)
         self.assertEqual(returned.logical_object_id, original_identity)
@@ -148,10 +145,8 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, zone="library", ref=f"private-cloak-look-{index}")
             for index, name in enumerate(self.looked_names)
         ]
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{spell.ref}", "pay": "auto"})
         decision = self.resolve(game)
         self.assertEqual((decision.kind, decision.actors), ("semantic.choice", ["A"]))
         owner = game.packet("pilot:A", full=True)["decision"]
@@ -168,7 +163,22 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [selected[0].ref] * 2}).ok)
         self.assertEqual(authoritative_state_hash(game.state), state_hash)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in selected]})
+        from unittest.mock import patch
+        from quorune import manifest
+
+        prepare = manifest.prepare_manifest_entry_replacement
+        observations = []
+
+        def observed_prepare(host, card, **kwargs):
+            if kwargs.get("cloaked"):
+                observations.append((
+                    card.object_id, card.zone, card.face_down,
+                    tuple(is_cloaked(host.state.cards[item.object_id]) for item in selected),
+                ))
+            return prepare(host, card, **kwargs)
+
+        with patch.object(manifest, "prepare_manifest_entry_replacement", new=observed_prepare):
+            result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in selected]})
         self.assertTrue(result.ok, result.summary)
         actual = tuple(game.state.cards[card.object_id] for card in selected)
         self.assertTrue(all(is_cloaked(card) for card in actual))
@@ -177,8 +187,16 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             set(game.state.players["A"].zones["library"][:3]),
             {card.object_id for card in looked if card not in selected},
         )
-        self.assertNotIn(selected[0].printed_name, json.dumps(game.packet("pilot:B", full=True)["state"]))
-        self.replay(game, load=True)
+        # Observe the native replacement callback, before the next mask is committed.
+        self.assertEqual({
+            (selected[0].object_id, "library", False, (False, False)),
+            (selected[1].object_id, "library", False, (True, False)),
+        }, set(observations))
+        game = self.replay(game, load=True)
+        for card in selected:
+            self.assertTrue(is_cloaked(game.state.cards[card.object_id]))
+            for seat in "BCD":
+                self.assertNotIn(card.printed_name, json.dumps(game.packet("pilot:" + seat, full=True)["state"]))
 
     def test_cloak_partition_fails_closed_when_a_required_entry_owner_is_withdrawn(self):
         from dataclasses import replace
@@ -226,8 +244,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         snow = self.add(game.engine, "Fixture Frost Point", ref="snow-payment-source")
         for card in (spell, other, cloaked, snow):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         card = game.state.cards[cloaked.object_id]

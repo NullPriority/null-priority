@@ -19,9 +19,7 @@ def tribute_keyword_node(*,node_id,line,material_line,span,capability_registry,c
     closure=gate.closure
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='zone.change',
         lowerable=True,exact=not ids,template_id='tribute-entry-choice-v1',handlers=(spec.descriptor(),),
-        mechanics=('tribute',),residual_ids=ids,capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=('tribute',),residual_ids=ids,**gate.node_capabilities(),)
 
 
 def tribute_unpaid_entry_node(*,node_id,line,material_line,span,card_name,effect_template,
@@ -41,6 +39,4 @@ def tribute_unpaid_entry_node(*,node_id,line,material_line,span,card_name,effect
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
         event='permanent.enter.self',event_condition={'field':TRIBUTE_UNPAID_FIELD,'op':'contains_any','value':['tribute']},
         lowerable=True,exact=not ids,template_id='tribute-unpaid-entry-v1',effects=effects,target_schema=schema,
-        mechanics=mechanics,residual_ids=ids,capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=mechanics,residual_ids=ids,**gate.node_capabilities(),)

@@ -4,7 +4,8 @@ from collections.abc import Mapping
 
 from ..gift_card_model import (
     GIFT_CARD_CAPABILITY, GIFT_CARD_COST_FIELD, GIFT_CARD_PRICE, GIFT_CARD_PROMISE_FIELD,
-    GIFT_CARD_TEMPLATE, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, bind_gift_promise_target_schema,
+    GIFT_CARD_TEMPLATE, GIFT_EXTRA_TURN_COST_FIELD, GiftCardPromise, GiftKind, GiftSpell,
+    gift_target_matches,
 )
 from ..replacement.immutable import thaw_value
 from .all_player_turn_rules import controller_and_permanents_turn_hexproof_effects as gift_protection_effects
@@ -39,15 +40,11 @@ def gift_destruction_effect(promised):
 
 
 def _gift_destruction_dependencies(program, cost):
-    price = cost.get(GIFT_DESTRUCTION_COST_FIELD) if isinstance(cost, Mapping) else None
-    if (thaw_value(cost) != gift_destruction_cost_schema() or not isinstance(price, Mapping)
-            or type(price["schema_version"]) is not int
-            or any(type(price[branch]["count"]) is not int for branch in ("unpromised", "promised"))
+    if (not gift_target_matches(thaw_value(cost), gift_destruction_cost_schema())
             or (program.event, program.active_zone) != ("resolve", "stack")
             or program.event_condition is not None or program.handlers
-            or thaw_value(program.target_schema) != gift_destruction_target_schema(False)
-            or type(program.target_schema["count"]) is not int
-            or thaw_value(program.effects) != [gift_destruction_effect(False)]):
+            or not gift_target_matches(thaw_value(program.target_schema), gift_destruction_target_schema(False))
+            or not gift_target_matches(thaw_value(program.effects), [gift_destruction_effect(False)])):
         raise ValueError("Gift destruction requires the original one- or two-target artifact or enchantment branch")
     return GIFT_DESTRUCTION_DEPENDENCIES
 
@@ -55,6 +52,27 @@ def _gift_destruction_dependencies(program, cost):
 def gift_card_runtime_dependencies(program):
     from .gift_extra_turn_spells import gift_extra_turn_runtime_dependencies
 
+    from ..compiler.gift_card_spells import (
+        GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_ENTRY_DESTROY_TEMPLATE, PERMANENT_GIFT_ETB_CONDITION,
+    )
+
+    if ((program.provenance or {}).get("template_id") == GIFT_ENTRY_DESTROY_TEMPLATE
+            or GIFT_ENTRY_DESTROY_CAPABILITY in getattr(program, "capability_dependencies", ())):
+        from ..compiler.direct_target import DirectPermanentTargetSpec
+
+        expected = DirectPermanentTargetSpec(
+            types_any=("artifact", "enchantment"), controller_relation="opponent",
+        ).to_target_schema()
+        if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or (program.provenance or {}).get("template_id") != GIFT_ENTRY_DESTROY_TEMPLATE
+                or program.cost_schema is not None or program.handlers
+                or not gift_target_matches(thaw_value(program.event_condition), PERMANENT_GIFT_ETB_CONDITION)
+                or not gift_target_matches(thaw_value(program.target_schema), expected)
+                or not gift_target_matches(tuple(thaw_value(program.effects)), ({"op": "destroy", "card": "$target.0"},))):
+            raise ValueError("Promised entry destruction requires its paid condition and opposing permanent target")
+        return (GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_CARD_CAPABILITY, "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap", "permanent.destroy.effect", "target.revalidate_resolution",
+                "target.permanent.characteristic_predicate")
     if required := gift_extra_turn_runtime_dependencies(program):
         return required
     cost = program.cost_schema
@@ -73,7 +91,7 @@ def gift_card_runtime_dependencies(program):
         or type(price["schema_version"]) is not int
         or (program.event, program.active_zone) != ("resolve", "stack")
         or program.event_condition is not None or program.target_schema is not None or program.handlers
-        or tuple(thaw_value(program.effects)) != gift_protection_effects()
+        or not gift_target_matches(tuple(thaw_value(program.effects)), gift_protection_effects())
     ):
         raise ValueError("Gift a card requires its exact untargeted spell and protection result")
     return (GIFT_CARD_CAPABILITY,)
@@ -88,72 +106,98 @@ def is_closed_gift_card_spell(program):
 
 
 def bind_gift_stack_schema(program, item, schema):
-    from .gift_fish_spells import bind_gift_fish_stack_schema
+    from .casting.gift_card_costs import _gift_variant, bind_declared_gift_targets
 
-    from . import gift_graveyard_spells as graveyard
+    if program is None:
+        return schema
+    if getattr(item, "kind", None) == "triggered_ability":
+        from .casting.gift_card_costs import _permanent_gift_kind
 
-    if graveyard.runtime_dependencies(program):
-        return bind_gift_promise_target_schema(item, unpromised=graveyard.target_schema_for_program(program, False),
-                                               promised=graveyard.target_schema_for_program(program, True))
-    if gift_counter_runtime_dependencies(program):
-        return bind_gift_promise_target_schema(item, unpromised=gift_counter_target_schema(False),
-                                               promised=gift_counter_target_schema(True))
-    if program is not None and GIFT_DESTRUCTION_COST_FIELD in (program.cost_schema or {}):
-        _gift_destruction_dependencies(program, program.cost_schema)
-        return bind_gift_promise_target_schema(item, unpromised=gift_destruction_target_schema(False),
-                                               promised=gift_destruction_target_schema(True))
-    return bind_gift_fish_stack_schema(program, item, schema)
+        if _permanent_gift_kind(program) is not None:
+            return schema
+    variant = _gift_variant(program)
+    if variant is None:
+        return schema
+    return bind_declared_gift_targets(program, item, variant)
 
 
-def _gift_card_draw(host, recipient):
+def deliver_gift(host, promise: GiftCardPromise, kind: GiftKind):
+    """Prepare only the recipient instruction. Promised bonuses survive departure."""
+    from ..fixed_token_production import (
+        fixed_creature_token_characteristics, fixed_ordinary_token_name, food_token_effect, treasure_token_effect,
+    )
+
+    if type(promise) is not GiftCardPromise or not isinstance(kind, GiftKind):
+        raise ValueError("Unknown Gift effect")
+    recipient = promise.active_recipient(host)
     if recipient is None:
         return []
-    if recipient not in host.state.players:
-        raise ValueError("Gift a card resolution lost its chosen player")
-    return ([{"op": "draw", "player": recipient, "count": 1, "private": True}]
-            if recipient in host.active_seats else [])
+    if kind is GiftKind.CARD:
+        return [{"op": "draw", "player": recipient, "count": 1, "private": True}]
+    if kind is GiftKind.EXTRA_TURN:
+        return [{"op": "extra_turn", "player": recipient, "source": "$stack"}]
+    if kind in (GiftKind.FOOD, GiftKind.TREASURE):
+        token = food_token_effect if kind is GiftKind.FOOD else treasure_token_effect
+        return [{**token(1), "controller": recipient}]
+    species, size = {GiftKind.FISH: ("Fish", "1"), GiftKind.OCTOPUS: ("Octopus", "8")}[kind]
+    name = fixed_ordinary_token_name(species)
+    traits = fixed_creature_token_characteristics(("Creature",), species, ["U"], size, size)
+    return [{
+        "op": "create_token", "controller": recipient, "name": name, "quantity": 1,
+        **({"tapped": True} if kind is GiftKind.FISH else {}),
+        "characteristics": traits,
+    }]
 
 
 def prepare_gift_card_resolution(host, item, effects):
+    """Validate even without a Gift observer. Only closed spells deliver inline."""
+    from .casting.gift_card_costs import _gift_variant, _permanent_gift_kind, resolving_spell_gift
+
     program = host.semantics.get(item.semantic_key)
-    if program is None:
+    if getattr(item, "kind", None) == "triggered_ability" and (kind := _permanent_gift_kind(program)) is not None:
+        recipient = item.context.get("gift_recipient")
+        if (item.context.get("gift_cost_paid") is not True or not recipient
+                or not host.semantic_program_is_current_trusted(program)
+                or not gift_target_matches(tuple(thaw_value(program.effects)), tuple(effects))):
+            raise ValueError("Permanent Gift must retain its entry promise and recipient effect")
+        return deliver_gift(host, GiftCardPromise(recipient), kind)
+    if GIFT_CARD_PROMISE_FIELD not in item.context:
+        if program is not None and _gift_variant(program) is not None:
+            raise ValueError("A Gift spell lost its original declaration")
         return effects
-    from .gift_fish_spells import gift_fish_runtime_dependencies, prepare_gift_fish_resolution
+    variant, promise = resolving_spell_gift(host, item)
+    remaining = _remaining_gift_effects(program, item, effects, variant, promise.recipient is not None)
+    return [*deliver_gift(host, promise, variant.kind), *remaining]
 
-    if gift_fish_runtime_dependencies(program):
-        return prepare_gift_fish_resolution(host, item, effects, program)
-    from . import gift_graveyard_spells as graveyard
 
-    if graveyard.runtime_dependencies(program):
-        if item.kind not in {"spell", "spell_copy"} or tuple(effects) != graveyard.gift_graveyard_resolution(program, False):
+def _remaining_gift_effects(program, item, effects, variant: GiftSpell, promised: bool):
+    if variant is GiftSpell.FISH:
+        from .gift_fish_spells import gift_fish_remaining_effects
+
+        return gift_fish_remaining_effects(program, effects, promised)
+    if variant is GiftSpell.EXTRA_TURN:
+        from .gift_extra_turn_spells import gift_extra_turn_remaining_effects
+
+        return gift_extra_turn_remaining_effects(effects, promised)
+    if variant is GiftSpell.GRAVEYARD:
+        from . import gift_graveyard_spells as graveyard
+
+        if not gift_target_matches(tuple(effects), graveyard.gift_graveyard_resolution(program, False)):
             raise ValueError("Gift reanimation lost its original return instruction")
-        promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
         if graveyard.SWEEP_RETURN_COST_FIELD in program.cost_schema:
-            return [*_gift_card_draw(host, promise.recipient),
-                    graveyard.prepare_gift_sweep_resolution(item, promise.recipient is not None)]
-        return [*_gift_card_draw(host, promise.recipient),
-                *graveyard.gift_graveyard_resolution(program, promise.recipient is not None)]
-    if gift_counter_runtime_dependencies(program):
-        if item.kind not in {"spell", "spell_copy"} or tuple(effects) != (gift_counter_effect(),):
+            return [graveyard.prepare_gift_sweep_resolution(item, promised)]
+        return graveyard.gift_graveyard_resolution(program, promised)
+    if variant is GiftSpell.COUNTER:
+        if not gift_target_matches(tuple(effects), (gift_counter_effect(),)):
             raise ValueError("Gift a card resolution lost its original counter instruction")
-        promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
-        return [*_gift_card_draw(host, promise.recipient), *effects]
-    if not gift_card_runtime_dependencies(program):
         return effects
-    if GIFT_DESTRUCTION_COST_FIELD in program.cost_schema:
-        if item.kind not in {"spell", "spell_copy"} or tuple(effects) != (gift_destruction_effect(False),):
+    if variant is GiftSpell.DESTRUCTION:
+        if not gift_target_matches(tuple(effects), (gift_destruction_effect(False),)):
             raise ValueError("Gift destruction lost its original spell and destruction instruction")
-        promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
-        return [*_gift_card_draw(host, promise.recipient), gift_destruction_effect(promise.recipient is not None)]
-    if GIFT_EXTRA_TURN_COST_FIELD in program.cost_schema:
-        from .gift_extra_turn_spells import prepare_gift_extra_turn_resolution
-
-        return prepare_gift_extra_turn_resolution(host, item, effects)
-    if item.kind not in {"spell", "spell_copy"} or tuple(effects) != gift_protection_effects():
+        return [gift_destruction_effect(promised)]
+    if variant is not GiftSpell.PROTECTION or not gift_target_matches(tuple(effects), gift_protection_effects()):
         raise ValueError("Gift a card resolution lost its validated spell instructions")
-    promise = GiftCardPromise.from_dict(item.context.get(GIFT_CARD_PROMISE_FIELD))
-    if promise.recipient is None:
+    if not promised:
         return effects
     player_protection, permanent_protection = effects
-    permanent_protection = {**permanent_protection, "keywords": ["Hexproof", "Indestructible"]}
-    return [*_gift_card_draw(host, promise.recipient), player_protection, permanent_protection]
+    return [player_protection, {**permanent_protection, "keywords": ["Hexproof", "Indestructible"]}]

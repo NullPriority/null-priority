@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-06-wilfred-mott",
+      "card_name": "Wilfred Mott",
+      "face_name": "Wilfred Mott",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Look to the Stars \u2014 At the beginning of your upkeep, put a time counter on Wilfred Mott. Then look at the top X cards of your library, where X is the number of time counters on Wilfred Mott. You may put a nonland permanent card with mana value 3 or less from among them onto the battlefield. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition",
+            "mechanics"
+          ],
+          "template_id": "p2-b3-06-wilfred-mott-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_06_wilfred_mott_upkeep",
+              "p2_b3_06_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-06",
+            "cr-122-counters",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-lki",
+            "cr-701-16-shuffle-random-order"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.wilfred_mott_look_to_the_stars",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WilfredMottUpkeepChoiceHandler, WilfredMottAddCounterIntent, and WilfredMottResolveIntent; awaiting trust promotion of trigger.upkeep.wilfred_mott_look_to_the_stars."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-06-zygon-infiltrator",
+      "card_name": "Zygon Infiltrator",
+      "face_name": "Zygon Infiltrator",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Body-print \u2014 {2}{U}: Tap another target creature and put a stun counter on it. This creature becomes a copy of that creature for as long as that creature remains tapped. Activate only as a sorcery."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-06-zygon-infiltrator-body-print-v1",
+          "effects": [
+            {
+              "op": "p2_b3_06_zygon_infiltrator_body_print",
+              "p2_b3_06_version": 1,
+              "player": "$controller",
+              "timing": "sorcery"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-06",
+            "cr-122-1d-stun-counter",
+            "cr-307-5-sorcery-timing",
+            "cr-602-activated-abilities",
+            "cr-608-2b-targeting",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "activation.tap_stun_copy.zygon_infiltrator",
+            "counter.producer.fixed_effect",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZygonBodyPrintChoiceHandler, ZygonBodyPrintIntent, and sync_zygon_copy_links; awaiting trust promotion of activation.tap_stun_copy.zygon_infiltrator."
+        }
+      ]
+    }
+  ]
+}

@@ -82,14 +82,13 @@ def exert_attack_nodes(*,record,face_id,node_id,line,material_line,span,source_n
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     gate=explicit_capabilities_gate(tuple(sorted({EXERT_ATTACK_CAPABILITY,EXERT_UNTAP_CAPABILITY,'trigger.placement.apnap',*child})),
         capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Linked Exert result requires its independently closed body and timing owners.',blockers=gate.blockers),) if gate.blockers else ()
+    ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Linked Exert result requires its independently closed body and timing owners.',)
     result=OracleNode(node_id=node_id+':exert-result',kind='triggered_ability',text=line,span=span,
         active_zone='battlefield',event='permanent.exerted',lowerable=True,exact=not ids,
         template_id='linked-attack-exert-result-v1',effects=effects,target_schema=schema,
         event_condition={'all':[{'field':'card','op':'eq','value':'$source.ref'},
             {'field':'linked_exert_program','op':'eq','value':key}]},
         mechanics=mechanics,runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),residual_ids=ids,
-        capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        **gate.node_capabilities(),)
     return outer,result

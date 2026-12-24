@@ -1,4 +1,6 @@
 """Actual aggregate loss uses the existing declared/public quantity owners."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
 from quorune.oracle_ir import compile_oracle_card
@@ -54,7 +56,7 @@ class VariableActualLifeTransferCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY,PUBLIC_QUERY_AMOUNT_CAPABILITY
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for missing,text in ((DECLARED_AMOUNT_CAPABILITY,'Each opponent loses X life. You gain life equal to the life lost this way.'),
                 (PUBLIC_QUERY_AMOUNT_CAPABILITY,'Each opponent loses X life, where X is your devotion to black. You gain life equal to the life lost this way.')):
@@ -114,8 +116,7 @@ class VariableActualLifeTransferNativeTests(InheritedNativeFixture,unittest.Test
             with self.subTest(x=x):
                 s=self.session(119700510+x);spell=self.add(s.engine,'Exsanguinate',zone='hand')
                 pride=self.add(s.engine,"Ajani's Pridemate");private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='variable-life-private')
-                self.assert_closed(s,spell);self.assert_closed(s,pride)
-                self.prepare(s,mana={'B':2,'C':3});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, spell, pride, mana={'B':2,'C':3})
                 self.reject(s,'A',{'action_id':'cast:'+spell.ref,'x':-1,'targets':[],'pay':'auto'})
                 self.cast_x(s,spell,x);self.assertEqual(3-x,sum(s.state.players['A'].mana_pool.values()))
                 s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))

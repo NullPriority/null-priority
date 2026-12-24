@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-"""Pinned source/LKI support for the single-permanent Explore family."""
+"""Retained source facts and individual Explore resolution."""
 
 from collections.abc import Mapping, MutableMapping
+from dataclasses import dataclass, replace
 from typing import Any
 from ..explore_action_model import CREATURE_EXPLORE_EVENT
 
@@ -14,7 +15,7 @@ _EXPLORE_OPERATION = "explore"
 def _program_explores_source(program: Any, *, complete: bool = False) -> bool:
     def contains(effects):
         return any(isinstance(effect, Mapping) and (
-            effect.get('op') == _EXPLORE_OPERATION and effect.get('card') == '$source'
+            effect.get('op') == _EXPLORE_OPERATION and effect.get('card') in {'$source', '$source.zone_object'}
             or complete and effect.get('op') in {'offer_optional_effect', 'offer_optional_mana_payment'}
             and contains(effect.get('effects', ()))) for effect in effects)
     return bool(
@@ -95,6 +96,59 @@ def explore_source_controller(item: Any, cards: Mapping[str, Any]) -> str:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ExploreSubject:
+    """Pinned battlefield facts, refreshed by the caller on departure."""
+
+    object_id: str
+    logical_object_id: str
+    ref: str
+    controller: str
+    types: tuple[str, ...]
+
+
+def prepare_batch_explore(context, remaining: tuple[ExploreSubject, ...], cards):
+    """Prepare just one CR 701.44d reveal against this step's fresh snapshot.
+
+    The caller must finish the normal Explore choice and commit its intents
+    before preparing the remainder. This does not authorize a new card shape.
+    """
+    from ..rules.entry_explore import FIELD
+    from ..semantic_choices.connive import next_subject, subject_groups
+    from ..semantic_choices.library_and_hand import ExploreChoiceHandler
+
+    query = context.query
+    groups = subject_groups(query.apnap_order, remaining,
+                            lambda row: query.object(row.ref, zones=("battlefield",)))
+    selected = next_subject(groups, context.actor, cards)
+    # Retain last observed controllers and types for identities that depart during this reveal.
+    observed = {row.ref: seat for seat, rows in groups for row in rows}
+    observed_types: dict[str, tuple[str, ...]] = {}
+    for row in remaining:
+        current = query.object(row.ref, zones=("battlefield",))
+        if (
+            current is not None
+            and current.zone == "battlefield"
+            and not getattr(current, "phased_out", False)
+            and current.logical_object_id == row.logical_object_id
+        ):
+            observed_types[row.ref] = tuple(sorted(set(current.types)))
+    remaining = tuple(
+        replace(
+            row,
+            controller=observed.get(row.ref, row.controller),
+            types=observed_types.get(row.ref, row.types),
+        )
+        for row in remaining if row.ref != selected.ref
+    )
+    selected_types = observed_types.get(selected.ref, selected.types)
+    bound = {"reference": selected.ref, "logical_object_id": selected.logical_object_id,
+             "types": selected_types}
+    effect = {"op": "explore", "player": context.actor, "card": selected.ref, FIELD: bound}
+    return (ExploreChoiceHandler().prepare(effect, context),
+            remaining)
+
+
 def materialize_explore_source_types(host, item, effect):
     """Reuse the canonical ability current/LKI snapshot without new saved data."""
     if item is None or effect.get('op') != 'explore' or item.kind not in {'activated_ability', 'triggered_ability'}:
@@ -139,6 +193,8 @@ def commit_explore_completion(host, intent):
 
 
 __all__ = [
+    "ExploreSubject",
+    "prepare_batch_explore",
     "capture_explore_source_departure",
     "explore_source_controller",
     "materialize_explore_source_types",

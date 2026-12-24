@@ -3,10 +3,12 @@ from __future__ import annotations
 """Typed CR702.193 pricing and usage marker with ordinary mana reductions."""
 
 from dataclasses import dataclass
-import re
 from typing import Any, Mapping
+from .printed_mana_cost_model import phyrexian_mana_choices
 from .replacement.immutable import FrozenMap
-from quorune.native_rules import native as _native, translated_wire as _generated_decode
+from .util import parse_mana_symbols
+from quorune.native_rules import native as _native
+import _quorune_rules_native as _native_codecs
 
 
 POWER_UP_CAPABILITY = 'activation.power_up.entered_turn_cost'
@@ -56,45 +58,78 @@ class PowerUpSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]):
-        if cls is PowerUpSpec:
-            native = _generated_decode("decode_power_up_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version'}:
+        fields = _native_codecs.decode_power_up_spec(value)
+        if fields is None:
             raise ValueError('Power-up descriptors have a closed schema')
-        return cls(**dict(value))
+        return cls(**fields)
+
+
+_COLORED = frozenset("WUBRG")
+_MANA_TYPES = _COLORED | {"C"}
+
+
+def _symbol_reductions(symbol: str) -> tuple[tuple[str, int], ...]:
+    if symbol in _MANA_TYPES:
+        return ((symbol, 1),)
+    if symbol in {"X", "Y", "Z"}:
+        return (("GENERIC", 0),)
+    if symbol == "S":
+        return (("GENERIC", 1),)
+    if symbol.isascii() and symbol.isdecimal():
+        return (("GENERIC", int(symbol)),)
+
+    parts = symbol.split("/")
+    if parts[-1] == "P" and symbol == symbol.upper():
+        # CR 118.7f grants only mana credit, never a payment in life.
+        normalized = (
+            f"{parts[1]}/{parts[0]}/P"
+            if len(parts) == 3 and not phyrexian_mana_choices(symbol)
+            else symbol
+        )
+        colors = tuple((value, 1) for kind, value in phyrexian_mana_choices(normalized)
+                       if kind == "mana" and isinstance(value, str))
+        if colors:
+            return colors
+    if len(parts) == len(set(parts)) == 2:
+        if set(parts) <= _MANA_TYPES:
+            return tuple((part, 1) for part in parts)
+        if "2" in parts:
+            color = next(part for part in parts if part != "2")
+            if color in _COLORED:
+                return ((color, 1), ("GENERIC", 2))
+    raise ValueError("Unsupported mana reduction symbol")
+
+
+def reduction_vectors(
+    mana_cost: str, *, limit: int | None = None, allow_yz: bool = False,
+) -> tuple[FrozenMap, ...]:
+    """Expand one choice per symbol and collapse equivalent credits in replay order."""
+    symbols = parse_mana_symbols(mana_cost)
+    if "".join("{" + symbol + "}" for symbol in symbols) != mana_cost:
+        raise ValueError("Malformed mana reduction cost")
+    if not allow_yz and any(symbol in {"Y", "Z"} for symbol in symbols):
+        raise ValueError("Unsupported variable in mana reduction")
+    vectors = {FrozenMap(dict.fromkeys(MANA_KEYS, 0))}
+    for symbol in symbols:
+        alternatives = _symbol_reductions(symbol)
+        vectors = {
+            FrozenMap({**dict(vector), key: vector[key] + amount})
+            for vector in vectors for key, amount in alternatives
+        }
+        if limit is not None and len(vectors) > limit:
+            raise ValueError('Power-up reduction alternatives exceed the closed bound')
+    return tuple(sorted(vectors, key=lambda vector: tuple(vector[key] for key in MANA_KEYS)))
 
 
 def power_up_reduction_options(mana_cost: str) -> tuple[FrozenMap, ...]:
-    if not isinstance(mana_cost, str):raise ValueError('Power-up requires a mana cost')
-    symbols=re.findall(r'\{([^{}]+)\}',mana_cost)
-    if ''.join('{'+symbol+'}' for symbol in symbols)!=mana_cost:
-        raise ValueError('Power-up mana cost contains unsupported text')
-    choices=[]
-    for symbol in symbols:
-        if symbol.isdigit():options=(('GENERIC',int(symbol)),)
-        elif symbol in 'WUBRGC' and len(symbol)==1:options=((symbol,1),)
-        elif symbol in {'X','Y','Z'}:options=(('GENERIC',0),)
-        else:
-            parts=symbol.split('/')
-            if len(parts)==2 and parts[-1]=='P' and len(parts[0])==1 and parts[0] in 'WUBRG':options=((parts[0],1),)
-            elif len(parts)==3 and parts[-1]=='P' and all(part in 'WUBRG' and len(part)==1 for part in parts[:2]):options=tuple((part,1) for part in parts[:2])
-            elif len(parts)==2 and len(set(parts))==2 and all(part in 'WUBRGC' and len(part)==1 or part=='2' for part in parts):options=tuple(('GENERIC',2) if part=='2' else (part,1) for part in parts)
-            else:raise ValueError('Power-up mana-cost symbol is unsupported')
-        choices.append(options)
-    empty=FrozenMap({key:0 for key in MANA_KEYS});variants={tuple(empty[key] for key in MANA_KEYS):empty}
-    for alternatives in choices:
-        expanded={}
-        for previous in variants.values():
-            for key,amount in alternatives:
-                value=dict(previous);value[key]+=amount
-                expanded[tuple(value[field] for field in MANA_KEYS)]=FrozenMap(value)
-        if len(expanded)>128:raise ValueError('Power-up reduction alternatives exceed the closed bound')
-        variants=expanded
-    return tuple(variants[key] for key in sorted(variants))
+    if not isinstance(mana_cost, str):
+        raise ValueError('Power-up requires a mana cost')
+    return reduction_vectors(mana_cost, limit=128, allow_yz=True)
 
 
-def reduce_power_up_requirements(requirements, reduction):
+def reduce_ordinary_requirements(
+    requirements: Mapping[str, int], reduction: Mapping[str, int],
+) -> FrozenMap:
     if _NATIVE_REDUCTION is not None:
         base_fields = stock_mana_fields(requirements)
         discount_fields = stock_mana_fields(reduction)
@@ -109,6 +144,10 @@ def reduce_power_up_requirements(requirements, reduction):
     result = {key: requirements.get(key, 0) for key in MANA_KEYS}
     apply_ordinary_mana_reduction(result, reduction)
     return FrozenMap(result)
+
+
+# Keep the existing import surface for Power-up callers.
+reduce_power_up_requirements = reduce_ordinary_requirements
 
 
 def apply_ordinary_mana_reduction(

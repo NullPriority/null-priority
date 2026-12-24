@@ -21,7 +21,7 @@ from ..additional_cost_vocabulary import (
 )
 from ..object_predicate import ObjectQuerySpec
 from ..util import mana_cost_to_vector
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 from .counted_zone_costs import fixed_counted_zone_change_cost_clause
 from ..rules.reveal_additional_cost import CREATURE_TYPE_REVEAL_VERSION, FixedRevealAdditionalCost
@@ -106,6 +106,7 @@ _PERMANENT_TYPES = frozenset(
 _FIXED_NONCREATURE_SUBTYPES = frozenset(
     {
         "aura",
+        "blood",
         "clue",
         "desert",
         "food",
@@ -240,7 +241,13 @@ class FixedZoneChangeAdditionalCostTemplate:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.count) is not int or not 1 <= self.count <= 10:
+        thirteen_blood_tokens = (
+            self.operation == SACRIFICE_ONE_COST
+            and self.count == 13
+            and self.predicate.subtypes_all == ("blood",)
+            and self.predicate.token is True
+        )
+        if type(self.count) is not int or (not 1 <= self.count <= 10 and not thirteen_blood_tokens):
             raise ValueError('Selected zone costs require a fixed count from one through ten')
         if self.operation not in FIXED_ZONE_CHANGE_COST_CONTRACTS:
             raise ValueError("Zone-change additional-cost operation is unsupported")
@@ -537,6 +544,7 @@ def _owned_zone_query(
     *,
     types_all: tuple[str, ...] = (),
     types_any: tuple[str, ...] = (),
+    excluded_types: tuple[str, ...] = (),
     colors_any: tuple[str, ...] = (),
 ) -> ObjectQuerySpec:
     return ObjectQuerySpec(
@@ -544,6 +552,7 @@ def _owned_zone_query(
         owner="$actor",
         types_all=types_all,
         types_any=types_any,
+        excluded_types=excluded_types,
         colors_any=colors_any,
         known_to_actor=True,
     )
@@ -723,6 +732,8 @@ def fixed_zone_change_additional_cost_template(
             predicate = _owned_zone_query("hand")
         elif quality in {"land", "creature"}:
             predicate = _owned_zone_query("hand", types_all=(quality,))
+        elif quality in {"nonartifact", "noncreature", "nonland"}:
+            predicate = _owned_zone_query("hand", excluded_types=(quality.removeprefix("non"),))
         else:
             colors = tuple(
                 _COLOR_WORDS.get(value)

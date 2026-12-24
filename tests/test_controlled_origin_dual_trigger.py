@@ -1,4 +1,6 @@
 """Native evidence for one origin-scoped, independently subscribed cast or entry trigger."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -80,8 +82,7 @@ class ControlledOriginDualTriggerTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _tokens(self, game, subtype, seat="A"):
         tokens = []
@@ -174,8 +175,7 @@ class ControlledOriginDualTriggerTests(InheritedNativeFixture, unittest.TestCase
                 library.remove(card.object_id)
                 library.append(card.object_id)
                 discard = self.add(game.engine, "Sol Ring", zone="hand", ref="faldorn-paid-discard")
-                self.prepare(game, mana={"C": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
                 self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
                 offer = self._offer(game, "A", f"activate:{source.ref}:")
                 self._submit(game, "A", {"action_id": offer["id"], "cost_cards": [discard.ref],
@@ -210,8 +210,7 @@ class ControlledOriginDualTriggerTests(InheritedNativeFixture, unittest.TestCase
         hand = self.add(game.engine, "Forest", zone="hand", ref="own-hand-land")
         spell = self.add(game.engine, "Explosive Vegetation", zone="hand")
         choices = [self.add(game.engine, "Forest", zone="library", ref=f"placed-from-library-{i}") for i in range(2)]
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         play = self._offer(game, "A", f"play-land:{hand.ref}")
         self._submit(game, "A", {"action_id": play["id"]})
         self.assertFalse(game.state.stack)
@@ -239,8 +238,7 @@ class ControlledOriginDualTriggerTests(InheritedNativeFixture, unittest.TestCase
         source = self.add(game.engine, LOST)
         opponent = self.add(game.engine, LOST, seat="B", ref="lost-opposing-source")
         woods = self.add(game.engine, "Awaken the Woods", zone="hand")
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2})
         offer = self._offer(game, "A", f"cast:{woods.ref}")
         self._submit(game, "A", {"action_id": offer["id"], "x": 2, "targets": [], "pay": "auto"})
         self.assertEqual(0, self.trigger_count(game, source))
@@ -300,7 +298,7 @@ class ControlledOriginDualTriggerTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for omitted in (MULTI_EVENT, ENTRY, CAST):

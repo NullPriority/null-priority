@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -52,7 +54,7 @@ class SagaChapterGrantCompilerTests(unittest.TestCase):
         self.assertEqual(("saga_chapter",), tuple(row.kind for row in ir.material_residuals))
 
     def test_missing_grant_capability_blocks_chapter_with_exact_child(self):
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != SAGA_CHAPTER_GRANT_CAPABILITY]
         raw["aggregates"] = [
             {**row, "capabilities": [key for key in row["capabilities"] if key != SAGA_CHAPTER_GRANT_CAPABILITY]}
@@ -233,8 +235,7 @@ class CreatureSagaCombatLossGrantTests(InheritedNativeFixture, unittest.TestCase
         walker.counters['loyalty'] = 5
         for card in (source,lore,bounce):
             self.assert_closed(game,card)
-        self.prepare(game,mana={'W':4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':4})
         self.cast(game,'A',source)
         self.assertIsNone(self.resolve(game))
         original = game.state.cards[source.object_id].logical_object_id
@@ -362,8 +363,7 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
                     saga.counters["lore"] = 2
                 for card in (attacker, first, bounce):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "B")])
                 if departure:
                     self.cast(game, "B", bounce, [attacker.ref])
@@ -380,8 +380,7 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertFalse(game.act("pilot:A", {**command, "objects": [first.ref, first.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(expected, game.state.cards[attacker.object_id].counters.get("+1/+1", 0))
                 self.assertEqual((1, 1) if select else (2, 2),

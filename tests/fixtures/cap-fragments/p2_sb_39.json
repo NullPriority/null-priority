@@ -1,0 +1,288 @@
+{
+  "bundle": "p2-sb-39",
+  "worker": "p2-sb-39",
+  "base_bundle": "p2-b2-25",
+  "capabilities": [
+    {
+      "id": "activation.tap_untap_cost.wayta_fight",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "120.8",
+        "601.2c",
+        "601.2f",
+        "602.2b",
+        "608.2b",
+        "701.14a",
+        "701.14b",
+        "702.10b"
+      ],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.result.creature_mark",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "Activated tap ability ({2}{G}, {T}) causing a target creature you control to fight another target creature, costing {2} less to activate if it targets two distinct creatures you control.",
+        "inputs": [
+          "one target creature controlled by activator",
+          "one distinct other target creature on the battlefield"
+        ],
+        "outputs": [
+          "simultaneous power damage between the two creatures via resolve_simultaneous_fights"
+        ],
+        "exclusions": [
+          "identical targets rejected",
+          "no damage dealt if either target is illegal at resolution",
+          "non-positive power deals no damage"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_25",
+        "quorune.semantic_runtime.p2_b2_25_runtime.WaytaFightHandler",
+        "quorune.semantic_runtime.p2_b2_25_runtime.WaytaFightIntent",
+        "quorune.semantic_runtime.p2_b2_25_runtime.wayta_fight_effective_mana_cost"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_illegal_or_duplicate_target_and_zero_power_p2_sb_39"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_triggers_wayta_multiplier_on_own_creatures_p2_sb_39"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_simultaneous_damage_and_cost_reduction_p2_sb_39"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_wayta_deterministic_replay_hash_p2_sb_39"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.multiplier.controlled_creature_damaged",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "603.2d",
+        "701.14a"
+      ],
+      "dependencies": [
+        "trigger.participation.typed_source_event",
+        "trigger.event.normalized_received_damage"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "Static trigger multiplier: if a creature you control being dealt damage causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time (additive across multiple copies, excluding non-damage triggers).",
+        "inputs": [
+          "damage.dealt or damage.received event targeting a creature controlled by the permanent's controller with positive amount"
+        ],
+        "outputs": [
+          "one additional StaticTriggerParticipation per active Wayta controlled by that seat"
+        ],
+        "exclusions": [
+          "non-damage triggers such as lifelink life gain",
+          "damage dealt to opponents' creatures or players",
+          "phased-out modifier"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_25",
+        "quorune.semantic_runtime.p2_b2_25_runtime.WaytaDamageTriggerMultiplierStaticHandler",
+        "quorune.semantic_runtime.p2_b2_25_runtime.wayta_damage_trigger_participations"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_multiplier_additive_and_ignores_nondamage_opponent_phased_p2_sb_39"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_multiplier_additive_and_ignores_nondamage_opponent_phased_p2_sb_39"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_fight_triggers_wayta_multiplier_on_own_creatures_p2_sb_39"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_multiplier_additive_and_ignores_nondamage_opponent_phased_p2_sb_39"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_multiplier_additive_and_ignores_nondamage_opponent_phased_p2_sb_39"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_39.P2Sb39WaytaTests.test_wayta_deterministic_replay_hash_p2_sb_39"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.shared_card_draw",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "101.4",
+        "702.10b",
+        "702.19b"
+      ],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "Triggered ability on combat damage dealt to a player: controller and damaged player each draw that many cards in APNAP order.",
+        "inputs": [
+          "damage.dealt.self event with target_kind=player, combat=True, positive amount"
+        ],
+        "outputs": [
+          "each active seat among controller and damaged player draws amount cards in APNAP order"
+        ],
+        "exclusions": [
+          "noncombat damage",
+          "damage to creatures",
+          "zero damage",
+          "departed damaged player skipped"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_25",
+        "quorune.semantic_runtime.p2_b2_25_runtime.SergeantJohnBentonDrawHandler",
+        "quorune.semantic_runtime.p2_b2_25_runtime.SergeantJohnBentonDrawIntent"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_combat_damage_shared_draw_apnap_and_privacy_p2_sb_39"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_ignores_noncombat_creature_and_zero_damage_p2_sb_39"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_departed_damaged_player_skipped_controller_draws_p2_sb_39"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_combat_damage_shared_draw_apnap_and_privacy_p2_sb_39"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_combat_damage_shared_draw_apnap_and_privacy_p2_sb_39"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_39.P2Sb39SergeantJohnBentonTests.test_benton_deterministic_replay_hash_p2_sb_39"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.battalion.per_opponent_goad_cant_block",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "508.1a",
+        "608.2b",
+        "701.15a",
+        "701.15b",
+        "702.10b",
+        "702.19b"
+      ],
+      "dependencies": [
+        "combat.goad.fixed_instruction",
+        "combat.declaration.temporary_blocker_predicate",
+        "target.revalidate_resolution",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "Battalion attack trigger: when this creature and at least two other creatures attack, for each opponent goad up to one target creature that player controls (until your next turn) and prevent those creatures from blocking this turn.",
+        "inputs": [
+          "creature.attacks event with card=$source.ref and attacker_count>=3"
+        ],
+        "outputs": [
+          "goad designation until controller's next turn and cant_block declaration rule until end of turn per chosen target"
+        ],
+        "exclusions": [
+          "fewer than 3 attackers does not trigger",
+          "shroud/hexproof opponent creatures excluded",
+          "departed or changed-controller targets skipped at resolution"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_25",
+        "quorune.semantic_runtime.p2_b2_25_runtime.SontaranGeneralBattalionIntent",
+        "quorune.semantic_choices.p2_b2_25_choices.SontaranGeneralBattalionChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_battalion_apnap_goad_cant_block_and_eot_expiry_p2_sb_39"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_battalion_skips_fewer_than_three_and_illegal_targets_p2_sb_39"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_battalion_apnap_goad_cant_block_and_eot_expiry_p2_sb_39"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_battalion_apnap_goad_cant_block_and_eot_expiry_p2_sb_39"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_battalion_apnap_goad_cant_block_and_eot_expiry_p2_sb_39"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_39.P2Sb39SontaranGeneralTests.test_sontaran_deterministic_replay_hash_p2_sb_39"
+      ],
+      "blockers": []
+    }
+  ]
+}

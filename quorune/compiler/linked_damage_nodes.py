@@ -28,9 +28,8 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
         return None
     gate = explicit_capabilities_gate(owner.DEPENDENCIES, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Damage requires its complete occurrence and result capabilities", blockers=gate.blockers),
-    ) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Damage requires its complete occurrence and result capabilities",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone=family.zone if family else "battlefield",
@@ -38,8 +37,5 @@ def linked_damage_node(*, node_id, line, material_line, span, card_name,
         event=event, event_condition=owner.condition(), effects=owner.effects(),
         lowerable=True, exact=not blocked, template_id=owner.TEMPLATE,
         mechanics=("cr-603-handling-triggered-abilities",), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )

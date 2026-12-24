@@ -38,8 +38,31 @@ def main() -> int:
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
+    mode.add_argument("--write-and-verify", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--verify-metadata", action="store_true")
     args = parser.parse_args()
+    if args.verify_metadata:
+        from scripts.compact_ci_report import load_dependency_report
+        from scripts.source_tree_fingerprint import (
+            SOURCE_TREE_FINGERPRINT_ALGORITHM,
+            tracked_worktree_source_fingerprint,
+        )
+
+        if not JSON_OUTPUT.is_file() or not MARKDOWN_OUTPUT.is_file():
+            print("Missing compact-CI dependency outputs", file=sys.stderr)
+            return 1
+        report = load_dependency_report(JSON_OUTPUT)
+        if (
+            report.get("closed") is not True
+            or report.get("source_tree_fingerprint_algorithm") != SOURCE_TREE_FINGERPRINT_ALGORITHM
+            or report.get("source_tree_fingerprint") != tracked_worktree_source_fingerprint(ROOT)
+            or MARKDOWN_OUTPUT.read_text(encoding="utf-8") != report_markdown(report)
+        ):
+            print("Compact-CI dependency metadata verification failed", file=sys.stderr)
+            return 1
+        print(stable_json({"closed": True, "verified": "metadata"}))
+        return 0
     compressed, markdown = render()
     stale = []
     if not JSON_OUTPUT.is_file() or JSON_OUTPUT.read_bytes() != compressed:
@@ -55,6 +78,13 @@ def main() -> int:
     JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     JSON_OUTPUT.write_bytes(compressed)
     MARKDOWN_OUTPUT.write_text(markdown, encoding="utf-8", newline="\n")
+    if args.write_and_verify:
+        if (
+            JSON_OUTPUT.read_bytes() != compressed
+            or MARKDOWN_OUTPUT.read_text(encoding="utf-8") != markdown
+        ):
+            print("Compact-CI dependency write verification failed", file=sys.stderr)
+            return 1
     print(stable_json({"closed": True, "outputs": sorted(stale)}))
     return 0
 

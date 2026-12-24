@@ -10,6 +10,7 @@ from ..permanent_composition import MergePosition
 from ..replacement.immutable import FrozenMap
 from .model import (ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,
     SemanticChoiceCompletion,SemanticChoiceError)
+from .model import intent_completion, requested_preparation
 
 
 def _objects(query,stack_ref,target_ref):
@@ -42,14 +43,15 @@ class MutateMergeChoiceHandler:
         source,target=_objects(context.query,context.stack_ref,effect['target'])
         if source.controller!=context.actor:
             raise SemanticChoiceError('Mutating spell controller changed')
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return requested_preparation(
             prompt='Put the mutating spell on top or on the bottom of the creature.',
             choice=ScalarChoice('choice',('top','bottom')),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,
-                'options':[{'id':'top','label':'On top'},{'id':'bottom','label':'On the bottom'}]})),
+                'options':[{'id':'top','label':'On top'},{'id':'bottom','label':'On the bottom'}]}),
             continuation_effect=FrozenMap({**effect,'actor':context.actor,
                 'source_object_id':source.object_id,'source_logical_object_id':source.logical_object_id,
-                'target_object_id':target.object_id,'target_logical_object_id':target.logical_object_id}))
+                'target_object_id':target.object_id,'target_logical_object_id':target.logical_object_id}),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect
@@ -73,4 +75,4 @@ class MutateMergeChoiceHandler:
                 ContinuousObjectIdentity(source.object_id,source.logical_object_id),
                 ContinuousObjectIdentity(target.object_id,target.logical_object_id),MergePosition(response['choice']))
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

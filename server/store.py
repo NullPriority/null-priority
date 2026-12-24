@@ -23,7 +23,7 @@ from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, update_library_publication,
 )
-from .deck_follows import FollowedDeckSource, followed_deck_rows, revision_counts
+from .deck_follows import SharedDeckSource, revision_counts
 from .deck_library_store import DeckLibraryStore, initialize_saved_deck_reviews, share_revision_definition
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
@@ -1236,16 +1236,17 @@ class ServerStore(DeckLibraryStore):
         *,
         fingerprint: str,
         preflight: dict[str, Any],
-        followed_source: FollowedDeckSource | None = None,
+        followed_source: SharedDeckSource | None = None,
         saved_source_id: str | None = None,
+        precon_source_id: str | None = None,
+        import_visibility: str | None = None,
     ) -> dict[str, Any]:
         deck_id = uuid.uuid4().hex
         now = utc_now()
-        if followed_source is not None:
-            preflight = {**preflight, "liked_deck" if followed_source.liked else "followed_deck": True,
-                         "primer_followed_deck_id": followed_source.revision_id}
         if saved_source_id is not None:
             preflight = {**preflight, "primer_source_deck_id": saved_source_id}
+        if precon_source_id is not None:
+            preflight = {**preflight, "precon_source_id": precon_source_id}
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
@@ -1261,29 +1262,11 @@ class ServerStore(DeckLibraryStore):
             if seat is None:
                 raise StoreForbidden("Guest does not occupy a room seat")
             refresh_lobby_lease(connection, room_id, guest_id, lobby_time())
-            if followed_source is not None:
-                followed = followed_deck_rows(connection, guest_id, followed_source.lineage_id, liked=followed_source.liked)
-                if not followed or followed[0]["deck_id"] is None or followed[0]["creator"] is None:
-                    raise StoreNotFound("Followed deck is no longer public or in your library")
-                if followed[0]["deck_id"] != followed_source.revision_id:
-                    raise StoreConflict("The followed deck changed. Try selecting it again.")
-            connection.execute(
-                """
-                INSERT INTO decks(
-                    deck_id, owner_guest_id, name, deck_list_fingerprint,
-                    definition_json, preflight_json, created_at, library_removed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    deck_id,
-                    guest_id,
-                    deck.name,
-                    fingerprint,
-                    json.dumps(deck.to_dict(), sort_keys=True),
-                    json.dumps(preflight, sort_keys=True),
-                    now,
-                    now if followed_source is not None or saved_source_id is not None else None,
-                ),
+            saved_source_id, preflight = self._save_room_submission(
+                connection, guest_id, deck, deck_id=deck_id, fingerprint=fingerprint,
+                now=now, preflight=preflight, import_visibility=import_visibility,
+                followed_source=followed_source, saved_source_id=saved_source_id,
+                precon_source_id=precon_source_id,
             )
             connection.execute(
                 """
@@ -1298,19 +1281,20 @@ class ServerStore(DeckLibraryStore):
             )
         return {
             "deck_id": deck_id,
+            **({"saved_deck_id": saved_source_id} if import_visibility in ("public", "private") else {}),
             "name": deck.name,
             "commanders": list(deck.commanders),
             "deck_list_fingerprint": fingerprint,
             "total_cards": deck.total_cards(),
         }
 
-    def room_deck_editor(self, guest_id: str, room_id: str) -> tuple[str, DeckDefinition] | None:
+    def room_deck_editor(self, guest_id: str, room_id: str) -> tuple[str | None, DeckDefinition] | None:
         with self._connection() as connection:
             return room_deck_editor_source(connection, room_id, guest_id)
 
     def clear_deck(
         self, guest_id: str, room_id: str,
-    ) -> tuple[dict[str, Any], tuple[str, DeckDefinition] | None]:
+    ) -> tuple[dict[str, Any], tuple[str | None, DeckDefinition] | None]:
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
@@ -1400,6 +1384,7 @@ class ServerStore(DeckLibraryStore):
         deck: DeckDefinition, *, fingerprint: str, preflight: dict[str, Any],
         replace_own_seat: bool = False, source_deck_id: str | None = None,
         token: str | None = None, backfill: bool = False,
+        shared_source: SharedDeckSource | None = None,
     ) -> str:
         if backfill and (token is None or replace_own_seat or source_deck_id is None or has_integrity_blocker(preflight)):
             raise StoreForbidden("A replaceable Codex seat requires the host's permission and a reviewed saved deck.")
@@ -1445,6 +1430,8 @@ class ServerStore(DeckLibraryStore):
                 (source_deck_id, owner_guest_id, fingerprint),
             ).fetchone():
                 raise StoreNotFound("The selected saved deck changed. Choose it again.")
+            if shared_source is not None:
+                preflight = shared_source.bind_submission(connection, owner_guest_id, preflight)
             # The roster reuses the normal participant foreign key. Codex never
             # has a browser membership or a usable login credential.
             connection.execute(
@@ -1662,7 +1649,6 @@ class ServerStore(DeckLibraryStore):
                 raise StoreConflict("The roster or a deck changed while the game was starting. Review the table and try again.")
             # BEGIN IMMEDIATE serializes the final check with the game insert.
             site_controls.require_match_capacity(connection)
-            save_record()
             connection.execute(
                 """
                 INSERT INTO games(
@@ -1680,6 +1666,8 @@ class ServerStore(DeckLibraryStore):
                 (game_id, now, room_id),
             )
             connection.execute("DELETE FROM room_lobby_leases WHERE room_id = ?", (room_id,))
+            # Fail SQL constraints before publishing any new record.
+            save_record()
 
     def matches_frozen(self) -> bool:
         with self._connection() as connection:
@@ -1807,6 +1795,14 @@ class ServerStore(DeckLibraryStore):
             raise StoreForbidden(
                 "Only the room owner can control the game lifecycle"
             )
+
+    def game_absent(self, game_id: str) -> bool:
+        # A failed lookup must never be mistaken for a confirmed rollback.
+        try:
+            self.game_row(game_id)
+        except StoreNotFound:
+            return True
+        return False
 
     def game_row(self, game_id: str) -> dict[str, Any]:
         with self._connection() as connection:

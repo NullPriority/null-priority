@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 611.2c: resolution determines and locks both halves of the grant."""
 
@@ -17,6 +19,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_cost_defined_x as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GainAndGetSetTests(unittest.TestCase):
@@ -43,11 +46,9 @@ class GainAndGetSetTests(unittest.TestCase):
             ROOT/'tests/fixtures/gain-and-get-cards.json',ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',
             ROOT/'tests/fixtures/announced-x-activation-cards.json',ROOT/'tests/fixtures/activated-self-transform-cards.json',
             ROOT/'tests/fixtures/additional-conditional-modifier-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Gain and get',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Gain and get')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_sylvan_awakening_reuses_the_exact_controlled_land_query_and_duration(self):
         from quorune.compiler.fixed_resolution_characteristics import fixed_resolution_characteristics_effect_template
@@ -89,8 +90,7 @@ class GainAndGetSetTests(unittest.TestCase):
             self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         session.state.config.semantic_policy = "trusted_only"
         session.state.players["B"].mana_pool.update({"C": 3, "R": 2})
-        self.prepare(session, mana={"C": 2, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1, "W": 1})
 
         self.cast(session, "A", spell, payment={"C": 2, "G": 1})
         session = self.replay(session, load=True)
@@ -112,8 +112,7 @@ class GainAndGetSetTests(unittest.TestCase):
         digest = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(digest, authoritative_state_hash(session.state))
-        played = session.act("pilot:A", command)
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertNotIn("creature", session.engine._effective_type_parts(session.state.cards[late.object_id])[0])
 
         incarnation = session.state.cards[reborn.object_id].logical_object_id
@@ -277,7 +276,7 @@ class GainAndGetSetTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):

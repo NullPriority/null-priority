@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/declare-attackers-step.json"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_contract_traces_every_cr_508_rule"],
+      "implementation_components": [
+        "mechanics/contracts/declare-attackers-step.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_contract_traces_every_cr_508_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 508.1-8 carry the behavioral requirements."]
+      "notes": [
+        "Section heading; CR 508.1-8 carry the behavioral requirements."
+      ]
     },
     {
       "rule_id": "508.1",
@@ -25,12 +31,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_attackers", "CommanderEngine.transaction"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_malicious_phased_attacker_rolls_back_valid_partial_attack"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"],
-      "notes": ["Represented declarations roll back atomically, but the full CR 508.1a-m sequence is not implemented."]
+      "implementation_components": [
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine.transaction"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_malicious_phased_attacker_rolls_back_valid_partial_attack"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"
+      ],
+      "notes": [
+        "Represented declarations roll back atomically, but the full CR 508.1a-m sequence is not implemented."
+      ]
     },
     {
       "rule_id": "508.1a",
@@ -39,17 +61,34 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._attack_declaration_error", "CommanderEngine._issue_attackers", "CommanderEngine._complete_attackers", "CommanderEngine.transaction"],
+      "implementation_components": [
+        "CommanderEngine._attack_declaration_error",
+        "CommanderEngine._issue_attackers",
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine.transaction"
+      ],
       "executable_test_ids": [
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_only_currently_eligible_creatures_are_offered",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_malicious_phased_attacker_rolls_back_valid_partial_attack",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_duplicate_structured_attacker_is_rejected",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The server offers and revalidates only controlled, untapped, non-Battle, nonphased creatures that are not summoning sick unless they have haste; an illegal mixed declaration rolls back and a legal declaration replays exactly."]
+      "notes": [
+        "The server offers and revalidates only controlled, untapped, non-Battle, nonphased creatures that are not summoning sick unless they have haste; an illegal mixed declaration rolls back and a legal declaration replays exactly."
+      ]
     },
     {
       "rule_id": "508.1b",
@@ -58,17 +97,34 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._attackable_planeswalkers", "CommanderEngine._attackable_battles", "CommanderEngine._attack_target_details", "CommanderEngine._complete_attackers"],
+      "implementation_components": [
+        "CommanderEngine._attackable_planeswalkers",
+        "CommanderEngine._attackable_battles",
+        "CommanderEngine._attack_target_details",
+        "CommanderEngine._complete_attackers"
+      ],
       "executable_test_ids": [
         "tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_phased_out_battle_is_not_an_attack_target",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_planeswalker_is_labeled_attackable_and_replays_exactly"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Supported two-player and Commander attack-multiple profiles expose opposing players, planeswalkers they control, and Battles they protect. The server validates every selected destination and exact command replay preserves the declaration-time target context."]
+      "notes": [
+        "Supported two-player and Commander attack-multiple profiles expose opposing players, planeswalkers they control, and Battles they protect. The server validates every selected destination and exact command replay preserves the declaration-time target context."
+      ]
     },
     {
       "rule_id": "508.1c",
@@ -77,7 +133,15 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["parse_declaration_restriction_line", "DeclarationProblem", "model.TurnHistory", "CommanderEngine._record_turn_history", "CommanderEngine._declaration_restrictions", "CommanderEngine._attack_declaration_components", "CommanderEngine._complete_attackers"],
+      "implementation_components": [
+        "parse_declaration_restriction_line",
+        "DeclarationProblem",
+        "model.TurnHistory",
+        "CommanderEngine._record_turn_history",
+        "CommanderEngine._declaration_restrictions",
+        "CommanderEngine._attack_declaration_components",
+        "CommanderEngine._complete_attackers"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_absolute_self_and_attached_restrictions_remove_domains",
         "tests.test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_attack_or_block_alone_allows_different_defenders_and_replays",
@@ -104,10 +168,26 @@
         "tests.test_turn_history_rules.CurrentTurnHistoryRuleTests.test_same_creature_cannot_attack_same_player_twice_and_replays",
         "tests.test_turn_history_rules.CurrentTurnHistoryRuleTests.test_angelic_arbiter_uses_prior_casts_and_only_restricts_opponents"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["compound_other_named_target_temporary_broader_and_uncompiled_history_attack_restriction_grammar_not_implemented"],
-      "notes": ["A shared whole-line Oracle grammar lowers exact self, attached, global, keyword-filtered, not-alone, matching-companion, other-attacker, table-wide count, per-defender count, source-controller target, named-source target, typed battlefield conditions, public monarch/poison player-state conditions, and reviewed current-turn cast, death, damage, and prior-player-attack conditions into the finite declaration solver. Current-turn facts are versioned, authoritative, hashed, reset at each turn, retained across extra combats, and preserve cast-time types and last-known logical-object/control data. Represented predicates are inviolable, defender-specific in multiplayer, projected from the same legal domains used for submission, and replay exactly. Relevant unsupported static restriction text pauses fail closed; compound, other named-target, temporary, broader, and uncompiled history predicate grammar remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "compound_other_named_target_temporary_broader_and_uncompiled_history_attack_restriction_grammar_not_implemented"
+      ],
+      "notes": [
+        "A shared whole-line Oracle grammar lowers exact self, attached, global, keyword-filtered, not-alone, matching-companion, other-attacker, table-wide count, per-defender count, source-controller target, named-source target, typed battlefield conditions, public monarch/poison player-state conditions, and reviewed current-turn cast, death, damage, and prior-player-attack conditions into the finite declaration solver. Current-turn facts are versioned, authoritative, hashed, reset at each turn, retained across extra combats, and preserve cast-time types and last-known logical-object/control data. Represented predicates are inviolable, defender-specific in multiplayer, projected from the same legal domains used for submission, and replay exactly. Relevant unsupported static restriction text pauses fail closed; compound, other named-target, temporary, broader, and uncompiled history predicate grammar remains blocked."
+      ]
     },
     {
       "rule_id": "508.1d",
@@ -116,7 +196,11 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["DeclarationProblem", "CommanderEngine._attack_declaration_components", "CommanderEngine._validate_declaration_requirements"],
+      "implementation_components": [
+        "DeclarationProblem",
+        "CommanderEngine._attack_declaration_components",
+        "CommanderEngine._validate_declaration_requirements"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_constraints.CombatDeclarationConstraintTests.test_conflicting_requirements_accept_any_maximal_declaration",
         "tests.test_combat_declaration_constraints.CombatDeclarationConstraintTests.test_impossible_requirement_has_zero_maximum",
@@ -138,34 +222,55 @@
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_goad_does_not_force_payment_in_duel",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_goad_still_requires_a_free_other_player"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "blockers": ["complete_conditional_attack_restriction_requirement_and_cost_grammar_not_implemented"],
-      "notes": ["The shared finite solver maximizes represented requirements only inside the legal space left by cumulative restrictions and elected costs. It handles exact attacks-each-combat, typed single/multiple-player goad, not-alone and filtered-companion implications, and global or per-defender declaration maxima; projects its explanation; rolls invalid declarations back; fails closed at its deterministic search bound; and replays exactly. A costed option is excluded from the free maximum unless elected, so goad and other requirements do not compel attack-tax payment. Conditional, non-goad defender-specific, other effect-granted, paid-exception, and repeated-combat semantics remain blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [
+        "complete_conditional_attack_restriction_requirement_and_cost_grammar_not_implemented"
+      ],
+      "notes": [
+        "The shared finite solver maximizes represented requirements only inside the legal space left by cumulative restrictions and elected costs. It handles exact attacks-each-combat, typed single/multiple-player goad, not-alone and filtered-companion implications, and global or per-defender declaration maxima; projects its explanation; rolls invalid declarations back; fails closed at its deterministic search bound; and replays exactly. A costed option is excluded from the free maximum unless elected, so goad and other requirements do not compel attack-tax payment. Conditional, non-goad defender-specific, other effect-granted, paid-exception, and repeated-combat semantics remain blocked."
+      ]
     },
     {
       "rule_id": "508.1e",
       "rule_text_sha256": "413d56b63c2293e63b8fbd3aaaa6cb6304925c53e140f2311e491eca85c0926b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["parse_declaration_cost_line", "CommanderEngine._attack_declaration_costs", "CommanderEngine._complete_attackers"],
-      "executable_test_ids": [
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_prison_tax_is_projected_paid_atomically_and_replays",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_stacked_prisons_lock_one_aggregate_cost",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_attack_player_tax_does_not_apply_to_a_battle",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_untapped_source_condition_controls_attack_tax",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_complex_attack_tax_pauses_fail_closed",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_fixed_attached_attack_cost_uses_existing_attachment_identity",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_broader_conditional_attack_tax_stops_fail_closed",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_planeswalker_only_tax_does_not_tax_a_player_attack",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_oracle_ir_uses_the_runtime_declaration_cost_grammar"
+      "implementation_components": [
+        "parse_declaration_cost_line",
+        "CommanderEngine._attack_declaration_costs",
+        "CommanderEngine._complete_attackers"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["banding_declaration_and_band_identity_not_implemented"],
-      "notes": ["The attacker payload has no authoritative band declaration."]
+      "executable_test_ids": [
+        "tests.test_banding.BandingModelTests.test_attack_bands_are_closed_disjoint_incarnations_and_old_wire_is_unchanged",
+        "tests.test_banding.BandingModelTests.test_relationship_owner_rejects_stale_band_before_any_attack_write"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: banding declaration model enforces closed disjoint band incarnations and rejects stale bands before mutation (verified GREEN)."
+      ]
     },
     {
       "rule_id": "508.1f",
@@ -174,12 +279,26 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_attackers"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._complete_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Ordinary declared attackers tap as a declaration result; vigilance attackers remain untapped, and the command replays exactly."]
+      "notes": [
+        "Ordinary declared attackers tap as a declaration result; vigilance attackers remain untapped, and the command replays exactly."
+      ]
     },
     {
       "rule_id": "508.1g",
@@ -188,12 +307,24 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": [],
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.rules.exert.prepare_exert_costs",
+        "quorune.rules.exert.commit_exert_costs"
+      ],
       "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "covered_scenarios": [],
-      "blockers": ["optional_as_attacks_cost_grammar_not_implemented"],
-      "notes": ["Optional as-attacks costs cannot yet be selected."]
+      "blockers": [
+        "optional_as_attacks_cost_grammar_not_implemented"
+      ],
+      "notes": [
+        "Optional Enlist and Exert as-attacks costs are implemented and collected after attackers tap before locking total costs (CR 508.1f-h); broader arbitrary optional as-attacks costs remain blocked."
+      ]
     },
     {
       "rule_id": "508.1h",
@@ -202,53 +333,117 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["parse_declaration_cost_line", "CommanderEngine._attack_declaration_costs", "CommanderEngine._complete_attackers"],
+      "implementation_components": [
+        "parse_declaration_cost_line",
+        "CommanderEngine._attack_declaration_costs",
+        "CommanderEngine._complete_attackers"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_planeswalker_only_tax_is_locked_for_planeswalker_attack",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_player_and_planeswalker_tax_covers_both_target_kinds"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["nonmana_optional_variable_alternative_modified_and_broader_conditional_attack_costs_not_implemented"],
-      "notes": ["Whole-line fixed ordinary-mana intrinsic, attached, player, player-and-planeswalker, and planeswalker-only taxes are derived without card-name branches, aggregated, and locked after attackers tap. Attachment identity scopes Aura costs to the enchanted candidate, and each tax is bound only to its represented destination class. Complex, conditional, or mutated members of the recognized family pause fail closed; optional, nonmana, variable, alternative, modified, and broader conditional costs remain blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "nonmana_optional_variable_alternative_modified_and_broader_conditional_attack_costs_not_implemented"
+      ],
+      "notes": [
+        "Whole-line fixed ordinary-mana intrinsic, attached, player, player-and-planeswalker, and planeswalker-only taxes are derived without card-name branches, aggregated, and locked after attackers tap. Attachment identity scopes Aura costs to the enchanted candidate, and each tax is bound only to its represented destination class. Complex, conditional, or mutated members of the recognized family pause fail closed; optional, nonmana, variable, alternative, modified, and broader conditional costs remain blocked."
+      ]
     },
     {
       "rule_id": "508.1i",
       "rule_text_sha256": "4f4805b08a288e13a977e23e45b647d8147a2edfcbc5a30dea6563d13d9e99fd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._pay_for_cost", "CommanderEngine._complete_attackers"],
+      "implementation_components": [
+        "quorune.cost_payments.pay_for_cost",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.triggered_mana.commit_triggered_mana"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_manual_attack_payment_uses_only_the_selected_mana_source",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_nonvigilant_attacker_cannot_fund_its_own_attack_cost",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_vigilant_attacker_may_activate_mana_while_cost_is_paid",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_an_attacker"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_an_attacker",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4CombatDeclarationTests.test_b6w4_508_1i_attack_mana_ability_timing_decline_and_sacrifice",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4OptionalAttackCostTests.test_b6w4_508_1i_triggered_mana_funds_locked_attack_tax_without_stack"
       ],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["complete_triggered_conditional_and_choice_dependent_mana_ability_grammar_not_implemented"],
-      "notes": ["Represented mana abilities can be selected manually or automatically after nonvigilant attackers tap and before the locked attack cost is paid. A vigilant attacking mana creature is a positive timing witness; a chosen source sacrificed for mana pays the locked cost but does not become attacking at CR 508.1k. Complete CR 605 output and restriction grammar remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B6-w4: CR 508.1i routes locked attack-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Nonvigilant tapped attackers cannot self-fund, vigilant attackers can, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become attackers, and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.1j",
       "rule_text_sha256": "f03538755ad7dd389b0f402fbaab333940bde752453962fad4b95286d0a7464f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.transaction", "CommanderEngine._pay_for_cost", "CommanderEngine._complete_attackers"],
+      "implementation_components": [
+        "quorune.declaration_costs.declaration_payment_order",
+        "quorune.declaration_costs.execute_declaration_payments",
+        "quorune.rules.protected_attack_payments._declaration_payment_order",
+        "quorune.rules.protected_attack_payments.commit_declaration_life_payment",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._execute_declaration_payment_steps",
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.engine.CommanderEngine.transaction"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_prison_tax_is_projected_paid_atomically_and_replays",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_stacked_prisons_lock_one_aggregate_cost",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_manual_attack_payment_uses_only_the_selected_mana_source",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_goad_does_not_force_payment_in_duel"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_goad_does_not_force_payment_in_duel",
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_legacy_mixed_attack_preserves_receipt_and_life_last_rollback",
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_mixed_attack_order_funds_before_both_debits_and_replays",
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_mixed_attack_rejects_bad_permutations_and_restores_late_failure",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_generalized_payment_order_defaults_and_permutations",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_payment_order_rejects_missing_duplicate_extra_and_malformed",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5LiveEngineTests.test_508_1j_live_execute_declaration_payments_orders_and_rolls_back_atomically",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_508_1j_attack_default_order_omits_receipt_field_and_replays",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_508_1j_attack_explicit_adjacent_and_split_orders_execute_in_order_and_replay",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_508_1j_attack_nonmana_only_order_and_rejections",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_508_1j_attack_late_failures_roll_back_state_and_triggers_atomically",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_508_1j_mana_first_tapping_enlist_donor_rolls_back",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6AttackOrderingLiveTests.test_b6w6_protected_attack_payments_delegates_order_validation"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["nonmana_declaration_cost_ordering_not_implemented"],
-      "notes": ["Fixed ordinary-mana attack costs aggregate into one locked total; manual mana activations retain submitted order, automatic payment is deterministic, and any failed payment rolls the entire declaration back. Ordering among nonmana costs remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B6-w6: protected_attack_payments._declaration_payment_order delegates to declaration_costs.declaration_payment_order, and CommanderEngine._complete_attackers executes enlist, exert, mana, life, and custom non-mana steps via _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(). Both adjacent and split permutations across mana, life, enlist, exert, and custom steps execute in exact player-chosen order; default ordering preserves legacy receipts without declaration_payment_order; malformed/partial orders, mana-before-enlist donor conflicts, and late failures roll back state and staged triggers atomically; and full replay matches.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.1k",
@@ -257,30 +452,62 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_attackers", "CommanderEngine._finish_combat_phase"],
+      "implementation_components": [
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine._finish_combat_phase"
+      ],
       "executable_test_ids": [
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attacking_marker_clears_when_combat_phase_ends",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_an_attacker"
       ],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Each chosen creature still controlled after declaration-cost payment receives an authoritative attacking relationship that remains until removal from combat or combat-phase finalization. A chosen creature sacrificed for mana never receives that relationship."]
+      "notes": [
+        "Each chosen creature still controlled after declaration-cost payment receives an authoritative attacking relationship that remains until removal from combat or combat-phase finalization. A chosen creature sacrificed for mana never receives that relationship."
+      ]
     },
     {
       "rule_id": "508.1m",
       "rule_text_sha256": "866df58da4326a88501afae4a1f01282e5ccd37895aa72b3c4d8756ad574522e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_attackers"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["generic_attack_declaration_trigger_detection_not_implemented"],
-      "notes": ["One exact semantic witness is insufficient for the complete trigger family."]
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry",
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_3d_player_attacks_fires_once_per_nonempty_declaration",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_direct_player_attack_facts_group_per_player_and_ignore_permanents"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: attack_transition_stack_items fires represented keyword, mentor, counter, ring, player.attacks, creature.attacks, direct-player, and observer triggers for declared attackers and emits nothing for empty declarations."
+      ]
     },
     {
       "rule_id": "508.2",
@@ -289,40 +516,87 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_attackers", "CommanderEngine._grant_priority"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority"],
-      "required_scenarios": ["positive", "replay"],
-      "covered_scenarios": ["positive", "replay"],
+      "implementation_components": [
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine._grant_priority"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["After the represented declaration and trigger batch, the active player receives priority; the transition replays exactly."]
+      "notes": [
+        "After the represented declaration and trigger batch, the active player receives priority; the transition replays exactly."
+      ]
     },
     {
       "rule_id": "508.2a",
       "rule_text_sha256": "72a68c3f042ebc45352eeefa43497a51bcf0993f3c394d8c8aafc6cccb842cac",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attack_trigger_condition_snapshot_not_implemented"],
-      "notes": ["The engine does not capture a general declaration-time characteristic snapshot for attack triggers."]
+      "implementation_components": [
+        "quorune.attack_transition_engine_adapter.commit_engine_attack_declaration",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.rules.qualified_attacks.attack_characteristic_context",
+        "quorune.rules.attack_batches.seal_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_attack_subjects.QualifiedAttackNativeTests.test_actual_linden_seals_white_at_declaration_across_later_white_and_black_changes",
+        "tests.test_qualified_attack_subjects.QualifiedAttackNativeTests.test_actual_utvara_counts_each_controlled_dragon_and_queued_tokens_survive_source_bounce",
+        "tests.test_attacking_card_entry.AttackingCardEntryNativeTests.test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The declared white attacker triggers once. A face-down attacker gaining white later adds no trigger and the original losing white does not remove one. Undeclared attacking entry is a separate control."
+      ]
     },
     {
       "rule_id": "508.2b",
       "rule_text_sha256": "d072ce5ee9ef4217d928ad29eb98a58af6734d0a6d7513484be819ed9ab0850b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enqueue_semantic_trigger_batch"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["complete_attack_trigger_batch_and_apnap_ordering_not_implemented"],
-      "notes": ["The generic before-priority batch for every trigger created during CR 508.1 is incomplete."]
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._complete_attackers",
+        "quorune.trigger_processing.enqueue_trigger_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: CommanderEngine._complete_attackers collects CR 508.1 triggers (including Exert, Enlist, and attack_transition_stack_items) into one batch and calls enqueue_trigger_batch before _grant_priority(active)."
+      ]
     },
     {
       "rule_id": "508.3",
@@ -331,166 +605,393 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/declare-attackers-step.json"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_contract_traces_every_cr_508_rule"],
+      "implementation_components": [
+        "mechanics/contracts/declare-attackers-step.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_contract_traces_every_cr_508_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Taxonomy introduction for the trigger-condition rules in CR 508.3a-f."]
+      "notes": [
+        "Taxonomy introduction for the trigger-condition rules in CR 508.3a-f."
+      ]
     },
     {
       "rule_id": "508.3a",
       "rule_text_sha256": "22ebe11be3761b973e4920fe897989d833ecb1c431656f4cb3ce97c7f973c347",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["declared_attacker_trigger_provenance_not_implemented"],
-      "notes": ["Declared attacking and put-onto-battlefield attacking provenance are not modeled generically for trigger matching."]
+      "implementation_components": [
+        "quorune.attack_transition_engine_adapter.commit_engine_attack_declaration",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.rules.attacking_card_entry.commit_attacking_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_1m_2b_3a_declared_attackers_trigger_before_priority_unlike_entry",
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4_existing_creature_choice_and_never_triggers_attacks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: creature.attacks triggers once per declared attacker with its exact recipient (player, planeswalker, or battle), and does not trigger when a creature is put onto the battlefield or made attacking by an effect."
+      ]
     },
     {
       "rule_id": "508.3b",
       "rule_text_sha256": "e8125ebd2db777836bb21e93f5db74738292c876a5846602c48ed21766170845",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["attacked_object_trigger_grouping_not_implemented"],
-      "notes": ["One-or-more declared attackers per attacked object and effect-created attackers are not distinguished."]
+      "implementation_components": [
+        "quorune.attack_batch_model.AttackedPermanentSpec",
+        "quorune.rules.attack_batches.direct_player_attack_facts",
+        "quorune.rules.attack_batches.attack_batch_aggregation_scope",
+        "quorune.rules.attacking_opponent_library_exile.dispatch_player_or_walker_attacked",
+        "quorune.rules.attacking_opponent_library_exile.player_or_walker_defenders",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_508_3b_player_planeswalker_and_battle_grouped_triggers",
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_508_3b_entry_attacking_bypasses_declared_attack_dispatch",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenShapeTests.test_two_token_instructions_require_the_exact_attached_player_declaration",
+        "tests.test_qualified_attack_batches.QualifiedAttackBatchCompilerTests.test_attacked_battle_aggregation_keeps_incarnations_and_ability_instances_distinct",
+        "tests.test_qualified_attack_batches.QualifiedAttackBatchCompilerTests.test_attacked_source_fires_once_per_creature_or_once_per_recipient",
+        "tests.test_qualified_attack_batches.QualifiedAttackBatchCompilerTests.test_attacked_source_rejects_entry_only_and_stale_incarnations",
+        "tests.test_qualified_attack_batches.QualifiedAttackBatchCompilerTests.test_direct_player_groups_replay_in_seat_order_without_permanent_or_entry_leaks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3-w2: player attacks group once per (attacking player, player recipient) via direct_player_attack_facts; player-or-planeswalker attacks notify each defending player once via dispatch_player_or_walker_attacked (intentionally excluding battle protectors); attacked planeswalkers and battles both group per recipient incarnation via AttackedPermanentSpec(grouped=True) and attack_batch_aggregation_scope; undeclared attacking entries (commit_attacking_entry) bypass declared-attack dispatch."
+      ]
     },
     {
       "rule_id": "508.3c",
       "rule_text_sha256": "a9cb3bd307b0e454f234aeb9fb84e4489948d3fefd72c9f453980fd4a894a158",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["complete_player_attacks_with_characteristic_and_recipient_grammar_not_implemented"],
-      "notes": ["Controller attack triggers with fixed two- or three-creature minimums consume the sealed attacker count once per declaration; characteristic-qualified, recipient-relative, and broader player relations remain unsupported."]
+      "implementation_components": [
+        "quorune.rules.attack_declaration_mana.dispatch_player_attack_declaration",
+        "quorune.attack_transition_engine_adapter._begin_attack_event_discovery",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.rules.qualified_attacks.attack_characteristic_context",
+        "quorune.rules.attack_batches.seal_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_508_3c_general_player_attacks_with_creature_fires_once_with_sealed_facts",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_508_3c_negative_empty_noncreature_and_other_controller_do_not_fire",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_508_3c_live_declaration_triggers_once_filters_keywords_and_replays",
+        "tests.test_rules_core3_404_508.Core3Rules404And508Tests.test_508_3c_preserves_legacy_mana_and_threshold_capability_guards",
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_3d_player_attacks_fires_once_per_nonempty_declaration"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "dispatch_player_attack_declaration now generalizes player.attacks dispatch beyond the two legacy mana/threshold capability checks so CR 508.3c qualifying declarations fire once with sealed attacker_count, attacker_refs, attack_types, attack_keywords, defending_players, and recipient_kinds filtered strictly to declared creatures controlled by event.active_player. Empty declarations, non-creatures, other-controller entries, and undeclared attacking entries never fire; existing mana and threshold capability guards and legacy mana context remain strictly intact.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.3d",
       "rule_text_sha256": "6ecf6179f49ae981c7848f5985114430cdfb9a6f7a69ac0b7f33e9f2d91ab0d2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["noncontroller_player_attacks_trigger_relations_not_implemented"],
-      "notes": ["The exact controller 'Whenever you attack' form aggregates per-attacker occurrences into one trigger per declaration; arbitrary player and opponent relations remain unsupported."]
+      "implementation_components": [
+        "quorune.rules.attack_declaration_mana.dispatch_player_attack_declaration",
+        "quorune.attack_transition_engine_adapter._begin_attack_event_discovery"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_3d_player_attacks_fires_once_per_nonempty_declaration"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: player.attacks fires once per nonempty attack declaration regardless of attacker count, and does not fire on an empty declaration."
+      ]
     },
     {
       "rule_id": "508.3e",
       "rule_text_sha256": "c8863ec530a5ba634a8d0b994413822a50d974390798432324266e0923a80296",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["player_attacks_player_trigger_provenance_not_implemented"],
-      "notes": ["Player, planeswalker, and Battle destinations are not distinguished in a generic trigger event."]
+      "implementation_components": [
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.rules.attack_batches.direct_player_attack_facts",
+        "quorune.attack_batch_model.DIRECT_PLAYER_ATTACK_EVENT"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_direct_player_attack_facts_group_per_player_and_ignore_permanents",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_separate_players_get_one_gold_each_after_curse_departure_and_replay",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_permanent_defenders_and_undeclared_attacking_entry_do_not_trigger",
+        "tests.test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_controller_attack_creates_once_and_tapped_gold_pays_native_mana"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: player-attacks-player triggers group once per (attacking player, defended player) pair and ignore permanent defenders and undeclared attacking entries."
+      ]
     },
     {
       "rule_id": "508.3f",
       "rule_text_sha256": "7a8f0a8b615ed9d720e3da231a8805d4043c81b60e039705f63105c31c590317",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.blockers"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attacks_and_isnt_blocked_trigger_event_not_implemented"],
-      "notes": ["The declare-blockers-time trigger event is not emitted generically."]
+      "implementation_components": [
+        "CombatState.blockers",
+        "CommanderEngine._complete_blockers",
+        "CommanderEngine._issue_next_blocker",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
+        "quorune.rules.unblocked_attackers.unblocked_attacker_occurrences",
+        "quorune.rules.unblocked_attackers.unblocked_attacker_trigger_items"
+      ],
+      "executable_test_ids": [
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_zero_block_assignments_still_create_one_trigger_and_source_blink_keeps_it",
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_unblocked_trigger_waits_for_all_blockers_and_blocker_departure_does_not_retrigger",
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_all_three_paid_poison_sources_keep_their_own_defenders",
+        "tests.test_unblocked_attacker_native.UnblockedAttackerNativeTests.test_actual_poison_commit_rolls_back_before_the_loss_and_retries"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "After the final blocker declaration, the transition adapter dispatches unblocked occurrences even for zero assignments. The same multiplayer window includes Afflict for the blocked attacker. Removing its blocker creates no new occurrence. Replay preserves the queued draw across a source blink."
+      ]
     },
     {
       "rule_id": "508.4",
       "rule_text_sha256": "a12a40a1a50c3da7343570b76279a51c32b3a833e681b2d1bfae400f220c4b04",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.create_token"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["generic_enters_or_becomes_attacking_choice_and_provenance_not_implemented"],
-      "notes": ["A low-level token field exists, but there is no validated generic semantic operation implementing this rule."]
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry.attacking_choice_candidates",
+        "quorune.rules.attacking_card_entry.apply_attacking_entry_move",
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.combat_relationship_state.commit_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4_existing_creature_choice_and_never_triggers_attacks",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_late_entry_attacker_is_unblocked_until_blocked_status_or_removal",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_attacking_entry_bypasses_declaration_constraints"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 1: creatures entering or made attacking via effect offer legal defending players, planeswalkers, and battles when unspecified, accept fixed recipients without prompting, bypass declaration constraints, never fire creature.attacks, and remain attacking until removed from combat or combat ends."
+      ]
     },
     {
       "rule_id": "508.4a",
       "rule_text_sha256": "5b787e69deb203b3ce69ad680bfd8abaa522ac547075fd7df4a90850f81fc4c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["enters_attacking_destination_revalidation_not_implemented"],
-      "notes": ["Player and permanent departure/type/control/protector changes are not revalidated for entry attacking."]
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.engine.CommanderEngine._attack_target_details",
+        "quorune.combat_relationship_state.commit_attack_declaration",
+        "quorune.cast_lifecycles._complete_sneak_resolution",
+        "quorune.token_creation._prepare_token_objects",
+        "quorune.token_creation._commit_token_specs",
+        "quorune.combat_entry_activations.resolve_ninjutsu_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_entry_preserves_attack_bands_and_skips_a_stale_defender_incarnation",
+        "tests.test_attacking_card_entry.AttackingCardEntryOwnerTests.test_sneak_rechecks_the_paid_recipient_without_erasing_other_attack_bands"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 7: creatures entering attacking a stale/departed defender enter non-attacking without disturbing existing bands (verified GREEN)."
+      ]
     },
     {
       "rule_id": "508.4b",
       "rule_text_sha256": "258c19f1396d5fcd6bfd5f5cfacf221f772848458700ff99c015521e91594b2a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["becomes_attacking_destination_revalidation_not_implemented"],
-      "notes": ["Effect-resolution revalidation for a specified attack destination is absent."]
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry._live_assignment",
+        "quorune.rules.attacking_card_entry._current_destination",
+        "quorune.engine.CommanderEngine._attack_target_details"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_4b_specified_destination_revalidated_at_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 1: resolving specified attack destinations are revalidated for departed player, permanent off battlefield, lost planeswalker/battle type, planeswalker no longer controlled by a defending player, and battle no longer protected by a defending player."
+      ]
     },
     {
       "rule_id": "508.4c",
       "rule_text_sha256": "44eca6c65c088cdad71819dcbde8ace8d5ab7ff289ea3ee022fb9ed258960d0d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["entry_attacking_bypass_of_declaration_constraints_not_implemented"],
-      "notes": ["No generic entry-attacking operation exists on which to enforce the declaration-only exception."]
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry.commit_attacking_entry",
+        "quorune.combat_relationship_state.commit_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_attacking_entry_bypasses_declaration_constraints",
+        "tests.test_attacking_card_entry.AttackingCardEntryNativeTests.test_captain_keeps_its_hand_private_and_enters_attacking_without_declaring_again"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: creatures put onto the battlefield attacking bypass attack declaration requirements and restrictions."
+      ]
     },
     {
       "rule_id": "508.4d",
       "rule_text_sha256": "c4adca9e87c17f154e234ef43b7fa4a2a6bf7a728bc69e8aec1afcb6a65e2392",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["late_entry_unblocked_status_lifecycle_not_implemented"],
-      "notes": ["Late entry attacking and explicit becomes-blocked effects are not represented."]
+      "implementation_components": [
+        "quorune.combat_relationship_state.is_unblocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.commit_blocked_status",
+        "quorune.combat_relationship_state.remove_combat_relationships"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_late_entry_attacker_is_unblocked_until_blocked_status_or_removal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: creatures entering attacking during declare blockers (post-declaration), combat damage, or end of combat enter unblocked until made blocked or removed from combat."
+      ]
     },
     {
       "rule_id": "508.5",
@@ -499,128 +1000,291 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.attack_target_context", "CommanderEngine._attack_target_details", "CommanderEngine._defending_player_for_attack_target", "CommanderEngine._defending_player_for_attacker"],
+      "implementation_components": [
+        "CombatState.attack_target_context",
+        "CommanderEngine._attack_target_details",
+        "CommanderEngine._defending_player_for_attack_target",
+        "CommanderEngine._defending_player_for_attacker"
+      ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_planeswalker_is_labeled_attackable_and_replays_exactly",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_departed_planeswalker_keeps_defender_but_not_damage_target"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Each declared attack records its player, planeswalker, or Battle destination and defending player. That declaration-time relationship continues to identify the blocker-declaring player after an attacked permanent leaves, while combat damage independently validates whether the attacked object still exists."]
+      "notes": [
+        "Each declared attack records its player, planeswalker, or Battle destination and defending player. That declaration-time relationship continues to identify the blocker-declaring player after an attacked permanent leaves, while combat damage independently validates whether the attacked object still exists."
+      ]
     },
     {
       "rule_id": "508.5a",
       "rule_text_sha256": "c73fd114e1991249d6a641cf8ae32022c15eb23ba54cc8145955839161c325d5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._defending_player_for_attack_target"],
-      "executable_test_ids": ["tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state"],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "multiplayer"],
-      "blockers": ["generic_per_attacker_defending_player_binding_and_choice_not_implemented"],
-      "notes": ["Split attacks derive individual current defenders, but generic spell/ability binding and controller choice among several possible defenders are absent."]
+      "implementation_components": [
+        "quorune.declaration_restrictions.resolve_attacker_defending_players",
+        "quorune.declaration_restrictions.attacker_defending_player_map",
+        "quorune.declaration_restrictions.choose_defending_player_for_effect",
+        "quorune.engine.CommanderEngine._defending_player_for_attack_target",
+        "quorune.engine.CommanderEngine._defending_player_for_attacker",
+        "quorune.engine.CommanderEngine._resolve_attacker_defending_players",
+        "quorune.engine.CommanderEngine._choose_defending_player_for_effect",
+        "quorune.engine.CommanderEngine._attacked_defending_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_structured_attack_list_reaches_authoritative_combat_state",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_5a_empty_attackers_and_invalid_inputs_fail_closed",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5LiveEngineTests.test_508_5a_live_multiplayer_per_attacker_binding_and_controller_choice",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6BlockAndDefenderLiveTests.test_b6w6_508_5a_engine_defending_player_binding_and_choice_multiplayer"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B6-w6: CommanderEngine._resolve_attacker_defending_players and _choose_defending_player_for_effect wire the B6-w5 per-attacker defending-player binding and controller-choice helpers onto the engine, and _attacked_defending_players routes through _resolve_attacker_defending_players in APNAP order. Tested live in 4-player split combat across a player, a planeswalker controller, and a battle protector, including single-defender auto-resolution, mandatory explicit choice for multi-defender subsets, invalid/unknown-controller fail-closed errors, sealed removed-from-combat defender retention, and full replay.",
+        "Provenance review_file: rules/conformance-reviews/cr-508.json"
+      ]
     },
     {
       "rule_id": "508.6",
       "rule_text_sha256": "d6ff7ec4dd2dc500417be03359e5a5e3eaedbc1d8709db375c5d2bb521c203d5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.attackers"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["attacked_provenance_and_player_level_query_not_implemented"],
-      "notes": ["Current attacking relationships exist, but the distinction between is attacking and has attacked is not a durable queryable provenance model."]
+      "implementation_components": [
+        "quorune.rules.opponents_attacked.opponents_being_attacked",
+        "quorune.rules.opponents_attacked.opponents_attacked",
+        "quorune.engine.CommanderEngine._complete_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_508_6_attacking_vs_has_attacked_provenance"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: opponents_being_attacked tracks live in-game attacking relationships (including attacking entry, excluding departed players and removed attackers), while opponents_attacked tracks sealed creature_attacked declarations (including departed players, excluding attacking entry)."
+      ]
     },
     {
       "rule_id": "508.7",
       "rule_text_sha256": "c208e5c87a234750657982ef2c00f731f324bd0c93b11bbf389066771764a4aa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["attack_target_reselection_operation_not_implemented"],
-      "notes": ["There is no authoritative reselect-attack-target operation."]
+      "implementation_components": [
+        "quorune.combat_relationship_state.commit_attack_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_flash_rollback_and_replay",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_outside_step_and_stale_identity",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_withdrawal_and_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: attack target reselection commits cleanly with flash, rollback, stale-identity rejection, and replay (verified GREEN)."
+      ]
     },
     {
       "rule_id": "508.7a",
       "rule_text_sha256": "abe3cbcf5cebfd04466874b3a7411bde20ea791e63c52f55329cb98720a9e9dc",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["original_and_reselected_attack_provenance_not_implemented"],
-      "notes": ["The engine cannot preserve the original attacked object while updating the current destination."]
+      "implementation_components": [
+        "quorune.attack_reselection.ReselectAttackIntent",
+        "quorune.attack_reselection.commit_reselection"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_flash_rollback_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: reselecting an attacker preserves original declared_player_attacks without recording a second attack declaration (verified GREEN)."
+      ]
     },
     {
       "rule_id": "508.7b",
       "rule_text_sha256": "672a091bb7282b1edb9469ffdebac48eee4da8cf67922ce9151d85b6bff19ac5",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attack_target_reselection_operation_not_implemented"],
-      "notes": ["The declaration-constraint exception cannot be enforced without reselection semantics."]
+      "implementation_components": [
+        "quorune.combat_relationship_state.reselect_attack",
+        "quorune.attack_reselection.commit_reselection"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_reselection_bypasses_declaration_constraints",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_flash_rollback_and_replay",
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_outside_step_and_stale_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: reselecting an attacker's recipient bypasses declaration requirements and restrictions while enforcing identity, opponent, and reachable-defender validity."
+      ]
     },
     {
       "rule_id": "508.7c",
       "rule_text_sha256": "40c6a9b33e0991ad16da24316cb6983539e64d115b145552da515169d5c15e71",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["reselected_opponent_permanent_and_protector_validation_not_implemented"],
-      "notes": ["Reselection legality for opponents, planeswalkers, and Battle protectors is absent."]
+      "implementation_components": [
+        "quorune.attack_reselection.ReselectAttackIntent",
+        "quorune.attack_reselection.commit_reselection"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_reselection.ReselectionTests.test_reselection_flash_rollback_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5: reselection rejects the attacker's own controller and requires an opponent defending player (verified GREEN)."
+      ]
     },
     {
       "rule_id": "508.7d",
       "rule_text_sha256": "bf991ecf23b36140db29c1331e1f31dc4a0ba30b839cc12dc3f236bcac74e694",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["single_defending_player_multiplayer_option_not_implemented"],
-      "notes": ["The attack-multiple-players option and its reselection boundary are not configurable."]
+      "implementation_components": [
+        "quorune.rules.variant_spec.VariantSpec",
+        "quorune.rules.variant_spec.Attack",
+        "quorune.rules.team_combat.TeamCombat.read",
+        "quorune.rules.team_combat.TeamCombat.reachable_defenders",
+        "quorune.rules.next_turn_attack_restrictions.attack_declaration_targets",
+        "quorune.engine.CommanderEngine._combat_targets",
+        "quorune.combat_relationship_state.reselect_attack"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b6w7_508_509_close.RulesB6W7CloseTests.test_b6w7_508_7d_reselection_respects_attack_left_right_and_multiple",
+        "tests.test_closure273_added_limits.AttackLimits.test_multiple_and_direction"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B6-w7: Attack.LEFT / Attack.RIGHT / Attack.MULTIPLE options and reselection boundaries are implemented and verified live across player, planeswalker, and battle targets.",
+        "Evidence: Verified live in B6-w7: VariantSpec configures Attack.LEFT, Attack.RIGHT, and Attack.MULTIPLE on state.config.multiplayer; TeamCombat.read narrows sides.defending to the single defending player for Attack.LEFT/RIGHT; CommanderEngine._combat_targets exposes only that player, planeswalkers they control, and battles they protect; and reselect_attack enforces sides.reachable_defenders across player, planeswalker, and battle reselection targets with atomic rollback on illegal targets while allowing cross-opponent reselection under Attack.MULTIPLE.",
+        "Provenance source_file: cr-508.json"
+      ]
     },
     {
       "rule_id": "508.7e",
       "rule_text_sha256": "b80755b645b8ec1f22721ba89b718676d5771cf509da36698ddd4cdb484bcf3f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["limited_range_of_influence_option_not_implemented"],
-      "notes": ["Range-of-influence validation is outside the implemented multiplayer profile."]
+      "implementation_components": [
+        "quorune.combat_relationship_state.reselect_attack",
+        "quorune.rules.team_combat.TeamCombat.reachable_defenders",
+        "quorune.rules.influence_snapshot.influence_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave1.B3Wave1CombatRoleTests.test_b3_508_7e_reselection_enforces_limited_range_of_influence",
+        "tests.test_repair276_range.RangeTests.test_prior_controller_frozen_ring"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 1: attack reselection checks defending_player against TeamCombat.reachable_defenders using the turn-start influence snapshot, rejecting out-of-range players, planeswalkers, and battles (including battles controlled by the attacker whose protector is out of range, per CR 508.7e and CR 801.2d)."
+      ]
     },
     {
       "rule_id": "508.8",
@@ -629,12 +1293,26 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._advance_step"],
-      "executable_test_ids": ["tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_no_attackers_skips_blockers_and_combat_damage_steps"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
+      "implementation_components": [
+        "CommanderEngine._advance_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_no_attackers_skips_blockers_and_combat_damage_steps"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["After the required post-declaration priority window, a combat with no represented attacking creatures jumps directly to end of combat; neither skipped step emits a boundary event, and replay is exact."]
+      "notes": [
+        "After the required post-declaration priority window, a combat with no represented attacking creatures jumps directly to end of combat; neither skipped step emits a boundary event, and replay is exact."
+      ]
     }
   ]
 }

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.model import CardInstance
@@ -40,8 +43,11 @@ from quorune.semantic_choices.model import (
     SemanticChoiceFrame,
 )
 from quorune.semantic_choices.modular import ModularCounterTransferHandler
+from quorune.semantic_runtime.sunburst import SunburstValue
 from quorune.semantics import VALID_EFFECT_OPERATIONS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,10 +80,7 @@ class ModularCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Arcbound Worker")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_modular_model_compiler_and_multiple_instances_are_closed(self):
         with self.assertRaises(ModularError):
@@ -164,11 +167,34 @@ class ModularCompilerTests(unittest.TestCase):
         self.assertEqual(4, len(programs))
         self.assertEqual(4, len({program.key for program in programs}))
 
+    def test_modular_sunburst_uses_one_variable_entry_and_existing_lki(self):
+        spec = ModularSpec(SunburstValue())
+        self.assertEqual(SunburstValue().entry_handler_descriptor(), spec.entry_handler_descriptor())
+        self.assertEqual(ModularSpec(1).departure_effect_descriptor(), spec.departure_effect_descriptor())
+        self.assertEqual("$context.modular_counter_count", spec.departure_effect_descriptor()["amount"])
+        self.assertEqual(4, modular_counter_count({"+1/+1": 4, "charge": 2}))
+        with self.assertRaises(ModularError):
+            ModularSpec("sunburst")
+        ir = compile_oracle_card(
+            replace(self.record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        entries = [node for node in ir.faces[0].nodes if node.event == "zone.change"]
+        self.assertEqual(1, len(entries))
+        self.assertEqual((spec.entry_handler_descriptor(),), entries[0].handlers)
+        self.assertTrue(entries[0].exact)
+        self.assertEqual((), ir.material_residuals)
+        self.assertEqual(
+            [spec.departure_effect_descriptor()],
+            [effect for node in ir.faces[0].nodes for effect in node.effects],
+        )
+
     def test_modular_sunburst_and_malformed_values_fail_closed(self):
         for text in (
             "Modular 0",
             "Modular X",
-            "Modular — Sunburst",
+            "Modular — Sunburst 2",
             "Modular — Whenever this enters",
         ):
             with self.subTest(text=text):
@@ -196,7 +222,7 @@ class ModularCompilerTests(unittest.TestCase):
             "offer_modular_counter_transfer",
             VALID_EFFECT_OPERATIONS,
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -347,10 +373,7 @@ class ModularRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -362,16 +385,7 @@ class ModularRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(self, engine, *, seat, name, ref, zone="battlefield"):
         record = self.db.lookup(name)
@@ -601,8 +615,7 @@ class ModularRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        result = self._act_pending(session, target_ref=target.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._act_pending, session, target_ref=target.ref)
         self.assertEqual(3, target.counters.get("+1/+1"))
         self.assertEqual("graveyard", source.zone)
 
@@ -636,12 +649,11 @@ class ModularRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual(["pilot:B"], session.pending_principals())
-        result = self._act_pending(
+        result = scenario.accepted_action(self, self._act_pending,
             session,
             target_ref=target.ref,
             actor="B",
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, target.counters.get("+1/+1"))
 
         handler = ModularCounterTransferHandler()
@@ -755,15 +767,10 @@ class ModularRuntimeTests(unittest.TestCase):
             hidden.ref,
             json.dumps(projected._decision("pilot:A"), sort_keys=True),
         )
-        result = self._act_pending(session, target_ref=target.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._act_pending, session, target_ref=target.ref)
         self.assertEqual(2, target.counters.get("+1/+1"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "modular-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "modular-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

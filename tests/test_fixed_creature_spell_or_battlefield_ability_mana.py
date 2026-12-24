@@ -1,22 +1,18 @@
 """Native payment and source-zone authority for six fixed restricted green mana."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import restricted_mana
 from quorune.mana_restrictions import ability_mana_spend_context, mana_restriction_allows
 from quorune.mana_spend_rules import ManaSpendRule, ManaSpendRuleKind, decode_mana_spend_rule
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,16 +22,11 @@ CASTLE = "Castle Garenbrig"
 class FixedCreatureSpellOrBattlefieldAbilityManaTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-creature-spell-or-battlefield-ability-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-creature-spell-or-battlefield-ability-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Restricted creature mana", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-creature-spell-or-battlefield-ability-mana.sqlite3",
+        sources=("fixed-creature-spell-or-battlefield-ability-mana-cards.json",),
+        deck_name="Restricted creature mana",
+    )
 
     def actions(self, game):
         self.priority(game, "A")
@@ -45,8 +36,7 @@ class FixedCreatureSpellOrBattlefieldAbilityManaTests(InheritedNativeFixture, un
         return [row for row in self.actions(game) if row["id"].startswith(f"activate:{card.ref}:")]
 
     def activate(self, game, action):
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def pool(self, game):
         return {color: quantity for color, quantity in game.state.players["A"].mana_pool.items() if quantity}
@@ -61,13 +51,11 @@ class FixedCreatureSpellOrBattlefieldAbilityManaTests(InheritedNativeFixture, un
         tome = self.add(game.engine, "Jayemdae Tome")
         for card in (castle, wall, creature, sorcery, cycling, tome):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2, "G": 2})
         paid, = (action for action in self.activations(game, castle)
                  if any(action["cost_summary"].get("m", {}).values()))
         before = authoritative_state_hash(game.state)
-        foreign = game.act("pilot:B", {"action_id": paid["id"], "pay": "auto"})
-        self.assertFalse(foreign.ok, foreign.summary)
+        foreign = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": paid["id"], "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.activate(game, paid)
         self.assertEqual([], game.state.stack)
@@ -108,12 +96,9 @@ class FixedCreatureSpellOrBattlefieldAbilityManaTests(InheritedNativeFixture, un
                 fog = self.add(game.engine, "Fog", zone="hand")
                 if has_forest:
                     self.add(game.engine, "Forest")
-                self.assert_closed(game, castle)
-                self.prepare(game, actor="A", active="A")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, castle, actor="A", active="A")
                 land, = (row for row in self.actions(game) if row["id"] == "play-land:" + castle.ref)
-                played = game.act("pilot:A", {"action_id": land["id"]})
-                self.assertTrue(played.ok, played.summary)
+                played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land["id"]})
                 self.assertEqual(not has_forest, game.state.cards[castle.object_id].tapped)
                 if has_forest:
                     free, = self.activations(game, castle)

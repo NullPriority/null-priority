@@ -1,33 +1,22 @@
 """A nested named token stays in the original optional threshold result."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class ThresholdNamedOptionalTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "threshold-named-optional-token.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "threshold-named-optional-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named threshold token", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="threshold-named-optional-token.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "threshold-named-optional-token-cards.json",
+        ),
+        deck_name="Named threshold token",
+    )
 
     def test_kiora_checks_threshold_twice_and_offers_its_exact_legendary_token(self):
         for index, (cards, remove, choice) in enumerate(((6, False, None), (7, True, None),
@@ -39,9 +28,7 @@ class ThresholdNamedOptionalTokenTests(InheritedNativeFixture, unittest.TestCase
                 for number in range(cards):
                     self.add(game.engine, "Grizzly Bears", zone="graveyard", ref=f"threshold-{number}")
                 source.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "C")])
                 self.assertEqual(int(cards >= 7), self.trigger_count(game, source))
                 if remove:

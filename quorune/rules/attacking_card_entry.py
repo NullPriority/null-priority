@@ -16,6 +16,7 @@ ATTACKING_HAND_RETURN_DEPENDENCIES = (
 )
 SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC = "source-graveyard-attacking-entry"
 SOURCE_GRAVEYARD_IDENTITY = "$context.source_logical_object_id"
+GRANT_VAMPIRE_EXILE_FIELD = "granted_no_legendary_vampire_exile"
 _MOVE_FIELDS = {"op", "card", "from", "destination", "controller", "tapped", "attacking_entry"}
 _RUNTIME_FIELDS = {"_replacement_selections", "_runtime_source", "_aura_target_ref"}
 
@@ -81,15 +82,87 @@ def validate_attacking_hand_query(query):
         raise ValueError("A private attacking entry must select a creature card")
 
 
-def attacking_entry_choice(move):
+def merge_attacking_recipients(*instructions, token_refs=False):
+    """CR 508.4e. None adds an attack instruction without a restriction."""
+    fixed = None
+    for recipient in instructions:
+        if recipient is None:
+            continue
+        valid = (type(recipient) is str and bool(recipient) if token_refs
+                 else isinstance(recipient, AttackingEntryRecipient))
+        if not valid:
+            raise ValueError("Expected a typed attacking recipient")
+        if fixed is not None and recipient != fixed:
+            raise ValueError("Incompatible fixed attack recipients")
+        fixed = recipient
+    return fixed
+
+
+def existing_attacker_choice(card, *instructions):
+    """Bind a runtime instruction to the current battlefield incarnation."""
+    return attacking_entry_choice({"op": "move", "from": "battlefield",
+        "destination": "battlefield", "controller": card.controller,
+        "card": card.object_id, "existing_identity": card.logical_object_id}, *instructions)
+
+
+def reselect_attacker_choice(card, *, effect_controller):
+    """Runtime-only choice. Bind both the deciding seat and the attacking seat."""
+    choice = existing_attacker_choice(card)
+    choice["player"] = effect_controller
+    choice["attacking_card_entry"]["reselector"] = effect_controller
+    validate_attacking_entry_choice(choice, actor=effect_controller)
+    return choice
+
+
+def attacking_entry_choice(move, *instructions):
+    prior = move.get("attacking_entry", {"schema_version": 1})
+    fixed = merge_attacking_recipients(fixed_attacking_recipient(prior), *instructions)
+    entry = {"schema_version": 1}
+    if fixed is not None:
+        entry["fixed"] = fixed.to_dict()
     return {"op": "choose_option", "player": move["controller"],
-        "attacking_card_entry": {**move, "attacking_entry": {"schema_version": 1}}}
+        "attacking_card_entry": {**move, "attacking_entry": entry}}
+
+
+def fixed_attacking_recipient(entry):
+    if (not isinstance(entry, Mapping) or set(entry) - {"schema_version", "fixed"}
+            or type(entry.get("schema_version")) is not int or entry["schema_version"] != 1):
+        raise ValueError("Malformed attacking instruction")
+    return AttackingEntryRecipient.from_dict(entry["fixed"]) if "fixed" in entry else None
+
+
+def _validated_recipient(entry, *, selected, compiled):
+    if not selected and not compiled:
+        return fixed_attacking_recipient(entry)
+    if (not isinstance(entry, Mapping) or set(entry) != ({"schema_version", "recipient"} if selected else {"schema_version"})
+        or type(entry["schema_version"]) is not int or entry["schema_version"] != 1):
+        raise ValueError("Attacking entry requires its closed version-one destination")
+    if selected and entry["recipient"] is not None:
+        return AttackingEntryRecipient.from_dict(entry["recipient"])
+    return None
 
 
 def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False):
     if not isinstance(move, Mapping):
         raise ValueError("Attacking entry requires a closed move")
     origin = move.get("from")
+    if origin == "battlefield" and not compiled:
+        fields = (_MOVE_FIELDS - {"tapped"}) | {"existing_identity"}
+        if "reselector" in move:
+            fields |= {"reselector"}
+            if type(actor) is not str or not actor or move["reselector"] != actor:
+                raise ValueError("Attack reselection requires the deciding controller")
+            if not selected and fixed_attacking_recipient(move.get("attacking_entry")) is not None:
+                raise ValueError("Reselection requires an open choice")
+        elif move.get("controller") != actor:
+            raise ValueError("An existing creature chooses through its controller")
+        allowed = fields | {"_runtime_source"} if selected else fields
+        if (not fields <= set(move) <= allowed or move["op"] != "move"
+                or move["destination"] != origin
+                or any(type(move[key]) is not str or not move[key]
+                       for key in ("card", "controller", "existing_identity"))):
+            raise ValueError("Existing attacker requires a bound battlefield creature")
+        return _validated_recipient(move["attacking_entry"], selected=selected, compiled=compiled)
     source_bound = "source_identity" in move
     fields = _MOVE_FIELDS
     if source_bound:
@@ -103,6 +176,16 @@ def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False
             DelayedAttackingHandReturn.from_dict(move.get("followup"))
     elif not compiled and origin == "graveyard" and move.get("card") is not None:
         fields = fields | {"target_snapshot"}
+    if GRANT_VAMPIRE_EXILE_FIELD in move:
+        if origin != "graveyard" or source_bound:
+            raise ValueError("Granted exile trigger requires a targeted graveyard attacking entry")
+        from ..ability_fragments import GrantedTriggeredAbilitySpec, ability_fragment_from_dict
+        from ..state_trigger_model import STATE_TRIGGER_EVENT
+
+        grant = ability_fragment_from_dict(move[GRANT_VAMPIRE_EXILE_FIELD])
+        if not isinstance(grant, GrantedTriggeredAbilitySpec) or grant.event != STATE_TRIGGER_EVENT:
+            raise ValueError("Granted exile trigger requires a public state trigger event")
+        fields = fields | {GRANT_VAMPIRE_EXILE_FIELD}
     allowed = fields if compiled or not selected else fields | _RUNTIME_FIELDS
     if (not fields <= set(move) <= allowed or origin not in ("hand", "graveyard")
         or compiled and origin != "graveyard" or move["op"] != "move"
@@ -133,13 +216,7 @@ def validate_attacking_entry_move(move, *, actor, compiled=False, selected=False
             or subject["ref"] != card or type(subject["object_id"]) is not str or not subject["object_id"]
             or type(subject["zone_change_counter"]) is not int or subject["zone_change_counter"] < 0):
             raise ValueError("Attacking entry requires its declared graveyard incarnation")
-    entry = move["attacking_entry"]
-    if (not isinstance(entry, Mapping) or set(entry) != ({"schema_version", "recipient"} if selected else {"schema_version"})
-        or type(entry["schema_version"]) is not int or entry["schema_version"] != 1):
-        raise ValueError("Attacking entry requires its closed version-one destination")
-    if selected and entry["recipient"] is not None:
-        return AttackingEntryRecipient.from_dict(entry["recipient"])
-    return None
+    return _validated_recipient(move["attacking_entry"], selected=selected, compiled=compiled)
 
 
 def validate_attacking_entry_choice(effect, *, actor, compiled=False):
@@ -151,10 +228,28 @@ def validate_attacking_entry_choice(effect, *, actor, compiled=False):
         raise ValueError("Attacking entry choice has an invalid player or payload")
     move = effect["attacking_card_entry"]
     validate_attacking_entry_move(move, actor=actor, compiled=compiled)
+    if move["from"] == "battlefield" and "_replacement_selections" in effect:
+        raise ValueError("Existing attackers have no entry replacements")
     return move
 
 
 def selected_attacking_entry_card(host, move, *, actor):
+    if move["from"] == "battlefield":
+        from ..combat_relationship_state import eligible_combat_role, live_reselection_source
+
+        if actor not in host.active_seats or not is_attacking_player(host, move["controller"]):
+            return None
+        oid = move["card"]
+        if "reselector" in move:
+            if move["reselector"] != actor:
+                return None
+            card = live_reselection_source(host, oid, move["existing_identity"])
+            return card if card is not None and card.controller == move["controller"] else None
+        card = host.state.cards.get(oid)
+        if (card is None or card.object_id != oid or card.logical_object_id != move["existing_identity"]
+                or card.controller != move["controller"] or not eligible_combat_role(host, card)):
+            return None
+        return None if oid in host.state.combat.attackers else card
     if move["from"] == "hand":
         from ..hand_entry_move import resolve_selected_hand_entry_card
 
@@ -199,14 +294,23 @@ def attacking_entry_counters(move, actor):
     return (EffectEntryCounter(move["entry_counter"], 1, actor, move["entry_source"], "122.6a"),)
 
 
+def _entry_side(host, actor):
+    from .team_combat import TeamCombat
+
+    if actor not in host.active_seats or host.state.phase != "combat" or host.state.combat is None:
+        return None
+    sides = TeamCombat.read(host)
+    return sides if actor in sides.attacking else None
+
+
 def is_attacking_player(host, actor):
-    return (actor in host.active_seats and host.state.phase == "combat" and host.state.combat is not None
-        and host.state.active_player == actor)
+    return _entry_side(host, actor) is not None
 
 
 def attacking_card_entry_choice_facts(host, actor, effect):
     if "attacking_card_entry" not in effect:
         return {}
+    from ..combat_relationship_state import eligible_combat_types
     from ..entry_counters import capture_prospective_entry_characteristics
     from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
 
@@ -217,8 +321,10 @@ def attacking_card_entry_choice_facts(host, actor, effect):
     card = selected_attacking_entry_card(host, move, actor=actor)
     if card is None:
         return {"attacking_card_entry_status": "missing"}
-    if not is_attacking_player(host, actor):
+    if not is_attacking_player(host, move["controller"]):
         return {"attacking_card_entry_status": "ordinary"}
+    if move["from"] == "battlefield":
+        return {"attacking_card_entry_status": "attacking"}
     characteristics, type_line = capture_prospective_entry_characteristics(host, card=card, enter_face=None)
     preview = prepare_zone_change_replacement(host, card, "battlefield", destination_controller=actor,
         entry_characteristics=characteristics, requested_tapped=True, error_type=GameRuleError,
@@ -227,7 +333,7 @@ def attacking_card_entry_choice_facts(host, actor, effect):
     copied = preview.event.payload.get("entry_copy") or {}
     current_type = str(copied.get("type_line", type_line))
     can_attack = (preview.destination == "battlefield" and preview.destination_controller == actor
-        and "creature" in host._type_parts(current_type)[0])
+        and eligible_combat_types(host, current_type))
     return {"attacking_card_entry_status": "attacking" if can_attack else "ordinary"}
 
 
@@ -241,10 +347,29 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
     card = selected_attacking_entry_card(host, effect, actor=actor)
     if card is None:
         return None
+    if effect["from"] == "battlefield":
+        # Use the same recipient recheck as zone and token publication.
+        # No zone change, tapping, declaration or attack event occurs here.
+        if recipient is not None:
+            if "reselector" in effect:
+                from ..combat_relationship_state import CombatRelationshipStateError, reselect_attack
+
+                assignment = _live_assignment(host, card, recipient)
+                if assignment is None:
+                    raise GameRuleError("Attack reselection destination is no longer legal")
+                try:
+                    reselect_attack(host, assignment, actor=actor, effect_controller=effect["reselector"],
+                                    attacker_logical_id=effect["existing_identity"])
+                except CombatRelationshipStateError as exc:
+                    raise GameRuleError(str(exc)) from exc
+            else:
+                commit_attacking_entry(host, card, recipient)
+        return card
     attacking_entries = {card.object_id: recipient} if recipient is not None else None
     counters = attacking_entry_counters(effect, actor)
     return_subject = card.zone_change_counter if effect.get("schema_version") == ATTACKING_HAND_RETURN_VERSION else None
-    if return_subject is not None:
+    grant_vampire_exile = effect.get(GRANT_VAMPIRE_EXILE_FIELD)
+    if return_subject is not None or grant_vampire_exile is not None:
         from ..continuous_effect_state import ResolutionEffectSource
 
         try:
@@ -257,6 +382,25 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
         aura_target_refs={card.object_id: effect["_aura_target_ref"]} if effect.get("_aura_target_ref") is not None else None,
         replacement_selections=tuple(effect.get("_replacement_selections", ())), attacking_entries=attacking_entries,
         effect_entry_counters={card.object_id: counters} if counters else None)
+    if grant_vampire_exile is not None:
+        entered = host.state.cards.get(card.object_id)
+        if entered is not None and entered.zone == "battlefield":
+            from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+            from ..continuous_effect_state import (
+                ResolutionContinuousComponent, create_resolution_continuous_effect_components,
+            )
+
+            create_resolution_continuous_effect_components(
+                host,
+                source=return_source,
+                targets=(entered,),
+                components=(ResolutionContinuousComponent(
+                    Layer.ABILITY,
+                    "6",
+                    (ContinuousOperation("add_ability_fragment", dict(grant_vampire_exile)),),
+                ),),
+                duration=ContinuousEffectDuration.ZONE_OBJECT,
+            )
     if return_subject is not None:
         from .reanimation_followup import commit_battlefield_entry_followup
 
@@ -267,18 +411,59 @@ def apply_attacking_entry_move(host, effect, *, actor, reason):
     return card
 
 
-def commit_attacking_entry(host, card, recipient):
-    from ..combat_relationship_state import AttackDeclarationAssignment, commit_attack_declaration
+def _current_destination(host, controller, defenders, recipient):
+    target = host._attack_target_details(controller, recipient.reference)
+    if (target is not None and target.get("defending_player") in defenders
+            and target.get("logical_object_id") == recipient.logical_object_id):
+        return target
+    return None
+
+
+def attacking_choice_candidates(host, actor, effect, rows):
+    """Freeze only live recipients for this attacker, independent of declaration costs."""
+    try:
+        move = validate_attacking_entry_choice(effect, actor=actor)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+    controller = move["controller"]
+    sides = _entry_side(host, controller)
+    if sides is None or fixed_attacking_recipient(move["attacking_entry"]) is not None:
+        return ()
+    # Reuse publication legality, including battle precedence for dual types.
+    # The choosing seat need not be on the attacker's team.
+    defenders = sides.reachable_defenders(host, controller)
+    permanents = sorted(
+        row.ref for row in rows
+        if row.zone == "battlefield" and ("planeswalker" in row.types or "battle" in row.types)
+        and _current_destination(host, controller, defenders,
+                                 AttackingEntryRecipient(row.ref, row.logical_object_id)) is not None
+    )
+    return (*defenders, *permanents)
+
+
+def _live_assignment(host, card, recipient):
+    from ..combat_relationship_state import (
+        AttackDeclarationAssignment, eligible_combat_role,
+    )
 
     controller = card.controller
-    if (card.zone != "battlefield" or card.phased_out or not is_attacking_player(host, controller)
-        or "creature" not in host._type_parts(str(host._effective_card_data(card)["type_line"]))[0]):
+    sides = _entry_side(host, controller)
+    if (sides is None or host.state.cards.get(card.object_id) is not card
+            or not eligible_combat_role(host, card)):
         return
-    target = host._attack_target_details(controller, recipient.reference)
-    if (target is None or target.get("logical_object_id") != recipient.logical_object_id):
+    target = _current_destination(host, controller, sides.reachable_defenders(host, controller), recipient)
+    if target is None:
         return
-    assignment = AttackDeclarationAssignment(attacker_object_id=card.object_id, target=target["target"],
+    return AttackDeclarationAssignment(attacker_object_id=card.object_id, target=target["target"],
         target_kind=target["kind"], defending_player=target["defending_player"],
         target_logical_object_id=recipient.logical_object_id)
-    commit_attack_declaration(host.state.combat, host.state.cards, controller=controller,
+
+
+def commit_attacking_entry(host, card, recipient):
+    from ..combat_relationship_state import commit_attack_declaration
+
+    assignment = _live_assignment(host, card, recipient)
+    if assignment is None:
+        return
+    commit_attack_declaration(host.state.combat, host.state.cards, controller=card.controller,
         assignments=(assignment,), preserve_bands=True)

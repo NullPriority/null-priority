@@ -18,12 +18,14 @@ ATTACHED_DESTRUCTION_CAPABILITY = 'permanent.destroy.attached_set'
 class AttachedDestructionScope(StrEnum):
     CREATURES_AND_ATTACHED = 'creatures_and_attached'
     AURAS_EQUIPMENT_ON_CREATURE = 'auras_equipment_on_creature'
+    EQUIPMENT_ON_CREATURE = 'equipment_on_creature'
     CURSES_ON_ACTOR = 'curses_on_actor'
     AURAS_ON_LAND = 'auras_on_land'
 
 
 _TARGET_SCOPES = frozenset({
     AttachedDestructionScope.AURAS_EQUIPMENT_ON_CREATURE,
+    AttachedDestructionScope.EQUIPMENT_ON_CREATURE,
     AttachedDestructionScope.AURAS_ON_LAND,
 })
 
@@ -122,6 +124,11 @@ def select_attachment_destruction_rows(rows: Sequence[ObjectQueryResult],
         return tuple(row for row in public if row.ref in anchors or row.attached_to_ref in anchors)
     if scope is AttachedDestructionScope.CURSES_ON_ACTOR:
         return tuple(row for row in public if 'curse' in row.subtypes and row.attached_to_ref == actor)
+    if scope is AttachedDestructionScope.EQUIPMENT_ON_CREATURE:
+        if not any(row.ref == spec.target_ref and 'creature' in row.types for row in public):
+            raise AffectedPermanentSetError('Attached destruction requires its current legal anchor')
+        return tuple(row for row in public
+                     if row.attached_to_ref == spec.target_ref and 'equipment' in row.subtypes)
     required_type = 'land' if scope is AttachedDestructionScope.AURAS_ON_LAND else 'creature'
     if not any(row.ref == spec.target_ref and required_type in row.types for row in public):
         raise AffectedPermanentSetError('Attached destruction requires its current legal anchor')

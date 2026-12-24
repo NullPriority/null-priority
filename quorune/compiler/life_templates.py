@@ -7,6 +7,7 @@ from . import regex_working_set as re
 from ..native_rules import native
 from typing import Any, Mapping
 
+from .descriptor_template_common import player_target_schema as _player_target_schema
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -29,6 +30,22 @@ _PLUS_CONTROLLER_LIFE_GAIN = re.compile(
 
 
 def static_life_gain_prohibition_handler(text):
+    if re.fullmatch(
+        r"Players can['’]t pay life to cast spells or to activate abilities that aren['’]t mana abilities\.?",
+        text.strip(),
+        re.I,
+    ):
+        from ..rules.cast_activation_life_prohibition import (
+            CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+            CAST_ACTIVATE_LIFE_PROHIBITION_TEMPLATE,
+            cast_activate_life_prohibition_descriptor,
+        )
+
+        return (
+            CAST_ACTIVATE_LIFE_PROHIBITION_TEMPLATE,
+            cast_activate_life_prohibition_descriptor(),
+            CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+        )
     if re.fullmatch(r"Your life total can['’]t change\.?", text.strip(), re.I):
         from ..life_gain_permission import LIFE_TOTAL_PROHIBITION_CAPABILITY, life_total_prohibition_descriptor
 
@@ -158,18 +175,6 @@ class FixedLifeEffectTemplate:
             self.target_schema,
             self.mechanic_ids,
         )
-
-
-def _player_target_schema(relation: str) -> dict[str, Any]:
-    if relation not in {"any", "opponent"}:
-        raise ValueError("Life-change player relation is unsupported")
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "player_relation": relation,
-        "count": 1,
-    }
-
 
 def _public_actual_life_transfer_template(text,source_name):
     if source_name is None:return None

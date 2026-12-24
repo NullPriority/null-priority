@@ -1,33 +1,23 @@
 """Eidolon counts creatures and Auras in both of its battlefield forms."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Eidolon of Countless Battles"
 
 
 class BestowDualContinuousCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bestow-dual-continuous-count.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bestow-dual-continuous-count-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Dual continuous count", [DeckEntry(commander, 1, "commander"),
-                                                             DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="bestow-dual-continuous-count.sqlite3",
+        sources=("bestow-dual-continuous-count-cards.json",),
+        deck_name="Dual continuous count",
+    )
 
     def test_exact_native_rule_retains_two_separately_typed_recipients(self):
         from _quorune_rules_native import AbilityFragmentModels

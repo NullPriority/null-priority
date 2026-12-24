@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.33 — Fixed-mana Kicker and kicked entry",
+  "family": "CR 702.33 \u2014 Fixed-mana Kicker and kicked entry",
   "cases": [
     {
       "rule_id": "702.33",
@@ -11,110 +11,287 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/kicker.json"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_fixed_kicker_and_entry_compile_source_spanned_programs"],
+      "implementation_components": [
+        "mechanics/contracts/kicker.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_fixed_kicker_and_entry_compile_source_spanned_programs"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the two typed capabilities own only the bounded cost and entry slice while aggregate Kicker remains partial."]
+      "notes": [
+        "Keyword heading; the two typed capabilities own only the bounded cost and entry slice while aggregate Kicker remains partial."
+      ]
     },
     {
       "rule_id": "702.33a",
       "rule_text_sha256": "e7b32f4e9f6356703f3f2d140d432a4b67a49baaaca9b5a00323aa6133132b62",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.kicker.FixedManaKickerSpec", "quorune.compiler.kicker_nodes.fixed_mana_kicker_keyword_node", "quorune.rules.casting.costs._initial_options", "quorune.rules.casting.commit.commit_cast"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay", "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual", "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["multiple, and/or, variable, and nonmana costs remain outside the fixed single-cost capability", "copied, granted, modified, and unusual alternate-cost interactions remain excluded"],
-      "notes": ["The bounded cost is optional additional mana composed into the ordinary total-cost transaction; aggregate CR 702.33a remains blocked."]
+      "implementation_components": [
+        "quorune.kicker.FixedManaKickerSpec",
+        "quorune.compiler.kicker_nodes.fixed_mana_kicker_keyword_node",
+        "quorune.rules.casting.costs._initial_options",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.sacrifice_union_model.type_or_subtype_sacrifice",
+        "quorune.compiler.nonmana_kicker.compile_nonmana_kicker",
+        "quorune.rules.kicker_variants",
+        "quorune/compiler/p2_wire_specs/kw.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_stale_kicker_contract_rolls_back",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_type_or_subtype_sacrifice_union_model",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33a_goblin_barrage_compiles_exact",
+        "tests.test_rules_rc3_702a.Rc3KickerRuntimeTests.test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_variable_and_hybrid_kicker_cards_compile_keyword_exact",
+        "tests.test_rules_kw2_cycling_kicker.RulesKw2CyclingKickerTests.test_kw2_ck_variable_kicker_and_hybrid_multikicker_payment_math"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to printed Commander-legal non-sticker Kicker/Multikicker cards' keyword mechanism (single fixed mana, paired and/or, positive-generic-X, fixed nonmana including sacrifice unions, variable Kicker {X}/{X}{2} via Kangee, Aerie Keeper, Verdeloth the Ancient, and Emblazoned Golem with colored-unique X restriction, and hybrid Multikicker {W/U} via Zethi, Arcane Blademaster).",
+        "CR 702.33h (sticker Kicker, e.g. Wicker Picker) remains honestly excluded and fail-closed under its own blocked rule record (cr-702-33-kicker.json / 702.33h).",
+        "Unrelated non-keyword body text on Kangee (ETB feather counters), Verdeloth (ETB Saprolings), Emblazoned Golem (ETB +1/+1 counters), and Zethi (exile/copy triggers) remains honestly residual and explicit."
+      ]
     },
     {
       "rule_id": "702.33b",
       "rule_text_sha256": "7fd2fba29acb990ba47bb8e4e1b35bc1a6db68b4c4d59620161b53b8bfcc8cd8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.kicker.compile_fixed_mana_kicker"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["two independent and/or Kicker costs and their separately linked results are not represented"],
-      "notes": ["The closed grammar rejects multiple Kicker instances rather than collapsing their paid identities."]
+      "implementation_components": [
+        "quorune.paired_kicker.PairedManaKickerSpec",
+        "quorune.paired_kicker.paired_kicker_spec",
+        "quorune.compiled_kicker.validate_kicker_commit"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair277_kicker.Contracts.test_repair277_kicker_Contracts_printed",
+        "tests.test_closure273_added_kicker.PrintedKickerTests.test_order_and_mask"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9 (test_repair277_kicker 4/4 OK, test_closure273_added_kicker 3/3 OK): paired 'Kicker [cost 1] and/or [cost 2]' specs validate printed order and separate kicker ordinals."
+      ]
     },
     {
       "rule_id": "702.33c",
       "rule_text_sha256": "3b57f7562a3a32c7cee3058f2a37b5ab76acdbf5700d032aed5499c9ec6e14a3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/kicker.json"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["repeatable and multikicker payments, counts, and linked quantities are not represented"],
-      "notes": ["One Boolean paid fact cannot authorize repeated-payment results."]
+      "implementation_components": [
+        "quorune.multikicker_model",
+        "quorune.multikicker_result_amounts",
+        "quorune.rules.casting.multikicker_costs",
+        "quorune.rules.casting.target_cardinality.validate_multikicker_target_commit"
+      ],
+      "executable_test_ids": [
+        "tests.test_multikicker_distinct_targets.MultikickerDistinctTargetTests.test_comet_storm_quotes_and_pays_for_distinct_targets_then_resolves_remaining_at_x",
+        "tests.test_multikicker_distinct_targets.MultikickerDistinctTargetTests.test_comet_storm_copy_retains_x_and_paid_target_count_when_targets_change",
+        "tests.test_multikicker_distinct_targets.MultikickerDistinctTargetTests.test_comet_storm_zero_kicks_and_zero_x_still_require_one_target_and_can_lose_it",
+        "tests.test_multikicker_result_amounts.MultikickerResultRuntimeTests.test_actual_lightkeeper_pays_zero_or_three_and_uses_sealed_entry_count_after_source_departure",
+        "tests.test_multikicker_result_amounts.MultikickerResultRuntimeTests.test_actual_wolfbriar_zero_or_two_payments_create_exact_wolves_after_source_departure"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9 (test_multikicker_distinct_targets 5/5 OK, test_multikicker_result_amounts 13/13 OK): repeatable multikicker payments, counts, target scaling, and copy preservation execute cleanly."
+      ]
     },
     {
       "rule_id": "702.33d",
       "rule_text_sha256": "3ce678692b96ad652c4a9aa41cbd563f7fe852de7723aa1221143b71919670fe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.zone_object_state.mark_card_kicked", "quorune.semantic_runtime.zone_replacement_model.ZoneChangeSubjectSnapshot", "quorune.zone_trigger_events.ZoneChangeOccurrence"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay", "tests.test_kicker_rules.FixedKickerRuntimeTests.test_normal_cast_omits_kicked_entry_results"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["multiple paid Kicker identities and counts remain unsupported"],
-      "notes": ["The selected cost records one source-pinned spell fact and immutable entry snapshot; normal casting records none."]
+      "implementation_components": [
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.compiled_kicker.KickerSource",
+        "quorune.compiled_kicker.validate_kicker_commit"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair277_kicker.Contracts.test_repair277_kicker_Contracts_ordinal",
+        "tests.test_closure273_added_kicker.PrintedKickerTests.test_order_and_mask",
+        "tests.test_repair286_stickers.StickerTests.test_repair286_stickers_StickerTests_receipts",
+        "tests.test_multikicker_result_amounts.MultikickerResultRuntimeTests.test_actual_stifle_counters_the_entry_result_without_refunding_multikicker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: KickerReceipt tracks paid kicker status, exact ordinals, and counts across single, paired, and multikicker spells."
+      ]
     },
     {
       "rule_id": "702.33e",
       "rule_text_sha256": "eb9e726c86e406f55d9047b311dce23ada6ab54acd31609bfdf7b6c81224b7bd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.card_programs.admission.CompleteCardProgramAdmission", "quorune.compiled_kicker.compiled_fixed_mana_kicker_spec"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerRuntimeTests.test_partial_card_withholds_kicker_option"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative", "interaction"],
-      "blockers": ["kicked triggers, spell riders, dynamic quantities, and broader linked results remain residual"],
-      "notes": ["Complete-card admission prevents a represented cost from exposing an unsupported linked result."]
+      "implementation_components": [
+        "quorune.card_programs.admission.CompleteCardProgramAdmission",
+        "quorune.compiled_kicker.KickerSource",
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.compiled_kicker.compiled_fixed_mana_kicker_spec",
+        "quorune.compiled_kicker._matches_printed_kicker"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_partial_card_withholds_kicker_option",
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicker_announcement_is_local_to_the_source_and_cancel_safe",
+        "tests.test_closure273_added_kicker.PrintedKickerTests.test_printed_line",
+        "tests.test_repair277_kicker.Contracts.test_repair277_kicker_Contracts_ordinal",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4KickerLinkingTests.test_b1f4_702_33e_linked_kicker_receipt_enforces_source_incarnation_and_ability"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Complete-card admission prevents a represented cost from exposing an unsupported linked result.",
+        "Evidence: Verified live in B1-f4: KickerSource and KickerReceipt.linked_to strictly bind single, paired, and multikicker receipts to the source object's physical/logical incarnation, printed oracle_id, ability_id, descriptor fingerprint, and ordinal; KickerSource.from_cast rejects foreign/stale/mixed-schema casts, and CompleteCardProgramAdmission withholds options on partial cards.",
+        "Provenance source_file: cr-702-33-kicker.json"
+      ]
     },
     {
       "rule_id": "702.33f",
       "rule_text_sha256": "520979c815ae85f8258ba1ab3072a3b6af7bb9d750816f0b0edf0e77fbfaee91",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.kicker.FixedKickedEntrySpec", "quorune.semantic_runtime.kicker.FixedKickedEntryHandler", "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay", "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_counter_replacement_is_nested_and_replays", "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_haste_consumes_existing_attack_legality"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["conditional spell effects, cast and entry triggers, modes, targets, and result alternatives remain outside this entry-replacement slice"],
-      "notes": ["The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result."]
+      "implementation_components": [
+        "quorune.paired_kicker.PairedManaKickerSpec",
+        "quorune.compiled_kicker.KickerReceipt",
+        "quorune.rules.paired_kicker_triggers.recheck_source_paired_kicker",
+        "quorune.compiled_kicker._matches_printed_kicker"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_cost_entry_counters_keyword_and_replay",
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_counter_replacement_is_nested_and_replays",
+        "tests.test_kicker_rules.FixedKickerRuntimeTests.test_kicked_haste_consumes_existing_attack_legality",
+        "tests.test_rules_rw702_kc.Rw702KickerAndCyclingTests.test_rw702_kc_702_33f_paired_kicker_links_distinct_and_equal_prices"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The paid fact selects only the closed counter-plus-keyword self-replacement; no runtime prose decides a result.",
+        "Promoted in rw-702-kc: prior review entry had stale FixedKickedEntrySpec notes unrelated to CR 702.33f. Verified live across PairedManaKickerSpec (v1 distinct and v2 equal-price ordinal links), KickerReceipt.linked_to, recheck_source_paired_kicker, _matches_printed_kicker printed-order check, and paired_kicker_trigger_node compiler.",
+        "Dropped non-method/missing test ref: tests.test_kicker_rules.PairedKickerPriceModelTests.test_paired_kicker_schema_v2_accepts_equal_prices_with_ordinals"
+      ]
     },
     {
       "rule_id": "702.33g",
       "rule_text_sha256": "5d5d9e952ff0f4496355fe14b054d099f83ba9f0652fce60bc21ec5d9eebc8b8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/kicker.json"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["results that count how many times a spell was kicked are not represented"],
-      "notes": ["The bounded contract records a Boolean paid fact only."]
+      "implementation_components": [
+        "mechanics/contracts/kicker.json",
+        "quorune.compiler.kicked_targets",
+        "quorune.kicked_target_model",
+        "quorune.rules.casting.kicked_targets",
+        "quorune.multikicker_result_amounts.resolve_multikicker_amount"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_jilt_ordinary_and_paid_have_distinct_required_roles_and_real_results",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_river_and_landslide_pay_nonmana_costs_and_keep_separate_target_domains",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_probe_requires_its_discard_target_only_when_paid_after_private_prefix_draw_discard",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_partial_and_all_target_loss_use_original_roles_and_do_not_retarget_returned_incarnations",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_copy_inherits_paid_roles_and_new_target_constraints_without_paying_again",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_unpaid_copy_cannot_add_the_conditional_target",
+        "tests.test_kicked_target_groups.KickedTargetGroupTests.test_one_eligible_creature_keeps_normal_jilt_available_and_withholds_impossible_paid_option",
+        "tests.test_multikicker_result_amounts.MultikickerResultRuntimeTests.test_actual_lightkeeper_pays_zero_or_three_and_uses_sealed_entry_count_after_source_departure"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction",
+        "positive",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "positive",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The November rule concerns conditional targets. The sealed kicked flag sets the conditional group minimum and maximum to zero or one. Probe omits the unpaid role, Jilt still casts normally with one candidate and an unpaid copy cannot add the role."
+      ]
     },
     {
       "rule_id": "702.33h",
@@ -123,12 +300,27 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/kicker.json"],
-      "executable_test_ids": ["tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Sticker Kicker and sticker-dependent cost/result behavior are not represented"],
-      "notes": ["Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar."]
+      "implementation_components": [
+        "mechanics/contracts/kicker.json",
+        "quorune.compiler.sticker_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_kicker_rules.FixedKickerCompilerTests.test_multi_and_variable_kicker_and_open_entry_results_remain_residual",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_702_33h_sticker_kicker_fails_closed"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [
+        "Sticker Kicker and sticker-dependent cost/result behavior are not represented"
+      ],
+      "notes": [
+        "Sticker-dependent Kicker remains outside the normal-layout fixed-mana grammar.",
+        "Rule-Close-3: Confirmed 0 Sticker kicker cards in ci.sqlite3 and fail-closed rejection via compile_nonmana_kicker; CR 123 sticker sheets remain modeled as outside-the-game objects in quorune/compiler/sticker_nodes.py without Sticker kicker additional-cost/ticket-counter support."
+      ]
     }
   ]
 }

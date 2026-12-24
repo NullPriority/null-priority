@@ -41,6 +41,9 @@ def apply_versioned_characteristic_effect(host,effect,*,actor,reason):
     from ..rules.target_artifact_animation import FIELD as ARTIFACT_ANIMATION, apply_target_artifact_animation
     if ARTIFACT_ANIMATION in effect:
         return True, apply_target_artifact_animation(host, effect, actor=actor, reason=reason)
+    from ..rules.p2_sa_12 import FORM_FIELD, apply_entry_form
+    if FORM_FIELD in effect:
+        return True, apply_entry_form(host, effect, actor=actor, reason=reason)
     from ..rules.source_subtype_progression import PROGRESSION_FIELD
     if PROGRESSION_FIELD in effect:
         from .source_subtype_progression import apply_source_subtype_progression

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 import inspect
@@ -31,15 +32,18 @@ from quorune.semantic_runtime.zone_replacements import (
     prepare_zone_change_replacement,
     prepare_zone_change_replacement_snapshot,
 )
+from common import assert_saved_fixture_replay
 
 
 class GraveyardRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int, *, players: int = 2):
@@ -50,6 +54,7 @@ class GraveyardRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -723,8 +728,7 @@ class GraveyardRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual("exile", victim.zone)
         self.assertEqual(1, victim.counters["void"])
@@ -739,11 +743,7 @@ class GraveyardRuleTests(unittest.TestCase):
             inspect.getsource(collect_zone_change_replacement_effects),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "dauthi-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "dauthi-replacement-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_pinned_zone_compatibility(self):
@@ -847,8 +847,7 @@ class GraveyardRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
@@ -865,15 +864,13 @@ class GraveyardRuleTests(unittest.TestCase):
         self.assertEqual(2, len(options))
         selected = options[0]["id"]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "replacement": selected,
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", victim.zone)
         self.assertEqual(1, victim.counters["void"])
         self.assertNotIn(
@@ -891,11 +888,7 @@ class GraveyardRuleTests(unittest.TestCase):
             {voidwalker.ref, copied_source_ref},
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "replacement-choice-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "replacement-choice-record")
         self.assertEqual(3, replay["commands"])
 
     def test_simultaneous_same_owner_order_is_still_caller_determined(self):

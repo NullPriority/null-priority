@@ -133,6 +133,11 @@ def decode_colored_hand_reveal(effect,*,player='$controller'):
     value = effect["reveal"]
     if isinstance(value, Mapping) and value.get("schema_version") == 2:
         return MatchingManaValueHandRevealSpec.from_dict(value)
+    if isinstance(value, Mapping) and value.get("schema_version") == 3:
+        spec = OptionalBeholdTreasure()
+        if type(value["schema_version"]) is not int or dict(value) != spec.descriptor():
+            raise ValueError("Behold requires a fixed subtype and Treasure result")
+        return spec
     return ColoredHandRevealSpec.from_dict(value)
 
 
@@ -191,3 +196,12 @@ def variable_colored_reveal_program_dependencies(program):
             or thaw_value(descriptors[0][VARIABLE_COLORED_REVEAL_PRICE_FIELD]) != price.to_dict()):
         raise ValueError("The colored reveal needs its closed battlefield mana and source-sacrifice price")
     return (VARIABLE_COLORED_REVEAL_CAPABILITY,)
+
+
+@dataclass(frozen=True, slots=True)
+class OptionalBeholdTreasure:
+    def descriptor(self):
+        return {"schema_version": 3, "subtype": "dragon", "result": "treasure"}
+
+    def effect(self):
+        return {"op": COLORED_REVEAL_OPERATION, "player": "$controller", "reveal": self.descriptor()}

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import (
     keep_all,
     load_assets,
@@ -38,6 +40,8 @@ from quorune.semantic_runtime import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def additional_token_descriptor(
@@ -64,9 +68,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -78,14 +80,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, name: str):
@@ -646,25 +641,22 @@ class TokenCreationReplacementTests(unittest.TestCase):
         selected = projected_a["ctx"]["options"][0]["id"]
         capability = engine.permissions.capability_for("pilot:A")
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": "unknown-replacement"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(
             before_rejection, authoritative_state_hash(engine.state)
         )
         capability = engine.permissions.capability_for("pilot:A")
-        result = engine.submit(
+        result = scenario.accepted_action(self, engine.submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {"Treasure", "Thopter Token", "Map Token"},
             {
@@ -768,21 +760,19 @@ class TokenCreationReplacementTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(
             "replacement.order", engine.state.pending_decision.kind
         )
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {"Treasure", "Thopter Token", "Map Token"},
             {
@@ -792,11 +782,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-token-record")
         self.assertEqual(3, replay["commands"])
 
     def test_generic_additional_token_program_replays_exactly(self):
@@ -840,8 +826,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(
             {"Map Token": 1, "Treasure": 1},
             {
@@ -855,11 +840,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "generic-additional-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "generic-additional-token-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_pinned_compatibility_component(self):

@@ -1,4 +1,5 @@
 """Original independent attack-power witnesses; execution belongs to the lead."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,12 +10,10 @@ from _quorune_rules_native import CurrentBasePowerCounters
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -42,10 +41,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "current-base-power.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Power comparison", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Power comparison")
 
     def test_each_controlled_creature_uses_its_own_current_power_and_replays(self):
         game = self.session(903113)
@@ -60,8 +56,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         foreign.counters["+1/+1"] = 3
         for card in (source, first, second, untouched, foreign):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "C")])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -117,9 +112,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         old = self.add(game.engine, "Cedar Ward", ref="OLD")
         old.counters["+1/+1"] = 1
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "C")])
         game.engine.move_card(source.object_id, "graveyard", reason="Remove the trigger source")
         late = self.add(game.engine, "Cedar Tower", ref="LATE")
@@ -142,8 +135,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
         source.acquired_control_turn_count = -1
         for card in (source, doubler):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(6, game.state.cards[first.object_id].counters["+1/+1"])

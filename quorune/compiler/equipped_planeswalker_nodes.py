@@ -18,6 +18,8 @@ def loyalty_attachment_template(text, *, source_name):
         LOYALTY_ATTACHMENT_MECHANIC, LOYALTY_ATTACHMENT_TEMPLATE, loyalty_attachment_effects, loyalty_attachment_target,
     )
 
+    if text[:7].isascii() and text[:7].lower() != "attach ":
+        return None
     if re.fullmatch(
         rf"Attach {re.escape(source_name)} to up to one target creature you control\. "
         r"Put a \+1/\+1 counter on that creature\.", text, re.I,
@@ -29,6 +31,8 @@ def loyalty_attachment_template(text, *, source_name):
 
 def equipped_planeswalker_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
         capability_registry, capability_profile, residuals):
+    if material_line[:11].isascii() and material_line[:11].lower() != "as long as ":
+        return None
     source = re.escape(source_name)
     match = re.fullmatch(
         rf'As long as {source} is attached to a creature, {source} can[’\x27]t be attacked and has '

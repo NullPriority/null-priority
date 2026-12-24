@@ -37,11 +37,10 @@ def linked_creature_trigger_node(*, phase, node_id, line, span, capability_regis
     gate = explicit_capabilities_gate(
         LINKED_CREATURE_REQUIREMENTS, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The linked creature pair requires selection, fixed characteristic and departure owners.",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     mechanics = ("cr-603-handling-triggered-abilities", "cr-607-linked-abilities")
     coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
     if not choosing:
@@ -54,9 +53,7 @@ def linked_creature_trigger_node(*, phase, node_id, line, span, capability_regis
         event_condition=None if choosing else linked_creature_departure_condition(),
         effects=(linked_creature_choice_instruction() if choosing else linked_creature_transform_effect(),),
         lowerable=True, exact=not blocked, template_id=f"linked-creature-{phase}-v1",
-        runtime_coverage=coverage, mechanics=mechanics, residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        runtime_coverage=coverage, mechanics=mechanics, residual_ids=blocked, **gate.node_capabilities(),
     )
 
 

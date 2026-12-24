@@ -8,14 +8,34 @@ from typing import Any
 from quorune import DeckDefinition
 
 from .deck_discovery import public_deck_definition, public_deck_details, public_deck_row
+from .store_errors import StoreConflict, StoreNotFound
 
 
 @dataclass(frozen=True, slots=True)
-class FollowedDeckSource:
-    lineage_id: str
+class SharedDeckSource:
+    """A projected public revision, optionally selected through a library relationship."""
+
+    lineage_id: str | None
     revision_id: str
     deck: DeckDefinition
     liked: bool = False
+
+    def bind_submission(
+        self, connection: sqlite3.Connection, guest_id: str, preflight: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Recheck publication and access inside the same transaction that freezes the deck."""
+        if self.lineage_id is None:
+            if public_deck_row(connection, self.revision_id) is None:
+                raise StoreNotFound("This deck is no longer public. Choose another deck.")
+            marker = "discovered_deck"
+        else:
+            rows = followed_deck_rows(connection, guest_id, self.lineage_id, liked=self.liked)
+            if not rows or rows[0]["deck_id"] is None or rows[0]["creator"] is None:
+                raise StoreNotFound("This deck is no longer public or in your library.")
+            if rows[0]["deck_id"] != self.revision_id:
+                raise StoreConflict("This deck changed. Try selecting it again.")
+            marker = "liked_deck" if self.liked else "followed_deck"
+        return {**preflight, marker: True, "primer_followed_deck_id": self.revision_id}
 
 
 _DRAFT_ANCESTORS = """

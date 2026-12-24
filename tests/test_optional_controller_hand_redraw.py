@@ -1,32 +1,23 @@
 """Forgotten Creation offers a private, result-bound controller hand redraw."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalControllerHandRedrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-controller-hand-redraw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-controller-hand-redraw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controller hand redraw", [DeckEntry(commander, 1, "commander"),
-                                                              DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="optional-controller-hand-redraw.sqlite3",
+        sources=("optional-controller-hand-redraw-cards.json",),
+        deck_name="Controller hand redraw",
+    )
 
     def test_exact_native_upkeep_optional_hand_redraw(self):
         record = self.db.lookup("Forgotten Creation", fuzzy=False)
@@ -53,9 +44,7 @@ class OptionalControllerHandRedrawTests(InheritedNativeFixture, unittest.TestCas
                 untouched = self.add(game.engine, "Mountain", zone="hand", seat="B", ref="redraw-foreign")
                 preceding = game.state.turn_order[game.state.turn_order.index("A") - 1]
                 game.state.last_normal_turn_player = preceding
-                self.assert_closed(game, source)
-                self.prepare(game, actor=preceding, active=preceding)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor=preceding, active=preceding)
                 self.until(game, lambda current: current.state.active_player == "A" and current.state.step == "upkeep")
                 decision = self.resolve(game)
                 self.assertIsNotNone(decision)
@@ -68,8 +57,7 @@ class OptionalControllerHandRedrawTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 zones = {card.object_id: game.state.cards[card.object_id].zone for card in (*hand, *draws, untouched)}
                 self.assertEqual("hand", zones[untouched.object_id])

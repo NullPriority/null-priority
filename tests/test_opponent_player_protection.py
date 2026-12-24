@@ -1,4 +1,5 @@
 """Printed opponent Protection: source control, targets, damage and replay."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = ("This spell can't be countered.\nFlying\nYou have protection from each of your opponents. "
@@ -42,10 +44,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards':cards, 'rulings':[]}), encoding='utf-8')
         database = folder/'opponent-player-protection.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Opponent player protection', [DeckEntry('Generic Bound Commander',1,'commander'),
-                                  DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Opponent player protection')
 
     def test_exact_printed_source_and_runtime_frame_are_independently_guarded(self):
         from types import SimpleNamespace
@@ -73,8 +72,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for aura in (enemy, own):
             attach_to_player(game.state.cards, game.state.players, aura, 'A', source_timestamp=aura.zone_timestamp)
-        self.prepare(game, mana={'C':6,'W':1,'U':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C':6,'W':1,'U':1})
         self.cast(game, 'A', source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual('graveyard', game.state.cards[enemy.object_id].zone)
@@ -84,10 +82,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(920402)
         source = self.add(game.engine, 'Absolute Virtue')
         mass = self.add(game.engine, 'Opponent Mass Probe', seat='B', zone='hand')
-        self.assert_closed(game, source)
-        self.assert_closed(game, mass)
-        self.prepare(game, actor='B', active='B', mana={'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mass, actor='B', active='B', mana={'R': 1})
         self.cast(game, 'B', mass)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players['A'].life)

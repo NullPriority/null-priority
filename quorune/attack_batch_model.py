@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from collections.abc import Mapping
 
+from .attack_recipient_model import AttackRecipientKind
 from .object_predicate import ObjectQuerySpec
 
 QUALIFIED_ATTACK_BATCH_CAPABILITY='trigger.event.qualified_attack_batch'
@@ -17,10 +18,57 @@ DECLARED_ATTACK_POWER_COVERAGE = "declared_attacker_total_power_intervening"
 DECLARED_ATTACK_POWER_CAPABILITY = "trigger.condition.declared_attacker_total_power"
 DIRECT_PLAYER_ATTACK_EVENT = "combat.player_attacked"
 DIRECT_PLAYER_ATTACK_CAPABILITY = "trigger.event.direct_player_attack"
+ATTACKED_PERMANENT_CAPABILITY = "trigger.event.declared_attack_on_source_permanent"
 ATTACHED_PLAYER_ATTACK_VARIANT = "enchanted_player_attacked"
 DIRECT_PLAYER_ATTACK_VARIANTS = ("controller_attacks_player", "controller_attacks_initiative_holder",
                                  "opponent_attacks_controller", "opponent_attacks_controller_with_two",
+                                 "any_player_attacks_opponent",
                                  ATTACHED_PLAYER_ATTACK_VARIANT)
+
+
+@dataclass(frozen=True, slots=True)
+class AttackedPermanentSpec:
+    """A source permanent receives each declaration or one grouped occurrence."""
+
+    kind: AttackRecipientKind
+    grouped: bool
+
+    def __post_init__(self):
+        if not isinstance(self.kind, AttackRecipientKind) or self.kind is AttackRecipientKind.PLAYER:
+            raise ValueError("The attacked source must be a battle or planeswalker")
+        if type(self.grouped) is not bool:
+            raise ValueError("Attack multiplicity must be explicit")
+
+    def condition(self):
+        return {"field": "declared_attack_on_source", "op": "eq", "value": True,
+                "recipient_kind": self.kind.value, "grouped": self.grouped, "schema_version": 1}
+
+    @classmethod
+    def from_condition(cls, condition):
+        if not isinstance(condition, Mapping) or condition.get("field") != "declared_attack_on_source":
+            return None
+        if type(condition.get("recipient_kind")) is not str:
+            raise ValueError("An attacked permanent requires a recipient kind")
+        spec = cls(AttackRecipientKind(condition["recipient_kind"]), condition.get("grouped"))
+        if (type(condition.get("schema_version")) is not int or condition.get("value") is not True
+                or dict(condition) != spec.condition()):
+            raise ValueError("An attacked permanent requires its original declaration condition")
+        return spec
+
+    @classmethod
+    def subscription(cls, condition):
+        """Reject wrappers that would decouple multiplicity from the event."""
+        if spec := cls.from_condition(condition):
+            return spec
+        if isinstance(condition, Mapping):
+            children = condition.values()
+        elif isinstance(condition, (tuple, list)):
+            children = condition
+        else:
+            return None
+        if any(cls.subscription(child) for child in children):
+            raise ValueError("Attacked permanent subscriptions cannot be nested")
+        return None
 
 
 def direct_player_attack_condition(variant: str) -> dict:
@@ -28,6 +76,8 @@ def direct_player_attack_condition(variant: str) -> dict:
         raise ValueError("Direct player attack requires a represented subject")
     if variant == ATTACHED_PLAYER_ATTACK_VARIANT:
         return {"field": "source_attached_player", "op": "eq", "value": "$context.defender"}
+    if variant == "any_player_attacks_opponent":
+        return {"field": "defender_is_source_opponent", "op": "eq", "value": True}
     field = "player" if variant.startswith("controller_attacks_") else "defender"
     relation = {"field": field, "op": "eq", "value": "$source.controller"}
     if variant == "controller_attacks_initiative_holder":

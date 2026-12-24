@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
 import re
@@ -45,25 +46,16 @@ from .characteristic_fragments import (
     QueryPowerToughnessDefinitionSpec,
     CharacteristicQuantitySpec,
 )
-from .creature_subtypes import CREATURE_SUBTYPES
-from .type_subtype_vocabulary import CARD_SUPERTYPES
+from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
+from .type_subtype_vocabulary import CARD_SUPERTYPES, CARD_TYPES, subtype_terms
 from .all_colors import AllColorsCharacteristicDefinitionSpec,ALL_COLORS
 from .basic_land_types import AllNonbasicLandTypesDefinitionSpec, NONBASIC_LAND_SUBTYPES
 from .off_battlefield_creatures import OffBattlefieldSelfCreatureSpec
 
 
-_CARD_TYPES = {
-    "artifact",
-    "battle",
-    "creature",
-    "dungeon",
-    "enchantment",
-    "instant",
-    "kindred",
-    "land",
-    "planeswalker",
-    "sorcery",
-}
+# The legacy hand-cast schema imports this narrower set. Parsing a plane,
+# for example, must not grant a new shared-type casting permission.
+_CARD_TYPES = frozenset(CARD_TYPES).difference({"conspiracy", "phenomenon", "plane", "scheme", "vanguard"})
 
 
 def type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
@@ -82,28 +74,23 @@ def _cached_type_parts(type_line: str) -> tuple[frozenset[str], frozenset[str], 
 
 
 def _parse_type_parts(type_line: str) -> tuple[set[str], set[str], set[str]]:
-    normalized = type_line.replace("—", "-").replace('’',"'")
-    left, _, right = normalized.partition("-")
-    word_pattern = r"[A-Za-z]+(?:[-'][A-Za-z]+)*"
-    words = {
-        word.casefold() for word in re.findall(word_pattern, left)
-    }
-    return (
-        words.intersection(_CARD_TYPES),
-        {
-            "time lord" if word.casefold() == "timelord" else word.casefold()
-            for word in re.findall(
-                word_pattern,
-                re.sub(
-                    r"\bTime\s+Lord\b",
-                    "TimeLord",
-                    right,
-                    flags=re.IGNORECASE,
-                ),
-            )
-        },
-        words.intersection(CARD_SUPERTYPES),
-    )
+    # Combined split-card values can include two Oracle type lines. Parse
+    # each suffix with its own types, never treat the separator as a subtype.
+    if "//" in type_line:
+        types, subtypes, supertypes = set(), set(), set()
+        for line in type_line.split("//"):
+            current, terms, supers = _parse_type_parts(line)
+            types.update(current)
+            subtypes.update(terms)
+            supertypes.update(supers)
+        return types, subtypes, supertypes
+    normalized = type_line.replace("–", "—")
+    left, separator, right = normalized.partition("—")
+    if not separator:
+        left, _, right = normalized.partition("-")
+    words = set(left.casefold().split())
+    types = words.intersection(CARD_TYPES)
+    return types, subtype_terms(right, types), words.intersection(CARD_SUPERTYPES)
 
 
 def render_layered_type_line(values: Mapping[str, Any]) -> str:
@@ -125,6 +112,39 @@ def _numeric(value: Any) -> int | None:
         return None
 
 
+@dataclass(frozen=True, slots=True)
+class LiveCharacteristics:
+    """CR 306.5c, 310.4c. Type changes gate the value, not the counters."""
+
+    loyalty: int | None
+    defense: int | None
+
+    @classmethod
+    def battlefield(cls, card: CardInstance, types: set[str]) -> LiveCharacteristics:
+        return cls(
+            max(0, int(card.counters.get("loyalty", 0))) if "planeswalker" in types else None,
+            max(0, int(card.counters.get("defense", 0))) if "battle" in types else None,
+        )
+
+    @classmethod
+    def project(cls, card: CardInstance, result: dict[str, Any]) -> None:
+        """Apply only to current characteristics after type changes, never to copy seeds."""
+        if card.zone != "battlefield" and result.get("loyalty") is None and result.get("defense") is None:
+            return
+        types = type_parts(str(result.get("type_line") or ""))[0]
+        if card.zone == "battlefield":
+            live = cls.battlefield(card, types)
+            for field, value in (("loyalty", live.loyalty), ("defense", live.defense)):
+                if value is not None or field in result:
+                    result[field] = None if value is None else str(value)
+            return
+        # Off the battlefield the copiable values remain printed, including X.
+        if "planeswalker" not in types and "loyalty" in result:
+            result["loyalty"] = None
+        if "battle" not in types and "defense" in result:
+            result["defense"] = None
+
+
 def _printed_stat(value: Any) -> int | None:
     if value is None:
         return None
@@ -139,8 +159,11 @@ def _printed_stat(value: Any) -> int | None:
 def _annotation_terms(
     card: CardInstance,
 ) -> tuple[dict[str, Any], list[str], list[str]]:
-    temporary = dict(card.annotations.get("until_end_of_turn") or {})
-    overrides = dict(card.annotations.get("copy_overrides") or {})
+    annotations = card.annotations
+    if not annotations:
+        return {}, [], []
+    temporary = dict(annotations.get("until_end_of_turn") or {})
+    overrides = dict(annotations.get("copy_overrides") or {})
     from .rules.copied_flip_faces import current_flip_copy_values
     overrides = current_flip_copy_values(card, overrides)
     if DEFINED_TOKEN_FACES_FIELD in overrides:
@@ -158,12 +181,12 @@ def _annotation_terms(
         for value in temporary.get("add_types", [])
         if str(value).strip()
     ]
-    chosen_subtype = (
-        [str(card.annotations["chosen_creature_type"])]
-        if card.annotations.get("chosen_creature_type_adds_subtype")
-        and card.annotations.get("chosen_creature_type")
-        else []
-    )
+    chosen_subtype: list[str] = []
+    if card.annotations.get("chosen_creature_type_adds_subtype"):
+        chosen = canonical_creature_subtype(card.annotations.get("chosen_creature_type"))
+        if chosen is None:
+            raise ContinuousEffectError("A chosen creature type must be one current creature subtype")
+        chosen_subtype.append(chosen.title())
     added_subtypes = chosen_subtype + [
         str(value).strip()
         for value in card.annotations.get("continuous_add_subtypes", [])
@@ -188,6 +211,30 @@ def _activation_models(values):
     return (read_compiled_activated_ability(value) for value in values)
 
 
+def _layer_keywords(data):
+    keywords = list(data.get("keywords") or [])
+    if "absorb_instances" not in data and not any(
+        isinstance(word, str) and word.strip().casefold() == "absorb" for word in keywords
+    ):
+        return keywords
+    from .damage_prevention_scope import AbsorbLimit
+
+    # Compile printed instances before a numbered layer-six grant can
+    # obscure the bare keyword. Explicit snapshots (including empty) win.
+    amounts = AbsorbLimit.effective_instances(data)
+    if not amounts and "absorb_instances" not in data:
+        return keywords
+    return [
+        *(word for word in keywords if AbsorbLimit.number(word) is None
+          and not (isinstance(word, str) and word.strip().casefold() == "absorb")),
+        *(f"Absorb {number}" for number in amounts),
+    ]
+
+
+def _is_unresolved_stat(value: Any, parsed: int | None) -> bool:
+    return parsed is None and isinstance(value, str) and bool(value.strip())
+
+
 def _base_characteristic_state(
     card: CardInstance, result: Mapping[str, Any], *, resolve_undefined_stats: bool = True,
 ) -> CharacteristicState:
@@ -195,29 +242,39 @@ def _base_characteristic_state(
         str(result.get("type_line") or "")
     )
     text = result.get("oracle_text") or ""
-    return CharacteristicState(
-        name=str(result.get("name", "") if card.shared_type_doors is not None else result.get("name") or card.printed_name),
+    raw_power = result.get("power")
+    raw_toughness = result.get("toughness")
+    power = (_printed_stat if resolve_undefined_stats else _numeric)(raw_power)
+    toughness = (_printed_stat if resolve_undefined_stats else _numeric)(raw_toughness)
+    state = CharacteristicState(
+        name=str(result.get("name", "") if card.shared_type_doors is not None else result["name"] if isinstance(result.get("name"), str) else card.printed_name),
         controller=card.controller,
         mana_cost=str(result.get("mana_cost") or ""),
         mana_value=float(result.get("mana_value") or 0),
         text=str(text),
+        _display_only="executable_oracle_text" in result and not result["executable_oracle_text"],
+        color_indicator=tuple(result.get("color_indicator") or ()),
+        additional_rules_names=tuple(result.get("additional_rules_names") or ()),
         executable_text=str(result.get("executable_oracle_text", text) or ""),
         supertypes=supertypes,
         card_types=card_types,
         subtypes=subtypes,
         colors={str(value).upper() for value in result.get("colors", [])},
-        abilities=[str(value) for value in result.get("keywords", [])],
+        abilities=[str(value) for value in _layer_keywords(result)],
         ability_fragments=list(
             canonical_ability_fragments(
                 result.get("ability_fragments", ())
             )
         ),
         activated_abilities=list(_activation_models(result.get("activated_abilities", ()))),
-        power=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("power")),
-        toughness=(_printed_stat if resolve_undefined_stats else _numeric)(result.get("toughness")),
+        power=power,
+        toughness=toughness,
         loyalty=_numeric(result.get("loyalty")),
         defense=_numeric(result.get("defense")),
     )
+    state._unresolved_power = _is_unresolved_stat(raw_power, power)
+    state._unresolved_toughness = _is_unresolved_stat(raw_toughness, toughness)
+    return state
 
 
 def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:
@@ -273,6 +330,8 @@ def _build_copy_effect(
             if value is None:
                 continue
         copy_values[target_field] = value
+    if "absorb_instances" in overrides or "keywords" in overrides:
+        copy_values["abilities"] = _layer_keywords(overrides)
     if (
         "display_text" in overrides
         and "oracle_text" not in overrides
@@ -310,6 +369,23 @@ def _build_copy_effect(
         operations=(ContinuousOperation("copy_values", copy_values),),
         duration=ContinuousEffectDuration.ZONE_OBJECT,
     )
+
+
+def _definition_fragments(base, overrides):
+    """Only the current face's intrinsic program can supply CR 604.3a definitions.
+
+    A copy can explicitly clear a printed program. Layer-six grants never
+    supply a definition, even if their payload equals a printed fragment.
+    """
+    return canonical_ability_fragments(overrides.get(
+        "ability_fragments", base.get("ability_fragments", ())
+    ))
+
+
+def defines_all_creature_types(fragments):
+    """Intrinsic program shared by pregame deck checks and both type views."""
+    return any(isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec)
+               for fragment in fragments)
 
 
 def _has_all_colors_definition(fragments):
@@ -415,16 +491,16 @@ def _object_continuous_effects(
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
         )
-    all_colors_active=has_all_colors_definition and not (card.face_down and not ignore_face_down and face_down_values is not None)
-    if has_colorless_definition or all_colors_active:
+    concealed = card.face_down and not ignore_face_down and face_down_values is not None
+    if (has_colorless_definition or has_all_colors_definition) and not concealed:
         effects.append(
             ContinuousEffect(
-                effect_id=f"{card.object_id}:"+('all-colors-definition' if all_colors_active else 'colorless-definition'),
+                effect_id=f"{card.object_id}:"+('all-colors-definition' if has_all_colors_definition else 'colorless-definition'),
                 source_id=card.object_id,
                 layer=Layer.COLOR,
                 sublayer="5",
                 timestamp=0,
-                operations=(ContinuousOperation('set_colors',ALL_COLORS) if all_colors_active else ContinuousOperation("remove_all_colors"),),
+                operations=(ContinuousOperation('set_colors',ALL_COLORS) if has_all_colors_definition else ContinuousOperation("remove_all_colors"),),
                 characteristic_defining=True,
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
@@ -439,8 +515,10 @@ def _object_continuous_effects(
             face_down_values=face_down_values, ignore_face_down=ignore_face_down,
         ):
             effects.append(effect)
+    from .bestow import is_bestowed_aura
+
     type_operations: list[ContinuousOperation] = []
-    if card.annotations.get("bestowed") and card.attached_to:
+    if is_bestowed_aura(card):
         type_operations.extend(
             (
                 ContinuousOperation(
@@ -468,7 +546,7 @@ def _object_continuous_effects(
                 source_id=card.object_id,
                 layer=Layer.TYPE,
                 sublayer="4",
-                timestamp=len(effects),
+                timestamp=card.zone_timestamp,
                 operations=tuple(type_operations),
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
@@ -480,7 +558,7 @@ def _object_continuous_effects(
                 source_id=card.object_id,
                 layer=Layer.ABILITY,
                 sublayer="6",
-                timestamp=len(effects),
+                timestamp=card.zone_timestamp,
                 operations=tuple(
                     ContinuousOperation("add_ability", keyword)
                     for keyword in card.temporary_keywords
@@ -489,17 +567,23 @@ def _object_continuous_effects(
             )
         )
     counter_abilities = keyword_counter_abilities(card.counters)
-    if counter_abilities:
+    # CR 613.7c. Preserve historical effect identity for unstamped records.
+    groups: dict[int | None, list[str]] = {}
+    for ability in counter_abilities:
+        stamp = card.keyword_counter_timestamps.get(ability.casefold())
+        groups.setdefault(stamp, []).append(ability)
+    for stamp, abilities in groups.items():
+        suffix = "" if stamp is None else f":{stamp}"
         effects.append(
             ContinuousEffect(
-                effect_id=f"{card.object_id}:keyword-counters",
+                effect_id=f"{card.object_id}:keyword-counters{suffix}",
                 source_id=card.object_id,
                 layer=Layer.ABILITY,
                 sublayer="6",
-                timestamp=card.zone_timestamp,
+                timestamp=card.zone_timestamp if stamp is None else stamp,
                 operations=tuple(
                     ContinuousOperation("add_ability", keyword)
-                    for keyword in counter_abilities
+                    for keyword in abilities
                 ),
                 duration=ContinuousEffectDuration.ZONE_OBJECT,
             )
@@ -516,6 +600,18 @@ def _object_continuous_effects(
             raise ContinuousEffectError(
                 "granted ability fragments are malformed"
             ) from exc
+        if card.annotations.get("granted_ability_original_names") is not None:
+            granted_fragments = rewrite_gained_ability_fragments(
+                card,
+                granted_fragments,
+                recipient_name=(
+                    overrides["name"]
+                    if isinstance(overrides, Mapping)
+                    and type(overrides.get("name")) is str
+                    and overrides["name"].strip()
+                    else card.printed_name
+                ),
+            )
         effects.append(
             ContinuousEffect(
                 effect_id=f"{card.object_id}:granted-ability-fragments",
@@ -536,6 +632,130 @@ def _object_continuous_effects(
     if card.suspected_at is not None:
         effects.append(_suspect_ability_effect(card))
     return effects
+
+
+def _validate_granted_original_names(original_names: Any) -> str | Mapping[str, str]:
+    if isinstance(original_names, str):
+        if not original_names.strip():
+            raise ContinuousEffectError(
+                "granted_ability_original_names must be a nonempty string or mapping"
+            )
+        return original_names
+    if not isinstance(original_names, Mapping):
+        raise ContinuousEffectError(
+            "granted_ability_original_names must be a nonempty string or mapping"
+        )
+    for key, value in original_names.items():
+        if type(key) is not str or not key.strip() or type(value) is not str or not value.strip():
+            raise ContinuousEffectError(
+                "granted_ability_original_names entries must map nonempty strings to nonempty strings"
+            )
+    return original_names
+
+
+def _granted_original_name_for_fragment(
+    original_names: str | Mapping[str, str],
+    *,
+    ability_id: str | None,
+    semantic_key: str | None,
+) -> str | None:
+    if isinstance(original_names, str):
+        return original_names
+    if ability_id is not None and ability_id in original_names:
+        return original_names[ability_id]
+    if semantic_key is not None and semantic_key in original_names:
+        return original_names[semantic_key]
+    return None
+
+
+def rewrite_gained_ability_fragments(
+    card: CardInstance,
+    fragments: Sequence[Any],
+    *,
+    recipient_name: str | None = None,
+) -> tuple[Any, ...]:
+    """CR 201.5b: rewrite self-name text on runtime-gained abilities unless CR 201.5a-bound."""
+    from .ability_fragments import GrantedActivatedAbilitySpec, GrantedTriggeredAbilitySpec
+    from .rules.source_references import SourceReferenceError, substitute_gained_ability_self_name
+
+    raw_original_names = card.annotations.get("granted_ability_original_names")
+    if raw_original_names is None:
+        return tuple(fragments)
+    original_names = _validate_granted_original_names(raw_original_names)
+    granted_source_refs = card.annotations.get("granted_source_references")
+    if granted_source_refs is not None and not isinstance(granted_source_refs, Mapping):
+        raise ContinuousEffectError("granted_source_references must be a mapping")
+    bound_keys = set(granted_source_refs) if isinstance(granted_source_refs, Mapping) else set()
+    if recipient_name is None:
+        copy_overrides = card.annotations.get("copy_overrides")
+        recipient_name = (
+            copy_overrides["name"]
+            if isinstance(copy_overrides, Mapping)
+            and type(copy_overrides.get("name")) is str
+            and copy_overrides["name"].strip()
+            else card.printed_name
+        )
+    if type(recipient_name) is not str or not recipient_name.strip():
+        return tuple(fragments)
+    rewritten: list[Any] = []
+    for raw in fragments:
+        is_mapping = isinstance(raw, Mapping)
+        try:
+            fragment = ability_fragment_from_dict(raw) if is_mapping else raw
+        except (TypeError, ValueError) as exc:
+            raise ContinuousEffectError("granted ability fragments are malformed") from exc
+        if not isinstance(fragment, (GrantedTriggeredAbilitySpec, GrantedActivatedAbilitySpec)):
+            rewritten.append(raw)
+            continue
+        ability_id = fragment.ability_id
+        semantic_key = fragment.semantic_key
+        # CR 201.5a foreign-grantor references must NEVER be rewritten to the recipient's name.
+        if ability_id in bound_keys or semantic_key in bound_keys:
+            rewritten.append(raw)
+            continue
+        original_name = _granted_original_name_for_fragment(
+            original_names,
+            ability_id=ability_id,
+            semantic_key=semantic_key,
+        )
+        if original_name is None:
+            rewritten.append(raw)
+            continue
+        try:
+            if isinstance(fragment, GrantedTriggeredAbilitySpec):
+                new_label = substitute_gained_ability_self_name(
+                    fragment.label,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                updated = (
+                    replace(fragment, label=new_label)
+                    if new_label != fragment.label
+                    else fragment
+                )
+            else:
+                new_cost = substitute_gained_ability_self_name(
+                    fragment.cost_text,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                new_effect = substitute_gained_ability_self_name(
+                    fragment.effect_text,
+                    original_name=original_name,
+                    recipient_name=recipient_name,
+                )
+                updated = (
+                    replace(fragment, cost_text=new_cost, effect_text=new_effect)
+                    if (new_cost, new_effect) != (fragment.cost_text, fragment.effect_text)
+                    else fragment
+                )
+        except SourceReferenceError as exc:
+            raise ContinuousEffectError(str(exc)) from exc
+        if updated is fragment:
+            rewritten.append(raw)
+        else:
+            rewritten.append(ability_fragment_to_dict(updated) if is_mapping else updated)
+    return tuple(rewritten)
 
 
 def _has_query_characteristic_input(
@@ -560,12 +780,34 @@ def _has_query_characteristic_input(
     return False
 
 
+def _quantity_source_operations(effects):
+    """CR 604.3a. Retain ordinary modifiers but exclude granted definitions.
+
+    Keep copy, face and ability loss operations in the normal evaluation.
+    In particular a later grant cannot restore an identical lost definition.
+    This projection never changes the actual layer-six ability list.
+    """
+    from dataclasses import replace
+
+    for effect in effects:
+        if effect.layer > Layer.ABILITY:
+            continue
+        operations = tuple(
+            op for op in effect.operations
+            if not (op.op == "add_ability_fragment" and isinstance(
+                ability_fragment_from_dict(op.value), QueryPowerToughnessDefinitionSpec
+            ))
+        )
+        if operations:
+            yield effect if operations == effect.operations else replace(effect, operations=operations)
+
+
 def _intrinsic_quantity_fragments_after_abilities(state, effects, *, context):
     """Separate source ability applicability from the quantity's layer-5 reads."""
     if effects:
         through_abilities = evaluate_continuous_effects(
             copy.deepcopy(state),
-            (effect for effect in effects if effect.layer <= Layer.ABILITY),
+            _quantity_source_operations(effects),
             context=context,
         )
         fragments = through_abilities.characteristics.get("ability_fragments", ())
@@ -714,6 +956,19 @@ def _ordered_words(
     ]
 
 
+def _render_keywords(result, abilities):
+    # Capture multiplicity after ability loss/copy/grants, before display
+    # deduplication. Never retain an earlier incarnation's absorb values.
+    from .damage_prevention_scope import AbsorbLimit
+
+    amounts = AbsorbLimit.instances({"keywords": abilities})
+    if amounts:
+        result["absorb_instances"] = list(amounts)
+    else:
+        result.pop("absorb_instances", None)
+    result["keywords"] = unique_preserving_order(abilities)
+
+
 def _render_characteristics(
     card: CardInstance,
     result: dict[str, Any],
@@ -722,6 +977,11 @@ def _render_characteristics(
     render_type_line: bool,
 ) -> dict[str, Any]:
     colors = set(values["colors"])
+    _render_keywords(result, values["abilities"])
+    if values.get("additional_rules_names"):
+        result["additional_rules_names"] = list(values["additional_rules_names"])
+    else:
+        result.pop("additional_rules_names", None)
     result.update(
         {
             "name": values["name"],
@@ -732,7 +992,6 @@ def _render_characteristics(
             "colors": [
                 color for color in "WUBRGC" if color in colors
             ],
-            "keywords": unique_preserving_order(values["abilities"]),
             "ability_fragments": canonical_ability_fragment_dicts(values["ability_fragments"]),
             # The layer evaluator supplies a fresh, already validated snapshot.
             "activated_abilities": values["activated_abilities"],
@@ -747,10 +1006,6 @@ def _render_characteristics(
         result.pop('prohibited_keywords', None)
     if render_type_line:
         result["type_line"] = render_layered_type_line(values)
-    if card.annotations.get("bestowed") and card.attached_to:
-        result["oracle_text"] = (
-            "Enchant creature\nEnchanted creature gets +1/+1."
-        )
     return result
 
 
@@ -759,7 +1014,7 @@ def _normalized_unlayered_characteristics(result, *, _retain_activated_models=Fa
     result["executable_oracle_text"] = str(
         result.get("executable_oracle_text",result.get("oracle_text") or "") or ""
     )
-    result["keywords"] = unique_preserving_order(list(result.get("keywords") or []))
+    _render_keywords(result, _layer_keywords(result))
     result["ability_fragments"] = canonical_ability_fragment_dicts(result.get("ability_fragments", ()))
     raw = result.get("activated_abilities", ())
     if not (_retain_activated_models and compiled_activation_models(raw) is not None):
@@ -803,17 +1058,16 @@ def _card_characteristic_query_context(card, *, enchanted=False, equipped=False,
 
 def battlefield_type_dependency_view(
     card, base, *, runtime_effects=(), ignore_face_down=False, linked_exile_resolver=None,
+    text_subject_reader=None, oracle_name_index=None,
     dependency_order_version=CONTINUOUS_DEPENDENCY_ORDER_VERSION,
 ):
     """Prepare the real pre-type state and per-object operations without mutating the game."""
     overrides, added_types, added_subtypes = _annotation_terms(card)
     state = _base_characteristic_state(card, base, resolve_undefined_stats=False)
-    fragments = canonical_ability_fragments(overrides.get("ability_fragments", base.get("ability_fragments", ())))
+    fragments = _definition_fragments(base, overrides)
     object_effects = _object_continuous_effects(
         card, overrides, added_types, added_subtypes,
-        has_all_creature_types_definition=any(
-            isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec) for fragment in fragments
-        ),
+        has_all_creature_types_definition=defines_all_creature_types(fragments),
         has_all_nonbasic_land_types_definition=any(
             isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments
         ),
@@ -825,6 +1079,15 @@ def battlefield_type_dependency_view(
     context[CONTINUOUS_DEPENDENCY_ORDER_FIELD] = dependency_order_version
     if linked_exile_resolver is not None:
         context["linked_exile_characteristics"] = linked_exile_resolver
+    if oracle_name_index is not None:
+        context["oracle_name_index"] = oracle_name_index
+    if text_subject_reader is not None:
+        from .characteristic_evaluation_host import text_definition_effects
+
+        context["text_subject_reader"] = text_subject_reader
+        effects = text_definition_effects(
+            card, state, effects, context, ignore_face_down=ignore_face_down,
+        )
     evaluate_continuous_effects(state, (effect for effect in effects if effect.layer < Layer.TYPE),
                                 context=context)
     return state, context, tuple(effect for effect in effects if effect.layer is Layer.TYPE)
@@ -861,6 +1124,9 @@ def _render_layered_evaluation(card, result, evaluated, effects, *, include_base
             effect.layer is Layer.TYPE
             or any(
                 operation.op == "face_down"
+                or (operation.op == "replace_text" and
+                    set(values["subtypes"]) != type_parts(str(result.get("type_line") or ""))[1])
+                or (operation.op == "transfer_text" and operation.value["mode"] == "full_text")
                 or (
                     operation.op == "copy_values"
                     and bool(
@@ -880,16 +1146,36 @@ def _render_layered_evaluation(card, result, evaluated, effects, *, include_base
         values,
         render_type_line=render_type_line,
     )
-    if "saga" in values["subtypes"] and any(
+    if f"{card.object_id}:types" in applied:
+        from .bestow import is_bestowed_aura
+
+        if is_bestowed_aura(card):
+            characteristics["oracle_text"] = "Enchant creature\n" + characteristics["oracle_text"]
+    from .evoke import is_granted_evoked_annotation
+
+    is_saga = "saga" in values["subtypes"]
+    granted_evoke = is_granted_evoked_annotation(card.annotations.get("evoked"))
+    if (is_saga or granted_evoke) and any(
         effect.effect_id in applied
-        and any(operation.op in {"set_basic_land_types", "remove_all_abilities"} for operation in effect.operations)
+        and any(
+            operation.op == "remove_all_abilities" or (is_saga and operation.op == "set_basic_land_types")
+            for operation in effect.operations
+        )
         for effect in effects
     ):
         from .ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
 
         characteristics[INTRINSIC_ABILITIES_REMOVED] = True
+    from .object_query import SwitchedStats
+
+    # The host caches ordinary mappings, so preserve parity across copies.
+    if isinstance(values, SwitchedStats):
+        characteristics["_pt_switched"] = True
+    else:
+        characteristics.pop("_pt_switched", None)
     if include_base_power:
         characteristics["base_power"] = evaluated.base_power
+        characteristics["base_toughness"] = evaluated.base_toughness
     return characteristics
 
 
@@ -905,6 +1191,9 @@ def evaluate_card_characteristics(
     | None = None,
     maximum_layer: Layer | None = None,
     include_base_power: bool = False,
+    _defer_live_stats: bool = False,
+    text_subject_reader=None,
+    oracle_name_index=None,
     enchanted: bool = False,
     equipped: bool = False,
     modified: bool = False,
@@ -925,6 +1214,25 @@ def evaluate_card_characteristics(
     the immutable continuous-effect journal.
     """
 
+    # A physical card outside the game has no live battlefield effects.
+    # Do not silently project a stale in-game snapshot as its printed face.
+    if (card.zone in {"outside_game", "outside"} and card.object_kind == "card"
+            and (runtime_effects or card.permanent_composition is not None
+                 or card.annotations.get("granted_ability_fragments")
+                 or card.temporary_keywords or card.phased_out)):
+        raise ValueError("Outside-game card carries live effect state")
+
+    # CR 315.5b. Build a fresh wire shape so optional display and compiler
+    # metadata cannot carry printed information across this boundary.
+    if (card.face_down and not ignore_face_down
+            and "conspiracy" in type_parts(str(base.get("type_line") or ""))[0]):
+        hidden = dict(name="", mana_cost="", mana_value=0, type_line="", oracle_text="",
+                      executable_oracle_text="", colors=[], keywords=[], ability_fragments=[],
+                      activated_abilities=[], power=None, toughness=None, loyalty=None, defense=None)
+        if include_base_power:
+            hidden.update(base_power=None, base_toughness=None)
+        return hidden
+
     owned = None
     if (_retain_unlayered_library and type(base) is dict and not runtime_effects
             and all(current is stock and current.__code__ is code for current, (stock, code) in zip(
@@ -937,14 +1245,12 @@ def evaluate_card_characteristics(
         owned = copy_detached_library_base(base, _copy_root_read)
     result = owned if owned is not None else copy_characteristic_base(base, _copy_root_read, dict)
     overrides, added_types, added_subtypes = _annotation_terms(card)
-    fragments = canonical_ability_fragments(overrides.get("ability_fragments", result.get("ability_fragments", ())))
+    fragments = _definition_fragments(result, overrides)
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)
     has_all_colors_definition = _has_all_colors_definition(fragments)
     has_all_land_types = any(isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments)
     fixed_creature_subtypes = _fixed_creature_subtypes(fragments)
-    has_all_creature_types_definition = any(
-        isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec) for fragment in fragments
-    )
+    has_all_creature_types_definition = defines_all_creature_types(fragments)
     source_zone_effects = ()
     if maximum_layer is None or maximum_layer >= Layer.TYPE:
         source_zone_effects = _off_battlefield_self_creature_effects(card, fragments, ignore_face_down=ignore_face_down)
@@ -960,6 +1266,10 @@ def evaluate_card_characteristics(
         or keyword_counter_abilities(card.counters)
         or card.annotations.get("granted_ability_fragments")
         or card.annotations.get("bestowed")
+        # With no world resolver (e.g. outside the game), parse the printed
+        # star as zero while preserving offsets. A supplied resolver still
+        # must return a validated integer at the 7a boundary.
+        or any(isinstance(fragment, QueryPowerToughnessDefinitionSpec) for fragment in fragments)
         or has_colorless_definition
         or has_all_colors_definition
         or has_all_creature_types_definition
@@ -977,10 +1287,15 @@ def evaluate_card_characteristics(
     if not layered:
         if include_base_power:
             result["base_power"] = _numeric(result.get("power"))
+            result["base_toughness"] = _numeric(result.get("toughness"))
         if _retain_activated_models:
             result = _normalized_unlayered_characteristics(result, _retain_activated_models=True)
         else:
             result = _normalized_unlayered_characteristics(result)
+        if maximum_layer is None and not _defer_live_stats:
+            from .rules.cross_zone_characteristics import project_live_stats
+
+            project_live_stats(card.zone, result)
         if owned is not None and card.zone == "library" and not card.annotations:
             return DetachedLibraryEvaluation(result)
         return result
@@ -1010,8 +1325,18 @@ def evaluate_card_characteristics(
     context[CONTINUOUS_DEPENDENCY_ORDER_FIELD] = dependency_order_version
     if linked_exile_resolver is not None:
         context["linked_exile_characteristics"] = linked_exile_resolver
+    if text_subject_reader is not None:
+        context["text_subject_reader"] = text_subject_reader
+    if oracle_name_index is not None:
+        context["oracle_name_index"] = oracle_name_index
     if type_order is not None:
         context["type_order"] = type_order
+    if text_subject_reader is not None and (maximum_layer is None or maximum_layer >= Layer.TYPE):
+        from .characteristic_evaluation_host import text_definition_effects
+
+        effects = list(text_definition_effects(
+            card, state, effects, context, ignore_face_down=ignore_face_down,
+        ))
     if query_count_resolver is not None and (
         maximum_layer is None or maximum_layer >= Layer.ABILITY
     ):
@@ -1037,10 +1362,41 @@ def evaluate_card_characteristics(
         track_temporary_pt=temporary_pt is not None,
         _retain_activated_models=_retain_activated_models,
     )
+    # Layer three replaces the printed pair even if the donor lacks it.
+    # A rules-box exchange preserves both the pair and the indicator.
+    if any(effect.effect_id in evaluated.applied_effects and any(
+        op.op == "transfer_text" and op.value["mode"] == "full_text"
+        for op in effect.operations
+    ) for effect in effects if effect.layer is Layer.TEXT):
+        result = dict(result)
+        result["color_indicator"] = list(state.color_indicator)
+        for key in ("power", "toughness"):
+            if evaluated.characteristics[key] is None:
+                result.pop(key, None)
     if temporary_pt is not None and evaluated.temporary_pt is not None:
         temporary_pt.update(zip(("p", "q"), evaluated.temporary_pt))
     if display_effects is not None:
         by_id = {effect.effect_id: effect for effect in effects
                  if effect.layer in {Layer.COPY, Layer.TEXT, Layer.ABILITY, Layer.POWER_TOUGHNESS}}
         display_effects.extend(by_id[key] for key in evaluated.applied_effects if key in by_id)
-    return _render_layered_evaluation(card, result, evaluated, effects, include_base_power=include_base_power)
+    rendered = _render_layered_evaluation(card, result, evaluated, effects, include_base_power=include_base_power)
+    if maximum_layer is None:
+        # Layer one supplies the printed pair, including copied faces. A
+        # later stat setter cannot confer printed values on an artifact.
+        if card.zone != "battlefield" and (rendered.get("power") is not None
+                                           or rendered.get("toughness") is not None):
+            seed = evaluated.characteristics["copiable_values"] or base
+            if (any(seed.get(field) is None for field in ("power", "toughness"))
+                    and "creature" not in type_parts(str(rendered.get("type_line") or ""))[0]):
+                rendered.update(power=None, toughness=None)
+        if not _defer_live_stats:
+            from .rules.cross_zone_characteristics import project_live_stats
+
+            has_pt_definition = any(
+                effect.characteristic_defining and effect.layer is Layer.POWER_TOUGHNESS
+                and effect.effect_id in evaluated.applied_effects
+                for effect in effects
+            )
+            if not has_pt_definition:
+                project_live_stats(card.zone, rendered)
+    return rendered

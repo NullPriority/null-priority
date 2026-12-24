@@ -4,6 +4,7 @@ from ..meld_model import MELD_PAIR_FIELD, MeldPairSpec, meld_exile_effect
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoicePreparation, SemanticChoiceRequest
 from .model import SemanticChoiceError
+from .model import automatic_preparation, requested_preparation
 
 
 MELD_CHOICE_CANDIDATES = "meld_choice_candidates"
@@ -31,17 +32,16 @@ def prepare_meld_partner(effect, context):
     options = {row.ref: [row.object_id, row.logical_object_id] for row in rows if row is not None}
     if len(options) <= 1:
         effects = tuple(_partner_effect(spec, value) for value in options.values())
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="Meld partner eligibility is determined", prepend_effects=effects),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Meld partner eligibility is determined",
+            prepend_effects=effects,
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Choose a creature named {spec.partner_name} to exile for meld.",
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(options), zones=("battlefield",), minimum=1, maximum=1),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
-                                      "objects": [{"id": ref, "name": spec.partner_name} for ref in options]}),
-        ),
+    return requested_preparation(
+        prompt=f"Choose a creature named {spec.partner_name} to exile for meld.",
+        choice=ObjectChoice(field_name="objects", legal_refs=tuple(options), zones=("battlefield",)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                                  "objects": [{"id": ref, "name": spec.partner_name} for ref in options]}),
         continuation_effect=FrozenMap({**effect, MELD_CHOICE_CANDIDATES: options}),
     )
 
@@ -56,7 +56,7 @@ def complete_meld_partner(continuation, response, query):
     ref, = chosen
     options = effect.get(MELD_CHOICE_CANDIDATES, {})
     if "choice_schema" in response:
-        expected = ObjectChoice(field_name="objects", legal_refs=tuple(options), zones=("battlefield",), minimum=1, maximum=1).choice_schema()
+        expected = ObjectChoice(field_name="objects", legal_refs=tuple(options), zones=("battlefield",)).choice_schema()
         if FrozenMap(response["choice_schema"]) != FrozenMap(expected):
             raise SemanticChoiceError("Meld's original partner choices changed")
     row = query.object(ref)

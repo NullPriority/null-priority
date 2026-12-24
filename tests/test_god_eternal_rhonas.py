@@ -1,35 +1,23 @@
 """A fixed power-doubling result grants vigilance to its same resolving creature set."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_stat_multipliers import decode_fixed_stat_multiplier
-from scripts.build_test_database import build_fixture_database
 
 NAME = "God-Eternal Rhonas"
 
 
 class GodEternalRhonasTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "doubling-vigilance.sqlite3"
-        files = ROOT / "tests" / "fixtures"
-        build_fixture_database([files / "god-eternal-rhonas-cards.json", files / "bound-effect-program-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed group power doubling", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='doubling-vigilance.sqlite3',
+        sources=('god-eternal-rhonas-cards.json', 'bound-effect-program-cards.json'),
+        deck_name='Fixed group power doubling',
+    )
 
     def test_complete_ability_preserves_original_keyword_and_closed_set(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -73,9 +61,7 @@ class GodEternalRhonasTests(InheritedNativeFixture, unittest.TestCase):
         late = self.add(game.engine, "Generic Bound Mentor", ref="late-creature", zone="hand")
         zero.counters["-1/-1"] = 2
         negative.counters["-1/-1"] = 3
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "G": 2})
 
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))

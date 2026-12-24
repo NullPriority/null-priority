@@ -1,4 +1,6 @@
 """Paid and replayed announced-value copies of the controller's graveyard cards."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -69,8 +71,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
     def _prepare_source(self, game, source, mana):
         self.assert_closed(game, source)
         source.counters["+1/+1"] = 1
-        self.prepare(game, mana={"C": mana})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": mana})
 
     def test_exact_paid_named_copy_preserves_the_object_and_retains_x(self):
         game = self.session(202_300_11)
@@ -185,7 +186,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
         baseline = compile_card(card, self.registry)
         self.assertEqual("exact", baseline.status, baseline.material_residuals)
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in document["capabilities"] if row["id"] == ANNOUNCED_GRAVEYARD_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Announced graveyard copy authority withdrawn."])
         withdrawn = CapabilityRegistry(document)
@@ -235,8 +236,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             denied = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(card_before, authoritative_state_hash(game.state))
-        changed = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
-        self.assertTrue(changed.ok, changed.summary)
+        changed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
         copied = game.state.stack[-1]
         self.assertEqual((2, source.object_id), (copied.x_value, copied.source_object_id))
         self.assertEqual(2, copied.context["target_schema_override"]["mana_value"])

@@ -1,34 +1,24 @@
 """Native differently named creature selection, public results, and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.library_search_model import DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY, FixedCountedLibrarySearchTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DifferentNameCreatureSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "different-name-creature-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/different-name-creature-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Different-name creature search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="different-name-creature-search.sqlite3",
+        sources=("different-name-creature-search-cards.json",),
+        deck_name="Different-name creature search",
+    )
 
     def compile(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
@@ -61,9 +51,7 @@ class DifferentNameCreatureSearchTests(InheritedNativeFixture, unittest.TestCase
         second = self.add(game.engine, "Grizzly Bears", zone="library", ref="second-copy-bears")
         other = self.add(game.engine, "Llanowar Elves", zone="library", ref="distinct-elf")
         wrong = self.add(game.engine, "Plains", zone="library", ref="not-a-creature")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "G": 2})
         count = game.state.players["A"].stats.get("shuffle_count", 0)
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.search", self.resolve(game).kind)

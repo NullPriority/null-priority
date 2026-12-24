@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.16a-g: each printed fixed protection quality remains independent."""
 
@@ -14,13 +16,13 @@ from common import ROOT
 from quorune.ability_fragments import parse_protection_line, protection_specs
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Oversoul of Dusk', 'Elite Inquisitor')
@@ -48,15 +50,9 @@ class PrintedProtectionListTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'printed-protection-lists.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/protection-list-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Printed protection lists', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Printed protection lists')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def qualities(self, session, card):
         return tuple(s.quality if s.quality is not None else s.source_predicate.subtypes_all[0] for s in protection_specs(
@@ -75,8 +71,7 @@ class PrintedProtectionListTests(unittest.TestCase):
                 n <= payment.get(c, 0) for c, n in o['requirements'].items() if c != 'GENERIC')]
             self.assertEqual(1, len(options), options)
             command['cost_option'] = options[0]['id']
-        result = session.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat, command)
 
     def test_complete_originals_bind_every_quality_and_preserve_sibling_keywords(self):
         for i, (name, qualities, keywords) in enumerate((
@@ -186,8 +181,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source = self.add(session.engine, NAMES[0])
         human = self.add(session.engine, 'Generic Protection Human')
         pyro = self.add(session.engine, 'Pyroclasm', seat='B', zone='hand')
-        self.prepare(session, active='B', actor='B', mana={'R': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B', actor='B', mana={'R': 1, 'C': 1})
         self.cast(session, 'B', pyro, {'R': 1, 'C': 1})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -201,8 +195,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         denied = [self.add(session.engine, 'Generic Protection '+kind, seat='B') for kind in ('Wizard', 'Vampire', 'Warrior')]
         allowed = self.add(session.engine, 'Generic Protection Human', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, {source.ref: 'B'})
         self.blockers(session)
         for card in denied:
@@ -219,8 +212,7 @@ class PrintedProtectionListTests(unittest.TestCase):
     def test_actual_elite_cast_retains_stats_first_strike_vigilance_and_all_protections(self):
         session = self.session(754050)
         source = self.add(session.engine, NAMES[1], zone='hand')
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 2})
         self.cast(session, 'A', source, {'W': 2})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -237,8 +229,7 @@ class PrintedProtectionListTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         denied = [self.add(session.engine, 'Generic Protection '+kind, seat='B') for kind in ('Vampire', 'Werewolf', 'Zombie')]
         allowed = self.add(session.engine, 'Generic Protection Human', seat='B')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         self.attack(session, {source.ref: 'B'})
         self.assertFalse(session.state.cards[source.object_id].tapped)
@@ -272,7 +263,7 @@ class PrintedProtectionListTests(unittest.TestCase):
     def test_verified_protection_owner_withdrawal_leaves_both_originals_residual(self):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed = deepcopy(raw)
         cap = 'protection.typed.debt'
         next(r for r in changed['capabilities'] if r['id'] == cap).update(status='blocked', blockers=['withdrawn protection authority'])

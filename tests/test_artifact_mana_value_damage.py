@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
 import unittest
@@ -50,8 +52,7 @@ class ArtifactDamageTests(unittest.TestCase):
                 payment = self.add(session.engine, "Sol Ring", ref="ring")
                 foreign = self.add(session.engine, "Sol Ring", seat="B", ref="foreign")
                 bear = self.add(session.engine, "Grizzly Bears", ref="bear")
-                self.prepare(session, mana={"R": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"R": 4})
                 ability, = session.engine._activated_abilities(source)
                 paid = source if self_pay else payment
                 cmd = {"action_id": f"activate:{source.ref}:{ability.ability_id}",
@@ -59,8 +60,7 @@ class ArtifactDamageTests(unittest.TestCase):
                 for refs in ([foreign.ref], [bear.ref], [payment.ref, source.ref]):
                     self.reject(session, "A", {**cmd, "cost_objects": refs})
                 self.reject(session, "A", {**cmd, "targets": [foreign.ref]})
-                result = session.act("pilot:A", cmd)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", cmd)
                 self.assertEqual("graveyard", session.state.cards[paid.object_id].zone)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
@@ -79,7 +79,7 @@ class ArtifactDamageTests(unittest.TestCase):
         for variant in (text.replace("{R}", "{U}"), text.replace("Relic deals", "Other deals"),
                         text.replace("mana value", "power")):
             self.assertNotEqual("exact", status(variant, self.registry))
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in data["capabilities"] if row["id"] == PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY)
         cap.update(status="blocked", blockers=["Withdrawn for test"])
         registry = CapabilityRegistry(data)

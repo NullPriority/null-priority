@@ -1,5 +1,7 @@
 """CR 614.12, 608.2h and 119.5 support both printed Eternity Vessel abilities."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,15 +13,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import (
     CURRENT_LIFE_ENTRY_COUNTER_CAPABILITY, DynamicEntryCounterAmountSpec,
 )
 from quorune.entry_counters import dynamic_entry_counter_amount
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_charge_life_totals import (
     SOURCE_CHARGE_LIFE_CAPABILITY, SOURCE_CHARGE_LIFE_CONTEXT,
 )
@@ -44,11 +43,7 @@ class CurrentLifeChargeEntryAndLandfallTests(InheritedNativeFixture, unittest.Te
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "vessel.sqlite3"
         build_fixture_database([basic, FIXTURES / "current-life-charge-entry-and-landfall-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry life charge", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Entry life charge', land='Generic Bound Plains')
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -121,8 +116,7 @@ class CurrentLifeChargeEntryAndLandfallTests(InheritedNativeFixture, unittest.Te
         self.resolve_top(game)
         self.assertEqual(37, game.state.cards[vessel.object_id].counters["charge"])
         self.priority(game, "A")
-        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
 
         self.priority(game, "A")
         ability, = [ability for ability in game.engine._activated_abilities(core) if ability.sacrifice_source]
@@ -148,8 +142,7 @@ class CurrentLifeChargeEntryAndLandfallTests(InheritedNativeFixture, unittest.Te
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(39, game.state.players["A"].life)
         for viewer in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
             self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
@@ -180,8 +173,7 @@ class CurrentLifeChargeEntryAndLandfallTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
         resumed = self.replay(game, load=True)
         for session, choice, expected in ((game, "decline", 37), (resumed, "apply", 40)):
-            result = session.act("pilot:A", {"action_id": "choose", "choice": choice})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choice})
             self.assertEqual(expected, session.state.players["A"].life)
             self.replay(session, load=True)
 

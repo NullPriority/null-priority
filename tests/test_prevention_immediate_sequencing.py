@@ -1,8 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
@@ -26,6 +25,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 _ORACLE_TEXT = (
@@ -129,13 +129,80 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         return session, chosen
 
+    def test_masked_source_is_offered_without_its_printed_identity_and_pins_opaquely(self):
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+
+        session = self.session(615307)
+        engine = session.engine
+        chosen = self.add_permanent(engine, seat="B", name="Furnace of Rath", ref="masked-307")
+        chosen.face_down = True
+        chosen.known_to = ["B"]
+        chosen.revealed_to = []
+        chosen.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
+        _, item, program = self._stack_program(engine, "A")
+        engine._begin_resolve_item(item, program.effects, program.destination, note="masked choice")
+        decision = session.packet("pilot:A", full=True)["decision"]
+        offered = {row["id"]: row for row in decision["ctx"]["objects"]}
+        self.assertEqual("Face-down permanent", offered[chosen.ref]["name"])
+        self.assertNotIn(chosen.printed_name, str(decision))
+        self.assertNotIn(chosen.oracle_id, str(decision))
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+
+        hidden = next(card for card in engine.state.cards.values()
+                      if card.owner == "B" and card.zone == "hand")
+        self.assertNotIn(hidden.ref, offered)
+        before = authoritative_state_hash(engine.state)
+        self.assertFalse(self._choose_source(session, hidden.ref).ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
+        pin = engine.state.damage_prevention_shields[0].chosen_source
+        self.assertEqual(chosen.logical_object_id, pin.logical_object_id)
+        self.assertEqual(("?", "?"), (pin.printed_name, pin.oracle_id))
+        self.assertIn("creature", pin.types)
+        self.assertNotIn("enchantment", pin.types)
+
+    def test_damage_source_rechecks_departure_references_and_stale_rows(self):
+        from quorune.damage_prevention_creation import DamageSourceReferences
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+
+        session = self.session(615308)
+        engine = session.engine
+        card = self.add_permanent(engine, seat="B", name="Furnace of Rath", ref="public-308")
+        _, item, _ = self._stack_program(engine, "A")
+        rows = engine._semantic_choice_object_rows("A", {"op": "choose_damage_source"})
+        candidates = engine._semantic_choice_damage_source_candidates
+        self.assertIn(card.ref, candidates("A", rows))
+        self.assertIn(item.ref, candidates("A", rows))
+        card.zone_change_counter += 1
+        self.assertNotIn(card.ref, candidates("A", rows))
+        engine._remove_from_zone(card)
+        engine._reset_zone_change(card, "graveyard")
+        card.zone = "graveyard"
+        engine.state.players["B"].zones["graveyard"].append(card.object_id)
+        rows = engine._semantic_choice_object_rows("A", {"op": "choose_damage_source"})
+        self.assertNotIn(card.ref, candidates("A", rows))
+        item.referred_object_ids.append(card.object_id)
+        rows = engine._semantic_choice_object_rows("A", {"op": "choose_damage_source"})
+        self.assertIn(card.ref, candidates("A", rows))
+        item.referred_object_ids.clear()
+        self.assertNotIn(card.ref, candidates("A", rows))
+        card.face_down = True
+        card.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics("morph")
+        engine.state.players["B"].zones["graveyard"].remove(card.object_id)
+        engine.state.players["B"].zones["command"].append(card.object_id)
+        card.zone = "command"
+        item.referred_object_ids.append(card.object_id)
+        self.assertFalse(DamageSourceReferences.collect(engine.state).permits(card, card.ref))
+        card.face_down = False
+        card.annotations.pop(MORPH_FACE_DOWN_ANNOTATION)
+        self.assertTrue(DamageSourceReferences.collect(engine.state).permits(card, card.ref))
+
+
     def test_life_is_gained_immediately_and_unused_shield_remains(self):
         session, chosen = self._begin_successful_resolution(615301)
         engine = session.engine
 
-        result = self._choose_source(session, chosen.ref)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
@@ -151,8 +218,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
     def test_later_damage_uses_shield_without_gaining_life_again(self):
         session, chosen = self._begin_successful_resolution(615302)
         engine = session.engine
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
 
         damage = resolve_damage_batch(
@@ -179,8 +245,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
     def test_unused_shield_expiration_does_not_control_life_gain(self):
         session, chosen = self._begin_successful_resolution(615303)
         engine = session.engine
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
 
         expired = expire_end_of_turn_damage_modifiers(engine.state)
 
@@ -206,9 +271,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
             promote_exact_runtime_handlers=True,
         )
 
-        result = self._choose_source(session, chosen.ref)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(36, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         self.assertEqual((), engine.state.damage_prevention_shields[0].aftermath)
@@ -332,18 +395,12 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         session.commands.clear()
         session.decisions.clear()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        result = self._choose_source(session, chosen.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_source, session, chosen.ref)
         self.assertEqual(33, engine.state.players["A"].life)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "prevention-immediate-sequence"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-immediate-sequence")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

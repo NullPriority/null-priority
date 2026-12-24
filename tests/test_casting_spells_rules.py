@@ -8,6 +8,7 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session
 from quorune.engine import GameRuleError
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 class CastingSpellRuleTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class CastingSpellRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -48,6 +47,35 @@ class CastingSpellRuleTests(unittest.TestCase):
             and card.is_card_object
             and card.printed_name == name
         )
+
+    def test_same_tap_resource_rejected_before_payment(self):
+        from quorune.rules.casting.model import CastProposalRequest, CastProposalError
+        from quorune.rules.casting.proposal import build_cast_proposal
+        from quorune.rules.action_proposals import thaw_json
+
+        session = self.make_session(60107)
+        engine = session.engine
+        island = self.card(session, "A", "Island")
+        ring = self.card(session, "A", "Sol Ring")
+        engine.move_card(island.object_id, "battlefield", controller="A", log=False)
+        engine.move_card(ring.object_id, "hand", log=False)
+        engine.state.players["A"].mana_pool["C"] = 1
+        request = CastProposalRequest.from_submission("A", {"card": ring.ref, "pay": "auto"})
+        quote = {"id": "normal", "kind": "normal", "requirements": {"GENERIC": 1},
+                 "selected_tap_cost_cards": [island.ref]}
+        before = authoritative_state_hash(engine.state)
+        with patch.object(engine, "_cast_cost_options", return_value=[quote]):
+            legal = build_cast_proposal(engine, request)
+            self.assertEqual(legal.tap_cost_refs, (island.ref,))
+            quote["selected_tap_cost_cards"].append(island.ref)
+            quote["requirements"]["GENERIC"] = 0
+            with self.assertRaises(CastProposalError) as rejected:
+                build_cast_proposal(engine, request)
+            self.assertEqual(rejected.exception.reason, "tap_cost_unpayable")
+        self.assertEqual(thaw_json(legal.requirements)["GENERIC"], 1)
+        self.assertEqual(legal.tap_cost_refs, (island.ref,))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertFalse(island.tapped)
 
     def test_contract_traces_every_cr_601_rule(self):
         root = Path(__file__).resolve().parents[1]

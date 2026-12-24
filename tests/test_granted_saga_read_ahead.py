@@ -12,6 +12,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.saga_progression import dispatch_saga_chapters
 import test_saga_counter_progression as saga_witness
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 class GrantedSagaReadAheadTests(unittest.TestCase):
@@ -83,11 +84,7 @@ class GrantedSagaReadAheadTests(unittest.TestCase):
             result = session.act(principal, {"action_id": "pass"})
             self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", engine.state.cards[saga.object_id].zone)
-        with tempfile.TemporaryDirectory() as path:
-            path = Path(path) / "granted-read-ahead-replay"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "granted-read-ahead-replay")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_grant_respects_controller_and_current_ability(self):

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "protection-choice-apostles-blessing",
+      "card_name": "Apostle's Blessing",
+      "face_name": "Apostle's Blessing",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target artifact or creature you control gains protection from artifacts or from the color of your choice until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "apostles-blessing-protection-choice-eot-v1",
+          "effects": [
+            {
+              "op": "apostles_blessing_protection_choice_eot",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "protection-from-artifacts-or-chosen-color",
+            "equipment-unattachment-on-protection",
+            "phyrexian-mana-cost",
+            "cr-107-4f",
+            "cr-115-1a",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets",
+            "cr-702-16",
+            "cr-702-16d",
+            "cr-704-5n"
+          ],
+          "capability_deps": [
+            "spell.target_artifact_or_creature_protection_from_artifacts_or_chosen_color_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ApostlesBlessingChoiceHandler: target artifact or creature you control is chosen on cast and validated on resolution; controller then chooses artifacts or one of the five colors until end of turn, and matching attached Equipment/Auras become unattached."
+        }
+      ]
+    },
+    {
+      "handler_id": "phyrexian-cast-burn-rage-extractor",
+      "card_name": "Rage Extractor",
+      "face_name": "Rage Extractor",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a spell with {H} in its mana cost, this artifact deals damage equal to that spell's mana value to any target."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "unresolved",
+          "template_id": "rage-extractor-phyrexian-cast-burn-v1",
+          "effects": [
+            {
+              "op": "rage_extractor_phyrexian_cast_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "phyrexian-mana-cast-trigger",
+            "spell-mana-value-damage",
+            "any-target-damage",
+            "cr-107-4f",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-202-3",
+            "cr-603-2",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "trigger.phyrexian_cast_mana_value_damage_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RageExtractorChoiceHandler: triggers whenever you cast a spell with any Phyrexian mana symbol in its mana cost regardless of color or payment method, dealing damage equal to that spell's mana value (counting each Phyrexian symbol as 1) to any target."
+        }
+      ]
+    }
+  ]
+}

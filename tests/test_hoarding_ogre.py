@@ -1,5 +1,7 @@
 """An actual Ogre attack resolves one retained roll into its Treasure table."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -8,10 +10,7 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.die_roll_token_count import ATTACK_TREASURE_CAPABILITY, FIELD, die_token_count_node_capabilities
 from scripts.build_test_database import build_fixture_database
 
@@ -41,11 +40,7 @@ class HoardingOgreTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "hoarding-ogre.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(OGRE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Hoarding Ogre', land='Generic Bound Plains')
 
     def test_hoarding_ogre_normal_attack_roll_feeds_ordinary_treasure_creation_and_doubling(self):
         for doubled in (False, True):
@@ -55,9 +50,7 @@ class HoardingOgreTests(InheritedNativeFixture, unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 if doubled:
                     self.assert_closed(game, self.add(game.engine, "Doubling Season", ref="hoarding-doubling"))
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "C")])
                 self.until(game, lambda current: self.trigger_count(current, source) == 1)
                 trigger, = tuple(game.state.stack)

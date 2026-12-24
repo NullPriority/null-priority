@@ -14,10 +14,16 @@ def denied_resolution_keyword_grants(host: Any, targets: Sequence[Any],
     keywords = {str(op.value).casefold() for op in operations if op.op == 'add_ability'}
     if not keywords:
         return ()
+    from .continuous_effects import keyword_is_removed
+
     rows = []
     for card in targets:
         denied = set(host._effective_card_data(card).get('prohibited_keywords', ()))
-        rows.extend((card.object_id, card.logical_object_id, keyword) for keyword in sorted(keywords & denied))
+        rows.extend(
+            (card.object_id, card.logical_object_id, keyword)
+            for keyword in sorted(keywords)
+            if any(keyword_is_removed(keyword, term) for term in denied)
+        )
     return tuple(rows)
 
 

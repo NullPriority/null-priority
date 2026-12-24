@@ -1,4 +1,6 @@
 """Exercise private artifact choices through ordinary activation and casting."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -18,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.util import normalize_mana_bundle
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
@@ -43,10 +46,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
         )], path)
         cls.use_database(path, "Generic Bound Commander", "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offer(self, game, card, action):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -54,14 +54,12 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, response, actor="A"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, response)
         self.assertEqual(before, authoritative_state_hash(game.state))
         return result
 
     def accept(self, game, response):
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
 
     def published_refs(self, game):
         return [event.details.get("object") for event in game.state.events if event.code == "card.reveal"]
@@ -77,9 +75,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Worn Powerstone", zone="hand", ref="now-a-spell") if casting else None
         if multiplier:
             self.add(game.engine, "Mana Reflection")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         return game, source, ring, land, unselected, bear, foreign, spell
 
     def test_real_priority_reveal_selects_current_artifacts_without_stack_or_undo(self):
@@ -169,9 +165,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
                    for number, name in enumerate(names)]
         spell = self.add(game.engine, "Bring Down", zone="hand")
         target = self.add(game.engine, "Ancient Brontodon", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
         offer = self.offer(game, spell, "cast")
         option, = offer["cost_options"]
         return game, source, sources, offer, option, target
@@ -213,10 +207,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.source_name)
         stone = self.add(game.engine, "Mind Stone")
         ring = self.add(game.engine, "Sol Ring", zone="hand", ref="activation-payment-artifact")
-        self.assert_closed(game, source)
-        self.assert_closed(game, stone)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, stone)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         option, = [row for row in actions if row["id"].startswith(f"activate:{stone.ref}:")
                    and any(key.startswith("artifact_mana_cards:") for key in row.get("choice_schema", {}))]
@@ -251,7 +242,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
             result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=self.profile)
             self.assertFalse(any(handler["handler_id"] == ARTIFACT_HAND_MANA_HANDLER_ID
                                  for face in result.faces for node in face.nodes for handler in node.handlers))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ARTIFACT_HAND_MANA_CAPABILITY).update(
             status="blocked", blockers=["Private artifact reveal authority withdrawn"],
         )

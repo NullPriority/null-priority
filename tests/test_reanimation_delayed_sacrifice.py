@@ -1,34 +1,25 @@
 """The original returned creature is sacrificed at the next end step."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.reanimation_followup import REANIMATION_SACRIFICE_ONLY_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class ReanimationDelayedSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "reanimation-delayed-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/reanimation-delayed-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("One original delayed sacrifice", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="reanimation-delayed-sacrifice.sqlite3",
+        sources=("reanimation-delayed-sacrifice-cards.json",),
+        deck_name="One original delayed sacrifice",
+    )
 
     def test_complete_original_binds_one_raw_sacrifice_without_a_haste_rider(self):
         admitted, semantics = register_card(self.db, self.registry, "Footsteps of the Goryo")
@@ -75,9 +66,7 @@ class ReanimationDelayedSacrificeTests(InheritedNativeFixture, unittest.TestCase
         creature = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="footsteps-original")
         established = self.add(game.engine, "Grizzly Bears", ref="footsteps-ready-witness")
         established.acquired_control_turn_count = -1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "B": 1})
         returned = self.reanimate(game, spell, creature)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers")
@@ -100,8 +89,7 @@ class ReanimationDelayedSacrificeTests(InheritedNativeFixture, unittest.TestCase
         creature = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         for card in (spell, blink):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "B": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "W": 1})
         original = self.reanimate(game, spell, creature, reserve={"W": 1}).logical_object_id
         self.cast_for(game, "A", blink, [self.current(game, creature).ref])
         self.resolve_top(game)
@@ -119,8 +107,7 @@ class ReanimationDelayedSacrificeTests(InheritedNativeFixture, unittest.TestCase
         creature = self.add(game.engine, "Grizzly Bears", zone="graveyard")
         for card in (spell, give):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "B": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 1, "U": 1})
         original = self.reanimate(game, spell, creature, reserve={"C": 2, "U": 1}).logical_object_id
         self.cast_for(game, "A", give, ["B", self.current(game, creature).ref])
         self.resolve_top(game)

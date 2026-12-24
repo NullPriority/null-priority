@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Protocol, Sequence, TextIO
 
+from .carddb import pinned_catalog_reads
 from .projection import StateProjector
 from .session import CommanderSession
 
@@ -589,7 +590,8 @@ class SequentialPilotRunner:
 
     def step(self) -> bool:
         commands_before = len(self.session.commands)
-        packet = self.session.next_task()
+        with pinned_catalog_reads(getattr(self.session, "card_db", None)):
+            packet = self.session.next_task()
         auto_commands = len(self.session.commands) - commands_before
         if auto_commands:
             self.metrics.automatic_decisions += auto_commands
@@ -623,7 +625,8 @@ class SequentialPilotRunner:
             engine_response["provider_invoked"] = True
             engine_response["retry_count"] = attempt
             engine_response.setdefault("estimated_input_tokens", measured["estimated_tokens"])
-            result = self.session.act(principal, engine_response)
+            with pinned_catalog_reads(getattr(self.session, "card_db", None)):
+                result = self.session.act(principal, engine_response)
             self.metrics.action_attempts += 1
             if result.ok:
                 self.metrics.accepted_decisions += 1
@@ -636,7 +639,8 @@ class SequentialPilotRunner:
             last_error = result.summary
             if attempt < self.max_retries_per_decision:
                 self.metrics.retries += 1
-                packet = self.session.packet(principal)
+                with pinned_catalog_reads(getattr(self.session, "card_db", None)):
+                    packet = self.session.packet(principal)
 
         raise RuntimeError(
             f"{principal} action rejected after "

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -142,8 +144,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
         return game, source
 
     def _start_next_upkeep(self, game):
-        self.prepare(game, active="D", actor="D")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="D", actor="D")
         self.finish_turn(game)
         self.until(game, lambda current: current.state.active_player == "A" and current.state.step == "upkeep")
 
@@ -162,8 +163,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_ferocity_triggers_on_empty_and_checks_for_a_new_tie_after_response(self):
@@ -201,8 +201,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, "Forest")
         for card in (source, own, boost):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 2})
         self.cast(game, "A", source)
         self.resolve(game)
         self.target(game, "A", [own.ref])
@@ -260,8 +259,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
         self._reject(game, "B", {"action_id": "choose", "cards": [foreign.ref]})
         self._reject(game, "A", command)
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[selected.object_id].zone)
         self.assertEqual({**before, "B": before["B"] - {selected.object_id}},
@@ -298,7 +296,7 @@ class GreatestPowerTrailingResultTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (POWER, CONDITION, DISCARD):

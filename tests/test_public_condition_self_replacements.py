@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -19,6 +21,7 @@ from quorune.rules.resolution_condition_shapes import resolution_condition_node_
 from scripts.build_test_database import build_fixture_database
 import test_banding as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 TARGET='resolution.effect.public_same_target_self_replacement'
 SOURCE='resolution.effect.public_source_self_replacement'
@@ -48,12 +51,9 @@ class PublicConditionSelfReplacementTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'public-condition-self-replacements.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-condition-self-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public self replacements',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public self replacements')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def start(self,seed):
         s=self.session(seed)
@@ -472,7 +472,7 @@ class PublicConditionSelfReplacementTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in [(TARGET,'Thermal Blast'),(SOURCE,'Cabal Ritual'),(LAND,'Groundswell')]:
             value=deepcopy(raw);next(c for c in value['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn public self-replacement owner'],dependency_fail_closed_status='not_run')
@@ -582,8 +582,7 @@ class LifeGainGraveyardDestinationTests(InheritedNativeFixture, unittest.TestCas
                 self.add(game.engine, "Generic Bound Plains", ref="normal-unspent-payment-source")
                 for original in (source, first, more):
                     self.assert_closed(game, original)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1})
                 if gained:
                     self.cast(game, "A", first)
                     self.assertIsNone(self.resolve(game))

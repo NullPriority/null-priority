@@ -4,8 +4,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
-import math
 from typing import TYPE_CHECKING
+
+from .rules.symbol_mana_value import valid_mana_value
 
 if TYPE_CHECKING:
     from .query_effect_amount_model import CastXAmountSpec
@@ -98,7 +99,7 @@ class ManaValueFilter:
 
     def matches(self,mana_value):
         bound=self.resolved_value
-        if type(mana_value)not in {int,float} or not math.isfinite(mana_value) or mana_value<0:
+        if not valid_mana_value(mana_value):
             raise ValueError('Mana-value facts must be finite nonnegative numbers')
         if self.comparison is ManaValueComparison.EQUAL:return mana_value==bound
         if self.comparison is ManaValueComparison.AT_MOST:return mana_value<=bound

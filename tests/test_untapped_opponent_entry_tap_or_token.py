@@ -1,38 +1,27 @@
 """Committed opponent entries, exact optional tap, and failed-payment token witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entry_permanent_results import UNTAPPED_ENTRY_TAP_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class UntappedOpponentEntryTapOrTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "untapped-opponent-entry.sqlite3"
-        fixture = ROOT / "tests/fixtures/untapped-opponent-entry-tap-or-token-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entry tap witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="untapped-opponent-entry.sqlite3",
+        sources=("untapped-opponent-entry-tap-or-token-cards.json",),
+        deck_name="Entry tap witness",
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -43,16 +32,14 @@ class UntappedOpponentEntryTapOrTokenTests(InheritedNativeFixture, unittest.Test
         return game, source
 
     def start(self, game, *, active="B", mana=None):
-        self.prepare(game, actor=active, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active, mana=mana)
 
     def choose(self, game, choice):
         decision = game.state.pending_decision
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
         schema = decision.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]
         self.assertEqual(["tap", "decline"], schema["legal_values"])
-        result = game.act("pilot:B", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": choice})
 
     def vampires(self, game, count):
         tokens = [card for card in game.state.cards.values()
@@ -91,8 +78,7 @@ class UntappedOpponentEntryTapOrTokenTests(InheritedNativeFixture, unittest.Test
             self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
         self.assertNotIn(private, json.dumps(game.packet("pilot:B", full=True)))
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.choose(game, "tap")
@@ -164,8 +150,7 @@ class UntappedOpponentEntryTapOrTokenTests(InheritedNativeFixture, unittest.Test
                     self.priority(game, "B")
                     actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                     offer = next(action for action in actions if action.get("source") == entrant.ref)
-                    result = game.act("pilot:B", {"action_id": offer["id"]})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
                     self.assertTrue(game.state.cards[entrant.object_id].tapped)
                 else:
                     self.cast_for(game, "B", response, [entrant.ref])

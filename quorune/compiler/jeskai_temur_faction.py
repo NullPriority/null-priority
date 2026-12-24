@@ -53,8 +53,5 @@ def _jeskai_trigger_node(*, node_id, line, span, capability_registry, capability
         lowerable=True, exact=not residual, template_id="entry-faction-jeskai-combat-draw-v1",
         effects=(jeskai_effect(),), runtime_coverage=JESKAI_COVERAGE,
         mechanics=("cr-603-handling-triggered-abilities", "cr-121-drawing-a-card"),
-        residual_ids=residual, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        residual_ids=residual, **gate.node_capabilities(closure_is_not_none=True),
     )

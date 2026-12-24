@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from quorune.native_rules import native as _native, translated_wire as _generated_wire
+from quorune.native_rules import native as _native
 
 from .riot import GrantedRiotSpec, RIOT_GRANTED_FRAGMENT
 
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, TypeAlias, get_args
 
 from .ability_fragment_primitives import (
     AbilityFragmentError,
+    CANT_CREW_VEHICLES_KIND, CrewProhibitionSpec,
     CREW_POWER_BONUS_KIND,
     CrewPowerBonusSpec, CREW_TOUGHNESS_KIND, CrewToughnessSpec,
     normalized_protection_terms as _normalized_protection_terms,
@@ -65,6 +66,7 @@ from .declaration_fragments import (
     DeclarationRestrictionTemplate,
 )
 from .deck_copy_limits import DeckCopyLimitSpec
+from .designated_construction import DesignatedConstructionSpec
 from .defender_permission import DefenderAttackPermission
 from .block_capacity_model import BlockCapacitySpec
 from .landwalk_permission_model import LandwalkBlockPermission
@@ -101,6 +103,7 @@ class ProtectionQualityKind(str, Enum):
     SUBTYPE = "subtype"
     PREDICATE = "predicate"
     PLAYER = "player"
+    NAME = "name"
 
 
 class CombatKeywordTriggerKind(str, Enum):
@@ -396,6 +399,7 @@ StaticAbilityFragment: TypeAlias = (
     | ProtectionSpec
     | GrantedActivatedAbilitySpec
     | LinkedExileActivatedGrant
+    | CrewProhibitionSpec
     | CrewPowerBonusSpec
     | CrewToughnessSpec
     | AttachedUntapRestraintSpec
@@ -411,6 +415,7 @@ StaticAbilityFragment: TypeAlias = (
     | ToxicSpec
     | PartnerWithSpec
     | DeckCopyLimitSpec
+    | DesignatedConstructionSpec
     | StaticComponentSpec
     | StaticComponentScopeSpec
     | CounterMaximumSpec
@@ -500,6 +505,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (LinkedGraveyardCreatureEnchantSpec, 'enchant_linked_graveyard_creature'),
     (ProtectionSpec, 'protection'),
     (GrantedActivatedAbilitySpec, 'granted_activated', partial(_read_compiled_fragment, GrantedActivatedAbilitySpec)),
+    (CrewProhibitionSpec, CANT_CREW_VEHICLES_KIND),
     (CrewPowerBonusSpec, CREW_POWER_BONUS_KIND),
     (CrewToughnessSpec, CREW_TOUGHNESS_KIND),
     (AttachedUntapRestraintSpec, 'attached_untap_restraint'),
@@ -513,6 +519,7 @@ _FRAGMENT_WIRE_LAYOUT = (
     (ToxicSpec, TOXIC_ABILITY_FRAGMENT_KIND),
     (PartnerWithSpec, 'partner_with'),
     (DeckCopyLimitSpec, 'deck_copy_limit'),
+    (DesignatedConstructionSpec, 'designated_construction'),
     (StaticComponentSpec, 'static_component', partial(_read_compiled_fragment, StaticComponentSpec)),
     (StaticComponentScopeSpec, 'static_component_scope'),
     (CounterMaximumSpec, 'counter_maximum', partial(_read_fragment_model, CounterMaximumSpec, (CounterMaximumError,))),
@@ -585,14 +592,10 @@ _FRAGMENT_WIRE_CONFIG = (*_fragment_wire_config(), _STABLE_WIRE_ENCODER_CODES, _
 
 
 def ability_fragment_to_dict(fragment: StaticAbilityFragment) -> dict[str, Any]:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to encode ability fragments")
     return _native.encode_ability_fragment(fragment, _FRAGMENT_WIRE_CONFIG)
 
 
 def ability_fragment_from_dict(value: Mapping[str, Any]) -> StaticAbilityFragment:
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to decode ability fragments")
     return _native.decode_ability_fragment(value, _FRAGMENT_WIRE_CONFIG)
 
 
@@ -602,8 +605,6 @@ def canonical_ability_fragments(
     """Decode and order fragments while retaining every physical grant."""
     if type(values) in (tuple, list) and not values:
         return ()
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to order ability fragments")
     return _native.canonical_ability_fragments(
         values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG,
     )
@@ -615,8 +616,6 @@ def canonical_ability_fragment_dicts(
     """Return detached wire fragments in canonical order, including duplicates."""
     if type(values) in (tuple, list) and not values:
         return []
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to order and encode ability fragments")
     return _native.canonical_ability_fragment_dicts(
         values, StaticComponentSpec, _STATIC_ABILITY_FRAGMENT_TYPES, _FRAGMENT_WIRE_CONFIG, _STABLE_WIRE_MODELS,
     )
@@ -676,8 +675,6 @@ def static_component_parts_from_canonical(
     include_scopes: bool = True,
 ) -> tuple[set[str], tuple[StaticComponentScopeSpec, ...]]:
     """Read declared identities and parent scopes in one pass."""
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to read static component parts")
     return _native.split_static_component_fragments(
         fragments, StaticComponentSpec, StaticComponentScopeSpec if include_scopes else None,
     )
@@ -715,7 +712,7 @@ def static_component_keys(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Return effective static identities after shared parent applicability."""
-    if type(values) in (tuple, list) and not values and _native is not None:
+    if type(values) in (tuple, list) and not values:
         return ()
     keys, scopes = static_component_parts(values)
     return _apply_static_component_scopes(keys, scopes, source_designations)
@@ -727,7 +724,7 @@ def static_component_keys_from_canonical(
     source_designations: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Apply parent scopes to an already validated characteristic snapshot."""
-    if type(fragments) in (tuple, list) and not fragments and _native is not None:
+    if type(fragments) in (tuple, list) and not fragments:
         return ()
     keys, scopes = static_component_parts_from_canonical(fragments)
     return _apply_static_component_scopes(keys, scopes, source_designations)

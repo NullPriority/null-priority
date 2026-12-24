@@ -11,6 +11,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=("Photographic Reflexes — At the beginning of your first main phase, until your next turn, Taskmaster becomes "
       "a copy of up to one target creature on the battlefield or creature card in a graveyard, except his name is "
@@ -32,9 +33,7 @@ class FirstMainNamedCopyTests(InheritedNativeFixture,unittest.TestCase):
             row(2,'Grave Dragon Model','Creature — Dragon','{4}',4,power='4',toughness='4')))
         fixture=folder/'first-main-named-copy.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'first-main-named-copy.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('First main copy',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='First main copy')
 
     def test_original_scope_and_native_grammar_mutation(self):
         source=self.db.lookup('Taskmaster, Mercenary Mimic',fuzzy=False)

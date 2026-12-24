@@ -1,4 +1,6 @@
 """Known fixed mana leaves retain normal ordered/optional/chapter timing."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,7 +52,7 @@ class ManaCompositionCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['fixed mana mutation owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['fixed mana mutation owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('You lose 1 life and add {B}.'),type_line='Instant'),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(replace(query_record('Draw a card.'),type_line='Instant'),capability_registry=registry).status)
@@ -222,8 +224,7 @@ class SavageVentmawNativeTests(fixtures.ManaCompositionFixture, unittest.TestCas
         self.assertEqual((0, 0), self.pool(game, "B"))
         self.assertEqual([("end_of_turn", (("R", 3), ("G", 3)))], self.mana_lots(game))
         command = {"action_id": self.action_for(game, mountain), "pay": "auto"}
-        minted = game.act("pilot:A", command)
-        self.assertTrue(minted.ok, minted.summary)
+        minted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((4, 3), self.pool(game))
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
         self.assertEqual((3, 3), self.pool(game))
@@ -293,8 +294,7 @@ class SavageVentmawNativeTests(fixtures.ManaCompositionFixture, unittest.TestCas
         self.resolve_top(game)
         self.assertEqual("outside", game.state.cards[source.object_id].zone)
         command = {"action_id": self.action_for(game, resonator), "targets": [original.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertEqual(2, self.trigger_count(game, source))
         game = self.replay(game, load=True)

@@ -1,38 +1,29 @@
 """One actual cast fact scales the original affected player's private discard."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import MAIN_PHASE_CAST_DISCARD_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class FixedMainPhaseTargetDiscardTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-main-phase-target-discard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-main-phase-target-discard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed private affected-player discard", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-main-phase-target-discard.sqlite3",
+        sources=("fixed-main-phase-target-discard-cards.json",),
+        deck_name="Fixed private affected-player discard",
+    )
 
     def test_complete_original_preserves_one_target_and_gates_four_to_its_exact_cast_condition(self):
         admitted, semantics = register_card(self.db, self.registry, "Haunting Hymn")
@@ -95,8 +86,7 @@ class FixedMainPhaseTargetDiscardTests(InheritedNativeFixture, unittest.TestCase
         self.cast_for(game, "C", double, [original.ref])
         choose_targets = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (choose_targets.kind, choose_targets.actors))
-        result = game.act("pilot:C", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose"})
         copied = self.private_choice(game, 2)
         self.choose(game, "B", copied)
         self.assertEqual(initial - 2, len(self.hand(game, "B")))
@@ -112,9 +102,7 @@ class FixedMainPhaseTargetDiscardTests(InheritedNativeFixture, unittest.TestCase
     def test_actual_opponent_main_phase_uses_two_and_preserves_the_affected_player(self):
         game = self.session(60130002)
         spell = self.add(game.engine, "Haunting Hymn", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, active="B", mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, active="B", mana={"C": 4, "B": 2})
         prior = len(self.hand(game, "B"))
         self.cast_for(game, "A", spell, ["B"])
         self.choose(game, "B", self.private_choice(game, 2))
@@ -125,9 +113,7 @@ class FixedMainPhaseTargetDiscardTests(InheritedNativeFixture, unittest.TestCase
     def test_actual_short_hand_discards_only_all_three_available_cards(self):
         game = self.playing(60130003)
         spell = self.add(game.engine, "Haunting Hymn", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 2})
         original_hand = self.hand(game, "B")
         self.assertEqual(3, len(original_hand))
         self.cast_for(game, "A", spell, ["B"])

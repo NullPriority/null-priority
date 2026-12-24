@@ -1,24 +1,21 @@
 """Native current-turn damage recovery, spell targeting, and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Simulacrum"
@@ -26,20 +23,14 @@ PROFILE = "commander_review"
 
 
 class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "simulacrum.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "simulacrum-turn-damage-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Turn damage recovery",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="simulacrum.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "simulacrum-turn-damage-cards.json",
+        ),
+        deck_name="Turn damage recovery",
+    )
 
     def _record(self, game, name):
         directory = os.environ.get("QUORUNE_SIMULACRUM_RECORD_PARENT")
@@ -73,8 +64,7 @@ class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
                 principal = game.pending_principals()[0]
                 decision = game.packet(principal, full=True)["decision"]["ctx"]
                 cards = [row["id"] for row in decision["hand"] if row["id"] != preserve_ref][:decision["count"]]
-                result = game.act(principal, {"action_id": "discard", "cards": cards})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
 
     def test_actual_final_receipts_exclude_prevention_redirection_and_direct_life_loss(self):
         game = self.session(61127001)
@@ -184,8 +174,7 @@ class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Shock", zone="hand")
         self.add(game.engine, "Swamp")
         self.add(game.engine, "Plains")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self._cast_resolve(game, "A", first, ("A",))
         self.assertEqual(38, game.state.players["A"].life)
         self._advance_turn(game, spell.ref)

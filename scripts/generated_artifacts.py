@@ -27,6 +27,7 @@ _EXECUTION_CLASSES = {
 _REUSE_POLICIES = {"safe", "noncacheable"}
 _DEPENDENT_CHANGE_POLICIES = {"inputs", "outputs"}
 _IMPLEMENTATION_IMPORT_POLICIES = {"runtime_imports", "semantic_imports"}
+_STORAGE_MODES = {"tracked", "artifact"}
 
 
 class GeneratedArtifactManifestError(ValueError):
@@ -50,6 +51,7 @@ class GeneratorSpec:
     execution_class: str = "foundation"
     reuse_policy: str = "noncacheable"
     dependent_change_policy: str = "inputs"
+    storage: str = "tracked"
 
 
 @dataclass(frozen=True)
@@ -233,7 +235,7 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
             "generated-artifact manifest has unknown or missing top-level fields"
         )
     schema_version = value.get("schema_version")
-    if schema_version not in {3, 4, 5}:
+    if schema_version not in {3, 4, 5, 6}:
         raise GeneratedArtifactManifestError(
             "unsupported generated-artifact manifest schema_version"
         )
@@ -268,6 +270,8 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
         "execution_class",
         "reuse_policy",
     }
+    if schema_version >= 6:
+        expected_fields = expected_fields | {"storage"}
     specs: list[GeneratorSpec] = []
     seen_ids: set[str] = set()
     output_owners: dict[str, str] = {}
@@ -439,6 +443,15 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
             raise GeneratedArtifactManifestError(
                 f"cacheable generator {generator_id} requires complete source and implementation inputs"
             )
+        storage = str(row.get("storage") or "tracked") if schema_version >= 6 else "tracked"
+        if storage not in _STORAGE_MODES:
+            raise GeneratedArtifactManifestError(
+                f"generator {generator_id} has unsupported storage mode"
+            )
+        if schema_version >= 6 and policy == "manual" and storage == "artifact":
+            raise GeneratedArtifactManifestError(
+                f"manual generator {generator_id} must remain tracked"
+            )
         specs.append(
             GeneratorSpec(
                 id=generator_id,
@@ -458,6 +471,7 @@ def parse_manifest(value: Mapping[str, Any]) -> tuple[GeneratorSpec, ...]:
                 execution_class=execution_class,
                 reuse_policy=reuse_policy,
                 dependent_change_policy=dependent_change_policy,
+                storage=storage,
             )
         )
 
@@ -521,6 +535,17 @@ def _markdown_has_generated_status(
     )
 
 
+_HEADER_SCAN_SKIP_SUFFIXES = frozenset(
+    {
+        ".mp3", ".wav", ".ogg", ".flac", ".webp", ".png", ".jpg", ".jpeg",
+        ".gif", ".ico", ".woff", ".woff2", ".ttf", ".eot", ".gz", ".zip",
+        ".sqlite3", ".pyd", ".so", ".dylib", ".dll", ".exe", ".lock", ".pdf",
+        ".json", ".py", ".toml", ".yml", ".yaml", ".csv", ".svg",
+        ".rs", ".css", ".html",
+    }
+)
+
+
 def discover_tracked_generated_artifacts(
     root: Path,
     discovery: GeneratedArtifactDiscoverySpec,
@@ -537,25 +562,27 @@ def discover_tracked_generated_artifacts(
     }
     for relative in _tracked_paths(root):
         pure = PurePosixPath(relative)
+        suffix = pure.suffix.lower()
         matched = (
             relative in explicit
             or any(relative.startswith(prefix) for prefix in discovery.path_prefixes)
             or relative in globbed
         )
-        path = root / relative
-        if not matched and path.is_file():
-            with path.open("rb") as handle:
-                prefix_bytes = handle.read(4096)
-            try:
-                prefix = prefix_bytes.decode("utf-8", errors="strict")
-            except UnicodeDecodeError:
-                prefix = ""
-            matched = any(
-                marker in prefix for marker in discovery.content_markers
-            ) or (
-                pure.suffix.lower() == ".md"
-                and _markdown_has_generated_status(prefix, discovery.markdown_statuses)
-            )
+        if not matched and suffix not in _HEADER_SCAN_SKIP_SUFFIXES:
+            path = root / relative
+            if path.is_file():
+                with path.open("rb") as handle:
+                    prefix_bytes = handle.read(4096)
+                try:
+                    prefix = prefix_bytes.decode("utf-8", errors="strict")
+                except UnicodeDecodeError:
+                    prefix = ""
+                matched = any(
+                    marker in prefix for marker in discovery.content_markers
+                ) or (
+                    suffix == ".md"
+                    and _markdown_has_generated_status(prefix, discovery.markdown_statuses)
+                )
         if matched:
             generated.append(relative)
     return tuple(generated)
@@ -567,12 +594,24 @@ def validate_manifest_completeness(
     *,
     root: Path = ROOT,
 ) -> GeneratedArtifactOwnershipReport:
-    """Require every discovered artifact to have one existing manifest owner."""
+    """Require tracked outputs to be committed and artifact outputs untracked."""
 
     root_resolved = root.resolve()
     owner_by_output = {
         output: spec.id
         for spec in specs
+        for output in spec.outputs
+    }
+    tracked_expected = {
+        output: spec.id
+        for spec in specs
+        if spec.storage == "tracked"
+        for output in spec.outputs
+    }
+    artifact_expected = {
+        output: spec.id
+        for spec in specs
+        if spec.storage == "artifact"
         for output in spec.outputs
     }
     missing: list[str] = []
@@ -584,7 +623,7 @@ def validate_manifest_completeness(
         except ValueError:
             escaped.append(output)
             continue
-        if not path.is_file():
+        if output in tracked_expected and not path.is_file():
             missing.append(output)
     if escaped:
         raise GeneratedArtifactManifestError(
@@ -593,29 +632,35 @@ def validate_manifest_completeness(
         )
     if missing:
         raise GeneratedArtifactManifestError(
-            "registered generated outputs do not exist: "
+            "registered tracked generated outputs do not exist: "
             + ", ".join(sorted(missing))
         )
 
     tracked = set(_tracked_paths(root))
-    untracked = sorted(set(owner_by_output) - tracked)
+    untracked = sorted(set(tracked_expected) - tracked)
     if untracked:
         raise GeneratedArtifactManifestError(
-            "registered generated outputs are not tracked by Git: "
+            "registered tracked generated outputs are not tracked by Git: "
             + ", ".join(untracked)
+        )
+    accidentally_tracked = sorted(set(artifact_expected) & tracked)
+    if accidentally_tracked:
+        raise GeneratedArtifactManifestError(
+            "artifact-delivered generated outputs must not be tracked by Git: "
+            + ", ".join(accidentally_tracked)
         )
 
     discovered = discover_tracked_generated_artifacts(root, discovery)
-    unowned = sorted(set(discovered) - set(owner_by_output))
+    unowned = sorted(set(discovered) - set(tracked_expected))
     if unowned:
         raise GeneratedArtifactManifestError(
             "tracked generated artifacts have no manifest owner: "
             + ", ".join(unowned)
         )
-    undiscovered = sorted(set(owner_by_output) - set(discovered))
+    undiscovered = sorted(set(tracked_expected) - set(discovered))
     if undiscovered:
         raise GeneratedArtifactManifestError(
-            "registered generated outputs have no independent discovery "
+            "registered tracked generated outputs have no independent discovery "
             "signal: " + ", ".join(undiscovered)
         )
     return GeneratedArtifactOwnershipReport(
@@ -674,6 +719,7 @@ def generator_manifest_fingerprint(spec: GeneratorSpec) -> str:
         "execution_class": spec.execution_class,
         "reuse_policy": spec.reuse_policy,
         "dependent_change_policy": spec.dependent_change_policy,
+        "storage": spec.storage,
     }
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -707,6 +753,18 @@ def topological_order(
 
 def all_outputs(specs: Sequence[GeneratorSpec]) -> tuple[str, ...]:
     return tuple(output for spec in specs for output in spec.outputs)
+
+
+def tracked_outputs(specs: Sequence[GeneratorSpec]) -> tuple[str, ...]:
+    return tuple(
+        output for spec in specs if spec.storage == "tracked" for output in spec.outputs
+    )
+
+
+def artifact_outputs(specs: Sequence[GeneratorSpec]) -> tuple[str, ...]:
+    return tuple(
+        output for spec in specs if spec.storage == "artifact" for output in spec.outputs
+    )
 
 
 def python_command(arguments: Sequence[str]) -> tuple[str, ...]:
@@ -745,6 +803,7 @@ __all__ = [
     "MANIFEST_PATH",
     "ROOT",
     "all_outputs",
+    "artifact_outputs",
     "check_command",
     "discover_tracked_generated_artifacts",
     "load_manifest",
@@ -754,6 +813,7 @@ __all__ = [
     "parse_discovery",
     "parse_manifest",
     "topological_order",
+    "tracked_outputs",
     "validate_manifest_completeness",
     "write_command",
 ]

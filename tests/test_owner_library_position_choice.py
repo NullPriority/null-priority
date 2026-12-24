@@ -1,4 +1,7 @@
 """A legal target's owner chooses its library position during the original resolution."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -82,8 +85,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertFalse(game.act("pilot:C", {**command, "choice": "hand"}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                response = game.act("pilot:C", command)
-                self.assertTrue(response.ok, response.summary)
+                response = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
                 after = tuple(game.state.players["C"].zones["library"])
                 expected = (*before_library, target.object_id) if position == "top" else (target.object_id, *before_library)
@@ -108,8 +110,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         game, _, target, _ = self.scene(4003104, spell_name=self.followup)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
-        placed = game.act("pilot:C", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(placed.ok, placed.summary)
+        placed = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "bottom"})
         self.assertEqual(target.object_id, game.state.players["C"].zones["library"][0])
         self.assertEqual("library", game.state.cards[target.object_id].zone)
         pending = self.resolve(game)
@@ -120,8 +121,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
         command = {"action_id": "choose", "cards": {"top": [], "graveyard": [top]}}
         self.assertFalse(game.act("pilot:C", command).ok)
         game = self.replay(game, load=True)
-        continued = game.act("pilot:A", command)
-        self.assertTrue(continued.ok, continued.summary)
+        continued = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[card_id].zone)
         self.replay(game, load=True)
@@ -141,7 +141,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
                      record.oracle_text.replace("their library", "your library"),
                      record.oracle_text + " Rewrite the game."):
             self.assertNotEqual("exact", compile_card(replace(record, oracle_text=text), self.registry).status)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in data["capabilities"] if row["id"] == OWNER_LIBRARY_POSITION_CAPABILITY)
         cap.update(status="blocked", blockers=["Withdraw the original owner's position choice."])
         review = CapabilityRegistry(data)
@@ -155,25 +155,18 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
 
 
 class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "underdark-rift.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "source-counter-reflexive-cards.json",
-            fixtures / "source-optional-creature-unblockable-cards.json",
-            fixtures / "owner-library-position-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Underdark Rift", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='underdark-rift.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'source-counter-reflexive-cards.json',
+            'source-optional-creature-unblockable-cards.json',
+            'owner-library-position-cards.json',
+        ),
+        deck_name='Underdark Rift',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def scene(self, seed, *, target="Sol Ring", library_limit=None, active="A", mana=5):
         game = self.session(seed)
@@ -272,8 +265,7 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:C", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:C", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(face, self.assert_roll(game, item))
                 if decline:
@@ -288,9 +280,8 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 game, source, victim, _ = self.scene(367918, **kwargs)
                 before = authoritative_state_hash(game.state)
-                result = game.act("pilot:A", {"action_id": self.ability(game, source),
+                result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": self.ability(game, source),
                                             "targets": [victim.ref], "pay": "auto"})
-                self.assertFalse(result.ok, result.summary)
                 self.assertEqual(before, authoritative_state_hash(game.state))
         game, source, victim, response = self.scene(367919, target="Trial Refuge Creature")
         self.activate(game, source, victim)
@@ -329,3 +320,96 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(extended, plan_fixed_die_roll(10, **kwargs, extra_rolls=2, ignore_lowest=1))
         with self.assertRaises(ValueError):
             _ = extended.single_result
+
+    def test_run_ashore_modal_library_position_and_bounce_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+
+        cards = [
+            {
+                "oracle_id": "fixture:run-ashore",
+                "name": "Run Ashore",
+                "mana_cost": "{4}{U}{U}", "cmc": 6.0,
+                "type_line": "Instant",
+                "oracle_text": (
+                    "Choose one or both —\n"
+                    "• The owner of target nonland permanent puts it on their choice of the top or bottom of their library.\n"
+                    "• Return target nonland permanent to its owner's hand."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2020-09-25",
+            },
+            {
+                "oracle_id": "fixture:test-run-ashore-creature",
+                "name": "Test Run Ashore Creature",
+                "mana_cost": "{1}{G}", "cmc": 2.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "run_ashore.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Run Ashore witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "run_ashore.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Run Ashore", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: non-choose_owner_library_position with target_owner_information stays rejected in modal.
+                from quorune.rules.modal_node_capabilities import fixed_modal_capability_dependencies
+                bad_schema = json.loads(json.dumps(ir.faces[0].nodes[0].target_schema))
+                bad_schema["modes"]["mode_1"]["effects"][0]["op"] = "draw"
+                self.assertEqual((), fixed_modal_capability_dependencies(
+                    effects=(), target_schema=bad_schema, mechanics=ir.faces[0].nodes[0].mechanics,
+                ))
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Run Ashore witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    for position in ("top", "bottom"):
+                        with self.subTest(position=position):
+                            s = self.session(94828010 + int(position == "bottom"))
+                            spell = self.add(s.engine, "Run Ashore", seat="A", zone="hand", ref="ra-a")
+                            tuck = self.add(s.engine, "Test Run Ashore Creature", seat="B", ref="tuck-b")
+                            bounce = self.add(s.engine, "Test Run Ashore Creature", seat="C", ref="bounce-c")
+                            scenario.prepare_checkpoint(self, s, spell, mana={"C": 4, "U": 2})
+                            res = s.act("pilot:A", {
+                                "action_id": f"cast:{spell.ref}",
+                                "modes": ["mode_1", "mode_2"],
+                                "targets": [tuck.ref, bounce.ref],
+                                "pay": "auto",
+                            })
+                            self.assertTrue(res.ok, res.summary)
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            self.assertEqual(["B"], pending.actors)
+                            # Wrong seat rejected.
+                            before = authoritative_state_hash(s.state)
+                            self.assertFalse(s.act("pilot:A", {"action_id": "choose", "choice": position}).ok)
+                            self.assertEqual(before, authoritative_state_hash(s.state))
+                            s = self.replay(s, load=True)
+                            res = s.act("pilot:B", {"action_id": "choose", "choice": position})
+                            self.assertTrue(res.ok, res.summary)
+                            self.assertIsNone(self.resolve(s))
+                            lib = s.state.players["B"].zones["library"]
+                            self.assertEqual(tuck.object_id, lib[-1] if position == "top" else lib[0])
+                            self.assertEqual("hand", s.state.cards[bounce.object_id].zone)
+                            self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

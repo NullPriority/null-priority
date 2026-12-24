@@ -26,6 +26,7 @@ from .public_history_conditions import fixed_public_history_condition
 
 _STEP = re.compile(r"At the beginning of (?P<step>your upkeep|your end step|each upkeep|the end step), (?P<body>.+)", re.I)
 _ENTRY = re.compile(r"When (?P<subject>.+?) enters, (?P<body>.+)", re.I)
+_ATTACKS_OR_BLOCKS = re.compile(r"Whenever (?P<subject>.+?) attacks or blocks, (?P<body>.+)", re.I)
 _CONDITIONAL_BODY = re.compile(r"if (?P<condition>[^,]+), (?P<body>sacrifice .+)", re.I)
 _BODY = re.compile(r"sacrifice (?P<subject>.+?)(?: unless you (?P<payment>.+?))?\.?$", re.I)
 _UPKEEP_TAP = re.compile(r"tap this creature unless you (?P<payment>pay [1-9][0-9]* life)\.?$", re.I)
@@ -38,18 +39,22 @@ class SourceMaintenanceTemplate:
     event: str
     condition: Mapping[str, Any] | None
     history_condition: FixedPublicStateConditionSpec | None = None
+    extra_capabilities: tuple[str, ...] = ()
+    extra_mechanics: tuple[str, ...] = ()
 
 
 def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenanceTemplate | None:
-    step = _STEP.fullmatch(text.strip())
-    entry = _ENTRY.fullmatch(text.strip()) if step is None else None
-    match = step or entry
+    stripped = text.strip()
+    step = _STEP.fullmatch(stripped)
+    entry = _ENTRY.fullmatch(stripped) if step is None else None
+    attacks_or_blocks = _ATTACKS_OR_BLOCKS.fullmatch(stripped) if (step is None and entry is None) else None
+    match = step or entry or attacks_or_blocks
     if match is None:
         return None
     reference = SourceReferenceSpec(card_name)
     def is_source(subject: str) -> bool:
         return source_self_permanent_type(subject) is not None or reference.matches(subject)
-    if entry is not None and not is_source(entry["subject"]):
+    if (entry is not None or attacks_or_blocks is not None) and not is_source(match["subject"]):
         return None
     body_text = match["body"]
     if step is not None and step["step"].casefold() == "your upkeep":
@@ -73,7 +78,10 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
             return None
         body_text = guarded["body"]
     body = _BODY.fullmatch(body_text)
-    if body is None or not (is_source(body["subject"]) or entry is not None and body["subject"].casefold() == "it"):
+    if body is None or not (
+        is_source(body["subject"])
+        or (entry is not None or attacks_or_blocks is not None) and body["subject"].casefold() == "it"
+    ):
         return None
     payment_text = body["payment"]
     if entry is not None and payment_text is not None and payment_text.casefold() == "tap an untapped permanent you control":
@@ -86,6 +94,17 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     spec = SourceMaintenanceSpec(payment)
     if entry is not None:
         return SourceMaintenanceTemplate(spec, "permanent.enter.self", None)
+    if attacks_or_blocks is not None:
+        return SourceMaintenanceTemplate(
+            spec,
+            "creature.attacks",
+            {"event_subscriptions": [
+                {"event": "creature.attacks", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+                {"event": "creature.blocks", "condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+            ]},
+            extra_capabilities=("trigger.subscription.fixed_multi_event",),
+            extra_mechanics=("trigger-event-normalized-public-action",),
+        )
     return SourceMaintenanceTemplate(spec, "step.begin", _maintenance_step_condition(
         step["step"].casefold(), history_condition,
     ), history_condition)
@@ -109,7 +128,7 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
     template = source_maintenance_template(material_line, card_name=card_name)
     if template is None:
         return None
-    dependencies = template.spec.capabilities
+    dependencies = (*template.spec.capabilities, *template.extra_capabilities)
     coverage = ()
     if template.spec.payment is not None and template.spec.payment.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION:
         coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
@@ -128,8 +147,5 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
         active_zone="battlefield", event=template.event, event_condition=template.condition,
         lowerable=True, exact=not residual_ids, template_id="fixed-source-maintenance-v1",
         effects=(template.spec.effect(),), runtime_coverage=coverage, mechanics=(SOURCE_MAINTENANCE_MECHANIC,
-            FIXED_EFFECT_PAYMENT_MECHANIC, "cr-603-handling-triggered-abilities"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+            FIXED_EFFECT_PAYMENT_MECHANIC, *template.extra_mechanics, "cr-603-handling-triggered-abilities"),
+        residual_ids=residual_ids, **gate.node_capabilities(),)

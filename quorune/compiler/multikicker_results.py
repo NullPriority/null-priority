@@ -90,17 +90,14 @@ def multikicker_result_node(*, record, node_id, line, material_line, span, effec
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=fixed[2],
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=(MULTIKICKER_AMOUNT_CAPABILITY,))
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Linked Multikicker results require paid-instance and complete result authority', blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Linked Multikicker results require paid-instance and complete result authority',)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind='triggered_ability' if entry else 'spell_ability',
         text=line, span=span, active_zone='battlefield' if entry else 'stack',
         event='permanent.enter.self' if entry else 'resolve', lowerable=True, exact=not ids,
         template_id='linked-multikicker-count-result-v1', effects=effects, target_schema=fixed[2],
-        mechanics=mechanics, residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=mechanics, residual_ids=ids, **gate.node_capabilities(),)
 
 def _target_count_node(record, cost, node_id, line, body, span, trusted_mechanics,
                        capability_registry, capability_profile, residuals):
@@ -131,17 +128,14 @@ def _target_count_node(record, cost, node_id, line, body, span, trusted_mechanic
         capability_registry=capability_registry, capability_profile=capability_profile,
         explicit_capabilities=node_dependencies(effects, targets),
     )
-    ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Multikicker target count needs its paid instance and complete result",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="spell_ability", text=line, span=span, active_zone="stack", event="resolve",
         lowerable=True, exact=not ids, template_id="multikicker-distinct-targets-v1",
         effects=effects, target_schema=targets, mechanics=mechanics, residual_ids=ids,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

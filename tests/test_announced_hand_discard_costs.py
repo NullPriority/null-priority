@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.3a/601.2b-h: one declared X links hand price and target count."""
 
@@ -18,6 +20,7 @@ import test_attached_protection_exceptions as controls
 import test_qualified_hexproof as target_controls
 import test_random_discard_activation_costs as privacy_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedHandDiscardCostTests(unittest.TestCase):
@@ -42,11 +45,9 @@ class AnnouncedHandDiscardCostTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/announced-hand-discard-cards.json',ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Announced hand price',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Announced hand price')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_aether_tide_pays_two_creatures_and_returns_two_distinct_opponent_targets(self):
         session=self.session(750700);source=self.add(session.engine,'Aether Tide',zone='hand')
@@ -250,7 +251,7 @@ class AnnouncedHandDiscardCostTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.casting_additional_costs import ANNOUNCED_X_DISCARD_CAPABILITY as cap
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(value):
             registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)
@@ -294,11 +295,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
             "announced-destruction-controller-tokens-cards.json", "redirected-draw-cards.json",
             "ability-source-counter-cards.json", "self-graveyard-reveal-and-owner-shuffle-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid discard damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Paid discard damage")
 
     def _prize(self, seed):
         game = self.session(seed)
@@ -325,8 +322,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:A", {**payload, "discard_cards": refs}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         identity = price.logical_object_id
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
         receipt = PaidDiscardSnapshot.from_dict(game.state.stack[-1].context[PAID_DISCARD_CONTEXT])
         self.assertEqual(identity, receipt.logical_object_id)
         return receipt
@@ -335,8 +331,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
         game, source = self._prize(750791)
         land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="grab-actual-land")
         other = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="grab-private-foreign")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, land, other)
         self.assertTrue(receipt.is_land)
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
@@ -354,8 +349,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
         price = self.add(game.engine, "Grizzly Bears", zone="hand", ref="grab-nonland-exile")
         self.add(game.engine, "Rest in Peace", seat="D")
         self.add(game.engine, "Notion Thief", seat="B")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, price)
         self.assertFalse(receipt.is_land)
         self.assertEqual("exile", game.state.cards[price.object_id].zone)
@@ -399,9 +393,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
     def test_grab_the_prize_uses_actual_reveal_for_a_discard_shuffled_into_a_hidden_zone(self):
         game, source = self._prize(750794)
         price = self.add(game.engine, "Darksteel Colossus", zone="hand", ref="grab-revealed-library-discard")
-        self.assert_closed(game, price)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, price, mana={"C": 1, "R": 1})
         receipt = self._pay_discard(game, source, price)
         self.assertIs(receipt.is_land, False)
         self.assertEqual("library", game.state.cards[price.object_id].zone)

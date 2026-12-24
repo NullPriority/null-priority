@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 ADDITIONAL_END_STEPS_FIELD = "additional_end_steps"
 END_STEP_INSTANCE_FIELD = "end_step_instance"
@@ -22,15 +22,7 @@ class EndStepInstance:
     insertion_id: int
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is EndStepInstance:
-            native = _generated_wire("wire_end_step_instance", self)
-            if native is not None:
-                return native
-        return {
-            "turn_sequence": self.turn_sequence,
-            "ordinal": self.ordinal,
-            "insertion_id": self.insertion_id,
-        }
+        return _native_codecs.wire_end_step_instance(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,16 +59,7 @@ class AdditionalEndSteps:
         return replace(self, entered=(*self.entered, next_id), pending=tuple(remaining))
 
     def to_dict(self) -> dict:
-        if type(self) is AdditionalEndSteps:
-            native = _generated_wire("wire_additional_end_steps", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": 1,
-            "turn_sequence": self.turn_sequence,
-            "entered": list(self.entered),
-            "pending": list(self.pending),
-        }
+        return _native_codecs.wire_additional_end_steps(self)
 
 
 def decode_additional_end_steps(state: Mapping) -> AdditionalEndSteps | None:

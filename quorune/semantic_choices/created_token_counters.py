@@ -26,8 +26,8 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _create_token_intent(token, actor, label, *, quantity=1):
@@ -63,14 +63,21 @@ class CreatedTokenCounterHandler:
             intent = _create_token_intent(token, actor, context.stack_label)
             follow=FrozenMap({'op':COUNTER_CREATED,'schema_version':effect['schema_version'],'controller':actor,
                 'source':effect['source'],'amount':effect['amount'],'cards':[]})
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason='Apply the following instruction to actual creation results.',
-                    prepend_effects=(follow,),objects_from_result=IntentResultObjects(0,0)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason='Apply the following instruction to actual creation results.',
+                prepend_effects=(follow,),
+                objects_from_result=IntentResultObjects(0,0),
+            )
         refs=tuple(ref for ref in effect['cards'] if context.query.object(ref,zones=('battlefield',)) is not None)
         intents=(PlaceCountersIntent(actor=actor,object_refs=refs,counter_name='+1/+1',amount=effect['amount'],
             reason=context.stack_label,source_ref=effect['source']),) if refs and effect['amount'] else ()
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=intents,
-            auto_continue=AutoContinue(reason='Created-object counter instruction completed.'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason='Created-object counter instruction completed.',
+        )
 
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Created-token counter instructions do not accept a player-selected recipient')
@@ -149,14 +156,12 @@ class CreatedTokenAttachmentHandler:
             "source": source.ref, "source_identity": _object_identity(source), "cards": [],
             **({"optional": True} if optional else {}),
         }) if source is not None else None
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=(_create_token_intent(effect["token"], actor, context.stack_label),),
-            auto_continue=AutoContinue(
-                reason="Apply the attachment to actual creation results.",
-                prepend_effects=(follow,) if follow is not None else (),
-                objects_from_result=IntentResultObjects(0, 0) if follow is not None else None,
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=_create_token_intent(effect["token"], actor, context.stack_label),
+            reason="Apply the attachment to actual creation results.",
+            prepend_effects=(follow,) if follow is not None else (),
+            objects_from_result=IntentResultObjects(0, 0) if follow is not None else None,
         )
 
     def prepare(self, effect, context):
@@ -183,31 +188,30 @@ class CreatedTokenAttachmentHandler:
             raise SemanticChoiceError("Created attachment instruction has a closed source binding")
         source = _battlefield_object(context.query, effect["source"])
         if source is None or _object_identity(source) != effect["source_identity"]:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="The Equipment is unavailable."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The Equipment is unavailable.",
             )
         if ((not optional and not targeted and source.controller != context.actor) or context.actor not in context.query.active_seats
                 or optional and context.actor != context.stack_controller):
             raise SemanticChoiceError("Equipment choice requires its original authorized controller")
         offered = _attachment_offer(effect, context.query, token_result=self.token_result)
         if not offered or not optional and len(offered) < 2:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="Resolve the attachment with at most one legal creature.",
-                    prepend_effects=(_attach_effect(source.ref, offered[0]["ref"]),) if offered else (),
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Resolve the attachment with at most one legal creature.",
+                prepend_effects=(_attach_effect(source.ref, offered[0]["ref"]),) if offered else (),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("You may attach the Equipment to a created creature." if optional
-                        else "Choose a created creature to equip." if self.token_result
-                        else "Choose a returned creature to equip."),
-                choice=ObjectChoice(
-                    field_name="objects", legal_refs=tuple(row["ref"] for row in offered),
-                    zones=("battlefield",), minimum=0 if optional else 1, maximum=1, optional=optional,
-                ),
+        return requested_preparation(
+            prompt=("You may attach the Equipment to a created creature." if optional
+                    else "Choose a created creature to equip." if self.token_result
+                    else "Choose a returned creature to equip."),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=tuple(row["ref"] for row in offered),
+                zones=("battlefield",),
+                minimum=0 if optional else 1,
+                optional=optional,
             ),
             continuation_effect=FrozenMap({**dict(effect), "_offered": offered}),
         )
@@ -294,8 +298,10 @@ class AnnouncedXCreatedTokenWipeHandler:
             raise SemanticChoiceError(str(exc)) from exc
         x = effect['amount']
         if x == 0:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='The announced X is zero.'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='The announced X is zero.',
+            )
         continuation = AutoContinue(reason='The announced X is below the destruction threshold.')
         if x >= effect['minimum']:
             following = FrozenMap({'op': DESTROY_EXCEPT_CREATED, 'schema_version': 1, 'controller': actor,
@@ -323,10 +329,12 @@ class AnnouncedXCreatedTokenWipeHandler:
                     raise SemanticChoiceError('A committed token result cannot name a nontoken permanent')
                 identities.append(ContinuousObjectIdentity(card.object_id, card.logical_object_id))
         creatures = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',)))
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=(DestroyPermanentSetIntent(actor=context.actor, spec=creatures, reason=context.stack_label,
-                source_ref=context.source_ref, excluded_created_tokens=tuple(identities)),),
-            auto_continue=AutoContinue(reason='Destroy all other creatures together.'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=DestroyPermanentSetIntent(actor=context.actor, spec=creatures, reason=context.stack_label,
+                source_ref=context.source_ref, excluded_created_tokens=tuple(identities)),
+            reason='Destroy all other creatures together.',
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError('The creating spell and destruction require no player-selected targets')

@@ -1,10 +1,10 @@
 """Granted death-return triggers retain their holder and departure contract."""
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -12,10 +12,8 @@ from common import ROOT
 from test_qualified_zone_event_queries import query_record
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class GrantedDeathReturnCompilerTests(unittest.TestCase):
@@ -98,7 +96,7 @@ class GrantedDeathReturnCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for omitted in ('counter.producer.persist', 'counter.producer.undying',
@@ -138,22 +136,13 @@ class GrantedDeathReturnRuntimeTests(unittest.TestCase):
     replay = native.AbilitySourceCounterRuntimeTests.replay
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'granted-death-return.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/granted-death-return-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Granted death returns', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='granted-death-return.sqlite3',
+        sources=('bound-effect-program-cards.json', 'granted-death-return-cards.json'),
+        deck_name='Granted death returns',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def return_trigger(self, session, source):
         for _ in range(64):

@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Flash\nWhen Ertai Resurrected enters, choose up to one —\n'
       '• Counter target spell, activated ability, or triggered ability. Its controller draws a card.\n'
@@ -32,9 +30,7 @@ class ErtaiEntryModesTests(InheritedNativeFixture,unittest.TestCase):
         cards.extend((source,row(1,'Ertai Opponent Spell','Instant','{1}',1,'You gain 1 life.'),))
         fixture=folder/'ertai.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'ertai.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ertai entry choices',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Ertai entry choices')
 
     def test_original_modes_require_exact_native_body(self):
         record=self.db.lookup('Ertai Resurrected',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

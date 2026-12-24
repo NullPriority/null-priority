@@ -1,24 +1,19 @@
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_x_modal import (
     COMMANDER_CAST_X_DRAW_MILL_CAPABILITY, commander_cast_x_draw_mill_matches,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.modal_selection import COMMANDER_CAST_BOTH_MODES_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 CARD = "Drown in Dreams"
 PROFILE = "commander_review"
@@ -26,20 +21,15 @@ BOTH = ["mode_1", "mode_2"]
 
 
 class CommanderCastXDrawMillModeTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "commander-cast-x-draw-mill.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "drown-in-dreams-cards.json", "commander-cast-both-modes-cards.json", "ability-source-counter-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Commander X draw and mill", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='commander-cast-x-draw-mill.sqlite3',
+        sources=(
+            'drown-in-dreams-cards.json',
+            'commander-cast-both-modes-cards.json',
+            'ability-source-counter-cards.json',
+        ),
+        deck_name='Commander X draw and mill',
+    )
 
     def commander(self, game, owner):
         card, = (card for card in game.state.cards.values() if card.owner == owner and card.is_commander)
@@ -62,13 +52,11 @@ class CommanderCastXDrawMillModeTests(InheritedNativeFixture, TestCase):
 
     def reject(self, game, command, *, seat="A"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def cast_modes(self, game, command):
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game.state.stack[-1]
 
     def top(self, game, seat, count):
@@ -101,10 +89,9 @@ class CommanderCastXDrawMillModeTests(InheritedNativeFixture, TestCase):
         self.priority(game, "B")
         offer = self.action(game, "B", response)
         mana_only, = (item for item in offer["cost_options"] if not item.get("additional_life"))
-        retaliation = game.act("pilot:B", {
+        retaliation = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": offer["id"], "cost_option": mana_only["id"], "pay": "auto", "targets": [commander.ref],
         })
-        self.assertTrue(retaliation.ok, retaliation.summary)
         game = self.replay(game, load=True)
         self.resolve_top(game)
         self.assertEqual("B", game.state.cards[commander.object_id].controller)

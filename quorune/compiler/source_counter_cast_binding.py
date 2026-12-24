@@ -53,6 +53,5 @@ def source_threshold_cast_counter_node(
         event="spell.cast", event_condition=condition, lowerable=True, exact=not rejected,
         template_id=SOURCE_THRESHOLD_CAST_TEMPLATE, effects=(effect,), runtime_coverage=SOURCE_THRESHOLD_CAST_COVERAGE,
         mechanics=("cr-603-handling-triggered-abilities", "cr-122-counters"), residual_ids=rejected,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

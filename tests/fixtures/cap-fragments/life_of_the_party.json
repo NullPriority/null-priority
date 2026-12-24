@@ -1,0 +1,38 @@
+{
+  "wave": "life-of-the-party",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-life-of-the-party",
+  "branch": "card-life-of-the-party",
+  "status": "ready-to-wire",
+  "scope": "Life of the Party (NCC) ETB nontoken opponent goaded token copies wired via quorune/compiler/p2_wire_specs/life_of_the_party.json",
+  "cards": [
+    {
+      "name": "Life of the Party",
+      "oracle_id": "b2d1f87b-a11f-43eb-8b89-b48945320d73"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.nontoken_opponent_goaded_token_copies",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.4", "701.38", "707.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.life_of_the_party_runtime.LifeOfThePartyEtbIntent",
+        "quorune.semantic_runtime.life_of_the_party_runtime.bind_life_of_the_party_effect",
+        "quorune.semantic_runtime.life_of_the_party_runtime.execute_life_of_the_party_intent",
+        "quorune.semantic_choices.life_of_the_party_choices.LifeOfThePartyEtbChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_life_of_the_party.LifeOfThePartyTests.test_compile_oracle_card_exact_under_fragment_cap",
+        "tests.test_life_of_the_party.LifeOfThePartyTests.test_etb_nontoken_creates_goaded_token_copies_for_each_opponent",
+        "tests.test_life_of_the_party.LifeOfThePartyTests.test_etb_token_source_does_not_create_copies"
+      ],
+      "blockers": []
+    }
+  ]
+}

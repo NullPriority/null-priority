@@ -1,38 +1,25 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.graveyard_arrival_batch import arrival_batch_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
 from quorune.public_zone_moves import PublicZoneMoveError, PublicZoneMoveSetSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 SPELL = "Thrilling Encore"
 ETB = "Twilight Shepherd"
 
 
 class ArrivalBatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "arrival.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "precons-finish-cards.json",
-            "same-turn-graveyard-return-sets-cards.json", "precons-wave2-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Arrival", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='arrival.sqlite3',
+        sources=('precons-finish-cards.json', 'same-turn-graveyard-return-sets-cards.json', 'precons-wave2-cards.json'),
+        deck_name='Arrival',
+    )
 
     def scenario(self, name):
         game = self.session(410705)
@@ -71,9 +58,7 @@ class ArrivalBatchTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", seat="B", ref="death-other")
         old = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="death-old")
         wrath = self.add(game.engine, "Wrath of God", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 2})
         offer = self.action(game, "A", wrath)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"}).ok)

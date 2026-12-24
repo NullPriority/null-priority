@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-24-ecstatic-beauty",
+      "card_name": "Ecstatic Beauty",
+      "face_name": "Ecstatic Beauty",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile the top three cards of your library. You may play those cards until end of turn. Put four time counters on each of those cards that has suspend."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-24-ecstatic-beauty-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_24_ecstatic_beauty",
+              "p2_b2_24_version": 1,
+              "exile_count": 3,
+              "time_counters": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b2-24",
+            "cr-608-2c",
+            "cr-702-62-suspend"
+          ],
+          "capability_deps": [
+            "spell.ecstatic_beauty_impulse_three_time_counters_suspend",
+            "zone.impulse_access.fixed",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EcstaticBeautyHandler reusing prepare_fixed_impulse_access, commit_fixed_impulse_access, _exile_suspend_spec, and prepare_counter_placements; awaiting trust promotion of spell.ecstatic_beauty_impulse_three_time_counters_suspend."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-24-impending-flux",
+      "card_name": "Impending Flux",
+      "face_name": "Impending Flux",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Paradox — Impending Flux deals X damage to each opponent and each creature they control, where X is 1 plus the number of spells you've cast from anywhere other than your hand this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-24-impending-flux-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_24_impending_flux",
+              "p2_b2_24_version": 1,
+              "base_damage": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-24",
+            "paradox",
+            "cr-120-3",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.impending_flux_paradox_damage_opponents_creatures",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "damage.batch.fixed_set",
+            "condition.history.spell_origin"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ImpendingFluxHandler reusing public_history_query_value (spell_cast total minus hand) and simultaneous resolve_damage_batch; awaiting trust promotion of spell.impending_flux_paradox_damage_opponents_creatures."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-24-the-foretold-soldier",
+      "card_name": "The Foretold Soldier",
+      "face_name": "The Foretold Soldier",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature deals damage, exile it face down. It becomes foretold."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "event_condition": {
+            "all": [
+              {
+                "field": "card",
+                "op": "eq",
+                "value": "$source.ref"
+              }
+            ]
+          },
+          "template_id": "p2-b2-24-the-foretold-soldier-damage-foretell-v1",
+          "effects": [
+            {
+              "op": "p2_b2_24_foretold_soldier_exile_foretold",
+              "p2_b2_24_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-24",
+            "foretell",
+            "cr-406-3a",
+            "cr-603-2",
+            "cr-702-143-foretell"
+          ],
+          "capability_deps": [
+            "trigger.damage_dealt_self.exile_face_down_become_foretold",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ForetoldSoldierExileForetoldHandler reusing ZoneMoveIntent and mark_foretold_by_effect (spec=None for CR 702.143d owner-private designation); awaiting trust promotion of trigger.damage_dealt_self.exile_face_down_become_foretold."
+        }
+      ]
+    }
+  ]
+}

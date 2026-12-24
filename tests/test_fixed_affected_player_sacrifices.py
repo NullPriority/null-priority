@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -7,7 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.affected_player_sacrifice_templates import (
@@ -32,6 +36,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -56,7 +61,7 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -69,7 +74,7 @@ def synthetic_record(
     type_line: str,
     oracle_id_suffix: int,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{oracle_id_suffix:012d}",
         name=name,
         mana_cost="{1}{B}",
@@ -78,17 +83,8 @@ def synthetic_record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -125,7 +121,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
                                       name='Unrepresented payment choice', type_line='Sorcery',
                                       oracle_id_suffix=701_021_912)
         self.assertNotEqual('exact', self.compile(open_price).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        value = read_capability_registry_document(REGISTRY_PATH)
         owner = next(row for row in value['capabilities'] if row['id'] == APNAP_OBJECT_PAYMENT_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         self.assertNotEqual('exact', self.compile(source, registry=CapabilityRegistry(value)).status)
@@ -135,10 +131,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = current_capabilities()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord, *, registry=None):
         return compile_oracle_card(
@@ -262,7 +255,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 row = next(
                     item
                     for item in value["capabilities"]
@@ -300,10 +293,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -314,16 +304,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def register(self, engine, *names: str) -> None:
         register_generated_programs(
@@ -428,7 +409,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
             self.assertIsNotNone(projected)
             assert projected is not None
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "choose",
@@ -437,7 +418,6 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
                     "reason": "Choose the zone replacement.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
     def assert_replays(self, session, label: str) -> None:
         expected_hash = authoritative_state_hash(session.state)
@@ -484,8 +464,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         command = {'action_id': 'choose', 'cards': [mauler.ref]}
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('battlefield', session.state.cards[mauler.object_id].zone)
         session = H.replay(self, session, load=True)
 
@@ -493,12 +472,10 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         packet = session.packet('pilot:B', full=True)['decision']['ctx']
         self.assertEqual({'A': True}, packet['prior_payment_choices'])
         self.assertEqual(4, packet['declined_life_loss'])
-        result = session.act('pilot:B', {'action_id': 'choose', 'cards': []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'choose', 'cards': []})
         self.assertEqual(['pilot:C'], session.pending_principals())
         self.assertEqual([40] * 4, [session.state.players[seat].life for seat in 'ABCD'])
-        result = self.choose(session, 'C', c.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, 'C', c.ref)
         self.assertEqual(['graveyard', 'battlefield', 'graveyard', 'battlefield'],
                          [session.state.cards[card.object_id].zone for card in (mauler, b, c, d)])
         self.assertEqual([40, 36, 40, 36], [session.state.players[seat].life for seat in 'ABCD'])
@@ -520,8 +497,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         engine._begin_resolve_item(source, template[1], None, note='Optional discard payment fixture')
         first = session.packet('pilot:A', full=True)['decision']['ctx']
         chosen = first['options'][0]
-        result = self.choose(session, 'A', chosen)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, session, 'A', chosen)
         next_choice = session.packet('pilot:B', full=True)['decision']['ctx']
         self.assertEqual({'A': True}, next_choice['prior_payment_choices'])
         self.assertEqual({}, next_choice['prior_public_choices'])
@@ -568,8 +544,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
                         f"pilot:{other}"
                     )
                 )
-            result = self.choose(session, seat, permanents[seat].ref)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, session, seat, permanents[seat].ref)
             if index < 3:
                 self.assertTrue(
                     all(card.zone == "battlefield" for card in permanents.values())
@@ -604,9 +579,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        result = self.choose(session, "B", creature.ref)
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose, session, "B", creature.ref)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         malformed = fixed_affected_player_sacrifice_effect_template(
@@ -650,14 +623,13 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
 
         for seat in "ABD":
             self.assertEqual(f"pilot:{seat}", session.pending_principals()[0])
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "choose",
                     "cards": [card.ref for card in permanents[seat]],
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             if seat != "D":
                 self.assertTrue(
                     all(
@@ -704,8 +676,7 @@ class FixedAffectedPlayerSacrificeRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in "BCD":
-            result = self.choose(session, seat, victims[seat].ref)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, session, seat, victims[seat].ref)
         self.choose_replacements(session)
 
         for victim in victims.values():
@@ -741,8 +712,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         return spell
 
     def _cast_x(self, session, spell, x):
-        self.prepare(session, mana={"B": 2, "C": x})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 2, "C": x})
         result = session.act("pilot:A", {"action_id": "cast:" + spell.ref, "x": x, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         return self.resolve(session)
@@ -765,9 +735,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         for permanent in (merchant, cookie):
             permanent.tapped = True
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, merchant)
-        self.prepare(game, mana={"G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, merchant, mana={"G": 2})
         for spell in spells:
             self.cast_for(game, "A", spell)
             self.assertIsNone(self.resolve(game))
@@ -839,8 +807,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         part = self.add(session.engine, "Dreamtail Heron", zone="hand")
         spell = self.add(session.engine, "Torment of Hailfire", seat="B", zone="hand")
         discard = self.add(session.engine, "Divination", seat="C", zone="hand", ref="mixed-round-private-discard")
-        self.prepare(session, mana={"U": 1, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 3})
         offer = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row.get("card") == part.ref)
         option = next(row["id"] for row in offer["cost_options"] if row["id"].startswith("mutate"))
@@ -848,13 +815,11 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
                                          "targets": [root.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        ordered = session.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.settle(session)
         self.assertIsNotNone(session.state.cards[root.object_id].permanent_composition)
 
-        self.prepare(session, actor="B", active="B", mana={"B": 2, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"B": 2, "C": 1})
         result = session.act("pilot:B", {"action_id": "cast:" + spell.ref, "x": 1, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("choice.apnap", self.resolve(session).kind)
@@ -894,7 +859,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(without_x, **options).status)
         wrong_payment = replace(card, oracle_text=card.oracle_text.replace("nonland permanent", "creature"))
         self.assertNotEqual("exact", compile_oracle_card(wrong_payment, **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def _onyx_loyalty(self, session, onyx, cost):
@@ -902,8 +870,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         action = next(row for row in packet["legal"]["actions"] if (
             row["id"].startswith(f"activate:{onyx.ref}:") and row.get("cost_summary", {}).get("loyalty") == cost
         ))
-        played = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         return self.resolve(session)
 
     def test_onyx_fixed_loyalty_rounds_require_the_printed_count_and_discard_domain(self):
@@ -924,7 +891,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
             card.oracle_text.replace("may discard a card.", "may discard or sacrifice a permanent."),
         ):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_onyx_ultimate_resolves_seven_private_rounds_without_a_sacrifice_window(self):
@@ -938,9 +908,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         for object_id in list(session.state.players["D"].zones["hand"]):
             session.engine.move_card(object_id, "graveyard", reason="Arrange empty opponent hand")
         onyx.counters["loyalty"] = 8
-        self.assert_closed(session, onyx)
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, onyx, mana={})
         self.assertEqual("choice.apnap", self._onyx_loyalty(session, onyx, -8).kind)
 
         for index in range(1, 8):
@@ -981,9 +949,7 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         ties = [self.add(session.engine, "Grizzly Bears", seat="B", ref=f"onyx-tied-{index}") for index in (1, 2)]
         other = self.add(session.engine, "Grizzly Bears", seat="D", ref="onyx-other-sacrifice")
         onyx.counters["loyalty"] = 5
-        self.assert_closed(session, onyx)
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, onyx, mana={})
         self.assertEqual("choice.apnap", self._onyx_loyalty(session, onyx, -3).kind)
         self.assertEqual(2, session.state.cards[onyx.object_id].counters["loyalty"])
         self._select(session, "B", ties[1].ref)
@@ -1044,8 +1010,7 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
         self.assertFalse(session.act("pilot:D", choice).ok)
         self.assertFalse(session.act("pilot:" + seat, {"action_id": "choose", "cards": []}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:" + seat, choice)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:" + seat, choice)
 
     def test_original_group_sacrifices_simultaneously_and_return_excludes_only_casters_creature(self):
         session, own, borrowed, enemy, reserve, hidden = self.setup_game(594111, caster_has_creature=True)
@@ -1066,11 +1031,9 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
         session = self.replay(session, load=True)
         before = authoritative_state_hash(session.state)
         for ref in (own.ref, enemy.ref):
-            rejected = session.act("pilot:A", {"action_id": "choose", "card": ref})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "card": ref})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "choose", "card": borrowed.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": borrowed.ref})
         returned = session.state.cards[borrowed.object_id]
         self.assertEqual(("battlefield", "A"), (returned.zone, returned.controller))
         self.assertEqual("graveyard", session.state.cards[reserve.object_id].zone)
@@ -1096,8 +1059,7 @@ class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittes
                 for seat, card in (("A", own), ("B", borrowed), ("C", enemy)):
                     self.choose_sacrifice(session, seat, card)
                 choice = {"action_id": "choose", "card": reserve.ref if return_land else None}
-                result = session.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", choice)
                 expected_zone = "battlefield" if return_land else "graveyard"
                 self.assertEqual(expected_zone, session.state.cards[reserve.object_id].zone)
                 self.replay(session, load=True)
@@ -1194,9 +1156,7 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
                 old = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="previous-owned-permanent")
                 if walker is not None:
                     walker.counters["loyalty"] = 3
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"W": 1})
                 self.cast(game, "A", spell)
                 self.assertEqual("choice.apnap", self.resolve(game).kind)
                 if walker is not None:
@@ -1225,3 +1185,34 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
                     self.assertEqual("hand", game.state.cards[borrowed.object_id].zone)
                 self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
                 self.replay(game, load=True)
+
+    def test_sequential_opponent_nontoken_enchantment_then_creature_sacrifice_compiles_closed(self):
+        from quorune.compiler.affected_player_sacrifice_templates import (
+            fixed_affected_player_sacrifice_effect_template,
+            fixed_affected_player_sacrifice_predicate_is_closed,
+        )
+        from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        from quorune.object_predicate import ObjectQuerySpec
+
+        enchantment = ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",), token=False)
+        creature = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), token=False)
+        land = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), token=False)
+        self.assertTrue(fixed_affected_player_sacrifice_predicate_is_closed(enchantment.to_dict()))
+        self.assertFalse(fixed_affected_player_sacrifice_predicate_is_closed(land.to_dict()))
+
+        def compile_clause(text):
+            tmpl = fixed_affected_player_sacrifice_effect_template(text)
+            return tmpl.compiled() if tmpl is not None else (None, (), None, ())
+
+        seq = fixed_effect_clause_sequence_template(
+            "Each opponent sacrifices a nontoken enchantment of their choice, "
+            "then sacrifices a nontoken creature of their choice.",
+            compile_clause=compile_clause,
+        )
+        self.assertIsNotNone(seq)
+        first, second = seq.compiled()[1]
+        self.assertEqual("choose_cards_apnap", first["op"])
+        self.assertEqual("choose_cards_apnap", second["op"])
+        self.assertEqual(enchantment.to_dict(), first["predicate"])
+        self.assertEqual(creature.to_dict(), second["predicate"])
+        self.assertIsNone(seq.compiled()[2])

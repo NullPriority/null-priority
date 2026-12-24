@@ -1,20 +1,17 @@
 """A departing artifact's previous controller owns the trigger qualification."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Kibo, Uktabi Prince"
@@ -23,27 +20,20 @@ DEPARTURE = "artifact.graveyard"
 
 
 class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-artifact-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "opponent-artifact-counter-cards.json",
-            fixtures / "activated-self-transform-cards.json",
-            fixtures / "additional-beginning-originals-cards.json",
-            fixtures / "live-modifier-quantity-cards.json",
-            fixtures / "activation-paid-creature-subtype-cards.json",
-            fixtures / "fixed-player-life-cards.json",
-            fixtures / "assist-payment-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Opponent artifact departure", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="opponent-artifact-counter.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-artifact-counter-cards.json",
+            "activated-self-transform-cards.json",
+            "additional-beginning-originals-cards.json",
+            "live-modifier-quantity-cards.json",
+            "activation-paid-creature-subtype-cards.json",
+            "fixed-player-life-cards.json",
+            "assist-payment-cards.json",
+        ),
+        deck_name="Opponent artifact departure",
+    )
 
     def lowering(self, record):
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
@@ -56,8 +46,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         return game.act(f"pilot:{seat}", {"action_id": action["id"], **extra})
 
     def resolve_bananas(self, game, source):
-        result = self.activate(game, "A", source)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.activate, game, "A", source)
         self.resolve_top(game)
         tokens = [card for card in game.state.cards.values() if card.zone == "battlefield"
                   and card.is_token and game.engine.display_name(card.object_id) == "Banana"]
@@ -80,8 +69,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         denied = self.activate(game, "A", bananas["A"], mana_output={"U": 1})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        action = self.activate(game, "A", bananas["A"], mana_output={"R": 1})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, self.activate, game, "A", bananas["A"], mana_output={"R": 1})
         self.assertEqual(1, game.state.players["A"].mana_pool["R"])
         self.assertEqual(42, game.state.players["A"].life)
 
@@ -99,11 +87,9 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, reflection)
         self.assert_closed(game, kibo)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         token = self.resolve_bananas(game, kibo)["A"]
-        started = self.activate(game, "A", token, mana_output={"G": 1})
-        self.assertTrue(started.ok, started.summary)
+        started = scenario.accepted_action(self, self.activate, game, "A", token, mana_output={"G": 1})
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         self.assertEqual("battlefield", game.state.cards[token.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["G"])
@@ -115,8 +101,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         self.assertEqual(48, game.state.players["A"].life)
@@ -130,8 +115,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
             self.add(game.engine, "Boon Reflection", ref=ref)
         self.assert_closed(game, kibo)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         bananas = self.resolve_bananas(game, kibo)
 
         self.cast(game, "A", spell, [bananas["C"].ref])
@@ -164,8 +148,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         for card in (kibo, spell):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"W": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 2})
         token = self.resolve_bananas(game, kibo)["B"]
         offer = AssistRuntimeTests._cast_offer(self, game, spell)
         AssistRuntimeTests._act(self, game, "A", offer["id"], targets=[victim.ref], pay="auto", assist_helper="B")
@@ -202,7 +185,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         from quorune.fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == FIXED_MANA_LIFE_GAIN_CAPABILITY)
         entry.update(status="blocked", blockers=["Mana life result withdrawn"])
         withdrawn = CapabilityRegistry(raw)
@@ -244,8 +227,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
                 steal = self.add(game.engine, "Act of Treason", seat=thief, zone="hand")
                 destroy = self.add(game.engine, "Disenchant", seat=thief, zone="hand")
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, actor=thief, active=thief, mana={"C": 3, "R": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor=thief, active=thief, mana={"C": 3, "R": 1, "W": 1})
 
                 self.cast_for(game, thief, steal, [victim.ref], reserve={"W": 1})
                 self.resolve_top(game)

@@ -172,7 +172,7 @@ class ActionOffer:
         "turn_face_up",
         "suspend",
         "stage_cast_lifecycle",
-        "unlock_room", "companion_to_hand",
+        "unlock_room", "companion_to_hand", "granted_special", "roll_planar",
         "concede",
         "mana_undo",
     ]
@@ -192,7 +192,7 @@ class ActionOffer:
             "turn_face_up",
             "suspend",
             "stage_cast_lifecycle",
-            "unlock_room", "companion_to_hand",
+            "unlock_room", "companion_to_hand", "granted_special", "roll_planar",
             "concede",
             "mana_undo",
         }:
@@ -209,6 +209,20 @@ class ActionOffer:
             object.__setattr__(self, "payload", freeze_json(self.payload))
         if not isinstance(self.payload, FrozenObject):
             raise ActionProposalError("Action-offer payload must be an object")
+
+    def matches_submission(self, response: Mapping[str, Any], *, revision: int) -> bool:
+        """Allow unquoted direct actions or a complete, current offer receipt."""
+        if "proposal_fingerprint" not in response and "expiry_revision" not in response:
+            return True
+        from dataclasses import replace
+
+        supplied = response.get("proposal_fingerprint")
+        expiry = response.get("expiry_revision", self.expiry_revision)
+        return (
+            type(supplied) is str and type(expiry) is int and expiry >= 0
+            and revision in (expiry, expiry + 1)
+            and supplied == replace(self, expiry_revision=expiry).fingerprint
+        )
 
     @property
     def fingerprint(self) -> str:

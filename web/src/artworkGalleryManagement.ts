@@ -8,8 +8,9 @@ import sources from "./artworkTemplateSources.json";
 
 export type TemplateSource = { oracle: string; face: number; printing: DeckPrinting; card_name?: string };
 export type TemplateIngredients = Partial<Record<Exclude<ArtworkTemplateGroup,"overlap">, string | null>>;
-export type TemplateSettings = { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; subject_direction?: string; source?: TemplateSource; ingredients?: TemplateIngredients };
+export type TemplateSettings = { typography?: import("./DeckTypography").Profile; name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; subject_direction?: string; source?: TemplateSource; ingredients?: TemplateIngredients };
 export type ManagedTemplate = {
+  typography_check?: import("./artworkGeneration").ArtworkGenerationStatus["typography_check"];
   template: string;
   settings: TemplateSettings;
   published: string | null;
@@ -22,9 +23,9 @@ export type ManagedTemplate = {
   version?: number;
 };
 export type TemplateCatalog = { templates: ManagedTemplate[] };
-export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "cancelled" | "superseded";
+export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "interrupted" | "cancelled" | "superseded";
 export const jobLabels: Record<TemplateJobState, string> = {
-  waiting: "Queued", working: "Generating", ready: "Draft generated", failed: "Generation failed",
+  waiting: "Queued", working: "Generating", ready: "Draft generated", failed: "Generation failed", interrupted: "Interrupted",
   cancelled: "Cancelled", superseded: "Template changed during generation",
 };
 
@@ -77,6 +78,7 @@ export function customizeArtworkTemplate(preset: typeof selectableArtworkRecipes
     ...(Object.keys(settings.ingredients ?? {}).length ? {deckStyle: undefined} : {}),
     override: settings.direction ?? preset.recipe.override,
     creativeDistance: settings.creative_distance ?? preset.recipe.creativeDistance,
+    typography: settings.typography ?? preset.recipe.typography,
     letteringIntegration: settings.lettering_integration ?? preset.recipe.letteringIntegration,
     subjectDirection: settings.subject_direction ?? preset.recipe.subjectDirection,
   };

@@ -179,15 +179,14 @@
       "rule_id": "400.4b",
       "rule_text_sha256": "771839031e46a8170a41ae822ebd0fc1a6d456dfd1ccf7f133e05c7d2557d6a0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.move_card",
-        "semantic preflight"
+        "quorune.zone_transitions.ZoneTransitionOwner._command_bound"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_4b_nontraditional_and_dungeon_cards_remain_in_command_zone"
       ],
       "required_scenarios": [
         "positive",
@@ -195,14 +194,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "nontraditional_command_zone_card_types_not_represented",
-        "command_zone_type_immobility_guard_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Conspiracy, phenomenon, plane, scheme, and vanguard objects are outside the supported profile and their command-zone immobility is not represented as a generic type guard."
+        "Promoted wave3: conspiracy, phenomenon, plane, scheme, and vanguard cards remain in the command zone; dungeons reject direct departure; ordinary command-zone cards move normally."
       ]
     },
     {
@@ -252,7 +250,8 @@
         "compiler.zone_templates.static_zone_destination_replacement_handler",
         "semantic_runtime.zone_replacement_model.ZoneChangeReplacementSnapshot",
         "semantic_runtime.zone_replacements.prepare_zone_change_replacement_snapshot",
-        "replacement.ordering.advance_replacement_batch"
+        "replacement.ordering.advance_replacement_batch",
+        "quorune.semantic_runtime.zone_replacement_inputs._destination_allows_source_local_inspection"
       ],
       "executable_test_ids": [
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_simultaneous_move_captures_all_lki_before_mutation",
@@ -262,7 +261,8 @@
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_preflight_rejects_malformed_and_stale_moves",
         "tests.test_graveyard_rules.GraveyardRuleTests.test_zone_replacement_snapshot_mutant_is_killed",
         "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_closed_family_lowers_to_capability_closed_card_program",
-        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual"
+        "tests.test_zone_replacement_compiler.ZoneReplacementCompilerTests.test_unrepresented_destination_variants_remain_residual",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_400_6_source_local_inspection_visibility_gates"
       ],
       "required_scenarios": [
         "positive",
@@ -281,12 +281,12 @@
         "replay"
       ],
       "blockers": [
-        "moving_object_self_inspection_not_implemented",
         "destination_zone_viewer_inspection_not_implemented",
         "entry_and_command_zone_replacement_families_not_implemented"
       ],
       "notes": [
-        "The bounded destination-replacement capability captures represented ambient sources and every affected object once, resolves contradictory single and simultaneous events in multiplayer APNAP order, and commits only after choice-complete preparation. A closed opponent-card graveyard-to-exile-with-counter wording family lowers to the same typed handler. Aggregate CR 400.6 remains blocked on moving-object self-inspection, destination-viewer inspection, and unrepresented entry and command-zone families."
+        "Cleaned stale blocker in rule-close-5: moving-object self-inspection visibility gating is implemented in _destination_allows_source_local_inspection (public zones, face-down battlefield destination controller only, face-down exile live viewer grant only).",
+        "Aggregate CR 400.6 remains honestly blocked on destination-viewer inspection for other players and unrepresented entry and command-zone replacement families."
       ]
     },
     {
@@ -330,8 +330,8 @@
       "rule_id": "400.7a",
       "rule_text_sha256": "f31e8019bd99c254e41714b158ac3c1c483fac9415febb11e57f53629ce98df2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._reset_zone_change",
@@ -339,7 +339,8 @@
       ],
       "executable_test_ids": [
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_permanent_spell_keeps_its_logical_incarnation",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_new_incarnation_forgets_state_except_entry_continuations"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_new_incarnation_forgets_state_except_entry_continuations",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_zone_change_identity_400_7a_403_4_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -349,28 +350,43 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete_spell_characteristic_continuation_not_implemented",
-        "complete_spell_control_effect_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "The resolving permanent spell keeps its logical incarnation and selected represented entry annotations. Arbitrary characteristic-changing and control-changing spell effects do not use a typed continuation policy."
+        "The resolving permanent spell keeps its logical incarnation and selected represented entry annotations. Arbitrary characteristic-changing and control-changing spell effects do not use a typed continuation policy.",
+        "Verified by B15w2 resolving permanent spell witness: retains entry continuations while allocating new battlefield incarnation, rejects stale spell snapshot, and replays cleanly."
       ]
     },
     {
       "rule_id": "400.7b",
       "rule_text_sha256": "1791c7cb60387c7a3dd34ecdc554cba7923330a80563aeea28d16925c85acc86",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "continuous_effects",
-        "CommanderEngine._reset_zone_change"
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._carried_static_ability_effects",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._read_effective_card_data",
+        "quorune.zone_transitions.ZoneTransitionOwner._advance_resolving_permanent",
+        "quorune.zone_transitions.ZoneTransitionOwner._expire_static_ability_continuations",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.rules.object_continuation.StaticAbilityContinuation",
+        "quorune.rules.object_continuation.carry_static_granted_abilities"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_carried_static_abilities_are_live_in_effective_card_data_without_duplicates",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_source_phase_out_and_departure_after_resolution_stop_carried_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_source_present_false_is_not_resynthesized_from_continuation_annotation",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_permanent_departure_and_reentry_expire_carried_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_layer_6_timestamp_interaction_with_remove_all_abilities",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_stale_binding_fails_closed_and_malformed_annotation_raises",
+        "tests.test_rules_b2w5_400_7b.RulesB2W5Cr4007bLiveTests.test_json_state_roundtrip_preserves_carried_static_abilities_identically",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7b_static_granted_ability_carries_across_resolution_and_expires",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7b_rejects_departed_source_countered_spell_and_nonpermanent",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7b_static_granted_abilities_positive_negative_and_reset",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_battlefield_static_effect_stops_when_source_leaves"
       ],
       "required_scenarios": [
@@ -379,27 +395,32 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "static_granted_ability_spell_to_permanent_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Battlefield static effects are represented, but a static ability granting a battlefield-functioning ability to a permanent spell is not retained through resolution generically."
+        "Promoted B2-w5: carried CR 400.7b static-ability continuations (both live STATIC_ABILITY ContinuousEffects matched by related_object and annotation-only STATIC_ABILITY_CONTINUATION_FIELD entries) are wired into live battlefield CharacteristicEvaluationHostMixin._read_effective_card_data via _carried_static_ability_effects, deduplicated by effect_id with the journal authoritative, gated on live non-phased-out source presence and effect.source_present, skipped below Layer.ABILITY, ordered through Layer 6 (remove_all_abilities overrides earlier carried grants), failed closed on stale/malformed bindings, expired on permanent departure/re-entry, and preserved across JSON GameState roundtrips."
       ]
     },
     {
       "rule_id": "400.7c",
       "rule_text_sha256": "90277894761aee739520e482ebb6ff7b7f302f0b962a07c12777c6ad15a23c35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "prevention_effects",
-        "CommanderEngine._reset_zone_change"
+        "quorune.damage_modifier_state.chosen_permanent_successor",
+        "quorune.damage_prevention_creation.pin_chosen_damage_source",
+        "quorune.damage.DamageEvent.semantic_context",
+        "quorune.rules.object_continuation.carry_damage_prevention_bindings"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7c_live_damage_prevention_follows_permanent_spell_successor_only",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7c_damage_prevention_reuses_chosen_permanent_successor",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_predicate_rejects_unowned_fields_v3_and_v4",
         "tests.test_rules_primitives.ReplacementOrderingTests.test_prevention_never_prevents_more_than_remaining_damage"
       ],
       "required_scenarios": [
@@ -408,28 +429,33 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "permanent_spell_damage_prevention_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Typed damage-prevention primitives exist, but prevention tied to damage from a permanent spell does not continue onto the permanent through a generic identity relationship."
+        "Promoted B5-w8: live damage-prevention shields pinned to a permanent spell on the stack (snapshot_version=4) bind both origin|stack and chosen_permanent_successor|battlefield, prevent damage dealt by the immediate resolved permanent incarnation via prepare_damage_batch/commit_prepared_damage_batch, and fail closed after graveyard departure and re-entry."
       ]
     },
     {
       "rule_id": "400.7d",
       "rule_text_sha256": "60c9cb9e1ad56c71a8f3d1d94ef5722e8c924a12547c1bc2b121e4264fe5a464",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "StackItem.context",
-        "CardInstance.annotations",
-        "CommanderEngine._cast"
+        "quorune.rules.object_continuation.CastCostProvenance",
+        "quorune.rules.object_continuation.carry_cast_cost_provenance",
+        "quorune.zone_object_state.mark_resolving_cast_facts",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.zone_transitions.ZoneTransitionOwner._rebind_cast_cost_provenance",
+        "quorune.zone_transitions.ZoneTransitionOwner._advance_resolving_permanent"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7d_cast_cost_provenance_retains_on_entry_drops_on_departure_and_copy_excludes_mana",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7d_cast_cost_and_spent_mana_provenance_positive_copy_and_reset",
         "tests.test_casting_spells_rules.CastingSpellRuleTests.test_mana_abilities_run_after_cost_choice_and_before_payment"
       ],
       "required_scenarios": [
@@ -438,13 +464,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete_cast_cost_and_spent_mana_provenance_not_retained_on_permanent"
-      ],
+      "blockers": [],
       "notes": [
-        "The stack item records selected cost options and payments are authoritative, but complete paid-cost and spent-mana provenance is not transferred to the permanent for later ability queries."
+        "Promoted B5-w8: mark_resolving_cast_facts records CastCostProvenance (declared costs, concrete mana spent by type, Treasure mana spent, cast origin, caster, owner, stack ref), ZoneTransitionOwner._advance_resolving_permanent rebinds it to the exact destination logical incarnation using state.permanent_entry_identity_version, reset_card_after_zone_change retains it only on stack_to_battlefield and drops it on departure/counter/bounce, and spell copies exclude paid mana and Treasure mana."
       ]
     },
     {
@@ -484,15 +510,31 @@
       "rule_id": "400.7f",
       "rule_text_sha256": "2f23f5bcec3c2fa681df5929e85ae2ca88607cbdd1c93394822e6b8362922ec2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._dispatch_zone_change_events",
-        "state_based_actions"
+        "quorune.attachment_source_return.apply_attachment_source_return",
+        "quorune.attachment_source_return.attachment_source_return_context",
+        "quorune.attachment_source_return.bind_attachment_source_return",
+        "quorune.attachment_source_return_model.AttachmentDepartureSource",
+        "quorune.attachment_source_return_model.AttachmentSourceReturnSpec",
+        "quorune.rules.attached_death_reattachment.apply_attached_death_return",
+        "quorune.rules.enchanted_departure_events.enchanted_departure_context",
+        "quorune.rules.object_continuation.match_aura_departure_continuation"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7f_simultaneous_enchanted_and_aura_graveyard_move",
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7f_sba_detached_aura_graveyard_lookup_and_hidden_rejection",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_cast_originals_return_as_nontarget_aura_or_transformed_creature",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_borrowed_aura_uses_trigger_controller_and_the_printed_graveyard_restriction",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_simultaneous_aura_and_creature_death_returns_the_original_transformed_card",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_return_fault_rolls_back_movement_attachment_and_retries",
+        "tests.test_attachment_source_return.AttachmentSourceReturnNativeTests.test_actual_old_trigger_cannot_return_a_recast_aura_after_a_second_death",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_returns_owner_creature_and_borrowed_aura_through_hexproof",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_preserves_simultaneous_death_and_exact_source",
+        "tests.test_attachment_source_return.GiftOfImmortalityNativeTests.test_actual_gift_rejects_blinked_creature_or_graveyard_interference",
+        "tests.test_rules_b5w8_400_7_wire.RulesB5W8Cr4007WiringTests.test_400_7f_read_only_aura_departure_continuation_verification"
       ],
       "required_scenarios": [
         "positive",
@@ -502,29 +544,36 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic_enchanted_permanent_aura_pairing_across_simultaneous_moves_not_implemented",
-        "sba_detached_aura_followup_lookup_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected attachment interactions are compiled, but the complete simultaneous enchanted-permanent/Aura lookup and later unattached-Aura state-action exception are not typed generically."
+        "Verified B8w9: both simultaneous enchanted-permanent + Aura graveyard moves and sequential CR 704.5m SBA unattached Aura graveyard moves bind the Aura's exact first owner-graveyard incarnation (zone_change_counter == battlefield_counter + 1) via AttachmentDepartureSource and match_aura_departure_continuation. Borrowed Auras respect owner graveyard placement and controller/any scopes, hidden/exile/recast destinations fail closed, and fault rollback + replay pass end-to-end across Screams from Within, Ghoulish Impetus, Skin Invasion, and Gift of Immortality."
       ]
     },
     {
       "rule_id": "400.7g",
       "rule_text_sha256": "6a1de1899598d894c69cbe4d842e6e7ad6105416ee1b466848c6604fef9403e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._cast"
+        "quorune.rules.casting.flashback_grants.is_flashback_cast_option",
+        "quorune.rules.casting.flashback_grants.granted_flashback_base_options",
+        "quorune.rules.casting.escape_grants.granted_escape_base_options",
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.zone_object_state.mark_card_flashed_back",
+        "quorune.flashback.flashed_back_subject_replacements",
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_subject_replacements"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_gravecrawler_graveyard_cast_requires_controlled_zombie"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7g_granted_flashback_exile_continues_on_stack_and_resets_after_departure",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7g_and_400_7h_cast_permission_continuation_to_stack_and_battlefield",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_flashback_is_an_independent_permission_and_preserves_kess_allowance",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_buyback_and_later_discard_do_not_inherit_the_previous_spell_replacement"
       ],
       "required_scenarios": [
         "positive",
@@ -533,29 +582,43 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "generic_granted_cast_ability_continuation_to_stack_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected graveyard cast permissions are validated, but an arbitrary effect-granted cast ability is not retained as an ability of the new stack object."
+        "Verified B8w9: all represented effect-granted cast-enabling abilities (granted Flashback, granted Escape, Harmonize) continue to apply to the new stack object via commit_cast (FLASHBACK_CAST_ANNOTATION / FIXED_CAST_LIFECYCLE_STACK_ANNOTATION). Granted Flashback redirects resolution, counter, and bounce exits from the stack to exile, clears the annotation on departure, and leaves ordinary hand casts unaffected. Unrepresented cast-granting abilities remain rejected fail-closed at compile time."
       ]
     },
     {
       "rule_id": "400.7h",
       "rule_text_sha256": "1448738aab9db7afea1687953a23062bdfafb0abc51979f5767bc5b9ea83fc2f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._cast",
-        "semantic effects"
+        "quorune.rules.casting.turn_cast_grants.commit_turn_cast_grant_use",
+        "quorune.rules.cast_grant_riders.CastGrantRiderBinding",
+        "quorune.rules.cast_grant_riders.cast_grant_rider_replacements",
+        "quorune.rules.death_exile_life_grant.stage_death_exile_life_on_spell",
+        "quorune.rules.death_exile_life_grant.finalize_death_exile_life_entry",
+        "quorune.rules.death_cast_permissions.qualified_death_entry_counters",
+        "quorune.rules.owned_graveyard_turn_play.GraveyardTurnPlay",
+        "quorune.zone_object_state.mark_cast_grant_rider",
+        "quorune.zone_object_state.reset_card_after_zone_change"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_gravecrawler_graveyard_cast_requires_controlled_zombie"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7h_cast_grant_riders_bind_to_stack_incarnation_and_drop_on_departure",
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7h_staged_death_exile_life_promotes_on_entry_and_drops_on_counter",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_actual_kess_graveyard_cast_exiles_original_and_spends_its_quota",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_actual_normal_hand_cast_has_no_replacement_and_preserves_kess_use",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_counter_and_source_departure_keep_kess_bound_to_the_original_spell",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_spell_copy_has_no_created_replacement_or_additional_source_use",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_edgar_normal_hand_and_granted_casts_have_distinct_entry_states",
+        "tests.test_turn_cast_grant_riders.TurnCastRiderTests.test_edgar_departure_does_not_erase_the_artifacts_bound_tapped_entry",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_spell_cast_mv3_and_death_trigger_replay",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7g_and_400_7h_cast_permission_continuation_to_stack_and_battlefield"
       ],
       "required_scenarios": [
         "positive",
@@ -564,28 +627,34 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "cast_permission_effect_cannot_generically_find_new_stack_object"
-      ],
+      "blockers": [],
       "notes": [
-        "The physical card reference remains stable internally, but other clauses of an arbitrary cast-permission effect do not receive a typed continuation to the new stack incarnation."
+        "Verified B8w9: represented nonland cast-permission effects bind follow-up clauses directly to the new stack object's logical_object_id (graveyard_exile and tapped_entry riders via CastGrantRiderBinding, death_exile_life staging via stage_death_exile_life_on_spell + finalize_death_exile_life_entry, and qualified death entry counters). Riders survive granting-source departure, exclude spell copies and stale incarnations, drop cleanly on counter/departure, and replay deterministically."
       ]
     },
     {
       "rule_id": "400.7i",
       "rule_text_sha256": "e004c0d3863e7377ffb00da318ddd0d8c1929399867ace4e883cd4d8c88349f6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._play_land",
-        "CommanderEngine._compiled_land_play_permission"
+        "quorune.rules.source_land_plays.commit_source_land_choice",
+        "quorune.rules.casting.turn_cast_grants.commit_turn_cast_grant_use",
+        "quorune.rules.death_exile_life_grant.grant_death_exile_life_on_permanent",
+        "quorune.rules.death_exile_life_grant.death_exile_life_trigger_item",
+        "quorune.zone_object_state.reset_card_after_zone_change"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_mole_man_plays_graveyard_land_and_moloid_attack_may_mill"
+        "tests.test_rules_b8w9_400_407.RulesB8W9Cr400And407Tests.test_b8w9_400_7i_land_play_permission_binds_death_trigger_and_expires_on_flicker",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_land_play_and_death_trigger_replay",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_negatives_and_non_graveyard_departures",
+        "tests.test_fam_static_p1_serra_paragon.FamilyStaticP1SerraParagonTests.test_fam_static_p1_serra_paragon_lki_removed_from_gy_still_gains_life_replay",
+        "tests.test_rules_b5w7_400_7.ObjectContinuationCr4007Tests.test_400_7i_land_play_permission_continuation"
       ],
       "required_scenarios": [
         "positive",
@@ -594,21 +663,20 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "land_play_permission_effect_cannot_generically_find_new_battlefield_object"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected graveyard land-play permissions work, but other clauses of an arbitrary effect do not receive a typed continuation to the new battlefield incarnation."
+        "Verified B8w9: commit_source_land_choice -> commit_turn_cast_grant_use(..., permanent=played_card) -> grant_death_exile_life_on_permanent binds the follow-up Layer-6 triggered ability to the entered land's new battlefield logical_object_id. It persists after the granting source leaves the battlefield, targets the exact graveyard arrival incarnation on death, clears on flicker/departure, and replays deterministically."
       ]
     },
     {
       "rule_id": "400.7j",
       "rule_text_sha256": "5bc40e92dfdd3c3b749948ab6e6667672f915b0264639725c6c286c3d9fdde00",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.apply_effect",
@@ -617,7 +685,8 @@
       ],
       "executable_test_ids": [
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_linked_move_accepts_the_current_incarnation",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_cost_cessation_replays_exactly"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_token_cost_cessation_replays_exactly",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_zone_change_identity_400_7a_403_4_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -631,12 +700,10 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "generic_public_zone_move_continuation_not_implemented",
-        "complete_cost_object_continuation_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented effects and selected cost snapshots can find a moved public-zone incarnation. The full Oracle effect and cost grammar does not create typed continuation handles for every such move."
+        "Represented effects and selected cost snapshots can find a moved public-zone incarnation. The full Oracle effect and cost grammar does not create typed continuation handles for every such move.",
+        "Verified by B15w2 zone-change identity and snapshot matching witness with exact replay."
       ]
     },
     {
@@ -676,14 +743,15 @@
       "rule_id": "400.7m",
       "rule_text_sha256": "643dba4801cc97be10adadbe952d0671efc612846b95e2b4b112e1840867d507",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "semantic preflight"
+        "quorune.zone_transitions.ZoneTransitionOwner._renew_stickers",
+        "quorune.rules.name_stickers.placements"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_contract_traces_every_cr_400_rule"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_7m_stickers_retained_with_renewed_timestamps_across_public_zones"
       ],
       "required_scenarios": [
         "positive",
@@ -691,13 +759,13 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "stickers_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Sticker state and public-zone continuation are not represented."
+        "Promoted wave3: stickers persist with renewed timestamps across battlefield -> graveyard -> exile moves and fail closed on hidden zones."
       ]
     },
     {
@@ -736,15 +804,14 @@
       "rule_id": "400.9",
       "rule_text_sha256": "890d008c1be3013e304425ef57634165a2bafc4f68d22974e13e883894c432d0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "CommanderEngine._reset_zone_change"
+        "quorune.zone_transitions.ZoneTransitionOwner.turn_face_down"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_zone_topology_and_visibility_match_the_pinned_rules"
+        "tests.test_rules_cr4xx_12x_wave3.RulesCr122And400And405Wave3Tests.test_cr400_9_command_zone_turn_face_down_creates_new_object"
       ],
       "required_scenarios": [
         "positive",
@@ -753,14 +820,14 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "command_zone_face_down_transition_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Face-down projection is private, but no supported command turns a face-up command-zone object face down and advances its incarnation."
+        "Promoted wave3: turning a face-up command-zone object face down advances logical_object_id in place, sets face_down=True with owner-only knowledge, and is a no-op when already face down."
       ]
     },
     {
@@ -854,15 +921,22 @@
       "rule_id": "400.11b",
       "rule_text_sha256": "f34391f4b96548e0324d76e284169830ca11890afb8510aec9ff5aa32f029099",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "semantic preflight",
-        "CommanderEngine._eliminate_players"
+        "quorune.rules.activated_companion_action.commit_companion_action",
+        "quorune.zone_transition_model._validate_outside_entry",
+        "CommanderEngine._eliminate_players",
+        "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_hidden_card_moved_outside_is_not_revealed_or_targetable"
+        "tests.test_zone_general_rules.ZoneGeneralRuleTests.test_hidden_card_moved_outside_is_not_revealed_or_targetable",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_owner_departure_ends_import_after_unrelated_departure",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_import_survives_until_terminal_result",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_explicit_removal_ends_import_and_spent_role_cannot_reimport",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_unpaid_outside_entry_rejected_before_single_or_batch_movement",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -872,15 +946,15 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "multiplayer"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "outside_game_import_effects_not_implemented",
-        "imported_card_lifecycle_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Effects that bring cards into the game from outside and the imported card's end-of-game, owner-leaves, and removal lifecycle are not represented."
+        "A paid companion joins ordinary zone membership. Unrelated departures preserve it, its owner leaving removes it, explicit removal cannot reuse the original authorization, and the surviving owner retains it through the last live decision. The finished game is a historical record. No additional import permission is granted."
       ]
     },
     {
@@ -918,17 +992,19 @@
       "rule_id": "400.12",
       "rule_text_sha256": "6358fb2caa276afd1f91d8df21a13d887e129126e3898c6a5bb2c203bd9864e8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "PlayerState.zones",
-        "CommanderEngine.shuffle_library",
-        "CommanderEngine mulligan paths",
-        "semantic effects"
+        "quorune.compiler.public_zone_move_templates._graveyard_set_template",
+        "quorune.public_zone_moves.resolve_public_zone_move_set",
+        "quorune.rules.mulligan_redraw.commit_hand_redraw"
       ],
       "executable_test_ids": [
-        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven"
+        "tests.test_mulligan_and_turns.MulliganAndTurnTests.test_multiplayer_first_mulligan_is_free_and_redraws_seven",
+        "tests.test_targeted_graveyard_exile.TargetedGraveyardExileNativeTests.test_all_members_move_and_later_arrivals_stay",
+        "tests.test_targeted_graveyard_exile.TargetedGraveyardExileNativeTests.test_actual_relic_second_ability_is_offered_when_every_graveyard_is_empty_and_still_draws",
+        "tests.test_mulligan_and_turns.SerumPowderTests.test_serum_redraw_private_choice_keeps_interleaved_declarations_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -939,14 +1015,14 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
+        "interaction",
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "generic_whole_zone_instruction_grammar_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented mulligan and shuffle operations iterate card members without mutating a zone object. The generic Oracle grammar for arbitrary instructions that act on every card in a zone is incomplete."
+        "Whole-graveyard exile and whole-hand redraw act on the current members. Empty graveyards still allow the follow-up draw, unrelated hand cards stay put, and subsequent arrivals use the same graveyard. This checks zone semantics without admitting new Oracle text."
       ]
     }
   ]

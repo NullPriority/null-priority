@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .continuous_effect_model import ContinuousEffectDuration, ContinuousEffectError
 from .landwalk_vocabulary import BASIC_LAND_TYPES
@@ -72,15 +72,42 @@ class ResolvedAllPlayerTurnRule:
         return immutable_fingerprint(self.to_dict())
 
 
+_game_rule_effect_collector = None
+
+
+def register_game_rule_effect_collector(collector) -> None:
+    """Register the rules-layer CR 613.11 queue collector without inverting dependencies."""
+    global _game_rule_effect_collector
+    _game_rule_effect_collector = collector
+
+
+def collect_registered_game_rule_effects(journal):
+    """Return CR 613.11 entries via the registered rules-layer collector, or None if unregistered."""
+    collector = _game_rule_effect_collector
+    if collector is None:
+        return None
+    return collector(journal)
+
+
 def has_all_player_turn_rule(journal, kind: AllPlayerTurnRule) -> bool:
     return has_player_turn_rule(journal, kind, None)
 
 
 def has_player_turn_rule(journal, kind: AllPlayerTurnRule, player: str | None) -> bool:
+    effects = journal or ()
+    entries = collect_registered_game_rule_effects(effects)
+    if entries is not None:
+        return any(
+            entry.kind == "player_turn_rule"
+            and entry.spec.rule is kind
+            and (entry.spec.player is None or entry.spec.player == player)
+            for entry in entries
+        )
     return any(
-        isinstance(effect, ResolvedAllPlayerTurnRule) and effect.rule is kind
+        isinstance(effect, ResolvedAllPlayerTurnRule)
+        and effect.rule is kind
         and (effect.player is None or effect.player == player)
-        for effect in journal or ()
+        for effect in effects
     )
 
 
@@ -99,11 +126,7 @@ class TurnLandManaTriggerSpec:
             raise ValueError("Turn mana trigger requires a basic land subtype and one fixed colored mana")
 
     def to_dict(self):
-        if type(self) is TurnLandManaTriggerSpec:
-            native = _generated_wire("wire_turn_land_mana_trigger_spec", self)
-            if native is not None:
-                return native
-        return {"land_subtype": self.land_subtype, "symbol": self.symbol}
+        return _native_codecs.wire_turn_land_mana_trigger_spec(self)
 
     @classmethod
     def from_dict(cls, value):
@@ -120,7 +143,13 @@ class ResolvedTurnLandManaTrigger:
     snow: bool = False
     duration: ContinuousEffectDuration = ContinuousEffectDuration.UNTIL_END_OF_TURN
 
+    controller: str | None = None
+
     def __post_init__(self):
+        if self.controller is not None and (
+            type(self.controller) is not str or not self.controller or self.controller.strip() != self.controller
+        ):
+            raise ValueError("Malformed turn mana controller")
         if (any(type(value) is not str or not value for value in (self.effect_id, self.source_id))
                 or type(self.timestamp) is not int or self.timestamp < 0
                 or not isinstance(self.spec, TurnLandManaTriggerSpec) or type(self.snow) is not bool
@@ -129,7 +158,8 @@ class ResolvedTurnLandManaTrigger:
 
     def to_dict(self):
         return {
-            "effect_kind": TURN_LAND_MANA_TRIGGER_KIND, "schema_version": 1,
+            "effect_kind": TURN_LAND_MANA_TRIGGER_KIND, "schema_version": 2 if self.controller is not None else 1,
+            **({"controller": self.controller} if self.controller is not None else {}),
             "effect_id": self.effect_id, "source_id": self.source_id, "timestamp": self.timestamp,
             "spec": self.spec.to_dict(), "snow": self.snow, "duration": self.duration.value,
         }
@@ -137,12 +167,17 @@ class ResolvedTurnLandManaTrigger:
     @classmethod
     def from_dict(cls, value):
         fields = {"effect_kind", "schema_version", "effect_id", "source_id", "timestamp", "spec", "snow", "duration"}
+        version = value.get("schema_version") if isinstance(value, Mapping) else None
+        if version == 2:
+            fields.add("controller")
+            if value.get("controller") is None:
+                raise ValueError("Missing turn mana controller")
         if (not isinstance(value, Mapping) or set(value) != fields or value["effect_kind"] != TURN_LAND_MANA_TRIGGER_KIND
-                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+                or type(value["schema_version"]) is not int or version not in (1, 2)):
             raise ValueError("Malformed turn mana trigger journal fields")
         return cls(
             value["effect_id"], value["source_id"], value["timestamp"], TurnLandManaTriggerSpec.from_dict(value["spec"]),
-            value["snow"], ContinuousEffectDuration(value["duration"]),
+            value["snow"], ContinuousEffectDuration(value["duration"]), value.get("controller"),
         )
 
     @property

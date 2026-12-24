@@ -39,7 +39,7 @@
     },
     {
       "card_names": [
-        "Gríma Wormtongue"
+        "Gr\u00edma Wormtongue"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -52,7 +52,7 @@
       "card_names": [
         "Falkenrath Aristocrat",
         "Falkenrath Torturer",
-        "Gríma Wormtongue"
+        "Gr\u00edma Wormtongue"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -76,7 +76,7 @@
       "card_names": [
         "Agency Coroner",
         "Falkenrath Torturer",
-        "Gríma Wormtongue",
+        "Gr\u00edma Wormtongue",
         "Person of Interest"
       ],
       "deck_files": [],
@@ -101,7 +101,7 @@
       "card_names": [
         "Ebon Praetor",
         "Falkenrath Torturer",
-        "Gríma Wormtongue"
+        "Gr\u00edma Wormtongue"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -310,18 +310,6 @@
       "symbol": "AttachedControllerIntimidateTests.test_verified_withdrawal_preserves_independent_aura_and_stats"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/attached-destruction-set-cards.json",
-        "tests/fixtures/chosen-creature-type-destruction-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Four pinned attachment destruction originals and the distinct Harsh Mercy choice neighbor use explicit fixtures.",
-      "source": "tests/test_attached_destruction_sets.py",
-      "symbol": "AttachmentDestructionRegistrationTests.test_four_complete_originals_close_normally_and_unrepresented_choice_neighbors_do_not"
-    },
-    {
       "card_names": [
         "Historian's Wisdom"
       ],
@@ -386,17 +374,6 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_attached_subtype_otherwise_combat_restraint.py",
       "symbol": "AttachedSubtypeOtherwiseCombatRestraintTests.original_program"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/attachment-followup-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The explicit admitted and excluded tables register complete original Equipment sources from this pinned fixture; every original and unsupported sibling remains present.",
-      "source": "tests/test_attachment_followup_bindings.py",
-      "symbol": "AttachmentFollowupRegistrationTests.test_complete_originals_admit_only_the_closed_direct_followups"
     },
     {
       "card_names": [
@@ -518,28 +495,6 @@
       "rationale": "Rebind the pinned original with either component disabled and retain Hail of Arrows.",
       "source": "tests/test_attacking_divided_damage_alternative_price.py",
       "symbol": "AttackingDividedDamageAlternativePriceTests.test_omission_of_either_arrow_component_restores_whole_card_residual"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/bounded-block-as-though-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Full pinned originals and existing Landwalk retention are iterated from this explicit fixture; gameplay adds also use that same declared subset.",
-      "source": "tests/test_bounded_block_as_though.py",
-      "symbol": "BlockAsThoughRegistrationTests.test_six_complete_originals_and_existing_landwalk_control_bind_normally"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/bounded-hand-cast-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Complete Expertise originals and complete excluded variable-bound neighbor are iterated from the dedicated original-card fixture.",
-      "source": "tests/test_bounded_hand_casts.py",
-      "symbol": "BoundedHandCastRegistrationTests.test_all_five_originals_close_normally_and_variable_neighbor_keeps_its_complete_source"
     },
     {
       "card_names": [
@@ -676,83 +631,6 @@
       "symbol": "CastTriggerSacrificeCounterTests.program"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_catalog_snapshot_reuses_sql_not_mutable_records_and_invalidates_on_writes"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_observed_catalog_lease_end_cannot_reuse_the_row_in_a_replacement_transaction"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The native preload test builds a database from this fixture and selects an existing Oracle row before probing absent identities.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_native_battlefield_preload_is_batched_and_expires_with_the_catalog_pin"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_pinned_catalog_reads_share_rows_and_rulings_across_frames"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_request_catalog_source_reuses_decoded_row_but_rechecks_live_trust"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_source_rulings_refresh_after_external_catalog_commit"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/per-player-trigger-composition-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test builds a database from this exact fixture before selecting a row by its queried Oracle ID.",
-      "source": "tests/test_characteristic_read_frames.py",
-      "symbol": "CharacteristicReadFrameTests.test_stock_catalog_source_skips_record_copy_but_checks_complete_row_and_overrides"
-    },
-    {
       "card_names": [
         "Chameleon Spirit"
       ],
@@ -784,17 +662,6 @@
       "rationale": "The pinned lookup supplies the same canonical card name to the registration helper.",
       "source": "tests/test_chosen_counter_movement.py",
       "symbol": "ChosenCounterMovementTests.test_nesting_grounds_requires_the_printed_price_and_two_ordered_public_targets"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/chosen-counter-removal-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The bounded admitted and excluded tables register complete pinned original records from this fixture, preserving every material sibling.",
-      "source": "tests/test_chosen_counter_removal.py",
-      "symbol": "ChosenCounterRemovalCompilerTests.test_full_originals_close_and_unsupported_counts_or_siblings_remain_material"
     },
     {
       "card_names": [
@@ -853,7 +720,7 @@
       "deck_files": [],
       "fixture_files": [],
       "oracle_ids": [],
-      "rationale": "Recover each actual spell’s missing result after taking out the exact recognizer.",
+      "rationale": "Recover each actual spell\u2019s missing result after taking out the exact recognizer.",
       "source": "tests/test_chosen_creature_type_results.py",
       "symbol": "ChosenCreatureTypeResultTests.test_omitting_the_typed_result_recognizer_restores_each_whole_spell_residual"
     },
@@ -1053,7 +920,7 @@
       "deck_files": [],
       "fixture_files": [],
       "oracle_ids": [],
-      "rationale": "Restore the actual original’s sole activation residual without losing the prior components.",
+      "rationale": "Restore the actual original\u2019s sole activation residual without losing the prior components.",
       "source": "tests/test_chosen_type_library_selection.py",
       "symbol": "ChosenTypeLibrarySelectionTests.test_omitting_the_exact_library_result_restores_only_the_material_activation"
     },
@@ -1251,17 +1118,6 @@
       "symbol": "CombatPreventionSourcePowerCeilingTests.programs"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/combat-prevention-source-scopes-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The expanded admitted original table iterates complete sources from the dedicated fixture, preserving all excluded siblings.",
-      "source": "tests/test_combat_prevention_source_scopes.py",
-      "symbol": "CombatPreventionSourceCompilerTests.test_all_originals_bind_normally_and_material_neighbors_keep_complete_siblings"
-    },
-    {
       "card_names": [
         "Nature's Will"
       ],
@@ -1391,17 +1247,6 @@
       "rationale": "Registration uses the same Phial record returned by the preceding exact lookup.",
       "source": "tests/test_conditional_replacements.py",
       "symbol": "ConditionalReplacementTests.test_printed_descriptor_and_conditions_are_closed"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/conditional-target-characteristic-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Explicit positive and separate-neighbor tables register complete pinned original records owned by this fixture; no unsupported sibling is removed.",
-      "source": "tests/test_conditional_target_characteristics.py",
-      "symbol": "ConditionalTargetCharacteristicRegistrationTests.test_full_original_sources_close_and_different_referents_remain_material"
     },
     {
       "card_names": [
@@ -1859,17 +1704,6 @@
       "rationale": "The recorded test names its pinned fixture cards through fixed module constants.",
       "source": "tests/test_current_life_charge_entry_and_landfall.py",
       "symbol": "CurrentLifeChargeEntryAndLandfallTests.programs"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/current-target-replacement-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The exact five original candidate sources and five excluded complete neighbors are read from ADMITTED/EXCLUDED by full source registration.",
-      "source": "tests/test_current_target_replacements.py",
-      "symbol": "CurrentTargetReplacementRegistrationTests.test_complete_original_sources_and_excluded_neighbors"
     },
     {
       "card_names": [],
@@ -2762,17 +2596,6 @@
       "symbol": "EventPlayerDiscardResultTests.test_verified_withdrawals_leave_other_event_and_legacy_draws_available"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/event-player-optional-draw-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The bounded admitted and excluded tables register complete pinned original records from this fixture, preserving every material sibling.",
-      "source": "tests/test_event_player_optional_draw.py",
-      "symbol": "EventOptionalDrawCompilerTests.test_complete_originals_admit_without_conditional_or_compound_sibling_loss"
-    },
-    {
       "card_names": [
         "Ashnod's Altar",
         "Mana Confluence",
@@ -2920,17 +2743,6 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_fixed_damage_dealt_life_gain.py",
       "symbol": "FixedDamageDealtLifeGainTests.test_verified_withdrawal_keeps_independent_damage_and_life_owners"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/fixed-draw-hand-putback-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Complete original, old-retention and genuine excluded linked-rider sources are iterated from the explicit pinned fixture.",
-      "source": "tests/test_fixed_draw_hand_putback.py",
-      "symbol": "FixedPutbackRegistrationTests.test_four_complete_originals_close_normally_and_old_hand_library_controls_retain"
     },
     {
       "card_names": [
@@ -3086,60 +2898,6 @@
       "rationale": "The exact 50-card measured cohort is iterated by name from the dedicated pinned fixture.",
       "source": "tests/test_fixed_query_keyword_grants.py",
       "symbol": "FixedQueryKeywordGrantRuntimeTests.test_measured_50_card_lower_bound_is_capability_closed"
-    },
-    {
-      "card_names": [
-        "Cactusfolk Sureshot",
-        "Craw Wurm",
-        "Hill Giant"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Actual resolution numeric/bare-subtype gameplay witnesses iterate these precise registered fixture identities.",
-      "source": "tests/test_fixed_query_keyword_grants.py",
-      "symbol": "FixedQueryKeywordGrantRuntimeTests.test_original_cactusfolk_numeric_group_locks_current_power_and_replays"
-    },
-    {
-      "card_names": [
-        "Generic Resolution Kindred Zombie",
-        "Lord of the Accursed",
-        "Unsummon"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Actual resolution numeric/bare-subtype gameplay witnesses iterate these precise registered fixture identities.",
-      "source": "tests/test_fixed_query_keyword_grants.py",
-      "symbol": "FixedQueryKeywordGrantRuntimeTests.test_original_lord_resolution_grants_kindred_locks_incarnations_and_expires"
-    },
-    {
-      "card_names": [
-        "Bitterblossom",
-        "Control Magic",
-        "Scion of Oona",
-        "Unsummon"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The test strictly binds these original-card records through a bounded tuple before executing actual targeting or lifecycle commands.",
-      "source": "tests/test_fixed_query_keyword_grants.py",
-      "symbol": "FixedQueryKeywordGrantRuntimeTests.test_original_scion_kindred_scope_tracks_control_phasing_departure_and_reentry"
-    },
-    {
-      "card_names": [
-        "Bitterblossom",
-        "Naturalize",
-        "Scion of Oona",
-        "Willow Faerie"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "The test strictly binds these original-card records through a bounded tuple before executing actual targeting or lifecycle commands.",
-      "source": "tests/test_fixed_query_keyword_grants.py",
-      "symbol": "FixedQueryKeywordGrantRuntimeTests.test_original_scion_shroud_rejects_kindred_target_and_accepts_foreign_control"
     },
     {
       "card_names": [
@@ -3427,29 +3185,6 @@
       "symbol": "GraveyardCreatureTransitionOpponentDamageTests.program"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/graveyard-exile-replacement-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The six exact original sources and preserved unsupported followup/sibling neighbors are registered by explicit fixture candidate names.",
-      "source": "tests/test_graveyard_exile_replacements.py",
-      "symbol": "GraveyardExileRegistrationTests.test_six_complete_originals_close_normally_while_result_and_sibling_neighbors_remain_unready"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/graveyard-permanent-type-activation-cards.json",
-        "tests/fixtures/graveyard-recycling-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The bounded pinned fixture supplies the whole original recycling table and actual named activation sources/controls with all original siblings.",
-      "source": "tests/test_graveyard_recycling.py",
-      "symbol": "GraveyardRecyclingCompilerTests.test_all_eight_original_cards_use_normal_complete_stored_and_runtime_admission"
-    },
-    {
       "card_names": [
         "Feldon of the Third Path"
       ],
@@ -3465,7 +3200,7 @@
         "High Score",
         "Might Makes Right",
         "Primal Empathy",
-        "Éomer of the Riddermark"
+        "\u00c9omer of the Riddermark"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -3479,7 +3214,7 @@
         "High Score",
         "Might Makes Right",
         "Primal Empathy",
-        "Éomer of the Riddermark"
+        "\u00c9omer of the Riddermark"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -3493,7 +3228,7 @@
         "High Score",
         "Might Makes Right",
         "Primal Empathy",
-        "Éomer of the Riddermark"
+        "\u00c9omer of the Riddermark"
       ],
       "deck_files": [],
       "fixture_files": [],
@@ -3703,17 +3438,6 @@
       "rationale": "The original card lookup iterates only the two GUIDE mapping keys.",
       "source": "tests/test_hand_exile_mana_source.py",
       "symbol": "HandExileManaNativeTests.test_originals_bind_strictly_in_all_profiles"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/hand-library-redraw-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Complete original and full unsupported neighbor/old-retention names are iterated from the dedicated pinned fixture.",
-      "source": "tests/test_hand_library_redraw.py",
-      "symbol": "HandLibraryRedrawRegistrationTests.test_eight_complete_originals_close_normally_old_library_cards_retain_and_full_rider_neighbors_do_not"
     },
     {
       "card_names": [],
@@ -4083,28 +3807,6 @@
       "rationale": "Rebind the complete pinned original after genuine cast-prohibition capability withdrawal.",
       "source": "tests/test_lands_cast_mana_value_limit.py",
       "symbol": "LandsCastManaValueLimitTests.test_verified_withdrawal_requires_the_static_cast_prohibition_authority"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/legendary-tap-activation-costs.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Both complete original candidate cards are iterated to verify ordinary and fixed-mana compiler authority withdrawal and exact source spans.",
-      "source": "tests/test_legendary_tap_activation_costs.py",
-      "symbol": "LegendaryTapCompilerTests.test_both_ordinary_and_mana_activations_require_the_new_authority"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/legendary-tap-activation-costs.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Both complete candidate originals and the full excluded Moonsnare Prototype are iterated without dropping unowned siblings.",
-      "source": "tests/test_legendary_tap_activation_costs.py",
-      "symbol": "LegendaryTapCompilerTests.test_complete_originals_close_without_discarding_the_channel_sibling"
     },
     {
       "card_names": [
@@ -4568,17 +4270,6 @@
       "symbol": "MostLandsAttackSacrificeTests.test_verified_withdrawals_require_attack_and_public_sacrifice_authority"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/mutate-casting-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The exact34pinnedMutate originals are filtered and iterated by OracleID from this dedicated canonical fixture;the10control records are kept in the same fixture for later native casting witnesses.",
-      "source": "tests/test_mutate_cast_metadata.py",
-      "symbol": "MutateCastMetadataTests.test_every_pinned_mutate_cost_lowers_but_blocked_integration_never_admits_it"
-    },
-    {
       "card_names": [
         "Approach of the Second Sun"
       ],
@@ -4599,17 +4290,6 @@
       "rationale": "The capability-withdrawal witness reads the fixed card from its named fixture.",
       "source": "tests/test_named_equipment_attachment.py",
       "symbol": "NamedEquipmentAttachmentNativeTests.test_omitting_the_companion_capability_does_not_admit_the_program"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/named-zone-search-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The exact38 complete originals are iterated from pinned fixture Oracle clauses; the31 candidates and7 unsupported whole-source boundaries retain every sibling.",
-      "source": "tests/test_named_zone_searches.py",
-      "symbol": "NamedZoneSearchRegistrationTests.test_complete_original_sources_preserve_all_unsupported_siblings"
     },
     {
       "card_names": [
@@ -5400,17 +5080,6 @@
       "symbol": "OwnTurnOpponentColorExtraTurnTests.source_programs"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/paid-alternative-cast-result-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Genuine verified capability withdrawal iterates the three complete original paid-Surge sources from the explicit pinned fixture.",
-      "source": "tests/test_paid_alternative_cast_results.py",
-      "symbol": "PaidAlternativeCompilerChoiceTests.test_verified_paid_fact_and_cost_authority_withdrawal_keeps_unrelated_draw"
-    },
-    {
       "card_names": [
         "Season of the Burrow"
       ],
@@ -5595,17 +5264,6 @@
       "symbol": "PublicHistoryQueryNativeTests.test_food_amount_requires_its_exact_history_capability_and_result"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/public-life-gain-scopes-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Complete admitted and excluded original tables iterate names from the dedicated full-source fixture.",
-      "source": "tests/test_public_life_gain_scopes.py",
-      "symbol": "PublicLifeGainCompilerTests.test_complete_originals_bind_normally_and_unknown_siblings_remain"
-    },
-    {
       "card_names": [
         "Leafkin Druid"
       ],
@@ -5641,28 +5299,6 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_qualified_attack_requirement_resolution.py",
       "symbol": "QualifiedAttackRequirementResolutionTests.program"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/qualified-library-search-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The five new originals, three already-supported controls and complete excluded Vision Quest are iterated from explicit candidate/control constants.",
-      "source": "tests/test_qualified_library_searches.py",
-      "symbol": "QualifiedLibrarySearchRegistrationTests.test_original_five_close_without_counting_existing_controls_or_unknown_neighbor"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/query-bounded-library-search-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Complete bounded-search originals, retained fixed controls and unsupported quantity neighbors are iterated by explicit names.",
-      "source": "tests/test_query_bounded_library_search.py",
-      "symbol": "QueryBoundSearchRegistrationTests.test_five_complete_originals_retain_every_sibling_and_unknown_quantity_neighbors"
     },
     {
       "card_names": [
@@ -6911,17 +6547,6 @@
       "symbol": "TapForManaProductionMultiplierTests.original_component"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/target-all-counter-variants-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The bounded admitted and excluded tables register complete pinned original records from this fixture, preserving every material sibling.",
-      "source": "tests/test_target_all_counter_variants.py",
-      "symbol": "TargetAllCounterCompilerTests.test_complete_originals_admit_both_faces_and_keep_material_exclusions"
-    },
-    {
       "card_names": [
         "Frost Titan"
       ],
@@ -7037,28 +6662,6 @@
       "rationale": "The declared names cover the actual pinned original and control registrations reached by this test.",
       "source": "tests/test_target_creature_power_results.py",
       "symbol": "TargetCreaturePowerTests.test_verified_withdrawal_retains_aggregate_draw_and_unrelated_targeting"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/target-library-inspection-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Twelve candidate and eleven excluded full original sources are iterated from explicit constants; every original sibling is retained.",
-      "source": "tests/test_target_library_inspection.py",
-      "symbol": "TargetLibraryInspectionRegistrationTests.test_complete_original_cards_keep_all_unowned_siblings"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/target-library-shuffle-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The original target shuffle cards and the whole owner-and-source recycling controls register from the dedicated fixture.",
-      "source": "tests/test_target_library_shuffle.py",
-      "symbol": "TargetShuffleCompilerTests.test_full_originals_bind_and_existing_recycling_controls_are_not_new_candidates"
     },
     {
       "card_names": [
@@ -7795,17 +7398,6 @@
       "symbol": "ChosenBasicLandEntryTests.play"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/undaunted-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The exact five pinned originals and two explicitly constructed cost controls are iterated by fixture Oracle identity; both unsupported original result bodies remain residual.",
-      "source": "tests/test_undaunted.py",
-      "symbol": "UndauntedCompilerTests.test_original_keyword_preserves_complete_and_unrepresented_result_bodies"
-    },
-    {
       "card_names": [
         "Underworld Breach"
       ],
@@ -7860,17 +7452,6 @@
       "rationale": "The source registration helper obtains the pinned names from the test's constant or argument.",
       "source": "tests/test_upkeep_damage_other_controlled_creatures.py",
       "symbol": "UpkeepDamageOtherControlledCreaturesTests.program"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/upkeep-hand-difference-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned four complete originals, chosen-opponent exclusions and targeted/conditional controls are iterated from the explicit family fixture; all native additions use this same subset.",
-      "source": "tests/test_upkeep_hand_differences.py",
-      "symbol": "UpkeepHandDifferenceRegistrationTests.test_four_complete_originals_close_normally_targeted_and_conditional_controls_retain_and_chosen_opponent_stays_unready"
     },
     {
       "card_names": [
@@ -8043,6 +7624,1949 @@
       "rationale": "Rebind the original after each genuine capability withdrawal.",
       "source": "tests/test_zero_mana_damage_and_life_gain_permission.py",
       "symbol": "ZeroManaDamageAndLifeGainPermissionTests.test_verified_withdrawals_require_cast_receipt_and_life_permission_authority"
+    },
+    {
+      "card_names": [
+        "Doc Samson, Super Psychiatrist",
+        "Vorinclex, Monstrous Raider"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test registers counter-replacement provider cards from a local tuple of names.",
+      "source": "tests/test_amass_rules.py",
+      "symbol": "AmassRuntimeTests.test_selected_army_survives_interactive_counter_replacement"
+    },
+    {
+      "card_names": [
+        "Walker of the Grove"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove.",
+      "source": "tests/test_assurance260_05.py",
+      "symbol": "EntryOccurrenceTests.test_stolen_spell_uses_entry_controller_and_original_payment"
+    },
+    {
+      "card_names": [
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test adds Solemnity and Doubling Season from a parametrized loop variable.",
+      "source": "tests/test_attack_counter_triggers.py",
+      "symbol": "AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure"
+    },
+    {
+      "card_names": [
+        "Walker of the Grove"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove.",
+      "source": "tests/test_closure273_join_zones.py",
+      "symbol": "Custody.test_acquisitions"
+    },
+    {
+      "card_names": [
+        "Control Magic",
+        "Grizzly Bears",
+        "Murder"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Nested mock wraps self.engine.card_record captured as lookup in the enclosing test method.",
+      "source": "tests/test_collect_evidence.py",
+      "symbol": "CollectEvidenceTests.test_changed_value_rechecked_even_if_still_sufficient.changed"
+    },
+    {
+      "card_names": [
+        "Azami, Lady of Scrolls",
+        "Island"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test loads generated temporary JSON deck files containing Azami, Lady of Scrolls and 99 Islands.",
+      "source": "tests/test_planechase_import.py",
+      "symbol": "PlanarAdmissionTests.test_upload_validation_and_session_share_the_imported_format"
+    },
+    {
+      "card_names": [],
+      "deck_files": [
+        "examples/mishra-eminent-one.txt",
+        "examples/zimone-and-dina.txt"
+      ],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Helper delegates to StackRuleTests.put_spell_on_stack using cards from the loaded example decks.",
+      "source": "tests/test_recovered265_09.py",
+      "symbol": "ZoneBoundaryTests.stage"
+    },
+    {
+      "card_names": [],
+      "deck_files": [
+        "examples/mishra-eminent-one.txt",
+        "examples/zimone-and-dina.txt"
+      ],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "Nested draw assertion verifies every mainboard entry in the loaded example decks.",
+      "source": "tests/test_recovered265_09.py",
+      "symbol": "ZoneBoundaryTests.test_initial_deck_partition_precedes_every_opening_draw.inspect"
+    },
+    {
+      "card_names": [],
+      "deck_files": [
+        "examples/mishra-eminent-one.txt",
+        "examples/zimone-and-dina.txt"
+      ],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects an instant card from the loaded StackRuleTests fixture decks.",
+      "source": "tests/test_repair288_resolve.py",
+      "symbol": "Resolution.test_repair288_resolve_Resolution_instant"
+    },
+    {
+      "card_names": [
+        "Dripping Dead",
+        "Grotesque Hybrid",
+        "Phage the Untouchable",
+        "Toxin Sliver"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from EXACT_CARDS, PARTIAL_TRIGGER_CLEARED through a parameterized card lookup.",
+      "source": "tests/test_b10_w10_combat_destroy.py",
+      "symbol": "Batch10Wave10CombatDestroyTests.test_b10w10_dripping_dead_and_toxin_sliver_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Dreamstealer",
+        "Needle Specter"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from DISCARD_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b10_w10_discard.py",
+      "symbol": "Batch10Wave10DiscardTests.test_b10w10_dreamstealer_and_needle_specter_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Avacyn's Collar",
+        "Slayer's Plate"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from WAVE6_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b10_w6_cards.py",
+      "symbol": "Batch10Wave6Tests.test_wave6_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Defensive Maneuvers",
+        "Witch's Vengeance"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from WAVE8_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b10_w8_cards.py",
+      "symbol": "Batch10Wave8Tests.test_wave8_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Blastfire Bolt",
+        "Domri, City Smasher",
+        "Turn to Slag"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from WAVE9_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b10_w9_cards.py",
+      "symbol": "Batch10Wave9Tests.test_b10w9_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Gleam of Resistance",
+        "Princess Irulan Corrino",
+        "War Flare",
+        "Zephyr Spirit"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from WAVE1_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b14_w1_cards.py",
+      "symbol": "Batch14Wave1Tests.test_b14w1_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Gleam of Resistance",
+        "War Flare"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_b14_w1_cards.py",
+      "symbol": "Batch14Wave1Tests.test_b14w1_war_flare_and_gleam_untap_those_creatures_and_replay",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Alaborn Zealot",
+        "Bereavement"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from WAVE2_CARDS through a parameterized card lookup.",
+      "source": "tests/test_b14_w2_cards.py",
+      "symbol": "Batch14Wave2Tests.test_b14w2_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Acquired Mutation",
+        "Amanda Grayson, Logic's Link",
+        "Tectonic Edge"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_b2_w1_cards.py",
+      "symbol": "Batch2Wave1CardTests._assert_matches_pinned_if_available",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Glass-Cast Heart",
+        "Tyrite Sanctum"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_b2_w2_cards.py",
+      "symbol": "Batch2Wave2CardTests._assert_matches_pinned_if_available",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Compelling Deterrence",
+        "Liliana's Indignation"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_bounce_discard_mill_drain.py",
+      "symbol": "BounceDiscardMillDrainTests.test_wire_spec_schema_and_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Briarbridge Patrol",
+        "Burn from Within"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_clue_end_step_and_exile_burn.py",
+      "symbol": "TestClueEndStepAndExileBurn.test_oracle_compilation_wires_both_cards_exact",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Somberwald Alpha",
+        "Unstoppable Ash"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from BLOCKED_PUMP_CARDS through a parameterized card lookup.",
+      "source": "tests/test_fam_te2_blocked_pump.py",
+      "symbol": "FamTriggerEffectWave2BlockedPumpTests.test_fam_te2_blocked_pump_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Gutwrencher Oni",
+        "Painwracker Oni",
+        "Raving Oni-Slave",
+        "Scourge of Numai",
+        "Takenuma Bleeder"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from ONI_CARDS through a parameterized card lookup.",
+      "source": "tests/test_fam_te3_oni_absence.py",
+      "symbol": "FamTriggerEffectWave3OniAbsenceTests.test_fam_te3_oni_absence_cards_compile_exact_and_bind_strictly"
+    },
+    {
+      "card_names": [
+        "Ambuscade Shaman",
+        "Ardoz, Cobbler of War",
+        "Ogre Battledriver",
+        "Primal Forcemage"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_fam_te_entry_pump.py",
+      "symbol": "FamTriggerEffectEntryPumpTests.test_famte_entry_pump_cards_compile_exact_and_bind_strictly",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Liliana, Untouched by Death"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from LILIANA_NAME through a parameterized card lookup.",
+      "source": "tests/test_liliana_zombie_graveyard.py",
+      "symbol": "LilianaZombieGraveyardCompilerTests.test_liliana_exact_with_fragment_caps"
+    },
+    {
+      "card_names": [
+        "Liliana, Untouched by Death"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from LILIANA_NAME through a parameterized card lookup.",
+      "source": "tests/test_liliana_zombie_graveyard.py",
+      "symbol": "LilianaZombieGraveyardCompilerTests.test_liliana_fail_closed_without_fragment_caps"
+    },
+    {
+      "card_names": [
+        "Thousand Moons Smithy // Barracks of the Thousand"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from SMITHY_NAME through a parameterized card lookup.",
+      "source": "tests/test_p1_smithy_back_rulings.py",
+      "symbol": "BarracksBackRulingsTests.test_compiler_hook_exact_with_promoted_capability_fragment"
+    },
+    {
+      "card_names": [
+        "Thousand Moons Smithy // Barracks of the Thousand"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from SMITHY_NAME through a parameterized card lookup.",
+      "source": "tests/test_p1_smithy_back_rulings.py",
+      "symbol": "BarracksBackRulingsTests.test_unpromoted_registry_gates_back_face_fail_closed"
+    },
+    {
+      "card_names": [
+        "Balor",
+        "Chandra, Awakened Inferno",
+        "Plunge into Darkness",
+        "Wand of Wonder"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w1_multi_a.py",
+      "symbol": "P1FourMultiResidualTests.test_all_four_fail_closed_without_fragment_and_compile_exact_with_fragment",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Eye for an Eye",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Mirror Strike",
+        "Savannah Lions"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w2_eye_mirror.py",
+      "symbol": "_export_real_cards_json",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Mishra, Claimed by Gix",
+        "Redoubled Stormsinger"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w2_mishra_storm.py",
+      "symbol": "P19MishraAndStormsingerTests._register",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Hardened Scales",
+        "Serra Angel",
+        "Solemnity",
+        "Szadek, Lord of Secrets"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w2_p1_28.py",
+      "symbol": "P1Wave28AuditAndE2ETests._register_pinned",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Forest",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Lightning Bolt",
+        "Memory Vampire",
+        "Mountain",
+        "Possibility Storm",
+        "Shivan Dragon"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w2_storm_vampire.py",
+      "symbol": "MemoryVampireSliceTests._add",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Forest",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Lightning Bolt",
+        "Memory Vampire",
+        "Mountain",
+        "Possibility Storm",
+        "Shivan Dragon"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p1_w2_storm_vampire.py",
+      "symbol": "PossibilityStormSliceTests._add",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Champion of Stray Souls",
+        "Leadership Vacuum",
+        "Mazemind Tome",
+        "Nezumi Graverobber // Nighteyes the Desecrator",
+        "Profane Command",
+        "Unfinished Business"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from TARGET_CARDS through a parameterized card lookup.",
+      "source": "tests/test_p2_gy_command.py",
+      "symbol": "P2GyCommandTests.test_pinned_db_oracle_compile_smoke"
+    },
+    {
+      "card_names": [
+        "Showdown of the Skalds",
+        "Vault 12: The Necropolis",
+        "Watchful Radstag"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from SB02_CARDS through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_02.py",
+      "symbol": "_case_test_compile_register_and_bind_honesty_under_default_registry"
+    },
+    {
+      "card_names": [
+        "Festering Goblin",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Rumbling Baloth",
+        "Showdown of the Skalds",
+        "Vault 12: The Necropolis",
+        "Watchful Radstag"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_02.py",
+      "symbol": "_cast_dummy_spell",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Festering Goblin",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Rumbling Baloth",
+        "Showdown of the Skalds",
+        "Vault 12: The Necropolis",
+        "Watchful Radstag"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_02.py",
+      "symbol": "_make_engine",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Overseer of Vault 76",
+        "Strong, the Brutish Thespian",
+        "Vault 101: Birthday Party"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from SB03_CARDS through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_03.py",
+      "symbol": "_case_test_sb03_fragment_schema_and_fail_closed_default"
+    },
+    {
+      "card_names": [
+        "Boon Reflection",
+        "Overseer of Vault 76",
+        "Pacifism",
+        "Rancor",
+        "Strong, the Brutish Thespian",
+        "Vault 101: Birthday Party"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_03.py",
+      "symbol": "_make_engine",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Erdwal Illuminator",
+        "Ruthless Radrat",
+        "Vexing Radgull"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from SB04_CARDS through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_04.py",
+      "symbol": "_case_test_compile_register_and_bind_only_awaits_capability_promotion"
+    },
+    {
+      "card_names": [
+        "Erdwal Illuminator",
+        "Ruthless Radrat",
+        "Vexing Radgull"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_04.py",
+      "symbol": "_make_engine",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Hill Giant",
+        "Isamaru, Hound of Konda"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_10.py",
+      "symbol": "_add_real_creature",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Divination",
+        "Grizzly Bears",
+        "Hill Giant",
+        "Opt",
+        "Plains",
+        "Serra Angel",
+        "Sol Ring",
+        "Vandalblast",
+        "Walking Ballista"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_15.py",
+      "symbol": "_set_library_top",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+        "7ba31f45-c178-4bac-ab7b-5ba4d050133c",
+        "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+        "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+        "cf0dcb27-f02e-4065-81dc-75fbbb09ea3f"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_161.py",
+      "symbol": "_add_card",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Holy Strength",
+        "Pacifism"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_17.py",
+      "symbol": "P2Sb17ThreeDogEngineTests._attach_aura",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Divination",
+        "Shock"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _HELPER_CARD_NAMES through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_20.py",
+      "symbol": "_build_session"
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "c3a68018-9eff-47e6-a612-182886d28fe3",
+        "cb91e09e-f7fb-44bc-b78f-de29705bd2d6"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_20.py",
+      "symbol": "_push_registered_spell",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Bumi Bash",
+        "Razor Rings"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_224.py",
+      "symbol": "TestP2Sb224.test_wire_spec_and_fragment_integrity_p2_sb_224",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Desperate Plea",
+        "Turtle-Duck"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_227.py",
+      "symbol": "TestP2Sb227.test_wire_spec_and_registry_registration_p2_sb_227",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Judgment Bolt",
+        "Sahagin"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_238.py",
+      "symbol": "TestP2Sb238.test_wire_spec_and_registry_p2_sb_238",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Bleed Dry",
+        "Recruitment Officer"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_242.py",
+      "symbol": "TestP2SB242.test_wire_spec_and_fragment_p2_sb_242",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Purphoros's Intervention",
+        "Steer Clear"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_261.py",
+      "symbol": "TestP2SB261.test_registrations_and_wire_spec_p2_sb_261",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Lay Down Arms",
+        "Volcanic Spite"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_274.py",
+      "symbol": "TestP2Sb274.test_wire_spec_and_registry_p2_sb_274",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Plains",
+        "Serra Angel",
+        "Sol Ring"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_28.py",
+      "symbol": "_set_library_top",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Coalborn Entity",
+        "Talon of Pain"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_284.py",
+      "symbol": "TestP2Sb284.test_wire_spec_and_registry_p2_sb_284",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "c638957f-88bf-40c2-834c-2be39d73bf41",
+        "cea73a4b-e10a-4517-a92b-24a08321009f"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_286.py",
+      "symbol": "TestP2SB286.test_wire_spec_and_fragment_match_db_p2_sb_286",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Scrap Welder",
+        "Soul Transfer"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_300.py",
+      "symbol": "TestP2Sb300.test_wire_spec_and_registry_registration_p2_sb_300",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Aether Gust",
+        "Mastermind's Acquisition"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_305.py",
+      "symbol": "P2StageB305Tests.test_wire_spec_registry_and_binding_p2_sb_305",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "18616f70-e30c-4ff7-b62a-55939a96ca1b",
+        "dc859ce2-a267-481f-80d5-2cc38935baa0"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_310.py",
+      "symbol": "TestP2Sb310.test_wire_spec_and_registry_wiring_p2_sb_310",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+        "342199e0-15b6-4824-83da-25caef2592b3",
+        "4457ed35-7c10-48c8-9776-456485fdf070",
+        "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+        "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+        "cef72b9b-91b1-47ff-ab6e-91d3c548e98b",
+        "e51680d1-3e6c-4d1b-9705-36f73d7328cf"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_317.py",
+      "symbol": "_make_state",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Experimental Overload",
+        "Pollywog Symbiote"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_319.py",
+      "symbol": "TestP2Sb319.test_wire_spec_and_registry_metadata_p2_sb_319",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_35.py",
+      "symbol": "P2Sb35ClaraOswaldEngineTests.test_clara_doubles_controlled_doctor_triggers_only"
+    },
+    {
+      "card_names": [
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_35.py",
+      "symbol": "P2Sb35IanChestertonEngineTests.test_ian_grants_replicate_to_saga_spells_and_creates_token_copies"
+    },
+    {
+      "card_names": [
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_35.py",
+      "symbol": "P2Sb35IanChestertonEngineTests.test_ian_ignores_nonsaga_opponent_sagas_and_unsupported_mana_costs"
+    },
+    {
+      "card_names": [
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_35.py",
+      "symbol": "P2Sb35IanChestertonEngineTests.test_ian_replicate_survives_countered_saga_and_ian_departure_and_zero_count"
+    },
+    {
+      "card_names": [
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_35.py",
+      "symbol": "_make_pairing_registry"
+    },
+    {
+      "card_names": [
+        "Isamaru, Hound of Konda",
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME, _NON_DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_37.py",
+      "symbol": "_assert_doctors_companion_pairing_p2_sb_37"
+    },
+    {
+      "card_names": [
+        "Isamaru, Hound of Konda",
+        "The Eighth Doctor"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _DOCTOR_NAME, _NON_DOCTOR_NAME through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_37.py",
+      "symbol": "_make_pairing_registry_p2_sb_37"
+    },
+    {
+      "card_names": [
+        "Rift Bolt"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_38.py",
+      "symbol": "_build_session",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Isamaru, Hound of Konda",
+        "Memnite",
+        "The Birth of Meletis"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_42.py",
+      "symbol": "P2Sb42TeganJovankaTests.test_brave_heart_buffs_legendary_artifact_and_saga_attackers_p2_sb_42",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Ichor Wellspring",
+        "Sol Ring",
+        "Wayfarer's Bauble"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _HELPER_ARTIFACT_NAMES through a parameterized card lookup.",
+      "source": "tests/test_p2_sb_48.py",
+      "symbol": "_build_session"
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51EighthDoctorTests.test_eighth_doctor_countered_spell_does_not_gain_ltb_exile_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51EighthDoctorTests.test_eighth_doctor_opponent_turn_and_blink_reset_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51EighthDoctorTests.test_eighth_doctor_privacy_and_replay_hash_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51EighthDoctorTests.test_graveyard_historic_land_play_once_per_turn_and_ltb_exile_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51EighthDoctorTests.test_graveyard_historic_spell_cast_cr4007_ltb_exile_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51GallifreyStandsTests.test_gallifrey_deterministic_replay_hash_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51GallifreyStandsTests.test_upkeep_decline_with_thirteen_doctors_still_wins_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51GallifreyStandsTests.test_upkeep_empty_hand_with_twelve_doctors_does_not_win_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "P2Sb51GallifreyStandsTests.test_upkeep_puts_doctor_creature_and_wins_at_thirteen_p2_sb_51",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Academy Ruins",
+        "Grizzly Bears",
+        "Sol Ring",
+        "The Eighth Doctor",
+        "The Eleventh Doctor",
+        "The Fifteenth Doctor",
+        "The Fifth Doctor",
+        "The First Doctor",
+        "The Fourteenth Doctor",
+        "The Fourth Doctor",
+        "The Ninth Doctor",
+        "The Second Doctor",
+        "The Seventh Doctor",
+        "The Sixth Doctor",
+        "The Tenth Doctor",
+        "The Third Doctor",
+        "The Thirteenth Doctor",
+        "The Twelfth Doctor",
+        "The War Doctor"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_51.py",
+      "symbol": "_doctor_card_names",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Grizzly Bears",
+        "Island",
+        "Swamp"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_59.py",
+      "symbol": "_spawn_card",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_66.py",
+      "symbol": "TestP2Sb66WilfredAndZygon.test_zygon_infiltrator_sync_reverts_when_target_leaves_battlefield",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_sb_66.py",
+      "symbol": "TestP2Sb66WilfredAndZygon.test_zygon_infiltrator_tap_stun_copy_and_revert_on_untap",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "2598294c-a9a7-4bef-a562-23f297a80536",
+        "564b1253-2e1f-46c5-b5ae-3932127ca614",
+        "6ebdc9f3-6b23-4716-8011-48f00d7e30c8",
+        "984f92dd-cb9b-4421-a8e6-75bfe566be10",
+        "e5345c28-7046-4ff3-a5d6-eeb7a0fb230b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_aura_flicker.py",
+      "symbol": "TestP2WireAuraFlickerCompiler.test_p2_wire_aura_flicker_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "2598294c-a9a7-4bef-a562-23f297a80536",
+        "564b1253-2e1f-46c5-b5ae-3932127ca614",
+        "6ebdc9f3-6b23-4716-8011-48f00d7e30c8",
+        "984f92dd-cb9b-4421-a8e6-75bfe566be10",
+        "e5345c28-7046-4ff3-a5d6-eeb7a0fb230b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_aura_flicker.py",
+      "symbol": "TestP2WireAuraFlickerCompiler.test_p2_wire_aura_flicker_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "2598294c-a9a7-4bef-a562-23f297a80536",
+        "564b1253-2e1f-46c5-b5ae-3932127ca614",
+        "6ebdc9f3-6b23-4716-8011-48f00d7e30c8",
+        "984f92dd-cb9b-4421-a8e6-75bfe566be10",
+        "e5345c28-7046-4ff3-a5d6-eeb7a0fb230b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_aura_flicker.py",
+      "symbol": "TestP2WireAuraFlickerCompiler.test_p2_wire_aura_flicker_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "1f0548f8-5dec-44b5-b5a9-e55fa4366e08",
+        "3180ee4f-66d7-4b73-bc10-9ee0c790ec18",
+        "b391a4ce-52ce-4a8c-bbe5-6053951ee1d4",
+        "b446b485-c10b-4175-bb49-16ac2f9e7718",
+        "de41081e-713c-4005-90f7-65d9426208f1",
+        "e4add901-3f2b-4f92-bb26-7f599e288802"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b25_burn_dmg.py",
+      "symbol": "TestP2WireB25BurnDmgCompiler.test_p2_wire_b25_burn_dmg_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "1f0548f8-5dec-44b5-b5a9-e55fa4366e08",
+        "3180ee4f-66d7-4b73-bc10-9ee0c790ec18",
+        "b391a4ce-52ce-4a8c-bbe5-6053951ee1d4",
+        "b446b485-c10b-4175-bb49-16ac2f9e7718",
+        "de41081e-713c-4005-90f7-65d9426208f1",
+        "e4add901-3f2b-4f92-bb26-7f599e288802"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b25_burn_dmg.py",
+      "symbol": "TestP2WireB25BurnDmgCompiler.test_p2_wire_b25_burn_dmg_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "1f0548f8-5dec-44b5-b5a9-e55fa4366e08",
+        "3180ee4f-66d7-4b73-bc10-9ee0c790ec18",
+        "b391a4ce-52ce-4a8c-bbe5-6053951ee1d4",
+        "b446b485-c10b-4175-bb49-16ac2f9e7718",
+        "de41081e-713c-4005-90f7-65d9426208f1",
+        "e4add901-3f2b-4f92-bb26-7f599e288802"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b25_burn_dmg.py",
+      "symbol": "TestP2WireB25BurnDmgCompiler.test_p2_wire_b25_burn_dmg_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "1f0548f8-5dec-44b5-b5a9-e55fa4366e08",
+        "3180ee4f-66d7-4b73-bc10-9ee0c790ec18",
+        "b391a4ce-52ce-4a8c-bbe5-6053951ee1d4",
+        "b446b485-c10b-4175-bb49-16ac2f9e7718",
+        "de41081e-713c-4005-90f7-65d9426208f1",
+        "e4add901-3f2b-4f92-bb26-7f599e288802"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b25_burn_dmg.py",
+      "symbol": "TestP2WireB25BurnDmgCompiler.test_p2_wire_b25_burn_dmg_preserves_native_exact_nodes",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Cauldron of Souls",
+        "Diabolic Servitude",
+        "Dredge the Mire",
+        "Epochrasite",
+        "General Leo Cristophe",
+        "Grave Sifter",
+        "Havengul Lich"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b28_reanim_gy.py",
+      "symbol": "P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Cauldron of Souls",
+        "Diabolic Servitude",
+        "Dredge the Mire",
+        "Epochrasite",
+        "General Leo Cristophe",
+        "Grave Sifter",
+        "Havengul Lich"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b28_reanim_gy.py",
+      "symbol": "P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Diabolic Servitude"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from FACE_DIABOLIC_SERVITUDE through a parameterized card lookup.",
+      "source": "tests/test_p2_wire_b28_reanim_gy.py",
+      "symbol": "P2WireB28ReanimGyTests.test_p2_wire_b28_reanim_gy_diabolic_n0_and_angel_untouched"
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "08497e8f-3521-48e4-a1e7-c192b485d891",
+        "110d5d45-7174-4d1b-9e9c-e1ccd950ee3b",
+        "5bb32efd-9e58-4021-bbda-4ffccfa1d601",
+        "67a98359-6f02-4556-ad47-c01b643686d6",
+        "75a4ddf5-1b3c-4dde-a6e4-4346e46cebf1",
+        "c5126d6e-969c-4034-98e3-f8653163346f"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b30_tokens_go_wide.py",
+      "symbol": "TestP2WireB30TokensGoWideCompiler.test_p2_wire_b30_tokens_go_wide_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "08497e8f-3521-48e4-a1e7-c192b485d891",
+        "110d5d45-7174-4d1b-9e9c-e1ccd950ee3b",
+        "5bb32efd-9e58-4021-bbda-4ffccfa1d601",
+        "67a98359-6f02-4556-ad47-c01b643686d6",
+        "75a4ddf5-1b3c-4dde-a6e4-4346e46cebf1",
+        "c5126d6e-969c-4034-98e3-f8653163346f"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b30_tokens_go_wide.py",
+      "symbol": "TestP2WireB30TokensGoWideCompiler.test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "08497e8f-3521-48e4-a1e7-c192b485d891",
+        "110d5d45-7174-4d1b-9e9c-e1ccd950ee3b",
+        "5bb32efd-9e58-4021-bbda-4ffccfa1d601",
+        "67a98359-6f02-4556-ad47-c01b643686d6",
+        "75a4ddf5-1b3c-4dde-a6e4-4346e46cebf1",
+        "c5126d6e-969c-4034-98e3-f8653163346f"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b30_tokens_go_wide.py",
+      "symbol": "TestP2WireB30TokensGoWideCompiler.test_p2_wire_b30_tokens_go_wide_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "117d89b2-b4c0-4421-a631-37810c0e0969",
+        "52b3a979-3b93-4441-9237-0c8a754e5523",
+        "615b4189-e800-408b-99e0-71ae7089b937",
+        "6fdcb563-9279-4365-8a78-26e75fbfd917",
+        "85b8902f-2515-4ded-b28a-a83334f089f1",
+        "bb0eb9c2-c26d-452d-9e02-fc0bec2655c4"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b31_chaos_wheel.py",
+      "symbol": "TestP2WireB31ChaosWheelCompiler.test_p2_wire_b31_chaos_wheel_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "117d89b2-b4c0-4421-a631-37810c0e0969",
+        "52b3a979-3b93-4441-9237-0c8a754e5523",
+        "615b4189-e800-408b-99e0-71ae7089b937",
+        "6fdcb563-9279-4365-8a78-26e75fbfd917",
+        "85b8902f-2515-4ded-b28a-a83334f089f1",
+        "bb0eb9c2-c26d-452d-9e02-fc0bec2655c4"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b31_chaos_wheel.py",
+      "symbol": "TestP2WireB31ChaosWheelCompiler.test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "117d89b2-b4c0-4421-a631-37810c0e0969",
+        "52b3a979-3b93-4441-9237-0c8a754e5523",
+        "615b4189-e800-408b-99e0-71ae7089b937",
+        "6fdcb563-9279-4365-8a78-26e75fbfd917",
+        "85b8902f-2515-4ded-b28a-a83334f089f1",
+        "bb0eb9c2-c26d-452d-9e02-fc0bec2655c4"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b31_chaos_wheel.py",
+      "symbol": "TestP2WireB31ChaosWheelCompiler.test_p2_wire_b31_chaos_wheel_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "117d89b2-b4c0-4421-a631-37810c0e0969",
+        "52b3a979-3b93-4441-9237-0c8a754e5523",
+        "615b4189-e800-408b-99e0-71ae7089b937",
+        "6fdcb563-9279-4365-8a78-26e75fbfd917",
+        "85b8902f-2515-4ded-b28a-a83334f089f1",
+        "bb0eb9c2-c26d-452d-9e02-fc0bec2655c4"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b31_chaos_wheel.py",
+      "symbol": "TestP2WireB31ChaosWheelCompiler.test_p2_wire_b31_chaos_wheel_preserves_fight_rigging_hideaway_node",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "00f82f84-81a5-45e5-9c35-9d627a180950",
+        "03d3fee8-f7de-4152-8c18-6d279cc6c125",
+        "15d8b339-7520-43c9-b2dc-4a936357042b",
+        "54d7d7f8-22cd-4859-b203-924d248b422b",
+        "5c208258-f987-4d41-8eee-62e188d47ffb",
+        "93df61b5-6abe-4603-9a6e-cba90a834173",
+        "abcf5e77-88fc-4b76-a1e8-907a5b27d612"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b32_spells_big.py",
+      "symbol": "TestP2WireB32SpellsBigCompiler.test_p2_wire_b32_spells_big_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "00f82f84-81a5-45e5-9c35-9d627a180950",
+        "03d3fee8-f7de-4152-8c18-6d279cc6c125",
+        "15d8b339-7520-43c9-b2dc-4a936357042b",
+        "54d7d7f8-22cd-4859-b203-924d248b422b",
+        "5c208258-f987-4d41-8eee-62e188d47ffb",
+        "93df61b5-6abe-4603-9a6e-cba90a834173",
+        "abcf5e77-88fc-4b76-a1e8-907a5b27d612"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b32_spells_big.py",
+      "symbol": "TestP2WireB32SpellsBigCompiler.test_p2_wire_b32_spells_big_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "00f82f84-81a5-45e5-9c35-9d627a180950",
+        "03d3fee8-f7de-4152-8c18-6d279cc6c125",
+        "15d8b339-7520-43c9-b2dc-4a936357042b",
+        "54d7d7f8-22cd-4859-b203-924d248b422b",
+        "5c208258-f987-4d41-8eee-62e188d47ffb",
+        "93df61b5-6abe-4603-9a6e-cba90a834173",
+        "abcf5e77-88fc-4b76-a1e8-907a5b27d612"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b32_spells_big.py",
+      "symbol": "TestP2WireB32SpellsBigCompiler.test_p2_wire_b32_spells_big_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "00f82f84-81a5-45e5-9c35-9d627a180950",
+        "03d3fee8-f7de-4152-8c18-6d279cc6c125",
+        "15d8b339-7520-43c9-b2dc-4a936357042b",
+        "54d7d7f8-22cd-4859-b203-924d248b422b",
+        "5c208258-f987-4d41-8eee-62e188d47ffb",
+        "93df61b5-6abe-4603-9a6e-cba90a834173",
+        "abcf5e77-88fc-4b76-a1e8-907a5b27d612"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b32_spells_big.py",
+      "symbol": "TestP2WireB32SpellsBigCompiler.test_p2_wire_b32_spells_big_preserved_exact_nodes",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "0285bd20-f49e-48f7-8c8c-960f9fbe4d34",
+        "215024ba-811e-4011-bbc8-8dd14a34f973",
+        "3909ff79-2103-407c-a812-a5a5a996fce2",
+        "6b071146-2f83-4fda-a55a-46fcb74e6f28",
+        "e1a776d2-fb3a-4215-a14e-4b6e9bda95df"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b34_saboteur_util.py",
+      "symbol": "TestP2WireB34SaboteurUtilCompiler.test_p2_wire_b34_saboteur_util_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "0285bd20-f49e-48f7-8c8c-960f9fbe4d34",
+        "215024ba-811e-4011-bbc8-8dd14a34f973",
+        "3909ff79-2103-407c-a812-a5a5a996fce2",
+        "6b071146-2f83-4fda-a55a-46fcb74e6f28",
+        "e1a776d2-fb3a-4215-a14e-4b6e9bda95df"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b34_saboteur_util.py",
+      "symbol": "TestP2WireB34SaboteurUtilCompiler.test_p2_wire_b34_saboteur_util_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "0285bd20-f49e-48f7-8c8c-960f9fbe4d34",
+        "215024ba-811e-4011-bbc8-8dd14a34f973",
+        "3909ff79-2103-407c-a812-a5a5a996fce2",
+        "6b071146-2f83-4fda-a55a-46fcb74e6f28",
+        "e1a776d2-fb3a-4215-a14e-4b6e9bda95df"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b34_saboteur_util.py",
+      "symbol": "TestP2WireB34SaboteurUtilCompiler.test_p2_wire_b34_saboteur_util_preserved_exact_nodes",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "095d9719-0db6-43de-8e4f-a0035a4c65ed",
+        "317ab0b3-1163-4893-a881-4c397feb213d",
+        "5ecf35b1-0bfd-4c60-a791-5a3b918dd630",
+        "87354a7b-01be-419e-b383-4c28e12a2f2b",
+        "985f9dd7-e693-48ff-9dd6-a1a3cbaa236b",
+        "9c793037-6ba8-400a-b24d-6032141e8dae",
+        "f426aa1a-e1dc-4563-b450-2e23d6bd980b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b37.py",
+      "symbol": "TestP2WireB37Compiler.test_p2_wire_b37_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "095d9719-0db6-43de-8e4f-a0035a4c65ed",
+        "317ab0b3-1163-4893-a881-4c397feb213d",
+        "5ecf35b1-0bfd-4c60-a791-5a3b918dd630",
+        "87354a7b-01be-419e-b383-4c28e12a2f2b",
+        "985f9dd7-e693-48ff-9dd6-a1a3cbaa236b",
+        "9c793037-6ba8-400a-b24d-6032141e8dae",
+        "f426aa1a-e1dc-4563-b450-2e23d6bd980b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b37.py",
+      "symbol": "TestP2WireB37Compiler.test_p2_wire_b37_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "095d9719-0db6-43de-8e4f-a0035a4c65ed",
+        "317ab0b3-1163-4893-a881-4c397feb213d",
+        "5ecf35b1-0bfd-4c60-a791-5a3b918dd630",
+        "87354a7b-01be-419e-b383-4c28e12a2f2b",
+        "985f9dd7-e693-48ff-9dd6-a1a3cbaa236b",
+        "9c793037-6ba8-400a-b24d-6032141e8dae",
+        "f426aa1a-e1dc-4563-b450-2e23d6bd980b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b37.py",
+      "symbol": "TestP2WireB37Compiler.test_p2_wire_b37_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "095d9719-0db6-43de-8e4f-a0035a4c65ed",
+        "317ab0b3-1163-4893-a881-4c397feb213d",
+        "5ecf35b1-0bfd-4c60-a791-5a3b918dd630",
+        "87354a7b-01be-419e-b383-4c28e12a2f2b",
+        "985f9dd7-e693-48ff-9dd6-a1a3cbaa236b",
+        "9c793037-6ba8-400a-b24d-6032141e8dae",
+        "f426aa1a-e1dc-4563-b450-2e23d6bd980b"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b37.py",
+      "symbol": "TestP2WireB37Compiler.test_p2_wire_b37_preserved_exact_nodes",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "06f11ff8-cc99-411d-b00b-464ba4b7b87d",
+        "2148820c-85b6-4598-adf2-10873001a779",
+        "46b01055-4839-4b95-aa53-b954e9669e03",
+        "67d29e56-9ca8-46bc-9ee0-20184e867ce4",
+        "9fe77f70-85cf-4a18-9451-2fad4c341f07",
+        "cecd2f49-8ccb-472d-9cf1-fd0f4d93546d",
+        "edf46ef0-159d-4f0b-ae14-14e0c8446382"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b44.py",
+      "symbol": "TestP2WireB44Compiler.test_p2_wire_b44_all_cards_compile_exact",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "06f11ff8-cc99-411d-b00b-464ba4b7b87d",
+        "2148820c-85b6-4598-adf2-10873001a779",
+        "46b01055-4839-4b95-aa53-b954e9669e03",
+        "67d29e56-9ca8-46bc-9ee0-20184e867ce4",
+        "9fe77f70-85cf-4a18-9451-2fad4c341f07",
+        "cecd2f49-8ccb-472d-9cf1-fd0f4d93546d",
+        "edf46ef0-159d-4f0b-ae14-14e0c8446382"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b44.py",
+      "symbol": "TestP2WireB44Compiler.test_p2_wire_b44_fail_closed_missing_capability",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "06f11ff8-cc99-411d-b00b-464ba4b7b87d",
+        "2148820c-85b6-4598-adf2-10873001a779",
+        "46b01055-4839-4b95-aa53-b954e9669e03",
+        "67d29e56-9ca8-46bc-9ee0-20184e867ce4",
+        "9fe77f70-85cf-4a18-9451-2fad4c341f07",
+        "cecd2f49-8ccb-472d-9cf1-fd0f4d93546d",
+        "edf46ef0-159d-4f0b-ae14-14e0c8446382"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b44.py",
+      "symbol": "TestP2WireB44Compiler.test_p2_wire_b44_fail_closed_none_registry",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "06f11ff8-cc99-411d-b00b-464ba4b7b87d",
+        "2148820c-85b6-4598-adf2-10873001a779",
+        "46b01055-4839-4b95-aa53-b954e9669e03",
+        "67d29e56-9ca8-46bc-9ee0-20184e867ce4",
+        "9fe77f70-85cf-4a18-9451-2fad4c341f07",
+        "cecd2f49-8ccb-472d-9cf1-fd0f4d93546d",
+        "edf46ef0-159d-4f0b-ae14-14e0c8446382"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_b44.py",
+      "symbol": "TestP2WireB44Compiler.test_p2_wire_b44_preserves_already_exact_nodes",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Anhelo, the Painter",
+        "Ashnod the Uncaring",
+        "Damia, Sage of Stone",
+        "Liliana's Reaver",
+        "Shadow, Mysterious Assassin",
+        "Silas Renn, Seeker Adept"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_deathtouch_saboteur.py",
+      "symbol": "P2WireDeathtouchSaboteurTests.setUpClass",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Champion of Stray Souls",
+        "Leadership Vacuum",
+        "Mazemind Tome",
+        "Nezumi Graverobber // Nighteyes the Desecrator",
+        "Profane Command",
+        "Unfinished Business"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_gy_command.py",
+      "symbol": "P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Champion of Stray Souls",
+        "Leadership Vacuum",
+        "Mazemind Tome",
+        "Nezumi Graverobber // Nighteyes the Desecrator",
+        "Profane Command",
+        "Unfinished Business"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_gy_command.py",
+      "symbol": "P2WireGyCommandTests.test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [],
+      "oracle_ids": [
+        "7fab8d65-af51-47d3-8f10-2676bf6e8ba3",
+        "81b06e8d-ed30-4f90-b729-0aa93b0d870f",
+        "af4f192a-9565-4377-b359-835fe4396e85"
+      ],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_planar_mana.py",
+      "symbol": "_load_card_record",
+      "rationale": "The wire specification selects the original cards at runtime. These are the oracle id lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Ajani Unyielding",
+        "Ajani, Strength of the Pride",
+        "Gideon Jura",
+        "Jace, Architect of Thought",
+        "Nahiri, the Harbinger",
+        "Nissa, Steward of Elements",
+        "Ral Zarek",
+        "Ugin, the Ineffable"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_pw_loyalty.py",
+      "symbol": "P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_all_eight_cards_exact_with_caps",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Ajani, Strength of the Pride",
+        "Gideon Jura",
+        "Jace, Architect of Thought",
+        "Nahiri, the Harbinger",
+        "Nissa, Steward of Elements",
+        "Ral Zarek",
+        "Ugin, the Ineffable"
+      ],
+      "deck_files": [],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects originals from _WIRED_CARD_NAMES through a parameterized card lookup.",
+      "source": "tests/test_p2_wire_pw_loyalty.py",
+      "symbol": "P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry"
+    },
+    {
+      "card_names": [
+        "Ajani Unyielding",
+        "Ajani, Strength of the Pride",
+        "Gideon Jura",
+        "Jace, Architect of Thought",
+        "Nahiri, the Harbinger",
+        "Nissa, Steward of Elements",
+        "Ral Zarek",
+        "Ugin, the Ineffable"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_pw_loyalty.py",
+      "symbol": "P2WirePwLoyaltyCompilerTests.test_p2_wire_pw_loyalty_generated_programs_contract",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Ms. Bumbleflower",
+        "Pyreswipe Hawk",
+        "Rapid Augmenter",
+        "Skyfisher Spider",
+        "Sword of the Squeak"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_p2_wire_sa_61.py",
+      "symbol": "P2WireSa61Tests._assert_wired_exact_and_fail_closed",
+      "rationale": "The wire specification selects the original cards at runtime. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Rampaging War Mammoth",
+        "Webstrike Elite"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_rules_kw_kcs.py",
+      "symbol": "KwKcsCyclingTests.test_kw_kcs_702_29a_variable_cycling_mammoth_and_webstrike_compile_exact_keyword_node",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_rules_rc4_702b.py",
+      "symbol": "RulesRc4MentorTests._attack_with_mentor",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Doubling Season",
+        "Solemnity"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_rules_rc4_702b.py",
+      "symbol": "RulesRc4TrainingTests.test_rc4_training_emits_event_only_when_plus_one_counters_placed",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
+    },
+    {
+      "card_names": [
+        "Spirit of the Labyrinth",
+        "Tezzeret, Betrayer of Flesh"
+      ],
+      "oracle_ids": [],
+      "fixture_files": [],
+      "deck_files": [],
+      "source": "tests/test_tezzeret_betrayer_of_flesh_alternative_discard.py",
+      "symbol": "_build_session",
+      "rationale": "The test passes card identities through its parameterized fixture helpers. These are the card name lookup inputs for the suite."
     }
   ],
   "fixture_kind": "compact_ci_card_database_inputs",
@@ -8333,14 +9857,18 @@
     "tests/fixtures/commander-cast-both-modes-cards.json",
     "tests/fixtures/commander-cast-quantity-cards.json",
     "tests/fixtures/commander-characteristic-grants.json",
+    "tests/fixtures/commander-combat-support-cards.json",
     "tests/fixtures/commander-complement-protection-cards.json",
     "tests/fixtures/commander-deck-card-support-cards.json",
+    "tests/fixtures/commander-delivery-inputs.json",
     "tests/fixtures/commander-entry-mana-cards.json",
     "tests/fixtures/commander-identity-life-draw-cards.json",
     "tests/fixtures/commander-identity-mana-cards.json",
     "tests/fixtures/commander-land-identity-cards.json",
     "tests/fixtures/commander-learn-cards.json",
     "tests/fixtures/commander-permanent-keyword-cards.json",
+    "tests/fixtures/commander-runtime-dependencies.json",
+    "tests/fixtures/commander-spell-support-cards.json",
     "tests/fixtures/commander-target-timing-cards.json",
     "tests/fixtures/committed-apnap-sacrifice-token-count-cards.json",
     "tests/fixtures/committed-damage-dealer-optional-draw-cards.json",
@@ -8715,6 +10243,7 @@
     "tests/fixtures/finality-counter-cards.json",
     "tests/fixtures/finite-damage-redirection-cards.json",
     "tests/fixtures/finite-prevention-recipient-cards.json",
+    "tests/fixtures/firebending-sibling-cards.json",
     "tests/fixtures/firebending-token-cards.json",
     "tests/fixtures/first-artifact-entry-resolution-cards.json",
     "tests/fixtures/first-paid-graveyard-cast-cards.json",
@@ -9235,6 +10764,7 @@
     "tests/fixtures/owner-library-position-cards.json",
     "tests/fixtures/owner-timed-loyalty-cards.json",
     "tests/fixtures/ozolith-counter-cards.json",
+    "tests/fixtures/p2-support-catalog.json",
     "tests/fixtures/paid-alternative-cast-result-cards.json",
     "tests/fixtures/paid-attacking-extra-combat-cards.json",
     "tests/fixtures/paid-color-entry-cards.json",
@@ -9278,6 +10808,8 @@
     "tests/fixtures/phasing-cards.json",
     "tests/fixtures/phyrexian-obliterator-cards.json",
     "tests/fixtures/phyrexian-selected-zone-change-cost-cards.json",
+    "tests/fixtures/pinned-ci-backfill-part-01-cards.json",
+    "tests/fixtures/pinned-ci-backfill-part-02-cards.json",
     "tests/fixtures/player-life-exchange-cards.json",
     "tests/fixtures/player-speed-cards.json",
     "tests/fixtures/player-target-protection-cards.json",
@@ -9354,6 +10886,7 @@
     "tests/fixtures/public-value-cost-cards.json",
     "tests/fixtures/public-zone-condition-cards.json",
     "tests/fixtures/public-zone-quantity-cards.json",
+    "tests/fixtures/pursue-the-past.json",
     "tests/fixtures/qualified-attached-setting-cards.json",
     "tests/fixtures/qualified-attack-batch-cards.json",
     "tests/fixtures/qualified-attack-cards.json",
@@ -9404,6 +10937,7 @@
     "tests/fixtures/recipient-control-cards.json",
     "tests/fixtures/recipient-modifier-cards.json",
     "tests/fixtures/recipient-result-cards.json",
+    "tests/fixtures/reconcile269-room-cards.json",
     "tests/fixtures/reconfigure-cards.json",
     "tests/fixtures/recorded-activation-history-cards.json",
     "tests/fixtures/recorded-history-condition-cards.json",
@@ -9516,6 +11050,7 @@
     "tests/fixtures/sepulchral-primordial-cards.json",
     "tests/fixtures/sequential-proliferate-witness-cards.json",
     "tests/fixtures/shadowborn-apostle-cards.json",
+    "tests/fixtures/shahrazad-test-card.json",
     "tests/fixtures/shared-attacker-type-quantity-cards.json",
     "tests/fixtures/shared-characteristic-query-cards.json",
     "tests/fixtures/shared-creature-type-cards.json",
@@ -9871,6 +11406,7 @@
     "tests/fixtures/wild-magic-sorcerer-cards.json",
     "tests/fixtures/wild-magic-surge-cards.json",
     "tests/fixtures/will-of-the-jeskai-cards.json",
+    "tests/fixtures/wire-spec-integration-cards.json",
     "tests/fixtures/witness-protection-cards.json",
     "tests/fixtures/wizard-conditional-cast-mode-cards.json",
     "tests/fixtures/worldwagon-cards.json",

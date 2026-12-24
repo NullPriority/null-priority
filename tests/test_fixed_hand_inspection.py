@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -9,7 +11,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.hand_inspection_templates import (
@@ -34,6 +38,7 @@ from quorune.rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -42,14 +47,14 @@ FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-hand-inspection-cards.json"
 
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
-        value or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
 
 
 def base_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:fixed-hand-inspection",
         name="Generic Hand Inspection Fixture",
         mana_cost="{B}",
@@ -59,19 +64,8 @@ def base_record() -> CardRecord:
             "Target opponent reveals their hand. You choose a nonland card "
             "from it. That player discards that card."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -226,7 +220,7 @@ class FixedHandInspectionCompilerTests(unittest.TestCase):
             "target.revalidate_resolution",
             "zone.change.destination_replacement",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]
@@ -256,10 +250,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, card_name: str):
         mishra = copy.deepcopy(self.mishra)
@@ -275,14 +266,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def named_card(engine, name: str):
@@ -364,8 +348,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
             if not session.state.stack:
                 return None
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Hand-inspection resolution did not stabilize")
 
     def resolve_all(self, session, *, apply_replacement: bool = True):
@@ -383,22 +366,20 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                     for option in projected["ctx"]["options"]
                     if bool(option.get("decline")) is (not apply_replacement)
                 )
-                accepted = session.act(
+                accepted = scenario.accepted_action(self, session.act,
                     principal,
                     {
                         "action_id": "choose",
                         "replacement": selected["id"],
                     },
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 continue
             if decision is not None and decision.kind != "priority":
                 return decision
             if not session.state.stack:
                 return None
             principal = session.pending_principals()[0]
-            accepted = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Hand-inspection resolution did not complete")
 
     def assert_replays(self, session, label: str, *, log_codes=(), principal="spectator") -> None:
@@ -428,7 +409,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -437,7 +418,6 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         decision = self.resolve_until_nonpriority(session)
         self.assertIsNotNone(decision)
         assert decision is not None
@@ -453,11 +433,10 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
             )
             self.assertIn(selected.ref, rendered)
             self.assertIn(land.ref, rendered)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "card": selected.ref},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.resolve_all(session)
         self.assertEqual("graveyard", selected.zone)
         self.assertEqual("hand", land.zone)
@@ -487,7 +466,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -496,7 +475,6 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual("graveyard", source.zone)
         authorized = json.dumps(
@@ -533,7 +511,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         source, action = self.ready_spell(
             illegal, "Generic Hand Discard Fixture", {"B": 1}
         )
-        cast = illegal.act(
+        cast = scenario.accepted_action(self, illegal.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -542,7 +520,6 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         illegal_engine.state.players["B"].stats[
             "hexproof_from_colors_until_end"
         ] = ["B"]
@@ -564,7 +541,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         _source, action = self.ready_spell(
             stale, "Generic Hand Discard Fixture", {"B": 1}
         )
-        cast = stale.act(
+        cast = scenario.accepted_action(self, stale.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -573,15 +550,13 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_until_nonpriority(stale)
         stale_engine.move_card(candidate.object_id, "graveyard", log=False)
         before = authoritative_state_hash(stale_engine.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {"action_id": "choose", "card": candidate.ref},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
 
         malformed = self.session(4023041, "Generic Hand Discard Fixture")
@@ -591,7 +566,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         _source, action = self.ready_spell(
             malformed, "Generic Hand Discard Fixture", {"B": 1}
         )
-        cast = malformed.act(
+        cast = scenario.accepted_action(self, malformed.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -600,17 +575,15 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         decision = self.resolve_until_nonpriority(malformed)
         self.assertIsNotNone(decision)
         assert decision is not None
         decision.continuation["effect"]["inspection"] = "private_reveal"
         before = authoritative_state_hash(malformed_engine.state)
-        rejected = malformed.act(
+        rejected = scenario.rejected_action_without_message(self, malformed.act,
             "pilot:A",
             {"action_id": "choose", "card": candidate.ref},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(malformed_engine.state))
 
     def test_discard_and_exile_use_current_characteristics_replacement_and_resume_once(
@@ -644,7 +617,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -653,13 +626,11 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_until_nonpriority(session)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "card": selected.ref},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertIsNone(self.resolve_all(session, apply_replacement=True))
         self.assertEqual("exile", selected.zone)
         self.assertEqual(1, selected.counters.get("void"))
@@ -676,7 +647,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         _source, action = self.ready_spell(
             current, "Generic Hand Exile Fixture", {"B": 1, "C": 1}
         )
-        cast = current.act(
+        cast = scenario.accepted_action(self, current.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -685,7 +656,6 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1, "C": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         decision = self.resolve_until_nonpriority(current)
         self.assertIsNotNone(decision)
         assert decision is not None
@@ -702,7 +672,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         _source, action = self.ready_spell(
             session, "Generic Hand Bulk Fixture", {"B": 1, "C": 2}
         )
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -711,7 +681,6 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1, "C": 2},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve_all(session))
         self.assertEqual("hand", land.zone)
         self.assertEqual("graveyard", nonland.zone)
@@ -738,9 +707,7 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
         cls.db=CardDatabase(path)
         cls.deck=DeckDefinition('Generic hand review deck',[DeckEntry('Generic Hand Review Commander',1,'commander'),DeckEntry('Generic Hand Review Swamp',15)],['Generic Hand Review Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from quorune.model import GameConfig
@@ -800,8 +767,7 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
         before=authoritative_state_hash(engine.state)
         invalid=session.act('pilot:A',{'action_id':'choose','card':artifact_land.ref})
         self.assertFalse(invalid.ok);self.assertEqual(before,authoritative_state_hash(engine.state))
-        result=session.act('pilot:A',{'action_id':'choose','card':artifact.ref})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','card':artifact.ref})
         self.assertEqual('graveyard',engine.state.cards[artifact.object_id].zone)
         self.assertEqual('hand',engine.state.cards[artifact_land.object_id].zone)
         self.replay(session)
@@ -919,10 +885,7 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
         first = self.add(game.engine, "Salt Canopy Traveler", seat="B", zone="hand", ref="b-traveler-1")
         second = self.add(game.engine, "Salt Canopy Traveler", seat="B", zone="hand", ref="b-traveler-2")
         third = self.add(game.engine, "Salt Canopy Traveler", seat="D", zone="hand", ref="d-traveler")
-        self.assert_closed(game, source)
-        self.assert_closed(game, bounce)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, bounce)
         return game, source, bounce, (first, second, third)
 
     def test_public_reveal_precedes_one_per_opponent_choice_and_owner_return(self):
@@ -945,8 +908,7 @@ class OpposingHandLinkedExileNativeTests(InheritedNativeFixture, unittest.TestCa
             self.assertIn(third.ref, view)
         before = authoritative_state_hash(game.state)
         for seat, cards in (("B", [first.ref, third.ref]), ("A", [first.ref, second.ref]), ("A", [first.ref])):
-            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": cards})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         result = game.act("pilot:A", {"action_id": "choose", "cards": [second.ref, third.ref]})

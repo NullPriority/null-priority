@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass, field
 from enum import IntEnum
@@ -194,11 +195,7 @@ class AffectedObject:
         return self.controller or self.owner
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "object_id": self.object_id,
-            "owner": self.owner,
-            "controller": self.controller,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AffectedObject":
@@ -952,12 +949,10 @@ class ReplacementEventBatch:
                 )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "batch_id": self.batch_id,
-            "events": [event.to_dict() for event in self.events],
-            "apnap_order": list(self.apnap_order),
-            "journal": [selection.to_dict() for selection in self.journal],
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'events': 'record_list', 'apnap_order': 'list', 'journal': 'record_list'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ReplacementEventBatch":

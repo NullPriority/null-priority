@@ -1,4 +1,6 @@
 """Pinned any-player upkeep and activating-player draw-step abilities."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -16,15 +18,13 @@ from quorune.activation_condition_model import (
     PublicActivationTiming, public_activation_descriptor, public_activation_program_timing,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import build_activation_offer, build_activation_proposal
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 PROFILE = "commander_review"
@@ -55,21 +55,18 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
             FIXTURES / "timed-public-activation-cards.json",
             legacy_path,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public Step Windows", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Public Step Windows")
 
     def test_permission_versions_have_closed_disjoint_windows(self):
         fields = {"event": "activate", "active_zone": "battlefield", "effects": ({"op": "draw"},)}
         for timing in PublicActivationTiming:
             descriptor = public_activation_descriptor(timing)
-            version = 2 if timing in TIMINGS.values() else 1
+            version = 3 if timing.opponents_only else 2 if timing in TIMINGS.values() else 1
             self.assertEqual({"schema_version": version, "timing": timing.value}, descriptor)
             program = SimpleNamespace(**fields, cost_schema={PUBLIC_ACTIVATION_FIELD: descriptor})
             self.assertIs(timing, public_activation_program_timing(program))
-            for updates in ({"schema_version": 3 - version}, {"schema_version": True},
+            bad_version = 2 if version == 3 else 3 - version
+            for updates in ({"schema_version": bad_version}, {"schema_version": True},
                             {"timing": "during_any_draw"}, {"phase": "main"}):
                 with self.subTest(timing=timing, updates=updates), self.assertRaises(ValueError):
                     public_activation_program_timing(SimpleNamespace(
@@ -123,8 +120,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def _start(self, game):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def _step(self, game, active, step):
         self.until(game, lambda s: s.state.active_player == active and s.state.phase == "beginning"
@@ -136,8 +132,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _wrong_window(self, game, actor, source):
@@ -163,8 +158,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"GENERIC": cost}, offer["cost_summary"]["m"])
         command = {"action_id": offer["id"], "pay": "auto"}
         self._reject(game, "D", command)
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(actor, game.state.stack[-1].controller)
         self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
 
@@ -303,7 +297,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         target = next(row for row in raw["capabilities"] if row["id"] == PUBLIC_TIMED_ACTIVATION_CAPABILITY)
         target.update(status="blocked", blockers=["Scoped public step permission withdrawal"])

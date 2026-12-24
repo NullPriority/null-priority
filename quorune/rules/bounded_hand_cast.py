@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..bounded_hand_cast_model import (
-    BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
+    BOUNDED_HAND_CAST_MECHANIC, NONHAND_PERMANENT_VERSION, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     LEGENDARY_WIZARD_HAND_CAST_VERSION, bounded_hand_cast_payload_dependencies, is_legendary_wizard_hand_cast_effect,
     DAMAGED_PLAYER_HAND_CAST_VERSION, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, is_damaged_player_hand_cast_effect,
     ANNOUNCED_X_HAND_CAST_VERSION, has_announced_x_hand_cast_amount, is_announced_x_hand_cast_effect,
@@ -20,10 +20,10 @@ from ..errors import GameRuleError, StateInvariantError
 from ..native_rules import native
 from ..public_quantity_reductions import public_mana_value
 from ..replacement.immutable import FrozenMap, thaw_value
-from .casting.face_queries import offered_cast_methods, prospective_cast_card
+from .casting.face_queries import prospective_cast_card
 from .casting.characteristic_methods import characteristic_cast_view
-from .casting.proposal import build_cast_offer
 from .effect_shape_walkers import nested_effects
+from .option_pairs_common import fingerprinted_cast_option_pairs
 from .resolving_cast_payments import commit_resolving_cast
 
 
@@ -48,13 +48,27 @@ def damaged_player_hand_cast_runtime_dependencies(program):
                    if is_damaged_player_hand_cast_effect(effect))
     if not marked:
         return ()
-    if (len(marked) != 1 or effects != marked or program.handlers or program.target_schema is not None
+    from collections.abc import Mapping
+    optional_wrapped = (
+        len(effects) == 1
+        and isinstance(effects[0], Mapping)
+        and set(effects[0]) == {"op", "player", "effects"}
+        and effects[0].get("op") == "offer_optional_effect"
+        and effects[0].get("player") == "$controller"
+        and isinstance(effects[0].get("effects"), (list, tuple))
+        and tuple(effects[0]["effects"]) == marked
+    )
+    if (len(marked) != 1 or (effects != marked and not optional_wrapped)
+            or program.handlers or program.target_schema is not None
             or program.cost_schema is not None or program.trigger_limit is not None
             or not {BOUNDED_HAND_CAST_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
             or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
             or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
         raise ValueError("The inspected hand cast requires the original source's combat damage to a player")
-    return bounded_hand_cast_payload_dependencies(effects[0])
+    deps = bounded_hand_cast_payload_dependencies(marked[0])
+    if optional_wrapped:
+        return ("effect.choice.optional_fixed", *deps)
+    return deps
 
 
 def own_combat_hand_cast_runtime_dependencies(program):
@@ -210,7 +224,12 @@ def damaged_player_hand_inspection_owner(host, *, item, actor, effect):
     return owner if owner in host.active_seats else None
 
 
-def _permits_proposed_spell(spec, effective):
+def _permits_proposed_spell(spec, effective, *, trigger_value=None):
+    if spec.schema_version == NONHAND_PERMANENT_VERSION:
+        from .kellan_the_kid import is_castable_permanent_type
+
+        return (is_castable_permanent_type(type_parts(effective["type_line"])[0])
+                and public_mana_value(effective) <= trigger_value)
     if spec.schema_version in (DAMAGED_PLAYER_HAND_CAST_VERSION, *COMBAT_CAST_VERSIONS):
         return True
     if spec.schema_version == 2:
@@ -297,6 +316,18 @@ def _require_counter_artifact_hand_cast(host, item, spec):
 def _option_pairs(host, actor, spec, *, item=None):
     pairs = []
     owner = actor
+    trigger_value = None
+    if spec.schema_version == NONHAND_PERMANENT_VERSION:
+        from .kellan_the_kid import is_nonhand_origin, kellan_runtime_dependencies
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not kellan_runtime_dependencies(program)
+                or item.context.get("event") != "spell.cast"
+                or item.context.get("controller") != actor
+                or not is_nonhand_origin(item.context.get("from"))):
+            raise GameRuleError("The free permanent requires the original controller's nonhand spell cast")
+        trigger_value = public_mana_value(item.context)
     if spec.schema_version == ANNOUNCED_X_HAND_CAST_VERSION:
         _require_announced_x_hand_cast(host, item, spec)
     if spec.schema_version in EQUIPPED_DAMAGE_HAND_CAST_VERSIONS:
@@ -317,25 +348,17 @@ def _option_pairs(host, actor, spec, *, item=None):
             continue
         if card.zone != origin or card.owner != owner:
             raise GameRuleError('The hand free cast contains an invalid owned hand object')
-        for method, face in offered_cast_methods(host, card):
-            if method is not None and (origin != "hand" or method != "fuse" or owner != actor):
-                continue
-            result = build_cast_offer(host, actor, card, cast_method=method, face_name=face,
-                                      resolving_payment='free', resolving_origin=origin)
-            if result.offer is None:
-                continue
-            view, _record = characteristic_cast_view(host, card, host.card_record(card), method)
-            view = prospective_cast_card(host, view, face)
-            if not _permits_proposed_spell(spec, host._effective_card_data(view)):
-                continue
-            offer = result.offer.to_dict(include_fingerprint=False)
-            for price in offer['cost_options']:
-                canonical = {**price, 'face': offer.get('face'), 'cast_method': method}
-                fingerprint = discover_options_fingerprint(({'logical_object_id': card.logical_object_id,
-                                                             'price': canonical},))
-                public = {**canonical, 'id': f'bounded-hand:{card.ref}:{fingerprint}', 'card': card.ref,
-                          'label': f"{card.printed_name} — {price.get('label', offer['label'])}"}
-                pairs.append((public, canonical, card))
+        pairs.extend(fingerprinted_cast_option_pairs(
+            host, actor, card, origin=origin, id_prefix="bounded-hand",
+            method_filter=lambda method, _face: method is None or (origin == "hand" and method == "fuse" and owner == actor),
+            offer_filter=lambda method, face, _card=card: _permits_proposed_spell(
+                spec,
+                host._effective_card_data(prospective_cast_card(
+                    host, characteristic_cast_view(host, _card, host.card_record(_card), method)[0], face,
+                )), trigger_value=trigger_value,
+            ),
+            include_card_ref_in_id=True, label_from_offer=False,
+        ))
     return tuple(pairs)
 
 

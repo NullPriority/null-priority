@@ -1,0 +1,48 @@
+{
+  "cards": [
+    {"fixture_card": "Isamaru, Hound of Konda"},
+    {"fixture_card": "Plains"},
+    {
+      "cmc": 3.0,
+      "color_identity": ["B"],
+      "colors": ["B"],
+      "defense": null,
+      "keywords": ["Deathtouch"],
+      "layout": "normal",
+      "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
+      "loyalty": null,
+      "mana_cost": "{2}{B}",
+      "name": "Madame Null, Power Broker",
+      "oracle_id": "00000000-0000-4000-8000-00000000b001",
+      "oracle_text": "Deathtouch\nWhenever another creature you control enters, you may pay life equal to its power. If you do, put that many +1/+1 counters on it.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2025-06-13",
+      "toughness": "3",
+      "type_line": "Legendary Creature — Demon Advisor"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": ["B"],
+      "colors": ["B"],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
+      "loyalty": null,
+      "mana_cost": "{1}{B}",
+      "name": "Fixture Three Body",
+      "oracle_id": "00000000-0000-4000-8000-00000000b002",
+      "oracle_text": "",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2025-06-13",
+      "toughness": "3",
+      "type_line": "Creature — Horror"
+    }
+  ],
+  "fixture_kind": "p1-madame-null-cards",
+  "rulings": [],
+  "schema_version": 1,
+  "source": "Hermetic fixture for Madame Null, Power Broker P1 unlock"
+}

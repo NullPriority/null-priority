@@ -2,6 +2,9 @@ from __future__ import annotations
 
 """Lower a complete fixed graveyard exile, copy and resolving-cast result."""
 
+import json
+from pathlib import Path
+
 from . import regex_working_set as re
 
 from ..rules.graveyard_card_targets import graveyard_copy_scope_schema
@@ -10,41 +13,15 @@ from ..rules.graveyard_copy_cast_model import (
 )
 from ..rules.source_references import matches_source_power_reference
 
-_ONE = re.compile(
-    r"Exile target instant or sorcery card from (?P<graveyard>a|an opponent['’]s) graveyard\. "
-    r"Copy that card(?P<three> three times)?\. You may cast (?P<result>the copy without paying its mana cost"
-    r"|the copies without paying their mana costs)\.",
-    re.IGNORECASE,
-)
-_PAIRED = re.compile(
-    r"Exile target instant or sorcery card from your graveyard and target instant or sorcery card "
-    r"from an opponent['’]s graveyard\. Copy those cards\. Cast the copies if able without paying their mana costs\.",
-    re.IGNORECASE,
-)
-_EACH = re.compile(
-    r"Exile (?P<subject>target|each) card that['’]s an instant or sorcery from your graveyard\. "
-    r"For each card exiled this way, copy it, and you may cast the copy without paying its mana cost\.",
-    re.IGNORECASE,
-)
-
-
-_OWN_RELATIVE = re.compile(
-    r"Exile target instant or sorcery card with mana value less than or equal to (?P<source>.+?)['’]s power "
-    r"from your graveyard\. Copy that card\. You may cast the copy without paying its mana cost\.",
-    re.IGNORECASE,
-)
-_PUBLIC_RELATIVE = re.compile(
-    r"Exile target noncreature, nonland card with mana value less than (?P<source>.+?)['’]s power "
-    r"from a graveyard and copy it\. You may cast the copy without paying its mana cost\.",
-    re.IGNORECASE,
-)
-
-
-_MILL_RANDOM_COPY = re.compile(
-    r"Mill two cards, then exile a nonland card at random from your graveyard\. "
-    r"Copy it\. You may cast the copy without paying its mana cost\.",
-    re.IGNORECASE,
-)
+_PATTERNS = {
+    name: re.compile(pattern, re.IGNORECASE)
+    for name, pattern in json.loads(
+        (Path(__file__).with_name("specs") / "cdata_4.json").read_text(encoding="utf-8")
+    )["graveyard_copy_cast_templates"]["patterns"].items()
+}
+_ONE, _PAIRED, _EACH = _PATTERNS["_ONE"], _PATTERNS["_PAIRED"], _PATTERNS["_EACH"]
+_OWN_RELATIVE, _PUBLIC_RELATIVE = _PATTERNS["_OWN_RELATIVE"], _PATTERNS["_PUBLIC_RELATIVE"]
+_MILL_RANDOM_COPY = _PATTERNS["_MILL_RANDOM_COPY"]
 
 
 def mill_random_graveyard_copy_template(binding, body):

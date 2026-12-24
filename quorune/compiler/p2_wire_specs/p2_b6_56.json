@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-56-maeve-insidious-singer",
+      "card_name": "Maeve, Insidious Singer",
+      "face_name": "Maeve, Insidious Singer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{U}: Goad target creature. Whenever that creature attacks one of your opponents this turn, you draw a card."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b6-56-maeve-insidious-singer-v1",
+          "effects": [
+            {
+              "op": "p2_b6_56_maeve_insidious_singer",
+              "p2_b6_56_version": 1,
+              "player": "$controller",
+              "mana_cost": "{2}{U}"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-56",
+            "cr-400-7",
+            "cr-508-1d",
+            "cr-602-1",
+            "cr-603-7",
+            "cr-701-15"
+          ],
+          "capability_deps": [
+            "activated.maeve_insidious_singer.goad_delayed_attack_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MaeveInsidiousSingerChoiceHandler: pays {2}{U} to goad target creature until controller's next turn (CR 701.15) and registers a CR 603.7 delayed trigger scoped to that creature object (CR 400.7) for this turn so its controller draws a card whenever it attacks one of their opponents."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-56-split-decision",
+      "card_name": "Split Decision",
+      "face_name": "Split Decision",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Will of the council — Choose target instant or sorcery spell. Starting with you, each player votes for denial or duplication. If denial gets more votes, counter the spell. If duplication gets more votes or the vote is tied, copy the spell. You may choose new targets for the copy."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-56-split-decision-v1",
+          "effects": [
+            {
+              "op": "p2_b6_56_split_decision",
+              "p2_b6_56_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-56",
+            "cr-101-4",
+            "cr-115-1",
+            "cr-608-2",
+            "cr-701-12",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "spell.split_decision.will_of_the_council_counter_or_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SplitDecisionChoiceHandler and SplitDecisionVoteChoiceHandler: targets an instant or sorcery spell, conducts an APNAP vote starting with the controller for denial or duplication (CR 101.4 / CR 701.12), counters the spell if denial strictly wins, and copies the spell onto the stack (with optional new targets) if duplication wins or the vote is tied."
+        }
+      ]
+    }
+  ]
+}

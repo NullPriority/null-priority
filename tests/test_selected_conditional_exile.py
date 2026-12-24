@@ -1,38 +1,29 @@
 """Resolution choices and immediate source-departure returns for complete originals."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import SELECTED_CONDITIONAL_EXILE_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class SelectedConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "selected-conditional-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/selected-conditional-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Selected conditional exile", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="selected-conditional-exile.sqlite3",
+        sources=("selected-conditional-exile-cards.json",),
+        deck_name="Selected conditional exile",
+    )
 
     def test_complete_originals_keep_every_sibling_and_require_their_source_trigger(self):
         for name, count in (("Glorious Protector", 4), ("Abdel Adrian, Gorion's Ward", 2)):
@@ -86,12 +77,10 @@ class SelectedConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Plains", ref=f"protector-foretell-mana-{index}")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         stage, = (row for row in actions if row.get("action") == "stage_cast_lifecycle" and row.get("card") == source.ref)
-        result = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         self.assertTrue(self.current(game, source).face_down)
         self.assertNotIn("Glorious Protector", json.dumps(game.packet("pilot:B", full=True)))
         self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")

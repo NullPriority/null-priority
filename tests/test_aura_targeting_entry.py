@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from contextlib import contextmanager
 from dataclasses import replace
@@ -18,6 +19,7 @@ from common import (
     make_session,
     set_fixture_turn,
 )
+from common import minimal_card_record
 from quorune.aura import (
     AuraControllerRelation,
     AuraEnchantSubject,
@@ -56,10 +58,12 @@ from quorune.semantics import SemanticProgram
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name="Exact Test Aura",
         mana_cost="{U}",
@@ -69,19 +73,9 @@ def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
             f"Enchant {restriction}\n"
             "Enchanted creature gets +1/+1."
         ),
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Enchant",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -497,10 +491,7 @@ class QualifiedEnchantCorpusTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_real_qualified_enchant_family_is_capability_closed(self):
         expected = {
@@ -546,9 +537,11 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int = 3034):
@@ -559,6 +552,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=2,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -930,8 +924,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act("pilot:A", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
             record_dir = folder / "player-aura-replay"
             session.save(record_dir)
             replay = replay_record(record_dir, catalog, verify=True)
@@ -976,13 +969,12 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertEqual({"A", "B"}, set(choice["legal_seats"]))
             capability = engine.permissions.capability_for("pilot:A")
             self.assertIsNotNone(capability)
-            result = engine.submit(
+            result = scenario.accepted_action_without_message(self, engine.submit,
                 token=capability.token,
                 principal="pilot:A",
                 action="choose",
                 payload={"aura_target": "B"},
             )
-            self.assertTrue(result.ok)
         self.assertEqual("battlefield", aura.zone)
         self.assertEqual("player:B", aura.attached_to)
         self.assertIn(aura.object_id, engine.state.players["B"].attachments)
@@ -1095,6 +1087,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303406,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1124,6 +1117,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303407,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1168,6 +1162,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303408,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1243,11 +1238,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
         return game, aura, creature, answers
 
     def assert_linked_aura_replay(self, game):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "linked-graveyard-aura"
-            game.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, game, "linked-graveyard-aura")
         self.assertEqual(len(game.commands), replay["commands"])
 
     def test_linked_graveyard_aura_preserves_trigger_control_and_replays(self):
@@ -1490,13 +1481,12 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertEqual("graveyard", aura.zone)
             capability = engine.permissions.capability_for("pilot:A")
             self.assertIsNotNone(capability)
-            result = engine.submit(
+            result = scenario.accepted_action_without_message(self, engine.submit,
                 token=capability.token,
                 principal="pilot:A",
                 action="choose",
                 payload={"aura_target": target.ref},
             )
-            self.assertTrue(result.ok)
             self.assertEqual("battlefield", aura.zone)
             self.assertEqual(target.object_id, aura.attached_to)
             self.assertNotIn(item, engine.state.stack)
@@ -1634,6 +1624,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             players=4,
             seed=303404,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1780,11 +1771,10 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": "choose", "aura_target": target.ref},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(target.object_id, aura.attached_to)
             with tempfile.TemporaryDirectory() as temporary:
                 record_dir = Path(temporary) / "aura-replay"

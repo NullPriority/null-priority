@@ -13,11 +13,11 @@ async function openRoom(page: Page, name: string) {
   return page.getByRole("region", { name: "Validate your deck" });
 }
 
-async function submitDeck(page: Page) {
+async function submitDeck(page: Page, choice?: string) {
   const submit = page.getByTestId("submit-deck");
   const [response] = await Promise.all([
     page.waitForResponse((item) => /\/api\/v1\/rooms\/[^/]+\/deck$/.test(item.url()) && item.request().method() === "PUT"),
-    submit.click(),
+    submit.click().then(() => choice ? page.getByRole("button", { name: choice, exact: true }).click() : undefined),
   ]);
   expect(response.ok(), await response.text()).toBe(true);
   return response.request().postDataJSON();
@@ -53,7 +53,13 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   await paste.click();
   await expect(list).toBeHidden();
   await expect(submit).toBeEnabled();
-  const submitted = await submitDeck(page);
+  await submit.click();
+  const visibility = page.getByRole("dialog", { name: "Who can see this deck?" });
+  await expect(visibility).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(visibility).toBeHidden();
+  const submitted = await submitDeck(page, "Save as public");
+  expect(submitted.import_visibility).toBe("public");
   expect(submitted.decklist).toBe("99 Swamp");
   await expect(page.getByTestId("deck-ready-summary")).toContainText("Phone pasted deck");
   await page.getByTestId("unready-deck").click();
@@ -80,7 +86,7 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   await expect(select.locator("option")).toHaveCount(2);
   const library = await page.request.get("/api/v1/me/decks");
   expect(library.ok()).toBe(true);
-  expect((await library.json()).decks).toEqual([expect.objectContaining({ id: savedId, name: "Phone pasted deck" })]);
+  expect((await library.json()).decks).toEqual([expect.objectContaining({ id: savedId, name: "Phone pasted deck", public: true })]);
 });
 
 test("room public import opens visual editing and submits through the real room route", async ({ page }) => {
@@ -102,12 +108,22 @@ test("room public import opens visual editing and submits through the real room 
   await expect(picker.locator(".visual-deck-editor").getByRole("button", { name: "99 copies Swamp Mainboard" })).toBeVisible();
   await expect(picker.getByTestId("deck-name")).toHaveValue("Public import witness");
   await expect(page.getByTestId("submit-deck")).toBeInViewport({ ratio: 1 });
-  const submitted = await submitDeck(page);
+  const submitted = await submitDeck(page, "Use without saving");
+  expect(submitted.import_visibility).toBe("session");
+  expect((await (await page.request.get("/api/v1/me/decks")).json()).decks).toEqual([]);
   expect(submitted.entries).toEqual(entries);
   expect(submitted.decklist).toBe("");
   expect(submitted.source_url).toBeNull();
   expect(requested).toBe(1);
   await expect(page.getByTestId("deck-ready-summary")).toContainText("Public import witness");
+  await page.getByTestId("unready-deck").click();
+  await expect(picker.getByTestId("deck-name")).toHaveValue("Public import witness");
+  const saved = await submitDeck(page, "Save as private");
+  expect(saved.import_visibility).toBe("private");
+  expect(saved.edited_deck_id).toBeUndefined();
+  expect((await (await page.request.get("/api/v1/me/decks")).json()).decks).toEqual([
+    expect.objectContaining({ name: "Public import witness", public: false }),
+  ]);
 });
 
 test("room collections search hundreds of lists and submit exactly one selected source", async ({ page }) => {
@@ -163,4 +179,39 @@ test("room collections search hundreds of lists and submit exactly one selected 
   expect(submission).not.toHaveProperty("review_import");
   await picker.getByRole("button", {name: "Saved 302"}).click();
   await expect(saved.locator("option")).toHaveCount(25);
+});
+
+test("precons scroll newest first and submit only the last commander swap", async ({ page }) => {
+  const precons = Array.from({ length: 35 }, (_, index) => ({
+    id: "deck_" + index, name: "Precon " + index, commanders: ["Original"],
+    release_date: (1990 + index) + "-01-01", code: "SET",
+    readiness: { status: index ? "ready" : "partial", affected_card_count: index ? 0 : 2, format_valid: true },
+  }));
+  await page.route("**/api/v1/precons", route => route.fulfill({ json: { precons } }));
+  await page.route("**/api/v1/precons/deck_0", route => route.fulfill({
+    json: { ...precons[0], alternate_commanders: ["Second", "Third"],
+      preflight: { affected_cards: [{ name: "Unverified spell", reasons: ["Spell resolution"] }] } },
+  }));
+  const picker = await openRoom(page, "Precon picker");
+  await picker.getByRole("button", { name: /Precons/ }).click();
+  const gallery = picker.getByRole("group", { name: "Commander precons" });
+  const tiles = gallery.getByRole("button");
+  await expect(tiles).toHaveCount(35);
+  await expect(tiles.first()).toContainText("Precon 34");
+  await expect(tiles.first()).toContainText("Fully covered");
+  await expect(tiles.last()).toContainText("2 need review");
+  await expect(picker.getByLabel("Public deck URL")).toBeHidden();
+  await tiles.last().press("Enter");
+  await picker.getByText(/Review gameplay coverage/).click();
+  await expect(picker.getByText("Unverified spell")).toBeVisible();
+  const swap = picker.getByLabel("Swap commander");
+  for (const value of ["Second", "Third", "", "Second"]) {
+    await swap.selectOption(value);
+    await expect(picker.getByText("Command zone \u00b7 " + (value || "Original"), { exact: false })).toBeVisible();
+  }
+  await page.route("**/api/v1/rooms/*/deck", route => route.fulfill({ status: 422, json: { detail: "Test rejection" } }));
+  const submitted = page.waitForRequest(r => r.method() === "PUT" && r.url().endsWith("/deck"));
+  await page.getByTestId("submit-deck").click();
+  expect((await submitted).postDataJSON()).toMatchObject({ precon_id: "deck_0", precon_commander: "Second" });
+  await expect(swap).toHaveValue("Second");
 });

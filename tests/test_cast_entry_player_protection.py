@@ -1,19 +1,18 @@
 """Cast-conditioned player protection and source-current burden results."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from hashlib import sha256
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_personal_turn_protection as prior_protection
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -25,7 +24,6 @@ from quorune.rules.next_personal_turn_protection import (
 from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from quorune.semantics import SemanticRegistry
 from quorune.source_entry_cast_information import SOURCE_ENTRY_CAST_CAPABILITY, source_entry_cast_condition
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "The One Ring"
@@ -35,24 +33,18 @@ PROFILE = "commander_review"
 class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
     until_following_turn = prior_protection.NextPersonalTurnProtectionTests.until_following_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-entry-player-protection.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "source-entry-cast-cards.json",
-            fixtures / "combat-removal-cards.json",
-            fixtures / "next-personal-turn-protection-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast-entry protection", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="cast-entry-player-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-entry-cast-cards.json",
+            "combat-removal-cards.json",
+            "next-personal-turn-protection-cards.json",
+            "all-kind-counter-cards.json",
+        ),
+        deck_name="Cast-entry protection",
+        land="Generic Bound Plains",
+    )
 
     def test_cast_entry_shape_and_authority_fail_closed(self):
         card = self.db.lookup(CARD)
@@ -81,7 +73,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             nearby = replace(card, oracle_text=card.oracle_text.replace("if you cast it, ", clause))
             self.assertNotEqual("exact", compile_oracle_card(nearby, **options).status)
         for dependency in (CAST_ENTRY_PROTECTION_CAPABILITY, SOURCE_ENTRY_CAST_CAPABILITY):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             raw["capabilities"] = self.registry.capabilities()
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test control withdraws this sole dependency"])
@@ -97,10 +89,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, CARD)
         blink = self.add(game.engine, "Planar Incision", zone="hand")
         original = ring.logical_object_id
-        self.assert_closed(game, ring)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ring, blink, mana={"C": 1, "U": 1})
         self.cast(game, "A", blink, [ring.ref])
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[ring.object_id]
@@ -126,9 +115,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
             game = self.session(603_702_162)
             game.state.config.semantic_policy = "trusted_only"
             ring = self.add(game.engine, CARD, zone="hand")
-            self.assert_closed(game, ring)
-            self.prepare(game, mana={"C": 4})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, ring, mana={"C": 4})
             self.cast(game, "A", ring)
             self.resolve_top(game)
             self.assertEqual(1, self.trigger_count(game, ring))
@@ -197,8 +184,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in actions if row["id"].startswith(f"activate:{ring.ref}:"))
         before_hand = set(game.state.players["A"].zones["hand"])
-        accepted = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[ring.object_id].tapped)
         self.assertNotIn("burden", game.state.cards[ring.object_id].counters)
         self.assertIsNone(self.resolve(game))

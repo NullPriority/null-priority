@@ -28,7 +28,7 @@ _DISTINCT_THRESHOLD = re.compile(
     re.I,
 )
 _TOTAL_POWER_THRESHOLD = re.compile(
-    rf"(?:creatures you control have total power|the total power of creatures you control is) "
+    rf"(?:creatures you control have total (?P<field>power|toughness)|the total (?P<field2>power|toughness) of creatures you control is) "
     rf"(?P<count>{FIXED_COUNT_PATTERN}) or greater",
     re.I,
 )
@@ -47,8 +47,9 @@ def public_creature_power_threshold(text: str):
     amount = fixed_number((distinct or total)["count"])
     if amount == 0:
         return None
+    characteristic = "power" if distinct is not None else (total["field"] or total["field2"]).casefold()
     aggregate = PublicCharacteristicAggregateSpec(
-        "power", "distinct_count" if distinct is not None else "sum",
+        characteristic, "distinct_count" if distinct is not None else "sum",
         "source_controller", CONTROLLED_CREATURES_POWER_QUERY, schema_version=2 if distinct is not None else 1,
     )
     return FixedPublicStateConditionSpec(
@@ -77,6 +78,23 @@ def public_characteristic_aggregate(value:str):
         aggregate = PublicCharacteristicAggregateSpec(field.replace(' ', '_'), 'distinct_count',
                                                      'source_controller', query, schema_version=2)
         return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+    subtype_mv = re.fullmatch(
+        r"(?:the )?(?:greatest|highest) mana value among (?P<objects>.+)",
+        normalized, re.I,
+    )
+    if subtype_mv is not None:
+        from .public_state_queries import fixed_characteristic_battlefield_query_subject
+
+        parsed = fixed_characteristic_battlefield_query_subject(subtype_mv["objects"])
+        if parsed is None or parsed[0] != "source_controller" or parsed[2]:
+            return None
+        try:
+            aggregate = PublicCharacteristicAggregateSpec(
+                "mana_value", "maximum", parsed[0], parsed[1], schema_version=6,
+            )
+            return ScalarEffectAmountSpec(ScalarAmountOrigin.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+        except (ValueError, TypeError):
+            return None
     match=re.fullmatch(r'(?:the )?(?P<reduction>total|greatest|highest) (?P<field>power|toughness) (?:among|of) (?P<objects>.+)',value.strip().rstrip('.'),re.I)
     if match is None:return None
     from .public_state_queries import fixed_characteristic_battlefield_query_subject

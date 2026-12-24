@@ -87,12 +87,7 @@ def _literal_payment_keyword_node(
         runtime_coverage=(runtime_coverage,) if ordinary else (),
         mechanics=(mechanic,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -153,12 +148,7 @@ def typed_affinity_keyword_node(
         runtime_coverage=("typed_affinity_effective_query",) if ordinary else (),
         mechanics=(AFFINITY_MECHANIC_ID,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -212,8 +202,8 @@ def fixed_mana_evoke_keyword_node(
     if hand_spec is not None:
         gate = explicit_capabilities_gate(HAND_EXILE_EVOKE_DEPENDENCIES,
             capability_registry=capability_registry, capability_profile=capability_profile)
-        residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="Hand-exile Evoke requires its typed casting authority", blockers=gate.blockers),) if gate.blockers else ()
+        residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+            reason="Hand-exile Evoke requires its typed casting authority",)
         closure = gate.closure
         return OracleNode(node_id=node_id, kind="keyword_ability", text=line, span=span,
             active_zone="stack", event="cast.cost", lowerable=True, exact=not residual_ids,

@@ -1,35 +1,26 @@
 """Nylea publicly reveals one card and presents a graveyard choice only for a noncreature."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import REVEALED_TOP_CREATURE_OR_GRAVEYARD_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Nylea, Keen-Eyed"
 
 
 class PublicTopCreatureOrGraveyardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "public-top-creature-or-graveyard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/public-top-creature-or-graveyard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Public top destination", [DeckEntry(commander, 1, "commander"),
-                                                             DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="public-top-creature-or-graveyard.sqlite3",
+        sources=("public-top-creature-or-graveyard-cards.json",),
+        deck_name="Public top destination",
+    )
 
     def test_native_reveal_branch_closes_under_each_supported_profile(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -51,9 +42,7 @@ class PublicTopCreatureOrGraveyardTests(InheritedNativeFixture, unittest.TestCas
                 decoy = self.add(game.engine, "Plains", zone="library", ref="nylea-next-card")
                 revealed = self.add(game.engine, "Grizzly Bears" if mode == "hand" else "Plains",
                                     zone="library", ref="nylea-original-top")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 1})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
                 result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
@@ -70,8 +59,7 @@ class PublicTopCreatureOrGraveyardTests(InheritedNativeFixture, unittest.TestCas
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                 expected = "library" if mode == "keep" else mode
                 self.assertEqual(expected, game.state.cards[revealed.object_id].zone)

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -122,8 +124,7 @@ class AttachedControllerIntimidateTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"gambit-white-{n}")
         for card in (aura, timing, attacker, other_color, artifact, raise_alarm):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
         declared = game.act("pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A"}})
         self.assertTrue(declared.ok, declared.summary)
@@ -167,9 +168,7 @@ class AttachedControllerIntimidateTests(InheritedNativeFixture, unittest.TestCas
         self.add(game.engine, "Grizzly Bears", ref="aura-controller-other-creature")
         target = self.add(game.engine, "Grizzly Bears", seat="B", ref="gambit-sole-creature")
         self.add(game.engine, "Swamp")
-        self.assert_closed(game, aura)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura)
         with patch("quorune.card_programs.runtime._component_public_state_snapshot", aura_controller):
             self.cast(game, "A", aura, [target.ref])
             self.assertIsNone(self.resolve(game))
@@ -182,7 +181,7 @@ class AttachedControllerIntimidateTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (CAPABILITY, INTIMIDATE):

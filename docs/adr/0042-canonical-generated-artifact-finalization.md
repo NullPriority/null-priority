@@ -32,7 +32,7 @@ own output.
 The failure sequence was observed repeatedly rather than inferred: stale
 platform status was followed by stale architecture outputs and then stale
 reusable-piece fingerprints on consecutive exact heads. The current generated
-[CI escape report](../../coverage/ci-escape-report.md) retains the concrete
+[CI escape report](../development/ci-pipeline.md#generated-reports) retains the concrete
 workflow evidence. The common cause was copied generator lists with no
 executable dependency graph or fixed-point finalization step.
 

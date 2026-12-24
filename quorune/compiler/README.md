@@ -16,6 +16,12 @@ It retains a residual when a material clause has no exact representation.
 CardProgram validation checks complete source and capability closure before
 the native engine can execute the compiled card in a strict match.
 
+Use `gated_node.py` for an existing closed battlefield triggered-node shape or
+single-row spell face. Family compilers retain grammar, effects, conditions and
+stable identities. Preserve explicit runtime coverage and closure-dependent
+lowerability; producers with shared diagnostics or different node contracts
+remain separate rather than widening the builder with unrelated switches.
+
 | Contents | Purpose |
 | --- | --- |
 | [Implement a card](../../docs/extension/card-implementation.md) | Start with a pinned card, follow a residual, and verify the fix. |

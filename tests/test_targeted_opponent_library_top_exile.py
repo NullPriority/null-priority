@@ -1,20 +1,16 @@
 """Distinct opponent library supplier and original controller's ordinary play."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_top_model import OPPONENT_TOP_EXILE_CAPABILITY, OpponentLibraryTopSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_monarch_movement_replacements as movement_fixture
 
@@ -25,17 +21,11 @@ PROFILE = "commander_review"
 class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-opponent-library-top.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-opponent-library-top-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent library top", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="targeted-opponent-library-top.sqlite3",
+        sources=("targeted-opponent-library-top-exile-cards.json",),
+        deck_name="Opponent library top",
+    )
 
     def top(self, game, name, *, seat="B"):
         card = self.add(game.engine, name, seat=seat, zone="library", ref="concealed-opponent-top")
@@ -49,8 +39,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
             self.assert_closed(game, card)
         lands = tuple(self.add(game.engine, mana_land, ref=f"exile-budget-{index}") for index in range(mana_count))
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return lands
 
     def offers(self, game, seat="A"):
@@ -106,8 +95,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
             card.known_to = []
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 2})
         action = self.action(game, "A", source)
         self.reject(game, "A", {"action_id": action["id"], "targets": ["A"], "pay": "auto"})
         self.cast(game, "A", source, ["B"])
@@ -132,8 +120,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
         self.cast(game, "A", bolt, ["D"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(37, game.state.players["D"].life)
-        played = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.assertEqual(("B", "A", "battlefield"), (game.state.cards[land.object_id].owner,
                          game.state.cards[land.object_id].controller, game.state.cards[land.object_id].zone))
         self.replay(game, load=True)
@@ -171,8 +158,7 @@ class TargetedOpponentLibraryTopExileTests(InheritedNativeFixture, unittest.Test
         self.assertFalse(current.annotations["temporary_play_permission"]["without_mana_cost"])
         action_id = f"play-land:{current.ref}"
         self.assertIn(action_id, self.offers(game))
-        result = game.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id})
         current = game.state.cards[hidden.object_id]
         self.assertEqual(("battlefield", "B", "A"), (current.zone, current.owner, current.controller))
         self.replay(game, load=True)

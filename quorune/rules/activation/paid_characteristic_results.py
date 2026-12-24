@@ -180,15 +180,18 @@ def is_closed_sacrificed_source_counter_token_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
-def _activation_price_matches(ability, program, choice, *, card_type="creature"):
+def _activation_price_matches(ability, program, choice, *, card_type="creature", allow_life_payment=False):
     from ...replacement.immutable import thaw_value
 
     return (
         ability.builtin_semantic_key == program.key
         and not ability.mana_ability
-        and activation_creature_sacrifice_choice(ability, card_type=card_type) == choice
+        and activation_creature_sacrifice_choice(
+            ability, card_type=card_type, allow_life_payment=allow_life_payment,
+        ) == choice
         and dict(ability.mana) == dict(program.cost_schema['mana'])
         and ability.tap_source == program.cost_schema['tap_source']
+        and ability.life_payment == program.cost_schema['life_payment']
         and thaw_value(ability.target_schema) == thaw_value(program.target_schema)
     )
 
@@ -205,6 +208,7 @@ def _granted_paid_toughness_is_closed(program, choice):
         and 'granted_activated_ability' in program.coverage
         and not program.handlers and program.target_schema is None
         and program.cost_schema['tap_source'] and not any(program.cost_schema['mana'].values())
+        and not program.cost_schema['life_payment']
         and not choice.another and choice.fixed_zone_change_cost().predicate == expected_price
         and tuple(program.effects) == ({'op': 'life', 'player': '$controller', 'delta': amount.to_dict()},)
     )
@@ -212,13 +216,14 @@ def _granted_paid_toughness_is_closed(program, choice):
 
 def activation_paid_stat_program_is_closed(program):
     specs = scalar_amount_specs(program.effects)
-    choice = activation_creature_sacrifice_choice(program.cost_schema)
+    granted = getattr(program, 'provenance', {}).get('granted_only') is True
+    choice = activation_creature_sacrifice_choice(program.cost_schema, allow_life_payment=not granted)
     if (program.event != 'activate' or program.active_zone != 'battlefield'
             or ACTIVATION_PAID_STAT_MECHANIC not in program.coverage or choice is None
             or not program.effects or any(e.get('op') == 'mana' for e in program.effects)
             or not specs or any(s.origin is not ScalarAmountOrigin.PAID_ACTIVATION_CREATURE for s in specs)):
         return False
-    if getattr(program, 'provenance', {}).get('granted_only') is True:
+    if granted:
         if not _granted_paid_toughness_is_closed(program, choice):
             return False
     else:
@@ -229,7 +234,7 @@ def activation_paid_stat_program_is_closed(program):
             ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
         except (TypeError, ValueError):
             return False
-        if not _activation_price_matches(ability, program, choice):
+        if not _activation_price_matches(ability, program, choice, allow_life_payment=True):
             return False
     if PAID_TOUGHNESS_FOOD_MECHANIC in program.coverage:
         required = paid_toughness_food_node_capabilities(effects=program.effects, target_schema=program.target_schema,
@@ -366,7 +371,7 @@ def capture_activation_paid_creature_fact(host, proposal, source, ability, respo
     if not granted_paid_activation_price_matches(program, ability):
         raise ValueError('Granted paid creature result has a different effective activation price')
     choice = (ability.choices[0] if program.provenance.get('granted_only') is True
-        else activation_creature_sacrifice_choice(ability))
+        else activation_creature_sacrifice_choice(ability, allow_life_payment=True))
     card = _selected_paid_creature(host, proposal, source, ability, response, choice)
     data = host._effective_card_data(card)
     stats = PaidCreatureStatSnapshot(card.logical_object_id,

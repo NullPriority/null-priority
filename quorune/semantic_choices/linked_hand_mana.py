@@ -11,6 +11,7 @@ from ..rules.nonland_imprint_cost import (
 )
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 
 def _eligible(query, actor, predicate):
@@ -60,15 +61,16 @@ class LinkedHandImprintChoice:
             raise SemanticChoiceError("Linked hand imprint requires its resolving controller")
         rows = _eligible(context.query, actor, self.eligible)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No eligible card can be imprinted"))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=self.prompt,
-                choice=ObjectChoice("cards", tuple(row.ref for row in rows), ("hand",), minimum=0, maximum=1,
-                                    optional=True, visibility="actor_private", owner_relation="actor"),
-                public_context=FrozenMap({"stack": context.stack_ref,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]})),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No eligible card can be imprinted",
+            )
+        return requested_preparation(
+            prompt=self.prompt,
+            choice=ObjectChoice("cards", tuple(row.ref for row in rows), ("hand",), minimum=0, maximum=1,
+                                optional=True, visibility="actor_private", owner_relation="actor"),
+            public_context=FrozenMap({"stack": context.stack_ref,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({**effect, "_hand": _identities(rows)}),
         )
 

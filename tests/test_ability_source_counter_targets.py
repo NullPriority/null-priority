@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -25,12 +27,15 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AbilitySourceCounterModelTests(unittest.TestCase):
     def test_new_source_information_marker_is_optional_strict_and_legacy_hash_neutral(self):
         state=GameState('source-info',GameConfig(),{},{},{},{},[],None,None)
-        self.assertEqual(3,state.to_dict()['ability_source_information_version'])
+        self.assertEqual(4,state.to_dict()['ability_source_information_version'])
+        version_three=GameState.from_dict({**state.to_dict(),'ability_source_information_version':3})
+        self.assertEqual(3,version_three.to_dict()['ability_source_information_version'])
         version_two=GameState.from_dict({**state.to_dict(),'ability_source_information_version':2})
         self.assertEqual(2,version_two.to_dict()['ability_source_information_version'])
         version_one=GameState.from_dict({**state.to_dict(),'ability_source_information_version':1})
@@ -39,10 +44,10 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
         legacy=GameState.from_dict(raw)
         self.assertIsNone(legacy.ability_source_information_version)
         self.assertEqual(raw,legacy.to_dict())
-        for version in (True,False,0,4,1.0,2.0,'1',{}):
+        for version in (True,False,0,5,1.0,2.0,3.0,4.0,'1',{}):
             with self.subTest(version=version),self.assertRaises(ValueError):
                 GameState.from_dict({**raw,'ability_source_information_version':version})
-        for version in (None,1,2,3):self.assertEqual(version,ability_source_information_version(version))
+        for version in (None,1,2,3,4):self.assertEqual(version,ability_source_information_version(version))
 
     def host(self, *, version=1,kind='activated_ability'):
         source=CardInstance(object_id='source',ref='source',oracle_id='source-model',printed_name='Source',
@@ -136,7 +141,7 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
         self.assertEqual('exile',adventure_resolution_destination(item,'graveyard'))
         complete_adventure_resolution(item,card)
         record=SimpleNamespace(layout='adventure',faces=({'name':'Normal'},{'name':'Alternative'}))
-        host=SimpleNamespace(card_record=lambda source:record)
+        host=SimpleNamespace(card_record=lambda source:record,state=SimpleNamespace(cards={card.object_id:card}))
         self.assertTrue(adventure_cast_permission(host,'B',card))
         self.assertFalse(adventure_cast_permission(host,'A',card))
         card.active_face='Alternative';self.assertFalse(adventure_cast_permission(host,'B',card))
@@ -179,12 +184,9 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'ability-source-counter.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/ability-source-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ability source information',[
-            DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ability source information')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fixture(self,seed,*,counter='Rust'):
         s=self.session(seed);spell=self.add(s.engine,counter,zone='hand')
@@ -227,8 +229,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         if row.get("cost_options"):
             command["cost_option"] = row["cost_options"][0]["id"]
         self.reject(session, command, seat="D" if seat != "D" else "C")
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def _resolve_checked_counter_source(self, session, source):
         for _ in range(24):
@@ -335,8 +336,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         self.reject(session, {**command, "copy_targets": [[first_ref]]})
         self.reject(session, {**command, "copy_targets": [[first_ref], ["not-a-stack-object"]]})
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         copies = [item for item in session.state.stack if item.kind == "spell_copy"]
         self.assertEqual([[first_ref], [second_ref]], [item.targets for item in copies])
         self.assertEqual(3, len(session.engine._current_turn_history("spell_cast")))
@@ -351,8 +351,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             command = {"action_id": "choose", "pay": paid}
             self.reject(session, command, seat="A")
             session = self.replay(session, load=True)
-            result = session.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
             self.assertEqual(0 if paid else 1, session.state.players[seat].mana_pool["C"])
         self.assertIsNone(self.settle(session))
         self.assertEqual("graveyard", session.state.cards[first.object_id].zone)
@@ -370,8 +369,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             with self.subTest(card=name):
                 session = self.session(715_111_600 + index)
                 source = self.add(session.engine, name, zone="hand")
-                self.prepare(session, mana={"C": 10, "G": 5, "B": 5})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 10, "G": 5, "B": 5})
                 before = set(session.state.cards)
                 self._cast_checked_face(session, source, face)
                 self.assertIsNone(self.settle(session))
@@ -427,8 +425,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
             self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
             command = {"action_id": "choose", "targets": []}
             self.reject(session, command, seat="A")
-            result = session.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", command)
             self.assertIsNone(self.settle(session))
         tokens = [card for oid, card in session.state.cards.items()
                   if oid not in before and card.is_token and card.zone == "battlefield"]
@@ -604,7 +601,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
         for cap in ('target.ability_source.current_or_lki','casting.lifecycle.adventure','stack.counter.effect','target.revalidate_resolution'):

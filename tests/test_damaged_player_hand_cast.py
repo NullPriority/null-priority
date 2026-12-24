@@ -1,5 +1,6 @@
 """Native private hand inspection and one resolution-authorized free cast."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,36 +10,26 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.bounded_hand_cast_model import BOUNDED_HAND_CAST_FIELD, DAMAGED_PLAYER_HAND_CAST_CAPABILITY
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 
 
 class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damaged-player-hand-cast.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "damaged-player-hand-cast-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damaged player hand cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="damaged-player-hand-cast.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "damaged-player-hand-cast-cards.json",
+        ),
+        deck_name="Damaged player hand cast",
+    )
 
     def prepare_combat(self, game, attacker, *, mana=None, recipient="C"):
         self.prepare(game, mana=mana)
@@ -84,8 +75,7 @@ class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject_unchanged(self, game, command, *, principal="pilot:A"):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         return result
 
@@ -103,10 +93,9 @@ class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare_combat(game, attacker, mana={"C": 4, "U": 1, "B": 1})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = [offer for offer in offers if offer["id"].startswith(f"activate:{oni.ref}:")]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": activate["id"], "cost_objects": [attacker.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", game.state.cards[attacker.object_id].zone)
         self.resolve_top(game)
         self.assertEqual("C", game.state.cards[oni.object_id].attacking)
@@ -146,8 +135,7 @@ class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIn("inspected hand changed", rejected.summary)
 
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         spell, = [item for item in game.state.stack if item.card_object_id == rift.object_id]
         self.assertEqual("A", spell.controller)
         self.assertEqual("C", game.state.cards[rift.object_id].owner)
@@ -199,8 +187,7 @@ class DamagedPlayerHandCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
             self.assertEqual("hand", declining.state.cards[drake.object_id].zone)
             self.assertFalse(declining.state.stack)
-        result = game.act("pilot:A", self.command(drake, option["id"]))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.command(drake, option["id"]))
         self.resolve_top(game)
         entered = game.state.cards[drake.object_id]
         self.assertEqual(("battlefield", "A", "C"), (entered.zone, entered.controller, entered.owner))

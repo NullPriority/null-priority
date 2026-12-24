@@ -7,14 +7,13 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ReorderLibraryTopIntent, RevealLibraryCardsIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     OrderingChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,10 +54,9 @@ class LibraryOrderingHandler:
         count = max(0, int(effect.get("count", 1)))
         refs = context.query.library_refs(context.actor, top_first=True)[:count]
         if not refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no library cards to inspect"),
+                reason="no library cards to inspect",
             )
         rows = []
         for ref in refs:
@@ -83,20 +81,18 @@ class LibraryOrderingHandler:
             schema_extras=FrozenMap({"order": "top_to_bottom"}),
         )
         prompt = "Put the looked-at cards back in top-to-bottom order."
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "cards": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in rows
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "cards": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in rows
+                    ],
+                }
             ),
             continuation_effect=continuation_effect,
             preparation_intents=(
@@ -131,16 +127,14 @@ class LibraryOrderingHandler:
             raise SemanticChoiceError(
                 "Top-card order must contain every looked-at card exactly once"
             )
-        return SemanticChoiceCompletion(
-            intents=(
-                ReorderLibraryTopIntent(
-                    actor=actor,
-                    player=actor,
-                    viewer=actor,
-                    refs_top_first=selected,
-                    reason=str(continuation.effect["_stack_label"]),
-                ),
-            )
+        return intent_completion(
+            intent=ReorderLibraryTopIntent(
+                actor=actor,
+                player=actor,
+                viewer=actor,
+                refs_top_first=selected,
+                reason=str(continuation.effect["_stack_label"]),
+            ),
         )
 
 

@@ -9,7 +9,7 @@ from .ability_fragments import (
     canonical_ability_fragments,
     static_keyword_scope_keywords,
 )
-from .carddb_characteristics import base_card_characteristics,copiable_card_characteristics
+from .carddb_characteristics import _copy_values, base_card_characteristics, copiable_card_characteristics
 from .compiled_ability_fragments import (
     compiled_ability_fragment_dicts,
     compiled_enchant_spec,
@@ -22,27 +22,48 @@ from .enchant_spec import EnchantSpec
 from .characteristic_read_frames import read_characteristic_field
 from .continuous_effect_model import Layer
 
+_BASE_CHAR_HELPERS: tuple | None = None
+
+
+def _base_char_helpers():
+    global _BASE_CHAR_HELPERS
+    if _BASE_CHAR_HELPERS is None:
+        from . import preparation
+        from .preparation_model import PREPARE_SPELL_FIELD
+        from .rules import current_face_keywords, fuse, prototype, station_symbols
+        # Store module refs so unittest.mock.patch on any helper remains live.
+        _BASE_CHAR_HELPERS = (
+            station_symbols,
+            preparation,
+            PREPARE_SPELL_FIELD,
+            prototype,
+            fuse,
+            current_face_keywords,
+        )
+    return _BASE_CHAR_HELPERS
+
 
 class AbilityFragmentHostMixin:
     """Narrow runtime facade for trusted compiled ability fragments."""
 
     def _copyable_characteristics(self,card):
-        from .errors import GameRuleError
         from .face_down_copy import current_face_down_copy_values
         status_values=current_face_down_copy_values(self,card)
         if status_values is not None:return status_values
         from .rules.first_main_named_copy import latest_named_copy_values
         if named_copy := latest_named_copy_values(self,card):
-            return named_copy
+            return _copy_values(named_copy)
         if card.permanent_composition is not None:
             from .composition_characteristics import composition_values_for_copy
 
-            return composition_values_for_copy(card, self._effective_card_data(card,maximum_layer=Layer.COPY))
+            return _copy_values(composition_values_for_copy(
+                card, self._effective_card_data(card, maximum_layer=Layer.COPY)
+            ))
         record=self.card_record(card)
-        base=self._compiled_base_characteristics(card,record,error_type=GameRuleError)
+        base=self._read_live_compiled_base(card)
         from .rules.room_copy_values import capture_room_copy_faces, room_copy_characteristics
         from .shared_type_doors import SHARED_TYPE_COPY_FIELD
-        result = copiable_card_characteristics(card, record, base)
+        result = copiable_card_characteristics(card, record, base, host=self)
         if SHARED_TYPE_COPY_FIELD in result:
             return room_copy_characteristics(card, result)
         faces = capture_room_copy_faces(self, card, record)
@@ -52,7 +73,7 @@ class AbilityFragmentHostMixin:
 
     def _spell_copy_characteristics(self,card):
         from .token_copy_faces import spell_copy_characteristics
-        return spell_copy_characteristics(self,card)
+        return _copy_values(spell_copy_characteristics(self, card))
 
     def _compiled_ability_fragments(
         self,
@@ -147,21 +168,24 @@ class AbilityFragmentHostMixin:
                 getattr(self, "state", None), "split_permanent_face_values_version", None,
             ),
         )
-        from .rules.station_symbols import compiled_station_symbols
-        if compiled_station_symbols(self, card, record=record) is not None:
+        (
+            station_symbols_mod,
+            preparation_mod,
+            prepare_spell_field,
+            prototype_mod,
+            fuse_mod,
+            current_face_keywords_mod,
+        ) = _base_char_helpers()
+        if station_symbols_mod.compiled_station_symbols(self, card, record=record) is not None:
             # CR721.2: the P/T box belongs to the symbol's static effect,
             # rather than unconditional printed characteristics.
             base.update(power=None, toughness=None)
-        from .preparation import compiled_prepare_spell
-        from .preparation_model import PREPARE_SPELL_FIELD
-        prepare_spell=compiled_prepare_spell(self,card,record=record)
-        if prepare_spell is not None:base[PREPARE_SPELL_FIELD]=prepare_spell.to_dict()
-        from .rules.prototype import prototype_characteristic_values
-        base.update(prototype_characteristic_values(card))
-        from .rules.fuse import fuse_characteristic_values
-        base.update(fuse_characteristic_values(card))
-        from .rules.current_face_keywords import current_printed_face_keywords
-        base['keywords']=current_printed_face_keywords(self,card,record,base)
+        prepare_spell = preparation_mod.compiled_prepare_spell(self, card, record=record)
+        if prepare_spell is not None:
+            base[prepare_spell_field] = prepare_spell.to_dict()
+        base.update(prototype_mod.prototype_characteristic_values(card))
+        base.update(fuse_mod.fuse_characteristic_values(card))
+        base['keywords'] = current_face_keywords_mod.current_printed_face_keywords(self, card, record, base)
         base["ability_fragments"], no_scope = self._compiled_fragment_fields(card, record, error_type)
         scoped_keywords = () if no_scope else {
             keyword.casefold()

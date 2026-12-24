@@ -3,7 +3,7 @@ from __future__ import annotations
 """Typed optional attack Exert and its linked triggered result."""
 
 from dataclasses import dataclass
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 EXERT_ATTACK_CAPABILITY = 'combat.attack.exert'
@@ -33,10 +33,7 @@ class ExertAttackSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is ExertAttackSpec:
-            native = _generated_decode("decode_exert_attack_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,dict) or set(value) != {'schema_version','result_semantic_key'}:
+        fields = _native_codecs.decode_exert_attack_spec(value)
+        if fields is None:
             raise ValueError('Exert attack fields are closed')
-        return cls(**value)
+        return cls(**fields)

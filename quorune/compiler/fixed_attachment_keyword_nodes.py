@@ -57,18 +57,12 @@ def fixed_attachment_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="attachment keyword depends on blocked typed capabilities",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="attachment keyword depends on blocked typed capabilities",
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     return OracleNode(
@@ -84,12 +78,7 @@ def fixed_attachment_keyword_node(
         effects=(effect,),
         mechanics=(normalized, "cr-701-3-attach"),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(closure.reachable if closure is not None else ()),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

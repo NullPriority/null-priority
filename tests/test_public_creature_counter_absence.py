@@ -1,16 +1,14 @@
 """Resolve the printed counterless and named-counter-absence battlefield sets."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import (
     COUNTER_ABSENCE_QUERY_CAPABILITY,
     CounterAbsenceSpec,
@@ -21,27 +19,18 @@ from quorune.object_predicate import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class PublicCreatureCounterAbsenceTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "public-creature-counter-absence.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "public-creature-counter-absence-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public counter absence", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="public-creature-counter-absence.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "public-creature-counter-absence-cards.json",
+        ),
+        deck_name="Public counter absence",
+    )
 
     def test_exact_counter_absence_programs_require_the_typed_capability(self):
         cases = (
@@ -122,9 +111,7 @@ class PublicCreatureCounterAbsenceTests(InheritedNativeFixture, unittest.TestCas
         protected.counters["+1/+1"] = 1
         other_type = self.add(game.engine, "Liquimetal Coating", seat="D", ref="counter-absence-artifact")
         hexmage = self.add(game.engine, "Vampire Hexmage", seat="B") if response else None
-        self.assert_closed(game, spell)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana=mana)
         action_id = "cast:" + spell.ref
         before = authoritative_state_hash(game.state)
         denied = game.act("pilot:D", {"action_id": action_id, "pay": "auto"})
@@ -143,9 +130,8 @@ class PublicCreatureCounterAbsenceTests(InheritedNativeFixture, unittest.TestCas
                     self.priority(game, "B")
                     actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                     activation, = (action for action in actions if action["id"].startswith("activate:" + hexmage.ref + ":"))
-                    assert_valid = game.act("pilot:B", {"action_id": activation["id"],
+                    assert_valid = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation["id"],
                                                           "targets": [unrelated.ref], "pay": "auto"})
-                    self.assertTrue(assert_valid.ok, assert_valid.summary)
                     self.resolve_top(game)
                     self.assertFalse(game.state.cards[unrelated.object_id].counters)
                 game = self.replay(game, load=True)

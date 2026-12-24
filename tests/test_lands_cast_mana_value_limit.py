@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -113,13 +115,11 @@ class LandsCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         return {row["id"]: row for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def _accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _reject_unchanged(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_land_entry_and_departure_change_the_same_ordinary_cast_offer(self):
@@ -166,10 +166,7 @@ class LandsCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Blaze", zone="hand")
         for index in range(2):
             self.add(game.engine, "Island", ref=f"lavinia-x-land-{index}")
-        self.assert_closed(game, lavinia)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"R": 1, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, lavinia, spell, mana={"R": 1, "C": 5})
         offer = self._actions(game, "A")["cast:" + spell.ref]
         option, = offer["cost_options"]
         self.assertEqual((0, 1), (option["choice_schema"]["x"]["minimum"], option["choice_schema"]["x"]["maximum"]))
@@ -189,10 +186,7 @@ class LandsCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Island")
         card = self.add(game.engine, "Scalding Viper // Steam Clean", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.assert_closed(game, lavinia)
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "U": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, lavinia, card, mana={"R": 1, "U": 1, "C": 2})
         offers = self._actions(game, "A")
         own = "cast:" + card.ref
         adventure = own + ":face:Steam Clean"
@@ -214,8 +208,7 @@ class LandsCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         free = self.add(game.engine, "Ornithopter", zone="hand")
         for card in (lavinia, paid, free):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.assertIn("cast:" + paid.ref, self._actions(game, "A"))
         self.cast(game, "A", paid)
         self.assertIsNone(self.resolve(game))
@@ -252,7 +245,7 @@ class LandsCastManaValueLimitTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Caster land static prohibition authority withdrawn"])
         registry = CapabilityRegistry(raw)

@@ -1,4 +1,7 @@
 """Native evidence for an exact permanent's own instant-speed loyalty permission."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -10,13 +13,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler import action_permission_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.action_permissions import (
     ActionPermissionKind, SOURCE_LOYALTY_INSTANT_CAPABILITY, SOURCE_LOYALTY_INSTANT_HANDLERS,
 )
@@ -62,12 +62,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
             subsets.append(part)
         path = folder / "self-loyalty-instant-permission.sqlite3"
         build_fixture_database(subsets, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Self loyalty timing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Self loyalty timing', land='Generic Bound Plains')
 
     def _original(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -127,8 +122,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        outcome = game.act(f"pilot:{actor}", command)
-        self.assertFalse(outcome.ok)
+        outcome = scenario.rejected_action_without_message(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _loyalty(self, game, source):
@@ -141,8 +135,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         older.counters["loyalty"] = 3
         own = self.add(game.engine, CREATURE, ref="loyalty-own-creature")
         opposed = self.add(game.engine, CREATURE, seat="B", ref="loyalty-opposed-creature")
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(3, self._loyalty(game, source))
@@ -214,14 +207,12 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         game = self.session(77161030)
         source = self.add(game.engine, EMPEROR, zone="hand")
         creature = self.add(game.engine, CREATURE)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         offered, = [row for row in self._actions(game, source) if row["id"].endswith(":ab3")]
         self.assertIn(creature.ref, offered["target_schema"]["legal_refs"])
-        result = game.act("pilot:A", {"action_id": offered["id"], "targets": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "targets": []})
         self.assertEqual(4, self._loyalty(game, source))
         self.assertIsNone(self.resolve(game))
         subject = game.state.cards[creature.object_id]
@@ -249,7 +240,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

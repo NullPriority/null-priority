@@ -1,17 +1,14 @@
 """Native optional attacks, ordinary mana, and immediate extra-combat untap."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_damage_triggered_extra_combat as retained
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import (
     ATTACKING_CREATURES_VERSION, EXTRA_COMBAT_FOLLOWUP_FIELD, ExtraCombatUntap,
     decode_extra_combat_effect, extra_combat_effect,
@@ -19,9 +16,7 @@ from quorune.extra_combat_model import (
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.paid_attacking_extra_combat import ATTACK_TRIGGER_DEPENDENCIES
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Hellkite Charger"
@@ -31,27 +26,22 @@ class PaidAttackingExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
     next_attack = retained.DamageTriggeredExtraCombatTests._next_attack
     started_combats = staticmethod(retained.DamageTriggeredExtraCombatTests._started_combats)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "paid-attack-extra-combat.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "paid-attacking-extra-combat-cards.json", "activation-restriction-material-cards.json",
-            "source-attack-alone-cards.json", "static-step-skip-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid attack extra combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='paid-attack-extra-combat.sqlite3',
+        sources=(
+            'paid-attacking-extra-combat-cards.json',
+            'activation-restriction-material-cards.json',
+            'source-attack-alone-cards.json',
+            'static-step-skip-cards.json',
+        ),
+        deck_name='Paid attack extra combat',
+    )
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def payment(self, game, pay):
         decision = game.state.pending_decision
@@ -61,8 +51,7 @@ class PaidAttackingExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_exact_paid_self_attack_shape_rejects_other_triggers_and_malformed_scope(self):
         card = self.db.lookup(CARD, fuzzy=False)

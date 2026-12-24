@@ -21,14 +21,13 @@ from ..rules.event_optional_draw_shapes import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _player(value: Any, *, field: str, active_seats: tuple[str, ...]) -> str:
@@ -133,17 +132,19 @@ def _prepare_group_draw(effect, context):
         raise SemanticChoiceError("Optional table draws require the original trigger controller")
     continuation = FrozenMap(effect)
     if "player" not in effect:
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue(
-                "Order the players' choices" if protects is not None or "reward_controller" in effect else "Order the opponents' choices",
-                _advance_group_draw(effect, order, choices, context.query),
-            ))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="Order the players' choices" if protects is not None or "reward_controller" in effect else "Order the opponents' choices",
+            prepend_effects=_advance_group_draw(effect, order, choices, context.query),
+        )
     if context.actor != effect["player"]:
         raise SemanticChoiceError("Optional group draw requires its next chooser")
     if context.actor not in context.query.active_seats or not context.query.draw_permission(context.actor).allows_complete_draw(1):
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The prospective drawer cannot legally draw",
-                _advance_group_draw(effect, order, (*choices, "unavailable"), context.query)))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The prospective drawer cannot legally draw",
+            prepend_effects=_advance_group_draw(effect, order, (*choices, "unavailable"), context.query),
+        )
     previous = tuple({"player": seat, "choice": answer}
                      for seat, answer in zip(order, choices) if answer != "unavailable")
     prompt = f"Draw a card and create a {effect['token']['name']}?" if tempting else "Draw 1 card?"
@@ -151,13 +152,11 @@ def _prepare_group_draw(effect, context):
         prompt += f" If you draw a card this way, you gain {effect['life_reward']} life."
     if protects is not None and context.actor != protects:
         prompt += f" If you choose to draw, you can't attack {protects} or permanents they control during your next turn."
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=prompt,
-            choice=ScalarChoice(field_name="choice", legal_values=("draw", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_draw",
-                "drawer": context.actor, "count": 1, "previous_choices": previous}),
-        ),
+    return requested_preparation(
+        prompt=prompt,
+        choice=ScalarChoice(field_name="choice", legal_values=("draw", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "offer_draw",
+            "drawer": context.actor, "count": 1, "previous_choices": previous}),
         continuation_effect=continuation,
     )
 
@@ -199,25 +198,32 @@ def _prepare_next_turn_counter_draw(effect, context):
     recipient = _next_turn_counter_draw_recipient(effect, context.query)
     continuation = FrozenMap(effect)
     if recipient not in context.query.active_seats:
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The original spell controller has left the game"))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The original spell controller has left the game",
+        )
     if "player" not in effect:
         if context.actor != context.stack_controller:
             raise SemanticChoiceError("The resolving delayed ability must offer its original recipient the draw")
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("Ask the original spell controller how many cards to draw",
-                (FrozenMap({**effect, "player": recipient}),)))
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="Ask the original spell controller how many cards to draw",
+            prepend_effects=(FrozenMap({**effect, "player": recipient}),),
+        )
     if context.actor != recipient:
         raise SemanticChoiceError("Only the original spell controller may choose the draw amount")
     counts = _next_turn_counter_draw_counts(context.query, recipient)
     if counts == (0,):
-        return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The original spell controller cannot choose a positive draw"))
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The original spell controller cannot choose a positive draw",
+        )
+    return requested_preparation(
         prompt="Choose how many cards to draw.",
         choice=ScalarChoice("count", counts),
         public_context=FrozenMap({"stack": context.stack_ref, "drawer": recipient}),
-    ), continuation_effect=continuation)
+        continuation_effect=continuation,
+    )
 
 
 def _complete_next_turn_counter_draw(effect, response, query):
@@ -354,8 +360,10 @@ class OptionalDrawHandler:
                     or effect["drawer"] != context.stack_controller):
                 raise SemanticChoiceError("The defender chooses for the original attack trigger controller")
             if context.actor not in context.query.active_seats:
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("The original defending player has left the game"))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The original defending player has left the game",
+                )
         dealer_draw_version = effect.get(EVENT_OPTIONAL_DRAW_FIELD)
         if dealer_draw_version in (DAMAGE_DEALER_DRAW_VERSION, DAMAGE_DEALER_LIFE_DRAW_VERSION):
             try:
@@ -365,8 +373,10 @@ class OptionalDrawHandler:
             if effect["player"] != context.actor or context.actor not in context.query.seats:
                 raise SemanticChoiceError("Damage dealer draw requires a known prospective controller")
             if context.actor not in context.query.active_seats:
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("The creature's prospective drawer has left the game"))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The creature's prospective drawer has left the game",
+                )
             if dealer_draw_version == DAMAGE_DEALER_LIFE_DRAW_VERSION:
                 return _prepare_damage_dealer_life_draw(effect, context)
         if effect.get('event_optional_draw_version') == 2:
@@ -376,8 +386,10 @@ class OptionalDrawHandler:
                     seats=context.query.seats, active_seats=context.query.active_seats)
             except (KeyError, TypeError, ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
             if unavailable:
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue('The original prospective drawer has left the game'))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason='The original prospective drawer has left the game',
+                )
         chooser, drawer, count, private = self._resolved(
             effect,
             actor=context.actor,
@@ -394,35 +406,30 @@ class OptionalDrawHandler:
         if 'event_optional_draw_version' in effect:values['event_optional_draw_version'] = effect['event_optional_draw_version']
         continuation = FrozenMap(values)
         if not permission.allows_complete_draw(count):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    "the prospective drawer cannot legally draw that many cards"
-                ),
+                reason="the prospective drawer cannot legally draw that many cards",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Draw {count} card{'s' if count != 1 else ''}?"
-                    if chooser == drawer
-                    else (
-                        f"Have {drawer} draw {count} "
-                        f"card{'s' if count != 1 else ''}?"
-                    )
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("draw", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "drawer": drawer,
-                        "count": count,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"Draw {count} card{'s' if count != 1 else ''}?"
+                if chooser == drawer
+                else (
+                    f"Have {drawer} draw {count} "
+                    f"card{'s' if count != 1 else ''}?"
+                )
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("draw", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "drawer": drawer,
+                    "count": count,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -494,16 +501,14 @@ class OptionalDrawHandler:
 def _prepare_damage_dealer_life_draw(effect, context):
     continuation = FrozenMap(effect)
     if context.query.player_life_for_payment(context.actor) < 1:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The creature's controller cannot pay one life"),
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The creature's controller cannot pay one life",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Pay 1 life to draw a card?",
-            choice=ScalarChoice("choice", ("pay", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "drawer": context.actor, "life_cost": 1}),
-        ),
+    return requested_preparation(
+        prompt="Pay 1 life to draw a card?",
+        choice=ScalarChoice("choice", ("pay", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "drawer": context.actor, "life_cost": 1}),
         continuation_effect=continuation,
     )
 
@@ -521,8 +526,8 @@ def _complete_damage_dealer_life_draw(effect, response, query):
         return SemanticChoiceCompletion()
     if choice != "pay" or query.player_life_for_payment(player) < 1:
         raise SemanticChoiceError("Choose decline or pay the complete one-life price")
-    return SemanticChoiceCompletion(
-        intents=(PayLifeIntent(player, player, 1, "Pay life for a combat damage draw"),),
+    return intent_completion(
+        intent=PayLifeIntent(player, player, 1, "Pay life for a combat damage draw"),
         prepend_effects=(FrozenMap({"op": "draw", "player": player, "count": 1, "private": True}),),
     )
 

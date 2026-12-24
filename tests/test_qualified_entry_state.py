@@ -1,4 +1,5 @@
 """Pinned CR614/616 and Thalia/Archelos rulings, independently scoped."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -13,10 +14,8 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_type_scopes import EntryTypeScope, entry_type_scopes
 from quorune.external_entry_state_model import ExternalEntryStateSpec
 from quorune.object_predicate import ObjectQuerySpec
@@ -32,8 +31,8 @@ from quorune.replacement.applicability import condition_matches, replacement_cho
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.qualified_entry_state import QualifiedEntryStateHandler
-from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 THALIA = 'Creatures and nonbasic lands your opponents control enter tapped.'
@@ -170,7 +169,7 @@ class QualifiedEntryStateCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         record = query_record(THALIA)
@@ -202,13 +201,9 @@ class QualifiedEntryStateNativeTests(unittest.TestCase):
         path = Path(cls.temporary.name)/'qualified-entry.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/qualified-entry-state-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Qualified entry', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Qualified entry', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = actions.JobSelectRuntimeTests.session(self, seed)

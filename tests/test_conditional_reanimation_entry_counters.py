@@ -1,20 +1,19 @@
 """Pinned cast and entry boundaries for conditional reanimation counters."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_granted_skulk import record
 import test_fixed_copy_type_exceptions as copy_cases
-from quorune.carddb import CardDatabase
 from quorune.compiler.cast_cost_modifier_templates import _public_condition_metric
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.reanimation_entry_counters import (
     CONDITIONAL_REANIMATION_COUNTER_CAPABILITY,
@@ -30,7 +29,6 @@ from quorune.rules.casting.public_conditions import (
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.self_cast_reductions import CastReductionMetricKind, cast_reduction_multiplier
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -88,7 +86,7 @@ class ConditionalEntryCounterCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(record(unsupported, "Sorcery"), capability_registry=registry).status)
 
     def test_withdrawing_either_new_owner_preserves_the_legacy_return(self):
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for owner, text, kind in (
@@ -134,26 +132,20 @@ class ConditionalEntryCounterCompilerTests(unittest.TestCase):
 class ConditionalEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = copy_cases.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "conditional-entry.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/conditional-reanimation-entry-counter-cards.json",
-            ROOT / "tests/fixtures/combat-defending-player-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            ROOT / "tests/fixtures/shared-creature-type-cards.json",
-            ROOT / "tests/fixtures/source-label-characteristic-cards.json",
-            ROOT / "tests/fixtures/static-land-animation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Conditional entry",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="conditional-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditional-reanimation-entry-counter-cards.json",
+            "combat-defending-player-cards.json",
+            "counter-replacement-cards.json",
+            "shared-creature-type-cards.json",
+            "source-label-characteristic-cards.json",
+            "static-land-animation-cards.json",
+        ),
+        deck_name="Conditional entry",
+        land="Generic Bound Plains",
+    )
 
     def test_actual_recommission_reads_the_prospective_layer_four_entry(self):
         for animate in (False, True):
@@ -167,8 +159,7 @@ class ConditionalEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCa
                 private = self.add(session.engine, "Twiddle", seat="D", zone="hand")
                 self.assert_closed(session, spell)
                 self.assertNotIn("creature", session.engine._type_parts(session.engine._effective_card_data(target)["type_line"])[0])
-                self.prepare(session, mana={"C": 1, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
                 self.cast(session, "A", spell, [target.ref])
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
@@ -201,9 +192,7 @@ class ConditionalEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCa
                     self.add(session.engine, "Island", seat="B", ref=f"caster-island-{island}")
                 self.add(session.engine, "Generic Bound Plains", seat="B")
                 private = self.add(session.engine, "Twiddle", seat="D", zone="hand")
-                self.assert_closed(session, spell)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell)
                 self.attack(session, [(attacker, defender)])
                 if mode == "removed":
                     self.cast(session, "C", removal, [attacker.ref])
@@ -233,10 +222,7 @@ class ConditionalEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCa
                 spell = self.add(session.engine, "Heroic Return", zone="hand")
                 clone = self.add(session.engine, "Clone", zone="graveyard")
                 model = self.add(session.engine, copy_name, seat="B")
-                self.assert_closed(session, spell)
-                self.assert_closed(session, clone)
-                self.prepare(session, mana={"C": 5, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, clone, mana={"C": 5, "W": 1})
                 self.cast(session, "A", spell, [clone.ref])
                 session = self.choose_copy(session, model)
                 current = session.state.cards[clone.object_id]
@@ -251,9 +237,7 @@ class ConditionalEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCa
         target = self.add(session.engine, "Universal Automaton", zone="graveyard")
         self.add(session.engine, "Clone", zone="graveyard")
         self.add(session.engine, "Memnite", seat="B", zone="graveyard")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.attack(session, [(source, "B")])
         decision = session.packet("pilot:A", full=True)["decision"]
         self.assertEqual("semantic.target", decision["kind"])

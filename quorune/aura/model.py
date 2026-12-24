@@ -31,6 +31,7 @@ class AuraEntryPlan:
     outcome: AuraEntryOutcome
     target_ref: str | None = None
     legal_target_refs: tuple[str, ...] = ()
+    target_identity: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(

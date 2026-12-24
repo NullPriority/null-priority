@@ -1,33 +1,22 @@
 """Lock one controlled Treefolk and Forest union after paying the source exile cost."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class CreatureAndForestKeywordSetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-and-forest-keyword-set.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "creature-and-forest-keyword-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Treefolk and Forests", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="creature-and-forest-keyword-set.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "creature-and-forest-keyword-cards.json",
+        ),
+        deck_name="Treefolk and Forests",
+    )
 
     def is_indestructible(self, game, card):
         current = game.state.cards[card.object_id]
@@ -53,8 +42,7 @@ class CreatureAndForestKeywordSetTests(InheritedNativeFixture, unittest.TestCase
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         game = self.replay(game, load=True)
         self.resolve_top(game)
@@ -67,8 +55,7 @@ class CreatureAndForestKeywordSetTests(InheritedNativeFixture, unittest.TestCase
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[forest.object_id].zone)
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": f"play-land:{late.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{late.ref}"})
         self.assertFalse(self.is_indestructible(game, late))
         turn = game.state.turn_sequence
         self.until(game, lambda session: session.state.turn_sequence > turn

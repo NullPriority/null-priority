@@ -1,43 +1,32 @@
 """Native witnesses for fixed private top-card take, graveyard, and keep choices."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_library_imprint_model import uses_library_imprint_selection
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_CAPABILITY,
     validate_private_fixed_top_take_or_graveyard,
 )
-from scripts.build_test_database import build_fixture_database
 
 PROFILE = "commander_review"
 
 
 class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-fixed-top-take-or-graveyard.sqlite3"
-        fixture = ROOT / "tests/fixtures/private-fixed-top-take-or-graveyard-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Native private top card", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="private-fixed-top-take-or-graveyard.sqlite3",
+        sources=("private-fixed-top-take-or-graveyard-cards.json",),
+        deck_name="Native private top card",
+        land="Forest",
+    )
 
     def begin(self, game, *cards, mana=None):
         for card in cards:
@@ -45,18 +34,15 @@ class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestC
         game.state.config.semantic_policy = "trusted_only"
         for seat, pool in (mana or {}).items():
             game.state.players[seat].mana_pool.update(pool)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def assert_hidden_from_opponents(self, game, top):
         current = game.state.cards[top.object_id]

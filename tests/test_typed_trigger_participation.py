@@ -1,4 +1,6 @@
 """Independent source/event predicates, prohibitions and event-time participation."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -17,6 +19,7 @@ from quorune.trigger_participation import TriggerMultiplierSpec,TriggerMultiplie
 from quorune.trigger_participation_query_model import trigger_participation_rule
 from quorune.rules.trigger_participation_queries import participation_rule_matches
 from quorune.rules.trigger_participation_runtime import typed_trigger_participations
+from native_database_fixture import native_database_teardown
 
 
 def card(ref='SOURCE',controller='A',zone='battlefield'):
@@ -385,7 +388,7 @@ class TypedTriggerParticipationOwnerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.semantics import SemanticProgram
-        registry=load_default_capability_registry();raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        registry=load_default_capability_registry();raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');discovered=set(discover_tests(ROOT).values())
         control=replace(query_record('Draw a card.'),type_line='Sorcery',power=None,toughness=None)
         for text,capability in (
@@ -434,8 +437,7 @@ class TypedTriggerParticipationNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Typed participation',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,s,c):
         from quorune.card_programs import bind_card_program_runtime
@@ -734,9 +736,7 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
         big.counters["+1/+1"] = 1
         for card in (low, high):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, delney)
-        self.prepare(game, mana={"W": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, delney, mana={"W": 1, "C": 2})
         self.cast(game, "A", delney)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(low, "B"), (high, "B")])
@@ -748,10 +748,9 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "block", "blocks": {big.ref: [low.ref]}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "block", "blocks": {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {
             big.ref: [high.ref], small.ref: [low.ref],
         }})
-        self.assertTrue(result.ok, result.summary)
         self.cast(game, "B", growth, [small.ref])
         self.assertIsNone(self.resolve(game))
         self.assertIn(small.object_id, game.state.combat.blockers[low.object_id])
@@ -797,8 +796,7 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
         bears = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"delney-target-{seat}") for seat in "BC"]
         for card in (delney, lynx):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         self.cast(game, "A", lynx)
         self.resolve_top(game)
         self.until(game, lambda state: state.state.pending_decision.kind == "semantic.target")

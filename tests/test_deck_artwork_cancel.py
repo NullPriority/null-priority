@@ -75,6 +75,154 @@ class _CooperativeImages:
 
 
 class ArtworkConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_drain_rechecks_jobs_before_releasing_lease(self):
+        from server.deck_artwork_queue import run_recipe_workers
+
+        worker = AsyncMock()
+        drain = AsyncMock(side_effect=[False, True])
+        await asyncio.wait_for(run_recipe_workers(1, worker, Mock(return_value=True), drain), timeout=5)
+        self.assertEqual(2, drain.await_count)
+        self.assertEqual(2, worker.await_count)
+
+    def test_checkpoint_is_bound_to_exact_recipe_and_verifies_bytes(self):
+        from server.artwork_recovery import DraftCheckpoint
+
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "gallery.sqlite3"
+            original = DraftCheckpoint(database, "run", "example", {"recipe": "a", "version": 1})
+            original.save(_GENERATED, attached=False)
+            self.assertEqual((_GENERATED, False), original.read())
+            for run, template, recipe in (("other", "example", "a"), ("run", "other", "a"), ("run", "example", "b")):
+                changed = DraftCheckpoint(database, run, template, {"recipe": recipe, "version": 1})
+                self.assertIsNone(changed.read())
+            original.path.write_bytes(original.path.read_bytes()[:-1])
+            with self.assertRaises(ValueError):
+                original.read()
+
+    async def test_heartbeat_retries_storage_without_restarting_render(self):
+        from server.deck_artwork import ArtworkStorageBusy
+        from server.deck_artwork_queue import run_recipe_workers
+
+        renewed = Event()
+        calls = []
+
+        def renew():
+            calls.append("renew")
+            if len(calls) == 1:
+                raise ArtworkStorageBusy("Transient writer")
+            renewed.set()
+            return True
+
+        async def render():
+            self.assertTrue(await asyncio.to_thread(renewed.wait, 5))
+
+        worker = AsyncMock(side_effect=render)
+        release = Mock(return_value=True)
+        with patch("server.deck_artwork_queue._HEARTBEAT_SECONDS", .01):
+            await run_recipe_workers(1, worker, renew, release)
+        worker.assert_awaited_once()
+        release.assert_called_once()
+        self.assertGreaterEqual(len(calls), 2)
+
+    async def test_admission_holds_new_jobs_under_pressure_and_recovers(self):
+        from server.artwork_admission import AdaptiveAdmission
+
+        with patch("server.artwork_admission.os.cpu_count", return_value=8):
+            gate = AdaptiveAdmission(500, Path.cwd())
+        gate.sample = Mock(side_effect=[(16, 50, .1), (3, 50, .1), (16, 50, .1), (16, 50, .1)])
+        with patch("server.artwork_admission.monotonic", side_effect=[100, 110, 110, 125, 150]):
+            gate.refresh()
+            initial = gate.limit
+            gate.refresh()
+            held = gate.limit
+            self.assertLess(held, initial)
+            gate.refresh()
+            self.assertEqual(held, gate.limit)
+            gate.refresh()
+            self.assertGreater(gate.limit, held)
+            self.assertLessEqual(gate.limit, gate.ceiling)
+
+    def test_ocr_queues_across_reader_instances(self):
+        from server.deck_artwork_media import _WindowsPortraitReader
+
+        readers = [_WindowsPortraitReader(Path("unused"), "") for _ in range(3)]
+        started = [Event() for _ in readers]
+        release = Event()
+
+        def scan(_exe, _command, index):
+            started[index].set()
+            self.assertTrue(release.wait(5))
+            return index
+
+        with patch("server.deck_artwork_media._run_windows_ocr", side_effect=scan), ThreadPoolExecutor(3) as pool:
+            first = [pool.submit(readers[i], i) for i in range(2)]
+            try:
+                self.assertTrue(all(event.wait(2) for event in started[:2]))
+                third = pool.submit(readers[2], 2)
+                self.assertFalse(started[2].wait(.1))
+                self.assertFalse(third.done())
+            finally:
+                release.set()
+            self.assertEqual([0, 1, 2], [job.result() for job in [*first, third]])
+
+    async def test_remote_baseline_holds_201st_call_and_releases_all(self):
+        queue = ArtworkRenderQueue(Mock(), workers=500)
+        gate = queue.admission
+        gate.sample = Mock(return_value=(24, 50, .2))
+        self.assertEqual((200, 500), (gate.limit, gate.ceiling))
+        self.assertEqual(5, ArtworkRenderQueue(Mock(), workers=5).admission.limit)
+        full, release = asyncio.Event(), asyncio.Event()
+        started = 0
+
+        async def fake_provider(call, *, limiter):
+            nonlocal started
+            started += 1
+            self.assertEqual(500, limiter.total_tokens)
+            if started == 200:
+                full.set()
+            await release.wait()
+            return call()
+
+        with patch("server.deck_artwork_queue.to_thread.run_sync", new=fake_provider):
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(queue.run_provider(str, i)) for i in range(201)]
+                await asyncio.wait_for(full.wait(), 5)
+                self.assertEqual((200, 200), (started, gate.running))
+                release.set()
+            self.assertEqual([str(i) for i in range(201)], [task.result() for task in tasks])
+            self.assertEqual(0, gate.running)
+
+    async def test_expansion_requires_throughput_and_clear_proof_queue(self):
+        from server.artwork_admission import AdaptiveAdmission
+
+        gate = AdaptiveAdmission(500, Path.cwd())
+        gate.sample = lambda: (24, 50, .2)
+        gate.running = 199
+        gate.refresh()
+        self.assertEqual(200, gate.limit)
+        for expected in range(225, 526, 25):
+            gate.completions = 10
+            gate.running = gate.limit - 1
+            gate.refresh_at = 0
+            gate.refresh()
+            self.assertEqual(min(expected, 500), gate.limit)
+        gate.proofs_pending = 16
+        gate.refresh_at = 0
+        gate.refresh()
+        self.assertEqual(250, gate.limit)
+        gate.congestion()
+        self.assertEqual(250, gate.limit)
+
+    async def test_repeated_provider_errors_slow_admission(self):
+        queue = ArtworkRenderQueue(Mock(), workers=500)
+        queue.admission.sample = lambda: (24, 50, .2)
+        for _ in range(3):
+            with self.assertRaises(TimeoutError):
+                async with queue.admission:
+                    raise TimeoutError
+        self.assertEqual(100, queue.admission.limit)
+        self.assertEqual(0, queue.admission.running)
+
     async def test_codex_admits_500_and_queues_the_next_render(self):
         from server.codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 
@@ -114,6 +262,223 @@ class ArtworkConcurrencyTests(unittest.IsolatedAsyncioTestCase):
 class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+
+    def test_deck_typography_specimens_cover_catalog_and_detect_case_and_size_drift(self):
+        from hashlib import sha256
+        from server.artwork_template_catalog import load_artwork_recipes, artwork_recipe_brief
+        from server.artwork_studio_direction import ArtworkDirection
+        from server.artwork_typography import TypographyProfile, reference_png, typography_prompt, validate_typography
+        from server.deck_artwork_media import PortraitReading
+        from quorune.carddb import PrintedCardFace
+
+        catalog = load_artwork_recipes(self.root)
+        ingredients = {(item.group, item.id): item.direction for item in catalog.ingredients}
+        profile = TypographyProfile()
+        modes = set()
+        for preset in catalog.presets:
+            direction = ArtworkDirection.from_brief(artwork_recipe_brief(preset, ingredients, {}))
+            resolved = profile.resolved(direction.integrated_lettering)
+            modes.add(resolved.mode)
+            self.assertEqual("strict" if direction.integrated_lettering else "balanced", resolved.mode)
+            self.assertIn("Title 72px", typography_prompt(resolved))
+            self.assertEqual(reference_png(profile), reference_png(resolved))
+        self.assertEqual({"balanced", "strict"}, modes)
+        strict = profile.resolved(True)
+        sample = reference_png(strict)
+        reading = PortraitReading(sha256(sample).hexdigest(), (1008, 1408), ("MOUNTAIN", "Basic Land"),
+                                  line_height=(100, 36))
+        face = PrintedCardFace("Mountain", "", "Basic Land", "", None, None, None, None, (), 0, 1)
+        check = validate_typography(strict, sample, face, reading=reading)
+        self.assertEqual("review", check["status"])
+        self.assertTrue(any("capitalization" in issue for issue in check["warnings"]))
+        self.assertTrue(any("height" in issue for issue in check["warnings"]))
+
+    def test_stat_anchor_uses_trim_and_exempts_special_panels(self):
+        from hashlib import sha256
+        from server.artwork_typography import TypographyProfile, reference_png, typography_prompt, validate_typography
+        from server.deck_artwork_media import PortraitReading
+        from quorune.carddb import PrintedCardFace
+
+        profile = TypographyProfile().resolved(True)
+        png = reference_png(profile)
+        face = PrintedCardFace("Iron Vale", "", "Creature — Elf", "", "2", "2", None, None, (), 0, 1)
+        self.assertIn("95.7%", typography_prompt(profile))
+        self.assertIn("94.2%", typography_prompt(profile))
+        for family in ("serif", "sans", "mono"):
+            for size in (44, 68, 88):
+                sample = reference_png(TypographyProfile(family=family, stats_size=size))
+                with Image.open(io.BytesIO(sample)) as image:
+                    # Isolate the actual ink of the stat from the thin guide on its left.
+                    box = image.convert("L").point(lambda v: 255 if v > 200 else 0).getbbox()
+                    self.assertIsNotNone(box)
+                    ink = image.crop((650, 1290, 1008, 1408)).convert("L").point(lambda v: 255 if v > 200 else 0)
+                    left, top, right, bottom = ink.getbbox()
+                    self.assertAlmostEqual(.957, (1290 + (top + bottom) / 2) / 1408, delta=.004)
+                    self.assertAlmostEqual(.942, (650 + right) / 1008, delta=.008)
+                    self.assertLess(bottom, ink.height)
+
+        def measured(x, y, card=face):
+            reading = PortraitReading(sha256(png).hexdigest(), (1008, 1408), ("Iron Vale", card.type_line, "2/2"),
+                                      line_y=(60, 1000, y * 1408 - 25), line_height=(55, 36, 50),
+                                      line_right=(300, 430, x * 1008))
+            return validate_typography(profile, png, card, reading=reading)
+
+        aligned = measured(.942, .957)
+        self.assertEqual(95.7, aligned["measurements"]["stats_center_percent"])
+        self.assertFalse(any(w.startswith("Stats ") for w in aligned["warnings"]))
+        high = measured(.942, .86)
+        self.assertTrue(any(w.startswith("Stats sit") for w in high["warnings"]))
+        centered = measured(.55, .957)
+        self.assertTrue(any(w.startswith("Stats end") for w in centered["warnings"]))
+        special = PrintedCardFace("Iron Vale", "", "Creature — Elf", "", "2", "2", None, None, (), 0, 1,
+                                  layout="flip")
+        self.assertNotIn("stats_center_percent", measured(.55, .86, special)["measurements"])
+        self.assertNotIn("stats_center_percent", measured(.55, .86,
+                         PrintedCardFace("Iron Vale", "", "Land", "", None, None, None, None, (), 0, 1))["measurements"])
+
+    def test_single_and_bulk_share_deck_specimen_and_guard_strict_drafts(self):
+        from common import DB_PATH
+        from server.artwork_type_policy import pinned
+        from server.artwork_typography import reference_png
+        catalog = self.enterContext(CardDatabase(DB_PATH))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Type designer")
+        deck = DeckDefinition("Proof", [DeckEntry("Forest", quantity=2), DeckEntry("Forest"), DeckEntry("Sol Ring")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        calls = []
+
+        def render(*, prompt, typography_png, image=None):
+            calls.append((prompt, typography_png))
+            return _GENERATED
+
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        provider = SimpleNamespace(generate_full_card=render, edit_full_card=render)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        client.headers.update({"Authorization": f"Bearer {token}"})
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        endpoint = base + "/typography"
+        recipe = "Template recipe:\nLettering integration: 90"
+        revision = {"deck_revision": key.digest}
+        profile = client.get(endpoint).json()["profile"]
+        self.assertEqual("auto", profile["mode"])
+        self.assertEqual(422, client.put(endpoint, json={**revision, "profile": {"title_size": 250}}).status_code)
+        self.assertEqual(409, client.put(endpoint, json={"deck_revision": "0" * 64, "profile": profile}).status_code)
+        profile.update(title_size=68, family="mono")
+        self.assertEqual(200, client.put(endpoint, json={**revision, "profile": profile}).status_code)
+        specimen = base64.b64decode(client.get(endpoint).json()["reference_url"].split(",")[1])
+        plan = {**revision, "scope": "all", "selected_recipe": recipe}
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.artwork_typography._reader", return_value=None):
+            single = client.post(base + "/candidates/generate", json={
+                **revision, "oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0,
+                "kind": "full_card", "art_direction": recipe})
+            self.assertEqual(202, single.status_code, single.text)
+            batch = client.post(base + "/recipes/queue", json=plan)
+            self.assertEqual(202, batch.status_code, batch.text)
+        self.assertEqual(2, len(calls))
+        for prompt, png in calls:
+            self.assertIn("Deck typography (strict)", prompt)
+            self.assertIn("Title 68px", prompt)
+            self.assertEqual(specimen, png)
+        rows = client.get(base).json()["candidates"]
+        self.assertEqual(2, len(rows))
+        for row in rows:
+            self.assertEqual("unverified", row["typography_check"]["status"])
+            self.assertTrue(row["text_check_warning"])
+        by_face = {(r["oracle"], r["face"]): art.image(key, r["id"]).presentation.face_digest for r in rows}
+        result = art.apply_ready_faces(key, None, [(r["id"], r["attempt"]) for r in rows],
+                                       lambda oracle, face, _: (by_face[oracle, face], True), override_manual_review=True)
+        self.assertFalse(result["applied"])
+        self.assertEqual(2, result["manual_review"])
+        profile.update(title_size=80)
+        client.put(endpoint, json={**revision, "profile": profile}).raise_for_status()
+        self.assertEqual(specimen, reference_png(pinned(art, key, rows[0]["id"])))
+        preview = client.post(base + "/recipes/queue", json={**plan, "preview_only": True}).json()
+        self.assertEqual(["waiting", "waiting"], [f["state"] for f in preview["faces"]])
+
+        # The native face list has entry indices, not a quantity. Combine all entries
+        # exactly as the editor does, including copies that were split across printings.
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        faces = [{"oracle": forest, "face": 0, "copy_number": n} for n in (1, 2, 3)]
+        recipe_profile = {**profile, "title_size": 76, "mode": "strict"}
+        spec = client.post(endpoint + "/preview", json={**revision, "profile": recipe_profile})
+        self.assertEqual(profile, client.get(endpoint).json()["profile"])
+        planned = {**plan, "faces": faces, "selected_recipe": recipe + "\nTypography: " + json.dumps(recipe_profile)}
+        def states(payload):
+            response = client.post(base + "/recipes/queue", json={**payload, "preview_only": True})
+            self.assertEqual(200, response.status_code, response.text)
+            return [item["state"] for item in response.json()["faces"]]
+
+        self.assertEqual(["waiting"] * 3, states(planned))
+        invalid = [{**faces[0], "copy_number": 4}]
+        self.assertEqual(409, client.post(base + "/recipes/queue", json={
+            **planned, "faces": invalid, "preview_only": True}).status_code)
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.artwork_typography._reader", return_value=None):
+            client.post(base + "/recipes/queue", json=planned).raise_for_status()
+        self.assertEqual(5, len(calls))
+        for prompt, sheet in calls[-3:]:
+            self.assertIn("Title 76px", prompt)
+            self.assertNotIn("Typography: {", prompt)
+            self.assertEqual(base64.b64decode(spec.json()["reference_url"].split(",")[1]), sheet)
+        self.assertEqual(["ready"] * 3, states(planned))
+        changed = {**recipe_profile, "title_size": 78}
+        self.assertEqual(["waiting"] * 3, states({**planned, "selected_recipe":
+                                                 recipe + "\nTypography: " + json.dumps(changed)}))
+
+    def test_typography_mode_is_part_of_draft_and_applied_recipe_identity(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary
+        from server.artwork_type_policy import save
+        from server.artwork_typography import TypographyProfile
+
+        art = ArtworkStore(self.root / "identity.sqlite3")
+        library = ArtworkRecipeLibrary(art)
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        brief = "Template recipe:\nLettering integration: 90"
+        face = ArtworkPresentation("full_card", "a" * 64, None)
+        save(art, deck, TypographyProfile())
+        identifier, attempt, *_ = art.begin_generation(deck, "forest", 0, "", presentation=face, art_direction=brief)
+        art.finish_generation(deck, identifier, attempt, _GENERATED, typography_check={"mode": "strict", "status": "pass"})
+
+        def state():
+            return library.preview(deck, [("forest", 0)], brief, {}, set())["faces"][0]["state"]
+
+        self.assertEqual("ready", state())
+        save(art, deck, TypographyProfile(mode="strict"))
+        self.assertEqual("waiting", state())
+        save(art, deck, TypographyProfile())
+        art.apply_ready_faces(deck, None, [(identifier, attempt)], lambda *_: ("a" * 64, False))
+        self.assertEqual("skipped", state())
+        save(art, deck, TypographyProfile(mode="strict"))
+        self.assertEqual("waiting", state())
+
+    def test_numbered_printing_survives_refresh_and_cannot_replace_the_shared_input(self):
+        from server.deck_artwork import ArtworkNotFound
+
+        store = ArtworkStore(self.root / "copies.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        printing = {"set_code": "lea", "collector_number": "1"}
+        candidate, attempt, *_ = store.begin_generation(
+            deck, "swamp", 0, "", art_direction="ink", copy_number=3, source_printing=printing,
+            presentation=ArtworkPresentation("full_card", "a" * 64, None),
+        )
+        store.finish_generation(deck, candidate, attempt, _GENERATED)
+        self.assertEqual(printing, store.source_printing(deck, candidate))
+        self.assertEqual(3, store.read(deck)["candidates"][0]["copy_number"])
+        with store.connection() as db:
+            self.assertEqual(({("swamp#3", 0): candidate}, set()), store.ready_recipe_drafts(db, deck, "ink", {}))
+        result = store.apply_ready_faces(deck, None, [(candidate, attempt)], lambda *_: ("a" * 64, False))
+        self.assertEqual(3, result["applied"][0]["copy_number"])
+        self.assertTrue(store.read(deck)["candidates"][0]["is_selected"])
+        with self.assertRaises(ArtworkNotFound):
+            store.image(deck, result["revision"], face=("swamp", 0))
 
     def test_generate_all_skips_matching_applied_art_and_reuses_a_pending_review(self):
         from server.artwork_recipe_library import ArtworkRecipeLibrary, RecipeAssignmentRequest
@@ -176,6 +541,62 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertIsNotNone(needed)
         self.assertEqual({"waiting": 1}, library.queue_status(deck)["counts"])
         self.assertEqual((recipe, "commander", 0), library.next_face(deck, run, needed))
+
+    def test_split_lands_queue_and_approve_all_seventeen_distinct_prints_atomically(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary
+        from server.deck_artwork import ArtworkConflict, recipe_item, recipe_destination
+        from quorune.card_printing import CardPrinting
+
+        path = self.root / "prints.sqlite3"
+        store = ArtworkStore(path)
+        library = ArtworkRecipeLibrary(store)
+        deck = ArtworkDeck("owner", "lands", "f" * 64)
+        destinations = [(recipe_item(name, n), 0) for name, count in (("swamp", 8), ("mountain", 9))
+                        for n in range(1, count + 1)]
+        inputs = {key: CardPrinting(set_code="lea", collector_number=str(i))
+                  for i, key in enumerate(destinations, 1)}
+        run, lease = library.queue(deck, "all", destinations, selected_recipe="ink", source_printings=inputs)
+        expected = {}
+        candidates = []
+        for i, (item, face) in enumerate(destinations, 1):
+            self.assertEqual(("ink", item, face), library.next_face(deck, run, lease))
+            printing = library.source_printing(run, item, face)
+            self.assertEqual(inputs[item, face], printing)
+            oracle, number = recipe_destination(item)
+            candidate, attempt, *_ = store.begin_generation(
+                deck, oracle, face, "", art_direction="ink", copy_number=number, source_printing=printing.to_dict(),
+                presentation=ArtworkPresentation("full_card", "a" * 64, None),
+            )
+            pixels = _png(bytes([i, 10, 99]))
+            store.finish_generation(deck, candidate, attempt, pixels, text_check_warning=i % 2 == 0)
+            library.settle_face(run, lease, item, face, candidate, True)
+            expected[oracle, number] = pixels
+            candidates.append((candidate, attempt))
+        self.assertEqual(list(expected), [(r["oracle"], r["copy_number"]) for r in library.queue_status(deck)["faces"]])
+
+        def apply(rows):
+            return store.apply_ready_faces(deck, None, rows, lambda *_: ("a" * 64, False), override_manual_review=True)
+
+        with self.assertRaises(ArtworkConflict):
+            apply([*candidates, candidates[0]])
+        self.assertIsNone(store.read(deck)["selected_revision"])
+        self.assertFalse(any(row["approved"] for row in store.read(deck)["candidates"]))
+        result = apply(candidates)
+        self.assertEqual(8, result["overridden_review"])
+        self.assertEqual(list(expected), [(r["oracle"], r["copy_number"]) for r in result["applied"]])
+        reopened = ArtworkStore(path)
+        saved = reopened.read(deck)
+        self.assertEqual(result["revision"], saved["selected_revision"])
+        self.assertEqual(17, len(saved["revisions"][0]["copy_faces"]))
+        self.assertTrue(all(row["is_selected"] for row in saved["candidates"]))
+        for (oracle, number), pixels in expected.items():
+            image = reopened.image(deck, result["revision"], face=(oracle, 0), copy_number=number)
+            self.assertEqual(pixels, image.png)
+        preview = library.preview(deck, destinations, "ink", inputs, set())
+        self.assertEqual(["skipped"] * 17, [row["state"] for row in preview["faces"]])
+        inputs[destinations[-1]] = CardPrinting(set_code="lea", collector_number="42")
+        preview = library.preview(deck, destinations, "ink", inputs, set())
+        self.assertEqual(["skipped"] * 16 + ["waiting"], [row["state"] for row in preview["faces"]])
 
     def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
         from server.deck_artwork_media import portrait_face_digest
@@ -264,6 +685,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
         original = self.root / "original.png"
         original.write_bytes(_RETAINED)
+        self.enterContext(patch("server.artwork_admission.HostSampler.__call__", return_value=(24, 50, .2)))
         simultaneous = Barrier(3, timeout=10)
 
         def edit_full_card(**_):
@@ -408,9 +830,9 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(brief, library.read(another)["recipes"][0]["brief"])
         self.assertEqual([], library.read(another)["assignments"])
         self.assertEqual({"ingredients": [], "recipes": [], "assignments": []}, library.read(foreign))
-        self.assertTrue(recipe_matches("creatures", "Legendary Creature â€” Human Soldier"))
-        self.assertFalse(recipe_matches("creatures", "Basic Land â€” Island"))
-        self.assertTrue(recipe_matches("lands", "Basic Land â€” Island"))
+        self.assertTrue(recipe_matches("creatures", "Legendary Creature — Human Soldier"))
+        self.assertFalse(recipe_matches("creatures", "Basic Land — Island"))
+        self.assertTrue(recipe_matches("lands", "Basic Land — Island"))
         owners = [("card-a", 0), ("card-b", 0)]
         run, lease = library.queue(source, "creatures", owners)
         self.assertEqual((brief, "card-a", 0), library.next_face(source, run, lease))

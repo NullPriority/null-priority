@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,13 +10,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_mutate_cast_native as mutate_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import EVENT_HAND_RETURN_CAPABILITY, event_hand_return_effect
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,11 +29,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
             "activation-public-state-cards", "fixed-public-zone-move-cards", "mutate-casting-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Departure hand return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Departure hand return")
 
     def returned_grant(self, game, card):
         children = [item for item in game.state.stack
@@ -49,10 +44,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
         ordinary = self.add(game.engine, "Grizzly Bears", seat="B")
         sweep = self.add(game.engine, "Damnation", zone="hand")
         game.engine.change_control(legend.object_id, "C", reason="Legendary departure control witness")
-        self.assert_closed(game, observer)
-        self.assert_closed(game, sweep)
-        self.prepare(game, mana={"B": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, observer, sweep, mana={"B": 2, "C": 2})
         self.cast_for(game, "A", sweep, [])
         self.resolve_top(game)
         for card in (observer, legend, ordinary):
@@ -88,7 +80,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                      original.oracle_text.replace("its owner's hand", "your hand")):
             with self.subTest(line=line):
                 self.assertIsNone(source_departure_hand_return_binding(line, card_name=original.name))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == OTHER_LEGENDARY_HAND_RETURN_CAPABILITY)
         row.update(status="blocked", blockers=["The legendary departure authority is withheld"])
         instance = CapabilityRegistry(raw)
@@ -126,8 +118,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                 previous = holder.logical_object_id
                 for card in (spell, removal, holder):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 4, "B": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 3})
                 self.cast(game, "A", spell, [holder.ref])
                 self.resolve_top(game)
                 self.assertEqual(4, game.engine._numeric_stat(holder.object_id, "power"))
@@ -157,8 +148,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                 remote = self.add(game.engine, "Public Grave Exile", seat="B", zone="hand")
                 holder = self.add(game.engine, "Grizzly Bears")
                 game.state.players["B"].mana_pool["B"] = 1
-                self.prepare(game, mana={"C": 1, "B": 3, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 3, "U": 1})
                 self.cast(game, "A", spell, [holder.ref])
                 self.resolve_top(game)
                 self.cast(game, "A", removal, [holder.ref])

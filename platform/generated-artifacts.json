@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "discovery": {
     "path_prefixes": [
       "coverage/",
@@ -87,7 +87,8 @@
       ],
       "database_identity": "none",
       "execution_class": "manual",
-      "reuse_policy": "noncacheable"
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "capability-evidence",
@@ -117,7 +118,8 @@
       "database_identity": "none",
       "execution_class": "foundation",
       "reuse_policy": "safe",
-      "dependent_change_policy": "outputs"
+      "dependent_change_policy": "outputs",
+      "storage": "tracked"
     },
     {
       "id": "dungeon-room-programs",
@@ -150,7 +152,8 @@
       "database_identity": "none",
       "execution_class": "foundation",
       "reuse_policy": "safe",
-      "dependent_change_policy": "outputs"
+      "dependent_change_policy": "outputs",
+      "storage": "tracked"
     },
     {
       "id": "compact-ci-card-dependencies",
@@ -189,7 +192,8 @@
       ],
       "database_identity": "none",
       "execution_class": "compact",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "compiler-corpus-coverage",
@@ -225,7 +229,8 @@
       "implementation_import_policy": "semantic_imports",
       "database_identity": "pinned-card-database",
       "execution_class": "corpus",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "rules-derived",
@@ -264,7 +269,8 @@
       ],
       "database_identity": "none",
       "execution_class": "foundation",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "tracked"
     },
     {
       "id": "protocol-reference",
@@ -292,7 +298,8 @@
       ],
       "database_identity": "none",
       "execution_class": "foundation",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "browser-protocol-bindings",
@@ -301,7 +308,8 @@
       ],
       "outputs": [
         "web/src/generated/command-envelope.ts",
-        "web/src/generated/decision-packet.ts"
+        "web/src/generated/decision-packet.ts",
+        "web/src/generated/outcome.ts"
       ],
       "check": [
         "scripts/validate_generated_web_types.py",
@@ -320,7 +328,8 @@
       ],
       "database_identity": "none",
       "execution_class": "manual",
-      "reuse_policy": "noncacheable"
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "protocol-smoke-fixture",
@@ -354,7 +363,8 @@
       ],
       "database_identity": "pinned-card-database",
       "execution_class": "manual",
-      "reuse_policy": "noncacheable"
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "card-unlock-frontier",
@@ -390,7 +400,8 @@
       ],
       "database_identity": "pinned-card-database",
       "execution_class": "fanout",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "work-selection-cohort-measurements",
@@ -432,7 +443,8 @@
       ],
       "database_identity": "pinned-card-database",
       "execution_class": "reusable",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "ci-escape-report",
@@ -463,18 +475,45 @@
       ],
       "database_identity": "none",
       "execution_class": "foundation",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
+    },
+    {
+      "id": "harvest-outcome-history",
+      "depends_on": [],
+      "outputs": [
+        "coverage/harvest-outcome-history.json"
+      ],
+      "check": [
+        "scripts/update_rules_scheduler.py",
+        "--check-history"
+      ],
+      "write": null,
+      "write_with_database": null,
+      "write_policy": "manual",
+      "input_groups": [
+        "platform-source"
+      ],
+      "input_paths": [],
+      "implementation_inputs": [
+        "scripts/harvest_outcome_history.py",
+        "scripts/update_rules_scheduler.py"
+      ],
+      "database_identity": "none",
+      "execution_class": "manual",
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "rules-scheduler",
       "depends_on": [
         "compact-ci-card-dependencies",
+        "harvest-outcome-history",
         "reusable-pieces",
         "rules-derived",
         "work-selection-cohort-measurements"
       ],
       "outputs": [
-        "coverage/harvest-outcome-history.json",
         "coverage/rules-dependency-queue.json",
         "docs/RULES_DEPENDENCY_QUEUE.md"
       ],
@@ -506,7 +545,8 @@
       ],
       "database_identity": "none",
       "execution_class": "scheduler",
-      "reuse_policy": "noncacheable"
+      "reuse_policy": "noncacheable",
+      "storage": "artifact"
     },
     {
       "id": "module-classifications",
@@ -534,7 +574,8 @@
       ],
       "database_identity": "none",
       "execution_class": "foundation",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "continuous-effect-performance",
@@ -561,7 +602,8 @@
       ],
       "database_identity": "none",
       "execution_class": "manual",
-      "reuse_policy": "noncacheable"
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "platform-status",
@@ -601,7 +643,8 @@
       ],
       "database_identity": "none",
       "execution_class": "fanout",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     },
     {
       "id": "architecture-audit",
@@ -646,14 +689,42 @@
       ],
       "database_identity": "none",
       "execution_class": "architecture",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
+    },
+    {
+      "id": "reusable-piece-baselines",
+      "depends_on": [],
+      "outputs": [
+        "coverage/program-baseline.json",
+        "coverage/program-baseline-history/accelerator-41d849cdc8eb-b3c487cd6ba0.json"
+      ],
+      "check": [
+        "scripts/update_reusable_piece_matrix.py",
+        "--check-baselines"
+      ],
+      "write": null,
+      "write_with_database": null,
+      "write_policy": "manual",
+      "input_groups": [
+        "platform-source"
+      ],
+      "input_paths": [],
+      "implementation_inputs": [
+        "scripts/update_reusable_piece_matrix.py"
+      ],
+      "database_identity": "none",
+      "execution_class": "manual",
+      "reuse_policy": "noncacheable",
+      "storage": "tracked"
     },
     {
       "id": "reusable-pieces",
       "depends_on": [
         "card-unlock-frontier",
         "capability-evidence",
-        "platform-status"
+        "platform-status",
+        "reusable-piece-baselines"
       ],
       "outputs": [
         "coverage/reusable-piece-matrix.json.gz",
@@ -663,9 +734,7 @@
         "coverage/reusable-piece-delta.json",
         "coverage/reusable-piece-delta.md",
         "coverage/complex-card-composition.json",
-        "coverage/complex-card-composition.md",
-        "coverage/program-baseline.json",
-        "coverage/program-baseline-history/accelerator-41d849cdc8eb-b3c487cd6ba0.json"
+        "coverage/complex-card-composition.md"
       ],
       "check": [
         "scripts/update_reusable_piece_matrix.py",
@@ -693,7 +762,8 @@
       ],
       "database_identity": "pinned-card-database",
       "execution_class": "reusable",
-      "reuse_policy": "safe"
+      "reuse_policy": "safe",
+      "storage": "artifact"
     }
   ]
 }

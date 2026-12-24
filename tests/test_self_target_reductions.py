@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR601.2c/f: announced targets determine one source-face generic reduction."""
 
@@ -10,8 +11,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
@@ -22,6 +21,7 @@ from quorune.targeted_spell_costs import (
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfTargetReductionCompilerTests(unittest.TestCase):
@@ -70,7 +70,7 @@ class SelfTargetReductionCompilerTests(unittest.TestCase):
         node=next(node for node in ir.faces[0].nodes if SELF_TARGET_REDUCTION_CAPABILITY in node.capability_dependencies)
         self.assertEqual('all',node.active_zone)
         self.assertEqual(-3,node.handlers[0]['modifier']['generic'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==SELF_TARGET_REDUCTION_CAPABILITY).update(status='blocked',blockers=['withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record(text,'Instant'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
         for clause in ('This spell costs {1}{U} less to cast if it targets a tapped creature.',
@@ -135,11 +135,9 @@ class SelfTargetReductionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'self-target-reduction.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/self-target-reduction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Self target reduction',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Self target reduction')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_quicksand_offers_cheaper_tapped_target_and_rejects_cheap_untapped_payment_atomically(self):
         session=self.session(730401);spell=self.add(session.engine,'Quicksand Whirlpool',zone='hand')

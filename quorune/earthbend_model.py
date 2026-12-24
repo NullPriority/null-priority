@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed instructions and public incarnation references for CR 701.66."""
 
@@ -43,13 +44,7 @@ class EarthbendObject:
         return cls(**value)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-            "zone": self.zone,
-            "zone_change_counter": self.zone_change_counter,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 def earthbend_resolution_values(value: Mapping[str, Any]) -> tuple[str, int]:

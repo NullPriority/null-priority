@@ -10,7 +10,12 @@ from .characteristic_fragments import (
     CharacteristicQuantitySpec,
 )
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, PermanentStatePredicateSpec
-from .attack_history_quantity import OpponentsAttacked, CAPABILITY as ATTACK_HISTORY_CAPABILITY
+from .attack_history_quantity import (
+    BEING_ATTACKED_CAPABILITY,
+    CAPABILITY as ATTACK_HISTORY_CAPABILITY,
+    OpponentsAttacked,
+    OpponentsBeingAttacked,
+)
 from .live_battlefield_quantity_model import (
     HALF_CONTROLLED_SUBTYPE_COUNT_VERSION, LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND,
     OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
@@ -148,7 +153,7 @@ _ENTRY_SHARED_TYPE_QUANTITY = replace(_SOURCE_SHARED_TYPE_QUANTITY, exclude_sour
 class PublicQueryAmountSpec:
     """One signed coefficient over a current public object-query count."""
 
-    quantity: CharacteristicQuantitySpec | LiveBattlefieldQuantitySpec | RoomDoorQuantity | OpponentsAttacked
+    quantity: CharacteristicQuantitySpec | LiveBattlefieldQuantitySpec | RoomDoorQuantity | OpponentsAttacked | OpponentsBeingAttacked
     coefficient: int = 1
     schema_version: int = 1
     binding_id: str | None = None
@@ -173,9 +178,9 @@ class PublicQueryAmountSpec:
             )
         if self.schema_version == 2 and self.coefficient not in {-1, 1}:
             raise PublicQueryAmountError("Declared result coefficients are exactly one or minus one")
-        if isinstance(self.quantity, OpponentsAttacked):
+        if isinstance(self.quantity, (OpponentsAttacked, OpponentsBeingAttacked)):
             if self.schema_version != 2:
-                raise PublicQueryAmountError("Attack history requires an instruction binding")
+                raise PublicQueryAmountError("Attack quantity requires an instruction binding")
             return
         if not isinstance(self.quantity, (CharacteristicQuantitySpec, LiveBattlefieldQuantitySpec, RoomDoorQuantity)):
             raise PublicQueryAmountError(
@@ -249,6 +254,8 @@ class PublicQueryAmountSpec:
             kind = raw.get('kind') if isinstance(raw, Mapping) else None
             if kind == "opponents_attacked_this_turn":
                 quantity = OpponentsAttacked.from_dict(raw)
+            elif kind == "opponents_being_attacked":
+                quantity = OpponentsBeingAttacked.from_dict(raw)
             elif kind == LIVE_BATTLEFIELD_QUANTITY_KIND:
                 quantity = LiveBattlefieldQuantitySpec.from_dict(raw)
             elif kind == ROOM_DOOR_AMOUNT_KIND:
@@ -293,6 +300,8 @@ def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[
     spec = PublicQueryAmountSpec.from_dict(value)
     if isinstance(spec.quantity, OpponentsAttacked):
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, DECLARED_AMOUNT_CAPABILITY, ATTACK_HISTORY_CAPABILITY)
+    if isinstance(spec.quantity, OpponentsBeingAttacked):
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, DECLARED_AMOUNT_CAPABILITY, BEING_ATTACKED_CAPABILITY)
     if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, MAX_SHARED_TYPE_AMOUNT_CAPABILITY,
                 *spec.quantity.capability_dependencies)
@@ -445,6 +454,13 @@ def query_bound_search_amount_from_dict(value):
 SOURCE_DEATH_POWER_SEARCH_CAPABILITY = "library.search.basic_lands_source_death_power"
 
 
+def controller_speed_search_amount():
+    """One closed player-speed profile for tapped basic-land arrival."""
+    from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+
+    return ScalarEffectAmountSpec(ScalarAmountOrigin.CONTROLLER_SPEED)
+
+
 def source_death_power_search_amount():
     from .scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 
@@ -454,7 +470,7 @@ def source_death_power_search_amount():
 def validate_query_bound_search_amount(amount, *, tapped_battlefield):
     if not tapped_battlefield and amount == source_death_power_search_amount():
         return
-    if tapped_battlefield and amount == controlled_creature_power_search_amount():
+    if tapped_battlefield and amount in (controlled_creature_power_search_amount(), controller_speed_search_amount()):
         return
     if (not isinstance(amount, PublicQueryAmountSpec) or amount.schema_version != 1
             or amount.coefficient != 1 or amount.binding_id is not None):

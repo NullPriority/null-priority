@@ -1,21 +1,17 @@
 """Native public counter movement and private committed draw from the original activations."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import SOURCE_COUNTER_MOVEMENT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_fixed_one_counter_movement as movement
 
@@ -28,31 +24,23 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
     activate = movement.FixedOneCounterMovementTests.activate
     reject = movement.FixedOneCounterMovementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "goldberry.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "chosen-counter-movement-cards.json",
-            fixtures / "resourceful-defense-cards.json",
-            fixtures / "counter-replacement-cards.json",
-            fixtures / "goldberry-counter-movement-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Goldberry counter movement", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="goldberry.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "chosen-counter-movement-cards.json",
+            "resourceful-defense-cards.json",
+            "counter-replacement-cards.json",
+            "goldberry-counter-movement-cards.json",
+        ),
+        deck_name="Goldberry counter movement",
+    )
 
     def start(self, game, *cards, mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A", mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana=mana)
 
     def test_printed_roles_and_activation_prices_fail_closed(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -110,8 +98,7 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
         donor = self.add(game.engine, "Forest", seat="B")
         donor.counters["quest"] = 1
         self.start(game, source)
-        ordinary = game.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(ordinary.ok, ordinary.summary)
+        ordinary = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(["pilot:B"], game.pending_principals())
 
         turn = game.state.turn_sequence
@@ -135,8 +122,7 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("priority", decision.kind)
                 self.assertNotEqual("pilot:B", principal)
                 response = {"action_id": "pass"}
-            continued = game.act(principal, response, priority_window_holds=holds)
-            self.assertTrue(continued.ok, continued.summary)
+            continued = scenario.accepted_action(self, game.act, principal, response, priority_window_holds=holds)
         else:
             self.fail("The approved Goldberry offer never reused the active turn's pass")
         self.assertEqual(turn, game.state.turn_sequence)
@@ -165,14 +151,12 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
         self._amount(game, "charge", 0, 2)
         command = {"action_id": "choose", "amount": 0}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self._amount(game, "quest", 1, 2)
         self.reject(game, "A", command)
         game = self.replay(game, load=True)
         self.assertEqual(hand_count, len(game.state.players["A"].zones["hand"]))
-        result = game.act("pilot:A", {**command, "amount": 2})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "amount": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"charge": 2}, game.state.cards[source.object_id].counters)
         self.assertEqual({"quest": 2}, game.state.cards[recipient.object_id].counters)
@@ -222,8 +206,7 @@ class GoldberryCounterMovementTests(InheritedNativeFixture, unittest.TestCase):
         hand_count = len(game.state.players["A"].zones["hand"])
         self.activate(game, source, "ab2", [recipient.ref])
         self._amount(game, "charge", 1, 1)
-        result = game.act("pilot:A", {"action_id": "choose", "amount": 1})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "amount": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"charge": 1}, game.state.cards[source.object_id].counters)
         self.assertFalse(game.state.cards[recipient.object_id].counters)

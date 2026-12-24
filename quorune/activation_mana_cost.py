@@ -5,13 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
+from .power_up_model import MANA_KEYS as _MANA_KEYS, reduce_ordinary_requirements
 from .replacement.immutable import FrozenMap, thaw_value
-from .printed_mana_cost_model import phyrexian_mana_choices
-from .mana_restrictions import ability_mana_spend_context
+from .printed_mana_cost_model import PrintedSymbol
+from .mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 
 
-_MANA_KEYS = ("GENERIC", "W", "U", "B", "R", "G", "C")
-_COLORS = frozenset("WUBRG")
 _MAX_OPTIONS = 128
 
 
@@ -27,8 +29,8 @@ def activation_mana_option_runtime_dependencies(program: Any) -> tuple[str, ...]
             if not isinstance(ability, Mapping):
                 raise ValueError("Cycling requires a typed activation descriptor")
             spec = OrdinaryCyclingAbilitySpec.from_dict(ability)
-            if ("/" in spec.cost_text or spec.cost_text == "Pay 2 life"
-                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment")))):
+            if ("/" in spec.cost_text or spec.cost_text in {"Pay 2 life", "Sacrifice a land"}
+                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment") or schema.get("choices")))):
                 from .compiler.activated_costs import activated_ability_cost
 
                 expected = activated_ability_cost(spec.to_activated_ability())
@@ -154,27 +156,13 @@ def fixed_complex_activation_mana_options(
         (_requirements(base_mana), 0, 0)
     ]
     for raw_symbol in complex_symbols:
-        symbol = str(raw_symbol).upper()
-        choices: list[tuple[str, str | int]] = []
-        parts = symbol.split("/")
-        if (
-            len(parts) == 2
-            and len(set(parts)) == 2
-            and set(parts).issubset(_COLORS)
-        ):
-            choices = [("mana", part) for part in parts]
-        elif (
-            len(parts) == 2
-            and "2" in parts
-            and len(set(parts).intersection(_COLORS)) == 1
-        ):
-            color = next(part for part in parts if part != "2")
-            choices = (("generic", 2), ("mana", color))
-        elif phyrexian := phyrexian_mana_choices(symbol):
-            choices = phyrexian
-        elif symbol == "S":
-            choices = (("snow", 1),)
-        else:
+        if type(raw_symbol) is not str or not raw_symbol.isascii():
+            return ()
+        try:
+            choices = PrintedSymbol(raw_symbol.upper()).complex_payment_choices()
+        except ValueError:
+            return ()
+        if not choices:
             return ()
         expanded: list[tuple[dict[str, int], int, int]] = []
         for mana, life, snow in variants:
@@ -214,17 +202,18 @@ def reduced_activation_mana_options(
     *,
     generic_reduction: int = 0,
 ) -> tuple[ActivationManaCostOption, ...]:
-    reduction = max(0, int(generic_reduction))
+    if type(generic_reduction) is not int or generic_reduction < 0:
+        raise ValueError("Invalid activation generic reduction")
+    reduction = generic_reduction
     result = []
     for option in options:
-        requirements = dict(option.requirements)
-        requirements["GENERIC"] = max(
-            0, requirements["GENERIC"] - reduction
+        requirements = reduce_ordinary_requirements(
+            option.requirements, {"GENERIC": reduction}
         )
         result.append(
             ActivationManaCostOption(
                 option.option_id,
-                FrozenMap(requirements),
+                requirements,
                 life_payment=option.life_payment,
                 snow_payment=option.snow_payment,
             )
@@ -254,6 +243,18 @@ class ActivationManaCostHost(Protocol):
     ) -> bool: ...
 
 
+def legendary_activation_reduction(host: ActivationManaCostHost, seat: str, ability: Any) -> int:
+    coefficient = getattr(ability, "generic_reduction_per_legendary_creature", 0)
+    if type(coefficient) is not int or coefficient < 0:
+        raise ValueError("Invalid legendary creature reduction")
+    if not coefficient:
+        return 0
+    count = host._legendary_creatures_controlled(seat)
+    if type(count) is not int or count < 0:
+        raise ValueError("Invalid legendary creature count")
+    return coefficient * count
+
+
 def current_activation_mana_options(
     host: ActivationManaCostHost,
     seat: str,
@@ -269,12 +270,12 @@ def current_activation_mana_options(
                 "GENERIC": option.requirements["GENERIC"] + x_symbols * announced_x}),
             life_payment=option.life_payment, snow_payment=option.snow_payment,
         ) for option in options)
+    reduction = legendary_activation_reduction(host, seat, ability)
     if modifiers:
         return _modified_activation_mana_options(
-            host, seat, source, ability, modifiers, options, stable_ids=bool(x_symbols),
+            host, source, ability, modifiers, options,
+            legendary=reduction, stable_ids=bool(x_symbols),
         )
-    coefficient = int(getattr(ability, "generic_reduction_per_legendary_creature", 0))
-    reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
     options = reduced_activation_mana_options(
         options,
         generic_reduction=reduction,
@@ -285,13 +286,13 @@ def current_activation_mana_options(
     return options
 
 
-def _modified_activation_mana_options(host, seat, source, ability, modifiers, options, *, stable_ids=False):
+def _modified_activation_mana_options(
+    host, source, ability, modifiers, options, *, legendary: int, stable_ids=False,
+):
     import hashlib
     from .activation_cost_modifiers import ActivationManaReduction, activation_cost_prices
     from .util import stable_json
 
-    coefficient = int(ability.generic_reduction_per_legendary_creature)
-    legendary = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
     power_up = ()
     if ability.power_up is not None:
         from .power_up import current_power_up_reductions
@@ -334,6 +335,9 @@ def payable_activation_mana_options(
     spend_context = ability_mana_spend_context(
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
         activation_id=ability.ability_id, payer=seat,
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+        has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
     )
     from .rules.class_level_restricted_mana import class_level_context
     spend_context=class_level_context(host,source,ability,spend_context)
@@ -369,14 +373,17 @@ def select_activation_mana_option(
     requested_id: object,
     *, modifiers=(), announced_x=0,
 ) -> ActivationManaCostOption:
+    # A malformed declaration must not become an implicit choice when
+    # reductions leave just one payable option, even at zero mana.
+    if requested_id is not None and type(requested_id) is not str:
+        raise ValueError("Invalid activation mana cost identity")
     payable = payable_activation_mana_options(host, seat, source, ability, modifiers=modifiers, announced_x=announced_x)
-    requested = str(requested_id or "")
-    if not requested:
+    if requested_id is None:
         if len(payable) == 1:
             return payable[0]
         raise ValueError("Select one currently payable activation mana cost")
     option = next(
-        (value for value in payable if value.option_id == requested),
+        (value for value in payable if value.option_id == requested_id),
         None,
     )
     if option is None:

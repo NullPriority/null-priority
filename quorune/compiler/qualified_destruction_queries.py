@@ -33,7 +33,14 @@ def unenchanted_creature_destruction_query(phrase: str) -> ObjectQuerySpec | Non
                            state_predicate=PermanentStatePredicateSpec(enchanted=False))
 
 
+def creatures_and_vehicles_query() -> ObjectQuerySpec:
+    from ..counter_placement_sets import controlled_creature_or_vehicle_subjects
+    return replace(controlled_creature_or_vehicle_subjects().query, controller=None)
+
+
 def qualified_destruction_query(phrase,*,parse_base):
+    if phrase == "creatures and vehicles":
+        return creatures_and_vehicles_query()
     numeric=re.fullmatch(r'(?P<body>creatures) with (?P<stat>power|toughness) (?P<n>[0-9]+) or (?P<bound>greater|less)',phrase)
     if numeric:
         return ObjectQuerySpec(zones=('battlefield',),types_all=('creature',),

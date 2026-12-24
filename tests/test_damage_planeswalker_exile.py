@@ -1,5 +1,6 @@
 """Native tests for the fixed creature-or-planeswalker death replacement."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,8 +49,7 @@ class DamagePlaneswalkerExileTests(InheritedNativeFixture, unittest.TestCase):
                 walker.annotations["loyalty_initialized"] = True
                 for card in (spell, walker):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
                 self.cast_for(game, "A", spell, [walker.ref])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("exile", game.state.cards[walker.object_id].zone)
@@ -70,8 +70,7 @@ class DamagePlaneswalkerExileTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Wastes")
         for card in (bolt, destroy, walker, save):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast_for(game, "A", bolt, [walker.ref])
         self.prevent(game, "B", save, walker)
         self.assertIsNone(self.resolve(game))

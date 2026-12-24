@@ -104,16 +104,9 @@ class ZoneChangeReplacementResolution:
 
     @property
     def counter_events(self) -> tuple[ReplaceableEvent, ...]:
-        events: list[ReplaceableEvent] = []
+        from .zone_preparation_results import zone_counter_events
 
-        def visit(event: ReplaceableEvent) -> None:
-            if event.kind == "counter.place":
-                events.append(event)
-            for child in event.children:
-                visit(child)
-
-        visit(self.event)
-        return tuple(events)
+        return zone_counter_events(self.event)
 
 
 def _frozen_dynamic_self_entry_amounts(value: Any) -> FrozenMap:
@@ -235,6 +228,7 @@ class ZoneChangeSubjectSnapshot:
     multikicker_paid: FrozenMap | None = None
     prospective_subject: bool = False
     counter_permissions: CounterPermissionSnapshot = ALLOW_ALL_COUNTERS
+    object_colors: tuple[str, ...] | None = None
     commander_components: tuple[CommanderZoneComponent,...] = ()
     card_components: tuple[CardZoneComponent,...] = ()
     active_players: tuple[str,...] = ()
@@ -242,6 +236,8 @@ class ZoneChangeSubjectSnapshot:
     discard_effect_origin: DiscardEffectOrigin | None = None
     granted_read_ahead_chapters: tuple[int, ...] = ()
     entry_admission: BattlefieldEntryAdmission | None = None
+    # Older fixed-only subjects retain the boolean fact without a magnitude.
+    opponent_damage_total_this_turn: int | None = None
 
     def __post_init__(self) -> None:
         if self.entry_admission is not None and (
@@ -387,6 +383,13 @@ class ZoneChangeSubjectSnapshot:
             )
         object.__setattr__(self, "entry_condition_metrics", metrics)
         _validate_entry_event_flags(self.opponent_was_dealt_damage_this_turn, self.prospective_subject)
+        damage = self.opponent_damage_total_this_turn
+        if damage is not None:
+            if type(damage) is not int or damage < 0:
+                raise ZoneReplacementError("Opponent damage must be a nonnegative integer")
+            if not damage and self.opponent_was_dealt_damage_this_turn:
+                raise ZoneReplacementError("Opponent damage disagrees with the entry condition")
+            object.__setattr__(self, "opponent_was_dealt_damage_this_turn", damage > 0)
         mana_colors = tuple(self.mana_colors_spent)
         if any(
             type(value) is not str or value not in "WUBRG"
@@ -494,6 +497,7 @@ class PreparedZoneChange:
     devour_sacrifices: tuple[PreparedZoneChange,...] = ()
     graveyard_copy_exiles: tuple[PreparedZoneChange,...] = ()
     entry_land_discard: PreparedZoneChange | None = None
+    entry_basic_land_sacrifice: PreparedZoneChange | None = None
     entry_chosen_card_name: str | None = None
     replacement_life: PreparedLifeChangeBatch | None = None
     entry_admission: BattlefieldEntryAdmission | None = None
@@ -644,6 +648,10 @@ class PreparedZoneChange:
             from ..rules.entry_land_discard import require_prepared_discard
 
             require_prepared_discard(self, self.entry_land_discard)
+        if self.entry_basic_land_sacrifice is not None:
+            from ..rules.entry_basic_land_sacrifice import require_prepared_sacrifice
+
+            require_prepared_sacrifice(self, self.entry_basic_land_sacrifice)
         from ..devour import DevourProposal
         selected={}
         for value in self.event.payload.get('devour_proposals',()):

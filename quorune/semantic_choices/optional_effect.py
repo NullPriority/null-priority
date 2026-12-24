@@ -29,6 +29,9 @@ from ..replacement.immutable import FrozenMap, freeze_value
 from ..rules.discarded_card_exile import (
     discarded_card_play_available, discarded_card_play_choice, uses_discarded_card_play,
 )
+from ..rules.currency_converter_linked import (
+    linked_discard_exile_available, linked_discard_exile_choice, uses_linked_discard_exile,
+)
 from ..linked_exile_return_model import validate_linked_instruction
 from ..library_search_model import (
     FixedCountedLibrarySearchTemplate,
@@ -46,14 +49,13 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime import SemanticNodeError, default_semantic_interpreter
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _represented_payment_player_selection(effect, *, actor, query):
@@ -252,10 +254,38 @@ def _represented_effect(
 
 def _validate_search_or_replacement_option(effect, actor, operation, query):
     from ..rules.other_attacker_power import FIELD as BONUS_FIELD, validate_child
+    from ..rules.self_death_exile_reflexive import (
+        FIELD as SELF_DEATH_EXILE_FIELD, validate_child as validate_self_death_exile,
+    )
+    from ..rules.entry_pay_life_counters import (
+        FIELD as ENTRY_PAY_LIFE_FIELD, validate_child as validate_entry_pay_life_counters,
+    )
+
+    if ENTRY_PAY_LIFE_FIELD in effect:
+        try:
+            validate_entry_pay_life_counters(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
 
     if BONUS_FIELD in effect:
         try:
             validate_child(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
+    from ..rules.airbend_target_announcement import (
+        target_announcement_airbend_effect,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        from ..replacement.immutable import FrozenMap
+        if FrozenMap(effect) != FrozenMap(target_announcement_airbend_effect()):
+            raise SemanticChoiceError("Optional target-announcement Airbend is malformed")
+        return
+    if SELF_DEATH_EXILE_FIELD in effect:
+        try:
+            validate_self_death_exile(effect)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return
@@ -330,6 +360,29 @@ def _validated_effects(
 
     if not isinstance(effect, Mapping):
         raise SemanticChoiceError("Optional effect fields are malformed")
+    raw_children = effect.get("effects")
+    if (
+        set(effect) == {"op", "player", "effects"}
+        and effect.get("op") == OPTIONAL_EFFECT_OPERATION
+        and effect.get("player") == actor
+        and actor in query.active_seats
+        and isinstance(raw_children, (list, tuple))
+        and len(raw_children) == 2
+        and all(
+            isinstance(child, Mapping)
+            and set(child) == {"op", "player", "count", "private"}
+            and child.get("op") == "draw"
+            and child.get("count") == 3
+            and child.get("private") is True
+            and isinstance(child.get("player"), str)
+            and bool(child["player"])
+            for child in raw_children
+        )
+        and raw_children[0]["player"] != actor
+        and raw_children[0]["player"] in query.active_seats
+        and raw_children[1]["player"] == actor
+    ):
+        return actor, tuple(FrozenMap(child) for child in raw_children)
     if uses_result(effect):
         try:
             return actor, tuple(FrozenMap(child) for child in validate_bound_effect(effect, actor))
@@ -379,6 +432,11 @@ def _validated_effects(
     if uses_discarded_card_play(effect):
         try:
             return player, (FrozenMap(discarded_card_play_choice(effect, actor=player)),)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if uses_linked_discard_exile(effect):
+        try:
+            return player, (FrozenMap(linked_discard_exile_choice(effect, actor=player)),)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
     if uses_cast_reveal_counter(effect):
@@ -571,7 +629,7 @@ def _complete_cast_reveal_counter(continuation, actor, choice, query):
     counter = ({"op": "counter_stack_target", "stack": stack},) if (
         top.mana_value == mana_value and query.stack_object(stack) is not None
     ) else ()
-    return SemanticChoiceCompletion(intents=(reveal,), prepend_effects=counter)
+    return intent_completion(intent=reveal, prepend_effects=counter)
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,9 +686,9 @@ class OptionalEffectHandler:
         )
         if (uses_cycled_optional_prevention(effect)
                 and not _cycled_prevention_target_available(effects, context.query, context.stack_ref)):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original prevention target is no longer available"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original prevention target is no longer available",
             )
         from ..rules.sacrifice_battlefield_return import graveyard_effect_available, uses_graveyard_option
 
@@ -638,70 +696,84 @@ class OptionalEffectHandler:
             if player != context.stack_controller:
                 raise SemanticChoiceError("The resolving controller owns the optional graveyard return")
             if not graveyard_effect_available(effects[0], context.query):
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("No eligible committed card remains in its graveyard"),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="No eligible committed card remains in its graveyard",
                 )
         if uses_discarded_card_play(effect):
             if player != context.stack_controller:
                 raise SemanticChoiceError("The resolving controller owns the discard-exile choice")
             if not discarded_card_play_available(effects[0], actor=player, query=context.query):
-                return SemanticChoicePreparation(
-                    request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue("The original discarded card is unavailable in its graveyard"),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The original discarded card is unavailable in its graveyard",
+                )
+        if uses_linked_discard_exile(effect):
+            if player != context.stack_controller:
+                raise SemanticChoiceError("The resolving controller owns the linked discard-exile choice")
+            if not linked_discard_exile_available(effects[0], actor=player, query=context.query):
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The original discarded card is unavailable in its graveyard",
                 )
         if (uses_optional_loss_source_counters(effect)
                 and not context.query.life_gain_permissions.allows_loss(effects[0]["player"])):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The targeted player cannot lose life"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The targeted player cannot lose life",
             )
         if uses_opposing_graveyard_life(effect) and not _can_choose_observed_life_loss(context.query, effects[0]):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original graveyard owner cannot lose life"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original graveyard owner cannot lose life",
             )
         cast_reveal = uses_cast_reveal_counter(effect)
         if cast_reveal and not context.query.library_refs(player, top_first=True):
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("The optional reveal has an empty library"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The optional reveal has an empty library",
+            )
         from ..rules.combat_opponent_count_draw_discard import uses_result as uses_grouped_combat_draw_discard
 
         shared_source = is_source_shared_type_draw_discard(effect)
         if ((shared_source or is_entry_exempt_draw_discard(effect) or uses_grouped_combat_draw_discard(effect))
                 and not context.query.draw_permission(player).allows_complete_draw(effects[0]["count"])):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The player cannot legally choose that draw"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The player cannot legally choose that draw",
             )
         from ..rules.announced_destruction_controller_tokens import uses_optional_graveyard_controller_tokens
 
         if (len(effects) == 1 and uses_optional_graveyard_controller_tokens(effects[0])
                 and not effects[0]["cards"]):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The optional destruction has no announced target"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The optional destruction has no announced target",
             )
         if effect.get("schema_version") == OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION and not effects[0]["cards"]:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The optional return has no announced card"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The optional return has no announced card",
             )
         if _unavailable_defending_hand(effects, context.query):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The defending player is no longer in the game"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The defending player is no longer in the game",
             )
         if _unavailable_optional_fixed_mill(effects, player, context.query):
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("The player cannot legally choose that mill"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The player cannot legally choose that mill",
+            )
         if _prohibited_optional_library_search(effects,player,context.query):
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='The optional library search cannot be chosen'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='The optional library search cannot be chosen',
+            )
         if uses_opponent_creature_entry_loss(effect) and not _can_choose_observed_life_loss(context.query, effects[0]):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original entry controller cannot lose life"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original entry controller cannot lose life",
             )
         faces = len(effects) == 1 and effects[0].get("entry_face") == "choose"
         if faces and context.actor != context.stack_controller:
@@ -709,19 +781,17 @@ class OptionalEffectHandler:
         prompt = "Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?"
         if uses_opponent_creature_entry_loss(effect):
             prompt = f"Have {effects[0]['player']} lose 1 life?"
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Return face up, face down, or leave in graveyard?" if faces else prompt,
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("up", "down", "decline") if faces else ("apply", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                    }
-                ),
+        return requested_preparation(
+            prompt="Return face up, face down, or leave in graveyard?" if faces else prompt,
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("up", "down", "decline") if faces else ("apply", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -758,6 +828,8 @@ class OptionalEffectHandler:
             raise SemanticChoiceError("The original resolving controller owns this optional choice")
         if uses_discarded_card_play(continuation.effect) and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the discard-exile choice")
+        if uses_linked_discard_exile(continuation.effect) and actor != continuation.semantic_frame.controller:
+            raise SemanticChoiceError("The original resolving controller owns the linked discard-exile choice")
         shared_entrant_mana = is_optional_entry_shared_type_mana(continuation.effect)
         if shared_entrant_mana and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the optional mana choice")

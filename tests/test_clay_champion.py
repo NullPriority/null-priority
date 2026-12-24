@@ -1,20 +1,18 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 400.7d, 601.2h, 614.12. Independent pairs of mana actually spent."""
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import (
     DynamicEntryCounterAmountSpec, DynamicEntryCounterCalculation, PAID_GREEN_PAIRS_ENTRY_CAPABILITY,
 )
@@ -25,7 +23,6 @@ from quorune.source_entry_cast_information import (
     EntryCastInformation, PAID_WHITE_ENTRY_TARGET_CAPABILITY, SOURCE_ENTRY_CAST_INFORMATION_FIELD,
 )
 from quorune.spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 import test_paid_color_entry as paid_controls
 
 
@@ -34,21 +31,14 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
     binding = paid_controls.PaidColorEntryTests.binding
     private_replay = paid_controls.PaidColorEntryTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "clay-champion.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paid-color-pair-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Clay Champion",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = bound_native_database_setup(
+        filename="clay-champion.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-color-pair-entry-cards.json",
+        ),
+        deck_name="Clay Champion",
+    )
 
     def prepare_clay(self, seed, payment, *, opponent_mana=None, removal=(), bring_back=False):
         session = self.session(seed)
@@ -255,7 +245,7 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         original = self.db.lookup("Clay Champion", fuzzy=False)

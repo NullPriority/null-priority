@@ -13,7 +13,11 @@ def apply_targeted_face_up(host,effect,*,actor,operation,reason):
     try:card=host._resolve_object(actor,effect['card'],zones={'battlefield'})
     except GameRuleError:return None
     if card.phased_out or not card.face_down:return None
+    attachment = effect.get("aura_attachment_ref")
+    if attachment is not None and actor != card.controller:
+        raise GameRuleError("Only the Aura controller may choose its attachment")
     if not ZoneTransitionOwner(host).turn_face_up(card,viewers=tuple(host.seats),
+            aura_attachment_ref=attachment,
             copy_selections=effect.get('_replacement_selections',())):
         return card.ref
     host._log(actor,'permanent.turn_face_up','A permanent was turned face up.',

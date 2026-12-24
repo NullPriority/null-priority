@@ -16,13 +16,10 @@ def fixed_transmute_keyword_node(*, node_id, line, material_line, span, mechanic
         return None
     gate = explicit_capability_gate(TRANSMUTE_CAPABILITY,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Transmute activation lacks its trusted capability closure', blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Transmute activation lacks its trusted capability closure',)
     return OracleNode(node_id=node_id, kind='activated_ability', text=line, span=span,
         active_zone='hand', event='activate', lowerable=True, exact=not residual_ids,
         template_id='fixed-transmute-activation-v1', cost=activated_ability_cost(ability),
         effects=(transmute_search_effect(),), handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
-        mechanics=mechanics, residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None)
+        mechanics=mechanics, residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),)

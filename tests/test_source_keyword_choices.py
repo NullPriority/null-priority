@@ -1,28 +1,27 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2d: resolve one source-local ordinary keyword choice."""
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.source_keyword_choices import CAPABILITY, source_keyword_choice_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.source_keyword_choice_shapes import source_keyword_choice_capabilities
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 import test_quantified_target_keywords as combat_controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Butcher of the Horde', 'Assassin Initiate', 'Shifting Ceratops',
          'Veteran Warleader', 'Lunar Avenger', 'Argivian Avenger')
@@ -48,21 +47,13 @@ class SourceKeywordChoiceTests(unittest.TestCase):
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = combat_controls.QuantifiedTargetKeywordRuntimeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-choices.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-keyword-choice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source keyword choice', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='source-choices.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-keyword-choice-cards.json'),
+        deck_name='Source keyword choice',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def action(self, session, source):
         current = session.state.cards[source.object_id]
@@ -73,8 +64,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
 
     def choose(self, session, word, *, seat='A'):
-        result = session.act('pilot:' + seat, {'action_id': 'choose', 'choice': word})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, {'action_id': 'choose', 'choice': word})
         self.assertIsNone(self.resolve(session))
 
     def test_source_color_choices_match_the_five_options_and_replace_existing_colors(self):
@@ -103,8 +93,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
                 command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "pay": "auto"}
                 if i == 4:
                     command["cost_cards"] = [card.ref]
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 if i == 4:
                     self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
                 decision = self.resolve(game)
@@ -132,8 +121,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
                 self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(subject))
                 self.assertNotIn(keyword.casefold(), game.engine._combat_keywords(enemy))
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 if index == 2:
                     ability, = (a for a in game.engine._activated_abilities(source)
                                 if "gains your choice" in a.effect_text)
@@ -146,8 +134,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
                 rejected = game.act("pilot:A", {**command, "targets": [enemy.ref]})
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", {**command, "targets": [subject.ref]})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [subject.ref]})
                 choice = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
                 game = self.replay(game, load=True)
@@ -349,8 +336,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         response = self.add(session.engine, 'Word of Seizing', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool.update({'R': 2, 'C': 3})
-        self.prepare(session, mana={'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1})
         self.activate(session, source)
         self.assertTrue(self.binding(session, response)['strict_capability_ready'])
         self.cast(session, 'B', response, [source.ref])
@@ -374,8 +360,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             identity = source.logical_object_id
             session.state.players['B'].mana_pool['U'] = 1
-            self.prepare(session, mana={'C': 1, 'W': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
             self.activate(session, source, pay='manual', payment={'C': 1})
             self.assertTrue(self.binding(session, response)['strict_capability_ready'], response.printed_name)
             self.cast(session, 'A' if blink else 'B', response, [source.ref])
@@ -392,8 +377,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         session = self.session(737170)
         source = self.add(session.engine, 'Argivian Avenger')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2})
         for index, word in enumerate(('Flying', 'Vigilance')):
             self.activate(session, source)
             self.assertEqual('semantic.choice', self.resolve(session).kind)
@@ -414,8 +398,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         source = self.add(session.engine, 'Argivian Avenger')
         source.marked_damage = 4
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1})
         self.activate(session, source)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -431,8 +414,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         fight = self.add(session.engine, 'Prey Upon', zone='hand')
         self.add(session.engine, 'Forest')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2})
         for word in ('Lifelink', 'Deathtouch'):
             self.activate(session, source)
             self.assertEqual('semantic.choice', self.resolve(session).kind)
@@ -451,8 +433,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         ally = self.add(session.engine, 'Hada Freeblade')
         blocker = self.add(session.engine, 'Grizzly Bears', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.activate(session, source, cost_cards=[ally.ref])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.choose(session, 'First Strike')
@@ -469,7 +450,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         self.private_replay(session, private)
 
     def test_withdrawn_choice_capability_keeps_original_sources_residual(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(
             status='blocked', blockers=['withdrawn source choice authority'])
         registry = CapabilityRegistry(raw)
@@ -482,8 +463,7 @@ class SourceKeywordChoiceTests(unittest.TestCase):
         session = self.session(737190)
         source = self.add(session.engine, 'Lunar Avenger', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 4, 'W': 1, 'U': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'W': 1, 'U': 1, 'G': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.cards[source.object_id].counters['+1/+1'])

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -8,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -34,6 +37,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -59,10 +64,7 @@ class ProwessCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Monastery Swiftspear")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_spell_cast_event_is_strict_canonical_and_round_trips(self):
         event = SpellCastEvent(
@@ -324,7 +326,7 @@ class ProwessCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in value["capabilities"]
@@ -368,10 +370,7 @@ class ProwessRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -383,16 +382,7 @@ class ProwessRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -578,11 +568,10 @@ class ProwessRuntimeTests(unittest.TestCase):
         trigger_refs = [
             item.ref for item in engine.state.pending_trigger_batches[0].items
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {program.key for program in programs},
             {item.semantic_key for item in engine.state.stack[-2:]},
@@ -820,16 +809,11 @@ class ProwessRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "prowess-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prowess-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

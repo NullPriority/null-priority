@@ -1,5 +1,6 @@
 """Native opponent life-gain replacement, including combat and loaded replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,16 +10,14 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, finish_bound_native_database
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.life_templates import static_opponent_life_gain_to_loss_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement import ReplaceableEvent, ReplacementEffectError, resolve_replacements
 from quorune.replacement.operations import MultiplyAmount, SetField
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.life_replacements import (
     OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY,
@@ -36,20 +35,14 @@ PROFILE = "commander_review"
 
 
 class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opponent-life-gain-to-loss.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-            fixtures / "sulfuric-vortex-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Life conversion", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-life-gain-to-loss.sqlite3",
+        sources=(
+            "opponent-life-gain-to-loss-cards.json",
+            "sulfuric-vortex-cards.json",
+        ),
+        deck_name="Life conversion",
+    )
 
     def programs(self, name):
         bound, semantics = register_card(self.db, self.registry, name)
@@ -121,6 +114,21 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(1, len(result.failures))
             self.assertEqual([], result.errors)
 
+    def test_614_6_unreplaced_gain_dispatches_only_gain(self):
+        game = self.session(119614610)
+        gain = self.add(game.engine, "Heroes' Reunion", zone="hand")
+        loss_observer = self.add(game.engine, "Exquisite Blood")
+        gain_observer = self.add(game.engine, "Sanguine Bond", seat="B")
+        for card in (gain, loss_observer, gain_observer):
+            self.assert_closed(game, card)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 1})
+        self.cast_for(game, "A", gain, ["B"])
+        self.resolve_top(game)
+        self.assertEqual((40, 47), tuple(game.state.players[seat].life for seat in "AB"))
+        self.assertEqual(1, self.trigger_count(game, gain_observer))
+        self.assertEqual(0, self.trigger_count(game, loss_observer))
+        self.replay(game, load=True)
+
     def test_actual_gain_becomes_loss_and_only_the_matching_loss_observer_triggers(self):
         game = self.session(119614610)
         source = self.add(game.engine, "Tainted Remedy", zone="hand")
@@ -129,8 +137,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
         gain_observer = self.add(game.engine, "Sanguine Bond", seat="B")
         for card in (source, gain, loss_observer, gain_observer):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "B": 1, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "G": 1, "W": 1})
         self.cast_for(game, "A", source, reserve={"G": 1, "W": 1})
         self.resolve_top(game)
         self.cast_for(game, "A", gain, ["B"])
@@ -154,8 +161,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 private = self.add(game.engine, "Humble", seat="B", zone="hand", ref="life-conversion-private")
                 for card in (source, double, gain):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": generic, "B": 1, "W": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": generic, "B": 1, "W": 1, "G": 1})
                 self.cast_for(game, "A", source, reserve={"G": 1, "W": 1})
                 self.resolve_top(game)
                 self.cast_for(game, "A", gain, ["B"])
@@ -175,8 +181,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(choice["id"], packet)
                     self.assertNotIn(private.ref, packet)
                 game = self.replay(game, load=True)
-                applied = game.act("pilot:B", command)
-                self.assertTrue(applied.ok, applied.summary)
+                applied = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertEqual([40, 40 - loss, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
                 self.replay(game, load=True)
 
@@ -190,8 +195,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 observer = self.add(game.engine, "Sanguine Bond", seat="B")
                 for card in (vortex, remedy, gain, observer):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 1, "R": 2, "G": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 2, "G": 1, "W": 1})
                 self.cast_for(game, "A", vortex, reserve={"G": 1, "W": 1})
                 self.resolve_top(game)
                 self.cast_for(game, "A", gain, ["B"])
@@ -205,8 +209,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertEqual([40, life, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
                 self.assertEqual(0, self.trigger_count(game, observer))
                 self.replay(game, load=True)
@@ -219,8 +222,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Heroes' Reunion", zone="hand", ref="life-conversion-second-gain")
         for card in (source, humble, first):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "B": 1, "G": 2, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 1, "G": 2, "W": 3})
         self.cast_for(game, "A", source, reserve={"G": 2, "W": 3})
         self.resolve_top(game)
         self.assertIn("flying", game.engine._combat_keywords(game.state.cards[source.object_id]))
@@ -247,8 +249,7 @@ class OpponentLifeGainToLossTests(InheritedNativeFixture, unittest.TestCase):
                 if prohibit:
                     denial = self.add(game.engine, "Skullcrack", zone="hand")
                     self.assert_closed(game, denial)
-                self.prepare(game, mana={"C": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
                 if prohibit:
                     self.cast_for(game, "A", denial, ["D"])
                     self.resolve_top(game)
@@ -283,10 +284,7 @@ class OwnTurnOpposingLifeLossMultiplierNativeTests(InheritedNativeFixture, unitt
         original.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "opposing-loss.sqlite3"
         build_fixture_database([source, original], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original own-turn loss", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Original own-turn loss")
 
     def _payment_result(self, *, active):
         game = self.session(122451 + (active == "B"))
@@ -297,13 +295,11 @@ class OwnTurnOpposingLifeLossMultiplierNativeTests(InheritedNativeFixture, unitt
         game.state.players["B"].life = 5
         for card in (ledger, first, spare):
             self.assert_closed(game, card)
-        self.prepare(game, actor=active, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{first.ref}:")]
-        result = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
         expected_loss = 4 if active == "A" else 2
         self.assertEqual(5 - expected_loss, game.state.players["B"].life, "Affordable payment loses its modified actual amount")
         pay, = [row for row in game.state.events if row.code == "life.pay" and row.actor == "B"]
@@ -330,10 +326,7 @@ class OwnTurnOpposingLifeLossMultiplierNativeTests(InheritedNativeFixture, unitt
         ledger = self.add(game.engine, "Midnight Ledger")
         lifelink = self.add(game.engine, "Lantern Aid")
         lifelink.acquired_control_turn_count = -1
-        self.assert_closed(game, ledger)
-        self.assert_closed(game, lifelink)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ledger, lifelink)
         self.attack(game, [(lifelink, "C")])
         self.until(game, lambda current: current.state.step == "end_combat")
         self.assertEqual(36, game.state.players["C"].life)

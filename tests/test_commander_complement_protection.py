@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,11 +58,9 @@ class CommanderComplementProtectionTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         for card in rejected:
             self.assertNotIn(card.ref, offer["target_schema"]["legal_refs"])
-            failure = game.act("pilot:A", {**command, "targets": [card.ref]})
-            self.assertFalse(failure.ok, failure.summary)
+            failure = scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets": [card.ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
 
     def make_scene(self, seed):
@@ -83,8 +82,7 @@ class CommanderComplementProtectionTests(InheritedNativeFixture, unittest.TestCa
                        if card.is_commander and card.owner == "A" and card.printed_name.startswith("Rograkh"))
         self.prepare(game, mana={"C": 8})
         game.state.players["B"].mana_pool.update({"U": 5, "R": 1})
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8})
         return game, plate, bearer, rograkh, foreign, steal, bounce, shock, private
 
     def test_actual_equip_prices_partner_union_and_changing_source_control_replay(self):

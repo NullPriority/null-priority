@@ -1,34 +1,25 @@
 """An original entry taps its target before a layer-six-only ability loss."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import TARGET_CREATURE_ABILITY_LOSS_VERSION
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-tap-then-ability-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-tap-then-ability-loss-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tap followed by ability loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="targeted-tap-then-ability-loss.sqlite3",
+        sources=("targeted-tap-then-ability-loss-cards.json",),
+        deck_name="Tap followed by ability loss",
+    )
 
     def test_complete_original_keeps_flash_and_the_exact_original_target_and_order(self):
         admitted, semantics = register_card(self.db, self.registry, "Merfolk Trickster")
@@ -76,8 +67,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = (action for action in actions if action["id"].startswith(f"activate:{creature.ref}:"))
         action = {"action_id": activate["id"], "targets": ["A"], "pay": "auto"}
-        result = game.act("pilot:B", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", action)
         self.assertTrue(self.current(game, creature).tapped)
         self.cast_and_choose(game, source, creature)
         game = self.replay(game, load=True)
@@ -87,8 +77,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         self.cast_for(game, "B", untap, [creature.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self.current(game, creature).tapped)
         self.priority(game, "B")
@@ -105,8 +94,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         creature = self.add(game.engine, "Emmara, Soul of the Accord", seat="B")
         for card in (source, creature):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.assertFalse(self.current(game, creature).tapped)
         self.cast_and_choose(game, source, creature)
         self.assertIsNone(self.resolve(game))
@@ -123,8 +111,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         maro = self.add(game.engine, "Maro", seat="B")
         for card in (source, maro):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.assertEqual((7, 7), self.stats(game, maro))
         self.cast_and_choose(game, source, maro)
         self.assertIsNone(self.resolve(game))

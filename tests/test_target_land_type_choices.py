@@ -1,4 +1,5 @@
 """Temporary basic-land-type choices, admission boundaries and native behavior."""
+from quorune.rules.capabilities import read_capability_registry_document
 from raw_semantic_program import raw_semantic_program
 from quorune.errors import GameRuleError
 import unittest
@@ -182,6 +183,7 @@ from quorune.card_programs.adapters import _compile_best_available_card_program_
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from quorune.target_land_type_model import TARGET_LAND_TYPE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 ORIGINALS=('Dream Thrush','Moonbow Illusionist','Reef Shaman','Mystic Compass','Sea Snidd','Shimmering Mirage','Jinx','Tideshaper Mystic','Grixis Illusionist','Unstable Frontier','Pixie Illusionist')
 
@@ -193,8 +195,7 @@ class TargetLandTypeCompilerTests(unittest.TestCase):
         build_fixture_database(ROOT/'tests/fixtures/target-land-type-choice-cards.json',p)
         cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def program(self,name):
         card=self.db.lookup(name);ir=compile_oracle_card(card,capability_registry=self.registry,capability_profile='commander_review')
@@ -231,7 +232,7 @@ class TargetLandTypeCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         base='continuous.basic_land_type.fixed_setting'
         next(r for r in raw['capabilities'] if r['id']==base).update(status='blocked',blockers=['Withheld type-setting kernel'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
@@ -256,8 +257,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Basic type choices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_type(self,s,chosen):
         self.assertEqual('semantic.choice',s.state.pending_decision.kind)
@@ -301,7 +301,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.target_land_type_model import NEXT_UNTAP_LAND_TYPE_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NEXT_UNTAP_LAND_TYPE_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the recipient untap duration"])
         source = self.db.lookup("Generic Step Cartographer")
@@ -312,7 +312,10 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertNotEqual("exact", withdrawn.status)
         self.assertTrue(any(NEXT_UNTAP_LAND_TYPE_CAPABILITY in blocker
             for residual in withdrawn.material_residuals for blocker in residual.blockers))
-        with patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None),
+        ):
             omitted = compile_oracle_card(source, capability_registry=self.registry, capability_profile=profile)
         self.assertNotEqual("exact", omitted.status)
         self.assertTrue(omitted.material_residuals)
@@ -430,7 +433,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from test_granted_skulk import record
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == SOURCE_EXIT_LAND_TYPE_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the battlefield exit owner"])
         profile = "commander_review"
@@ -448,7 +451,10 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         current = compile_oracle_card(presence, capability_registry=CapabilityRegistry(raw), capability_profile=profile)
         self.assertTrue(any(SOURCE_PRESENT_LAND_TYPE_CAPABILITY in node.capability_dependencies
                             for face in current.faces for node in face.nodes))
-        with patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None),
+        ):
             omitted = compile_oracle_card(source, capability_registry=self.registry, capability_profile=profile)
         self.assertNotEqual("exact", omitted.status)
 
@@ -1155,7 +1161,10 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         spec, reference = fixed_resolution_characteristic_instruction(saved)
         self.assertEqual(("$target.0", original), (reference, spec.to_effect()))
 
-        with patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None),
+        ):
             missing = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
         self.assertTrue(missing.material_residuals)
         self.assertFalse(any(
@@ -1174,7 +1183,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_granted_skulk import record
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         profile = "commander_review"
@@ -1238,8 +1247,10 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         decoded = json.loads(json.dumps(instruction))
         self.assertEqual(("$target.0", "$controller"), decode_target_land_type(decoded))
         self.assertEqual(("Plains", "Island"), target_land_type_options(decoded))
-        with patch("quorune.compiler.target_land_type_templates.target_land_type_choice_template",
-                   return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.target_land_type_templates.target_land_type_choice_template", return_value=None),
+        ):
             changed = compile_oracle_card(row, capability_registry=registry, capability_profile=profile)
         self.assertTrue(changed.material_residuals)
         self.assertFalse(any(
@@ -1261,7 +1272,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             pair, capability_registry=load_default_capability_registry(), capability_profile=profile,
         ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIMITED_TARGET_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the exact pair owner"],
         )
@@ -1393,7 +1404,10 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         baseline = compile_oracle_card(engine, capability_registry=registry, capability_profile=profile)
         nodes = [node for face in baseline.faces for node in face.nodes]
         self.assertTrue(any(SOURCE_PRESENT_LAND_TYPE_CAPABILITY in node.capability_dependencies for node in nodes))
-        with patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.target_land_type_templates.fixed_target_land_type_template", return_value=None),
+        ):
             omitted = compile_oracle_card(engine, capability_registry=registry, capability_profile=profile)
         self.assertTrue(omitted.material_residuals)
         self.assertFalse(any(SOURCE_PRESENT_LAND_TYPE_CAPABILITY in node.capability_dependencies
@@ -1413,7 +1427,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         profile = "commander_review"
         self.assertEqual("exact", compile_oracle_card(presence, capability_registry=load_default_capability_registry(),
                              capability_profile=profile).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SOURCE_PRESENT_LAND_TYPE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the actual source duration owner"],
         )
@@ -1547,7 +1561,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(
             sequence, capability_registry=load_default_capability_registry(), capability_profile=profile,
         ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_LAND_EXILE_CAPABILITY).update(
             status="blocked", blockers=["Test withdrawal of the complete death result"],
         )
@@ -1615,7 +1629,7 @@ class ControlledLandTypeChoiceNativeTests(InheritedNativeFixture, unittest.TestC
 
         with self.assertRaisesRegex(GameRuleError, 'registered sacrifice activation'):
             arbiter_resolution_effects(({'op': 'choose_option', 'options': [{'effects': list(choice.effects)}]},))
-        raw = json.loads(capabilities.DEFAULT_CAPABILITY_REGISTRY.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(capabilities.DEFAULT_CAPABILITY_REGISTRY)
         row, = [row for row in raw['capabilities'] if row['id'] == CONTROLLED_LAND_TYPE_CHOICE_CAPABILITY]
         row.update(status='blocked', blockers=['controlled land choice authority withdrawn'])
         registry = CapabilityRegistry(raw)

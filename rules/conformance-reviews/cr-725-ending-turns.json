@@ -1,0 +1,479 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 725 — Ending Turns and Phases",
+  "cases": [
+    {
+      "rule_id": "725",
+      "rule_text_sha256": "0f51850dfe21c8e7c7d1c1c761982f698c21944a350db6e1bc67d937e246037d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 725 Ending Turns and Phases."
+      ]
+    },
+    {
+      "rule_id": "725.1",
+      "rule_text_sha256": "2ba8eed079340ec91ad024c07570cc464acea1e2b883fc491e5ccc8b88873903",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_sundial_keeps_the_own_turn_restriction_and_clears_an_opposing_spell",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_skipping_the_turn_boundary_changes_the_native_result"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ending the turn executes the ordered CR 725.1 sequence instead of normal resolution."
+      ]
+    },
+    {
+      "rule_id": "725.1a",
+      "rule_text_sha256": "38414008900a60beb0fa2ca4e269a0ddb3b7decc204944f2224f52f7d4f1d894",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_sundial_keeps_the_own_turn_restriction_and_clears_an_opposing_spell"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Previously waiting triggered abilities cease to exist when ending the turn begins."
+      ]
+    },
+    {
+      "rule_id": "725.1b",
+      "rule_text_sha256": "206a3372599ba82f0db70aab9da676ac3408eea3f052c490d1889620f5d089a6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_sundial_keeps_the_own_turn_restriction_and_clears_an_opposing_spell"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Every object on the stack (including the resolving object) is exiled."
+      ]
+    },
+    {
+      "rule_id": "725.1c",
+      "rule_text_sha256": "6ac6823ec2eb92e8bb41660072df8802a90bf7471061f60aff394d91f0a6b20e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_exiled_commander_state_based_choice_precedes_the_cleanup_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "State-based actions are checked without granting priority or stacking triggers (e.g. commander zone choice before cleanup discard)."
+      ]
+    },
+    {
+      "rule_id": "725.1d",
+      "rule_text_sha256": "0b0e498edba8955b612f7e46cc2fd7b4f7d5382c3d15ee2d00fd4c1ead8a0baa",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_skipping_the_turn_boundary_changes_the_native_result"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Skips directly to cleanup step, removing creatures/planeswalkers from combat if in combat."
+      ]
+    },
+    {
+      "rule_id": "725.1e",
+      "rule_text_sha256": "1749e90d406b0ca5aebc8304303b8cdecac152dc2986b051f0a090400bd3a429",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_skipping_the_turn_boundary_changes_the_native_result"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "End-step triggers do not fire because the end step is skipped."
+      ]
+    },
+    {
+      "rule_id": "725.1f",
+      "rule_text_sha256": "8bcd510adab72386b1fdad89da9358f9fafb06fe0ae8a306f459680f7281a41f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_time_stop_exiles_an_uncounterable_spell_and_runs_private_cleanup",
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_exiled_commander_state_based_choice_precedes_the_cleanup_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "No priority is granted during end-turn; cleanup runs privately unless new triggers fired during the process."
+      ]
+    },
+    {
+      "rule_id": "725.2",
+      "rule_text_sha256": "787d85519dbd5faa88e65f3d8729f01d11709324d86d762dc353a4c285a7712d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage",
+        "tests.test_wave_b2i_numbers_ending_attack_range.WaveB2iEndingCombatTests.test_end_combat_now_is_noop_outside_combat_or_after_game_over"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ending the combat phase executes the ordered CR 725.2 sequence."
+      ]
+    },
+    {
+      "rule_id": "725.2a",
+      "rule_text_sha256": "fd99bf80cdb28ac9bc891ae66fcd9ebd7f2ec22506b8a8d7a8e40487a22fbffd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Waiting triggers prior to ending combat cease to exist."
+      ]
+    },
+    {
+      "rule_id": "725.2b",
+      "rule_text_sha256": "206a3372599ba82f0db70aab9da676ac3408eea3f052c490d1889620f5d089a6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Every object on the stack is exiled when ending the combat phase."
+      ]
+    },
+    {
+      "rule_id": "725.2c",
+      "rule_text_sha256": "6ac6823ec2eb92e8bb41660072df8802a90bf7471061f60aff394d91f0a6b20e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "SBAs are checked without priority or stacking triggers."
+      ]
+    },
+    {
+      "rule_id": "725.2d",
+      "rule_text_sha256": "575e55973c0ab89e5aa06de74c6d3544e314804c18418357ad60920abb1efe74",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Removes all creatures/planeswalkers from combat and skips to postcombat main phase."
+      ]
+    },
+    {
+      "rule_id": "725.2e",
+      "rule_text_sha256": "69d70f93628b20b1fd1ac7a2590285e25b0f68a1e1db5f438f549141b8cc0f27",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_ending_turn_effects.EndingTurnEffectTests.test_ending_combat_clears_attack_state_without_combat_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "End-of-combat triggers do not trigger because the end-of-combat step is skipped."
+      ]
+    },
+    {
+      "rule_id": "725.2f",
+      "rule_text_sha256": "590e077f82b87f8909017c444d33117ba325ef9df376f1e0f741e7bdff84f33a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_725_2f_end_combat_defers_pending_ending_and_stacks_in_postcombat_main"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "end_combat_now exiles the stack, clears priority, runs SBAs via pending ending, then advances to postcombat main."
+      ]
+    },
+    {
+      "rule_id": "725.2g",
+      "rule_text_sha256": "c7387e7423dc94cfbae9e06091be1a6b97995fa5212caca0e7c02c668e0a280e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_step_owner.TurnStepOwner.end_turn_now",
+        "quorune.turn_step_owner.TurnStepOwner.end_combat_now",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_turn",
+        "quorune.effect_runtime.damage_life_and_turns._apply_end_combat"
+      ],
+      "executable_test_ids": [
+        "tests.test_wave_b2i_numbers_ending_attack_range.WaveB2iEndingCombatTests.test_end_combat_now_is_noop_outside_combat_or_after_game_over"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Attempting to end the combat phase outside combat (or after game over) is a no-op."
+      ]
+    }
+  ]
+}

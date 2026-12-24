@@ -1,5 +1,6 @@
 """The resolving monarch condition keeps original target and private choice authority."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,17 +26,11 @@ PROFILE = "commander_review"
 
 
 class MonarchMovementReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "monarch-movement.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monarch-movement-replacements-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Monarch movement", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monarch-movement.sqlite3",
+        sources=("monarch-movement-replacements-cards.json",),
+        deck_name="Monarch movement",
+    )
 
     def throne(self, game):
         throne = self.add(game.engine, "Throne of the High City", seat="B")
@@ -53,8 +49,7 @@ class MonarchMovementReplacementTests(InheritedNativeFixture, unittest.TestCase)
         game.state.last_normal_turn_player = previous
         game.state.monarch = "A"
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda session: session.state.active_player == "A" and session.state.step == "upkeep")
         self.assertEqual("A", game.state.monarch)
 
@@ -62,8 +57,7 @@ class MonarchMovementReplacementTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row["id"] == f"activate:{throne.ref}:ab2")
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[throne.object_id].zone)
         self.resolve_top(game)
         self.assertEqual("B", game.state.monarch)

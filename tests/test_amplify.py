@@ -1,9 +1,10 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -12,10 +13,8 @@ import test_fixed_reveal_additional_costs as reveal
 from test_granted_skulk import record
 
 from quorune.rules.amplify import AMPLIFY_CAPABILITY, AMPLIFY_HANDLER, amplify_hand_reveals, AmplifyHandCard, AmplifySpec
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.amplify import AmplifyEntryOperation
 from quorune.replacement.model import (
@@ -28,7 +27,7 @@ from quorune.replacement.ordering import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 ORIGINALS = (
@@ -59,7 +58,7 @@ class AmplifyCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.normalized_zone_change")
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -121,9 +120,12 @@ class AmplifyReplacementTests(unittest.TestCase):
         self.assertEqual(["bird-soldier-ref", "soldier-ref", "bird-soldier-ref"],
             [card["ref"] for card in amplify_hand_reveals(event.payload)])
         empty, effects = self.fixture()
-        for effect_id in ("amp-1", "decline:amp-2"):
-            empty = apply_batch_replacement(empty, effects, next_batch_replacement_choice(empty, effects),
-                {"effect_id": effect_id, "objects": []})
+        # Choosing zero cards uses the selection contract. Declining uses only an ID.
+        for choice in ({"effect_id": "amp-1", "objects": []}, "decline:amp-2"):
+            empty = apply_batch_replacement(
+                empty, effects, next_batch_replacement_choice(empty, effects), choice,
+            )
+        self.assertIsNone(next_batch_replacement_choice(empty, effects))
         self.assertEqual((), amplify_hand_reveals(empty.events[0].payload))
         self.assertEqual((), empty.events[0].children)
 
@@ -175,27 +177,18 @@ class AmplifyRuntimeTests(unittest.TestCase):
     replay = reveal.FixedRevealCostRuntimeTests.replay
     reject = reveal.FixedRevealCostRuntimeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "amplify.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/amplify-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Amplify witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='amplify.sqlite3',
+        sources=('bound-effect-program-cards.json', 'amplify-cards.json'),
+        deck_name='Amplify witness',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast_for_entry(self, session, card, mana):
         self.fund(session, mana)
         offer = self.offered(session, card)
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual("replacement.order", decision.kind)
@@ -238,6 +231,34 @@ class AmplifyRuntimeTests(unittest.TestCase):
         prepared = prepare_zone_change_replacement_batch(session.engine, moves, selections=selections)
         self.assertEqual([1, 1], [entry.counter_events[0].payload["amount"] for entry in prepared.values()])
         self.assertEqual("hand", session.state.cards[bird.object_id].zone)
+
+    def test_decline_and_empty_selection_preserve_hidden_hand_across_replay(self):
+        for decline in (True, False):
+            with self.subTest(decline=decline):
+                session = self.session(7023804)
+                entrant = self.add(session.engine, "Aven Warhawk", zone="hand")
+                candidate = self.add(session.engine, "Daru Stinger", zone="hand")
+                self.cast_for_entry(session, entrant, {"C": 4, "W": 1})
+                option, refs = self.amplify_option(session)
+                self.assertEqual([candidate.ref], refs)
+                skip = "decline:" + option
+                ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertIn(skip, [row["id"] for row in ctx["options"] if row["decline"]])
+                self.assertNotIn(skip, ctx["object_choices"])
+                session = self.replay(session, load=True)
+                command = {"action_id": "choose", "replacement": skip}
+                self.reject(session, "B", **command)
+                self.reject(session, **command, replacement_objects=[candidate.ref])
+                if not decline:
+                    command.update(replacement=option, replacement_objects=[])
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[entrant.object_id]
+                self.assertEqual(("battlefield", 0), (current.zone, current.counters.get("+1/+1", 0)))
+                self.assertEqual("hand", session.state.cards[candidate.object_id].zone)
+                for viewer in "BCD":
+                    self.assertNotIn(candidate.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
+                self.replay(session)
 
     def test_actual_warhawk_privately_reveals_only_selected_cards_and_combines_counters(self):
         session = self.session(7023801)
@@ -293,9 +314,8 @@ class AmplifyRuntimeTests(unittest.TestCase):
         option, refs = self.amplify_option(session)
         self.assertEqual([soldier.ref], refs)
         self.assertNotIn(foreign.ref, json.dumps(session.packet("pilot:A", full=True)))
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": option,
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": option,
             "replacement_objects": [soldier.ref]})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
         self.assertEqual(("battlefield", 1), (current.zone, current.counters.get("+1/+1", 0)))

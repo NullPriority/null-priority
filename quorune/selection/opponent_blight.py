@@ -11,7 +11,7 @@ from ..rules.opponent_blight import (
     validate_opponent_blight_effect,
 )
 from ..semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
-from ..semantic_choices.blight import blight_creature_can_receive
+from ..semantic_choices.blight import blight_candidates
 
 OPPONENT_BLIGHT_INCARNATIONS = "opponent_blight_incarnations"
 
@@ -42,12 +42,7 @@ def validate_opponent_blight_choice(host, effect, continuation):
 
 
 def opponent_blight_candidates(host, seat):
-    query = host._semantic_choice_query(seat)
-    return {
-        row.ref: row.logical_object_id
-        for row in sorted(query.objects(zones=("battlefield",), controller=seat), key=lambda entry: entry.ref)
-        if blight_creature_can_receive(row, seat, 1, query)
-    }
+    return blight_candidates(host._semantic_choice_query(seat), seat, 1)
 
 
 def apply_opponent_blight_choices(host, state, item):

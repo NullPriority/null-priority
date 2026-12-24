@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 903 — Setup, commander costs and outside cards",
+  "cases": [
+    {
+      "rule_id": "903.6",
+      "rule_text_sha256": "45c529ff1970b2daaeae6cd9b79269bb67afab9d9d2d9b0ba662e7e2936f5f59",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander.initial_commander_state",
+        "quorune.commander._register_commander_deck",
+        "quorune.commander_pairing.validated_commander_counts",
+        "quorune.deck.CommanderDeckInventory.commanders"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_public_reservation_and_shuffle",
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_explicit_commander_board_reserves_the_physical_copy_in_either_order",
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_command_zone_is_public_across_all_commander_seats",
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_configuration_and_physical_designations_survive_verified_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "All seats reserve public physical designations before any library shuffle. Check paired and single commanders, either board order, private remainder, independent seat seeds and restore."
+      ]
+    },
+    {
+      "rule_id": "903.7",
+      "rule_text_sha256": "8e2fdb81a6e208e32b52c66b8ee1f6e037d34b43e2f23d47cec53c0fcf1ec824",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander.initial_commander_state",
+        "quorune.engine.CommanderEngine.create",
+        "quorune.engine.CommanderEngine.draw",
+        "quorune.engine.CommanderEngine._issue_mulligan_declaration"
+      ],
+      "executable_test_ids": [
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_commander_life_precedes_private_opening_draws",
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_default_commander_opening_is_private_and_excludes_designated_cards",
+        "tests.test_command_zone_rules.CommandZoneRuleTests.test_configuration_and_physical_designations_survive_verified_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Observe life for all seats and the chosen turn order at the first real draw. Check opening zones against each seat’s pre-draw library, private projections, the first mulligan and saved state. Custom settings are contrary controls."
+      ]
+    },
+    {
+      "rule_id": "903.8",
+      "rule_text_sha256": "bc854052d85efe7f986d3fad9f996703a072c83291efce85961c2bfc30d78f90",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander_cast_counts.command_zone_tax",
+        "quorune.commander_cast_counts.commander_cast_count",
+        "quorune.rules.casting.proposal._resolve_cast_source",
+        "quorune.rules.casting.commit._commit_cast_costs_and_stack",
+        "quorune.engine.CommanderEngine._compiled_printed_cost_options"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_cast_quantities.CommanderCastQuantityModelTests.test_tax_is_per_oracle_actor_and_origin_and_rejects_corrupt_counts",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_native_command_zone_casts_keep_independent_tax_mana_purpose_and_private_replay",
+        "tests.test_commander_cast_quantities.CommanderCastQuantityNativeTests.test_actual_insignia_counts_pending_partner_casts_and_hand_casts_do_not_add",
+        "tests.test_fixed_casting_surface.FixedCastingSurfaceRuntimeTests.test_dash_commander_offer_commit_tax_and_rollbacks"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Supported pairings require distinct Oracle IDs per player. Independent histories survive countering and return. Check alternate pricing, other origins, unauthorized casts, underpayment rollback, mirrored opponents, display after reload and replay. Artificial duplicate same-owner designations are not admitted."
+      ]
+    },
+    {
+      "rule_id": "903.11",
+      "rule_text_sha256": "9540499e7c2fd601a501af0810c55169e23ce378aa3bebf08dbf97e2dbc05f18",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.zone_transition_model.zone_transition_is_prohibited",
+        "quorune.zone_transition_model.filter_prohibited_zone_transitions",
+        "quorune.zone_transition_model._validate_outside_entry",
+        "quorune.rules.activated_companion_action.paid_companion_entry",
+        "quorune.rules.activated_companion_action.commit_companion_action"
+      ],
+      "executable_test_ids": [
+        "tests.test_activated_companion.ActivatedCompanionTests.test_unpaid_outside_entry_rejected_before_single_or_batch_movement",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay",
+        "tests.test_named_card_copy.NamedCardCopyTests.test_actual_six_outside_casts_use_normal_paid_x_targets_and_token_entry",
+        "tests.test_commander_learn.CommanderLearnRuntimeTests.test_actual_learn_decline_and_empty_hand_never_draw_or_import_lesson",
+        "tests.test_public_library_piles.KarnArtifactLoyaltyTests.test_karn_artifact_loyalty_is_closed_on_paid_shape_and_commander_scope"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "A traditional outside card needs an authorized action. Unpaid single and batch moves fail before mutation. Compare a paid companion transfer, ordinary Learn, an exile-only alternative and separately authorized nonphysical copies."
+      ]
+    },
+    {
+      "rule_id": "903.11a",
+      "rule_text_sha256": "e86784f34c3d80395532c97c561484f5888c63cf96824778305b2ddbe32480a4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.commander_companion_roles.companion_starting_name_issue",
+        "quorune.rules.commander_companion_roles.companion_available_by_name",
+        "quorune.rules.activated_companion.validate_role",
+        "quorune.rules.activated_companion_action.companion_action_offer",
+        "quorune.deck.DeckLoader.validate_commander_deck",
+        "quorune.card_printing.validate_printing_aliases",
+        "quorune.card_printing.reviewed_printing_aliases",
+        "quorune.carddb.CardDatabase.lookup",
+        "quorune.carddb_characteristics.public_object_rules_names"
+      ],
+      "executable_test_ids": [
+        "tests.test_activated_companion.ActivatedCompanionTests.test_external_name_conflict_across_review_and_setup",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_external_name_rechecked_before_payment_for_current_owner",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_public_outside_identity_sorcery_payment_once_and_replay",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_aliases_share_one_physical_identity_in_all_deck_paths",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_printing_review_pin_rejects_remapped_and_malformed_records",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_english_printing_evidence_rejects_cosmetic_names_and_collisions",
+        "tests.test_activated_companion.ActivatedCompanionTests.test_external_name_tracks_copied_card_until_expiry",
+        "tests.test_deck_loader.CardAliasResolutionTests.test_reviewed_names_match_across_public_private_and_stack_views"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both English printing names resolve to one starting card. Test controller and owner separately, acquired names and copy expiry, hidden collisions, color rejection, rollback and replay."
+      ]
+    }
+  ]
+}

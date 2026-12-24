@@ -27,6 +27,7 @@ from .semantics import (
     _read_matching_record_snapshot,
     _record_snapshot_inputs,
     canonical_registry_program_bytes,
+    canonical_registry_program_digest,
 )
 from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound, observed_stack_targets
 from .stack_resolution import trusted_generic_empty_resolution, physical_stack_record
@@ -370,17 +371,27 @@ _STOCK_STABLE_BYTES_CODE = stable_json_bytes.__code__
 _STOCK_NATIVE_JSON_BYTES = getattr(_native, "canonical_json_bytes", None)
 
 
+_STOCK_CANONICAL_PROGRAM_BYTES = canonical_registry_program_bytes
+_STOCK_CANONICAL_PROGRAM_BYTES_CODE = _STOCK_CANONICAL_PROGRAM_BYTES.__code__
+
+
 def semantics_fingerprint(registry: SemanticRegistry) -> str:
-    if (_STOCK_NATIVE_JSON_BYTES is not None and util._native_canonical_enabled is True
+    if (_STOCK_NATIVE_JSON_BYTES is not None
             and util.native_rules.native is _native
             and getattr(_native, "canonical_json_bytes", None) is _STOCK_NATIVE_JSON_BYTES
             and stable_json_bytes is _STOCK_STABLE_BYTES
             and stable_json_bytes.__code__ is _STOCK_STABLE_BYTES_CODE
             and _canonical_hash is _STOCK_CANONICAL_HASH
             and _canonical_hash.__code__ is _STOCK_CANONICAL_HASH_CODE):
-        encoded = canonical_registry_program_bytes(registry, _SEMANTIC_FINGERPRINT_SCHEMA)
-        if encoded is not None:
-            return hashlib.sha256(encoded).hexdigest()
+        if (canonical_registry_program_bytes is _STOCK_CANONICAL_PROGRAM_BYTES
+                and canonical_registry_program_bytes.__code__ is _STOCK_CANONICAL_PROGRAM_BYTES_CODE):
+            digest = canonical_registry_program_digest(registry, _SEMANTIC_FINGERPRINT_SCHEMA)
+            if digest is not None:
+                return digest
+        else:
+            encoded = canonical_registry_program_bytes(registry, _SEMANTIC_FINGERPRINT_SCHEMA)
+            if encoded is not None:
+                return hashlib.sha256(encoded).hexdigest()
     programs = {
         key: registry.get(key).to_dict()
         for key in registry.keys()

@@ -9,7 +9,7 @@ from .cast_timing import (
     CAST_PERMISSION_EVENT,
     COMMANDER_TARGET_FLASH_HANDLER,
     CastTimingPermission,
-    CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow,
+    AfterFirstThreeOwnTurns, CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow,
     canonical_cast_timing_permissions,
 )
 from .semantic_runtime.cast_permissions import (
@@ -66,7 +66,7 @@ def compiled_cast_timing_permissions(
                         from .semantic_runtime.context import SemanticNodeError
                         raise SemanticNodeError('Conditional timing requires the authenticated caster')
                     from .continuous_conditions import FixedPublicStateConditionSpec
-                    source = replace(card,controller=actor)
+                    source = _prospective_flash_spell(card, actor, None)
                     condition = FixedPublicStateConditionSpec.from_dict(descriptor['source_condition'])
                     context = ConditionalFlashPermissionContext(host._fixed_public_state_condition_holds(
                         source,condition,require_available=True))
@@ -126,12 +126,12 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
             if actor not in host.state.players:
                 raise SemanticNodeError('Intrinsic cast restriction requires the authenticated caster')
             condition, = default_cast_permission_registry().lower(descriptor, None)
-            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow, CombatCastWindow)):
+            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow, CombatCastWindow, AfterFirstThreeOwnTurns)):
                 if not condition.permits(host.state, actor):
                     return "self_cast_condition"
                 continue
             if not host._fixed_public_state_condition_holds(
-                    replace(card, controller=actor), condition, require_available=True):
+                    _prospective_flash_spell(card, actor, None), condition, require_available=True):
                 return 'self_cast_condition'
     return None
 
@@ -213,8 +213,23 @@ def _prospective_flash_spell(card, caster, face_down_method):
     return view
 
 
+class ProspectiveMaskFace(dict):
+    """Effective stack characteristics, already evaluated with the cast mask."""
+
+
+def prospective_mask_face(host, card, caster, face_down_method):
+    from .morph import FACE_DOWN_CAST_METHODS, MorphError
+
+    if face_down_method not in FACE_DOWN_CAST_METHODS:
+        raise MorphError("Missing face-down casting method")
+    view = _prospective_flash_spell(card, caster, face_down_method)
+    return ProspectiveMaskFace(host._effective_card_data(view))
+
+
 def prospective_conditional_flash_spell_data(host,card,caster, *, face_down_method=None):
     """Read only a detached proposed stack view for conditional-Flash costs."""
+    if face_down_method is not None:
+        return prospective_mask_face(host, card, caster, face_down_method)
     conditional,_=conditional_flash_authorship(host,card)
     if not conditional:return host._effective_card_data(card)
     return host._effective_card_data(_prospective_flash_spell(card, caster, face_down_method))

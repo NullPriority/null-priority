@@ -1,7 +1,8 @@
 """Native face-up and entry copy choices, same-incarnation refacing and expiry."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,8 +10,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_legendary_snow_copy_entry as entry_witnesses
 import test_vanishing_rules as upkeep_witnesses
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import FACE_UP_OR_ENTRY_COPY_CAPABILITY
 from quorune.entry_results import begin_face_status_copy, expire_copy_scope, record_temporary_copy
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics, is_turned_face_down_by_effect
@@ -21,7 +20,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -32,20 +30,11 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
     spell = "Trial Expose Reflection"
     _offer = entry_witnesses.LegendarySnowCopyEntryTests._offer
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "face-status-copy.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "morph-rules-cards.json",
-                                fixtures / "face-status-copy-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Face-status copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='face-status-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'morph-rules-cards.json', 'face-status-copy-cards.json'),
+        deck_name='Face-status copy',
+    )
 
     def _pick(self, game, seat, target):
         pending = game.state.pending_decision
@@ -57,16 +46,14 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        answer = game.act("pilot:" + seat, command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return self.resolve(game)
 
     def _enter(self, game):
         source = self.add(game.engine, self.copier, zone="hand")
         first = self.add(game.engine, self.first, seat="B", ref="PUBLIC-FIRST")
         second = self.add(game.engine, self.second, seat="C", ref="PUBLIC-SECOND")
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self._offer(game, source)
         self.assertIsNone(self._pick(game, "A", first))
         return source, first, second
@@ -78,8 +65,7 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([seat], pending.actors)
         packet = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
         self.assertEqual("offer_optional_effect", packet["operation"])
-        answer = game.act("pilot:" + seat, {"action_id": "choose", "choice": choice})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
         self.assertIsNone(self.resolve(game))
 
     def test_entry_copy_upkeep_refaces_then_paid_turn_up_preserves_one_incarnation(self):
@@ -100,12 +86,10 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, down.counters["+1/+1"])
         self.assertTrue(down.tapped)
         self.replay(game,load=True)
-        self.prepare(game,mana={"C":1,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":1,"U":1})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         turn, = [row for row in offers if row["id"].startswith("turn-face-up:" + down.ref)]
-        paid = game.act("pilot:A", {"action_id": turn["id"], "pay": "auto"})
-        self.assertTrue(paid.ok,paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": turn["id"], "pay": "auto"})
         paused = game.state.cards[source.object_id]
         self.assertTrue(paused.face_down)
         self.assertGreater(sum(game.state.players["A"].mana_pool.values()),0)
@@ -144,10 +128,7 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
             card.known_to=[seat]
             card.revealed_to=[]
             card.annotations[MORPH_FACE_DOWN_ANNOTATION]=face_down_characteristics("morph")
-        self.assert_closed(game,source)
-        self.assert_closed(game,spell)
-        self.prepare(game,mana={"C":1,"R":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"C":1,"R":1})
         self.cast(game,"A",spell,[source.ref])
         pending = self.resolve(game)
         self.assertEqual(("replacement.order",["B"]),(pending.kind,pending.actors))
@@ -169,16 +150,14 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
 
         game, root = CompositionCaptureNativeTests.morphed_composition_fixture(self,other_name=self.copier)
         first = self.add(game.engine,self.first,seat="B",ref="COMPOSED-MODEL")
-        self.prepare(game,mana={"C":1,"W":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":1,"W":1})
         source=game.state.cards[root.object_id]
         identity=source.logical_object_id
         topology=source.permanent_composition.topology
         offers=game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
         option=next(row for row in offers if row["id"].startswith("turn-face-up:"+source.ref)
                     and row["requirements"]["W"]==1)
-        result=game.act("pilot:A",{"action_id":option["id"],"pay":"auto"})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":option["id"],"pay":"auto"})
         self.assertIsNone(self._pick(game,"A",first))
         shown=game.state.cards[root.object_id]
         self.assertEqual(self.first,game.engine.display_name(shown.object_id))
@@ -223,7 +202,7 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         intact=compile_card(self.registry)
         self.assertEqual("exact",intact.status,intact.material_residuals)
         self.assertTrue(any(n.template_id=="intrinsic-entry-copy-v12" for f in intact.faces for n in f.nodes))
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==FACE_UP_OR_ENTRY_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Face-status copy authority withdrawn."])
         withdrawn=CapabilityRegistry(raw)

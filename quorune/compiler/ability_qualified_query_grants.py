@@ -11,7 +11,7 @@ def ability_qualified_query_subject(subject, abilities):
     # CR 611.3a, 613.1f. Reevaluate the qualifying permanents in layer 6.
     exclude_source = False
     if (subject.removeprefix("other ") == "creatures you control with counters on them"
-            and abilities in {"lifelink", "trample", "hexproof"}):
+            and abilities in {"lifelink", "trample", "hexproof", "flying and haste"}):
         exclude_source = subject.startswith("other ")
         predicate = ObjectQuerySpec(
             zones=("battlefield",), types_all=("creature",),

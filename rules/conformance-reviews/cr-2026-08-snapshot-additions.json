@@ -8,15 +8,42 @@
       "rule_id": "122.1j",
       "rule_text_sha256": "ddbe0a0ecaed1fb7c4cf05074053fd7af3eaed80240329769d79f0d58d88efbe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["Hone counters do not yet contribute an intrinsic attached-Equipment power modifier through the characteristic evaluator"],
-      "notes": ["The counter kind remains ordinary data, but its new intrinsic +1/+0 attached-creature result is not represented or trusted."]
+      "implementation_components": [
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._attachment_public_state",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._read_effective_card_data",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_nonmana_equip.FixedNonmanaEquipTests.test_hone_requires_a_live_equipment_and_scales_before_switching",
+        "tests.test_fixed_nonmana_equip.FixedNonmanaEquipTests.test_hone_follows_attachment",
+        "tests.test_fixed_nonmana_equip.FixedNonmanaEquipTests.test_actual_sigil_spends_charge_counters_and_updates_equipped_bonus",
+        "tests.test_attached_static_characteristics.AttachedContinuousModelTests.test_attached_subject_type_is_rechecked_before_modifier_layers",
+        "tests.test_attached_static_characteristics.AttachedStaticEngineTests.test_live_generic_equipment_effect_moves_detaches_and_tracks_control",
+        "tests.test_rules_primitives.ContinuousLayerTests.test_power_toughness_sublayers_set_modify_then_switch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The intrinsic modifier uses live reciprocal Equipment links at layer 7c. Check variable amounts, multiple sources, transfer and charge payment, phasing and type loss, opposing controllers, 7d switching, base power, public inspection and verified replay. Counter placement and whole-card support are separate."
+      ]
     },
     {
       "rule_id": "701.70",
@@ -25,26 +52,59 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["rules/rule-index.json"],
-      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"],
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; CR 701.70a owns the behavior."]
+      "notes": [
+        "Keyword-action heading; CR 701.70a owns the behavior."
+      ]
     },
     {
       "rule_id": "701.70a",
       "rule_text_sha256": "233e3fad11a3e36f33af1f32d9ccd1c16e946c1883976b84ba134a55ca87124d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "replay", "hidden_information"],
-      "covered_scenarios": [],
-      "blockers": ["Recruit has no typed draw-discard-token sequence, private discard choice, or replay evidence"],
-      "notes": ["Existing draw, discard, and token owners are not composed from Recruit prose at runtime."]
+      "implementation_components": [
+        "quorune.semantic_choices.recruit.FixedRecruitChoiceHandler",
+        "quorune.semantic_choices.recruit._earned_token",
+        "quorune.rules.recruit.validate_recruit_stage"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_recruit_commits_only_the_actor_private_nonland_and_replays",
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_recruit_resumes_replaced_draw_and_still_requires_committed_discard",
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_recruit_empty_or_undefined_discard_cannot_create_a_token",
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_qualified_cast_recruit_counts_each_opponent_and_replays_private_discard",
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_recruit_committed_discard_witness_kills_missing_token_mutation",
+        "tests.test_fixed_controller_effect_sequences.FixedRecruitRuntimeTests.test_qualified_cast_recruit_missing_draw_mutation_is_killed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Trace the actual private draw into selectable cards before discard. Only a committed nonland earns the token. Entry and qualified-cast witnesses include replacement, omission, empty-hand and replay controls."
+      ]
     },
     {
       "rule_id": "702.195",
@@ -53,68 +113,176 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["rules/rule-index.json"],
-      "executable_test_ids": ["tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"],
+      "implementation_components": [
+        "rules/rule-index.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_current_snapshot_indexes_august_additions_and_multi_letter_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-ability heading; CR 702.195a-c own the behavior."]
+      "notes": [
+        "Keyword-ability heading; CR 702.195a-c own the behavior."
+      ]
     },
     {
       "rule_id": "702.195a",
       "rule_text_sha256": "e696b7012c87100f4fed51011984c671a1fb13721727724767c08f11081e8142",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Storied threshold detection and the enduring-story player designation are not represented"],
-      "notes": ["Artifact, Saga, and legendary characteristic counts do not create a prose-derived designation."]
+      "implementation_components": [
+        "quorune.rules.enduring_story.synchronize_enduring_story",
+        "quorune.rules.enduring_story.StoriedHandler",
+        "quorune.initiative_model.has_story"
+      ],
+      "executable_test_ids": [
+        "tests.test_enduring_story.EnduringStoryTests.test_independent_runtime_components_reject_changed_descriptor_and_zone",
+        "tests.test_enduring_story.EnduringStoryTests.test_native_threshold_counts_each_permanent_once",
+        "tests.test_enduring_story.EnduringStoryTests.test_original_source_has_both_independent_components",
+        "tests.test_enduring_story.EnduringStoryTests.test_third_qualifying_source_acquires_story_before_its_two_entry_triggers",
+        "tests.test_enduring_story.EnduringStoryTests.test_three_qualifying_permanents_without_storied_do_not_acquire_designation",
+        "tests.test_enduring_story.EnduringStoryTests.test_two_holders"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A qualifying source is required. Test overlapping permanent types counted once, a threshold-crossing entry, absence of the ability and phasing. The acquired designation persists after source removal through replay."
+      ]
     },
     {
       "rule_id": "702.195b",
       "rule_text_sha256": "ccee3254d447c2f5c1f9bbb2dcba199e2c87055ee110c7896b7a7f8e228c3998",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "multiplayer", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["The enduring-story designation has no authoritative player-state owner or projection/replay contract"],
-      "notes": ["No existing designation field is widened to approximate this permanent per-player marker."]
+      "implementation_components": [
+        "quorune.rules.enduring_story.synchronize_enduring_story",
+        "quorune.rules.enduring_story.StoriedHandler",
+        "quorune.initiative_model.has_story",
+        "quorune.rules.enduring_story.story_trigger_participations"
+      ],
+      "executable_test_ids": [
+        "tests.test_enduring_story.EnduringStoryTests.test_two_holders",
+        "tests.test_enduring_story.EnduringStoryTests.test_third_qualifying_source_acquires_story_before_its_two_entry_triggers",
+        "tests.test_enduring_story.EnduringStoryTests.test_three_qualifying_permanents_without_storied_do_not_acquire_designation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Two simultaneous holders each acquire a marker once. Other players do not inherit it. Removal of the qualifying source preserves the marker and its distinct trigger behavior through replay."
+      ]
     },
     {
       "rule_id": "702.195c",
       "rule_text_sha256": "4a825744ab8cbab973b6bc227c861c6727cbed145bf51bdcdc8b6c4c90d149cb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Continuous-effect reapplication and trigger rechecking after gaining enduring story are not scheduled"],
-      "notes": ["The trigger and continuous-effect coordinators are not invoked from an unrepresented designation change."]
+      "implementation_components": [
+        "quorune.rules.enduring_story.synchronize_enduring_story",
+        "quorune.rules.enduring_story.StoriedHandler",
+        "quorune.initiative_model.has_story",
+        "quorune.rules.city_blessing.synchronize_citys_blessing",
+        "quorune.rules.enduring_story.story_trigger_participations"
+      ],
+      "executable_test_ids": [
+        "tests.test_enduring_story.EnduringStoryTests.test_two_holders",
+        "tests.test_enduring_story.EnduringStoryTests.test_third_qualifying_source_acquires_story_before_its_two_entry_triggers",
+        "tests.test_enduring_story.EnduringStoryTests.test_three_qualifying_permanents_without_storied_do_not_acquire_designation",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_fili_threshold_entry_applies_pump_before_power_triggers",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_fili_below_threshold_stays_two_power_for_triggers",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_ori_self_pump_gates_power_four_entry_trigger",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_ori_below_threshold_does_not_trigger_power_four",
+        "tests.test_rules_b9w11_tail_sweep.B9w11EnduringStory702195cTests.test_b9w11_702_195c_acquisition_invalidates_characteristic_reads"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted by B9w11: closed the final CR 702.195c interaction witness live with zero engine edits required.",
+        "When Fíli the Pathfinder (2/2, Storied, team +1/+1 while enduring story) enters as the 3rd qualifying permanent, enduring story is acquired and characteristic reads are invalidated before trigger discovery: Fíli enters at 3/3 (and its 2/2 Dwarf token enters at 3/3), firing Generic History Entry Power Observer (power>=3) twice and never firing Generic Small Entry Observer (power<=2), with exact replay.",
+        "Negative control with only 1 prior qualifying permanent keeps enduring story off, Fíli at 2/2, firing Generic Small Entry Observer and not Generic History Entry Power Observer.",
+        "Self-pump variant with Ori, Keeper of Songs (3/3, Storied, self +1/+0 while enduring story) enters at 4/3 as the 3rd qualifying permanent and triggers Outcaster Trailblazer (power>=4) once; negative control stays 3/3 and draws 0 cards.",
+        "Verified live: tests.test_rules_b9w11_tail_sweep (8/8 OK) and tests.test_enduring_story (6/6 OK)."
+      ]
     },
     {
       "rule_id": "704.5aa",
       "rule_text_sha256": "4684d64c5610e1a65f4de3522d843b69d9f00c6344e8c0cbc4ce7964aadaef48",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Start Your Engines and player speed have no authoritative state-based-action owner"],
-      "notes": ["Parser v2 inventories this distinct multi-letter subrule instead of folding it into CR 704.5z."]
+      "implementation_components": [
+        "quorune.state_based_execution.commit_state_based_principal_changes",
+        "quorune.rules.player_speed_state.controlled_start_engines_players",
+        "quorune.rules.player_speed_state.start_player_speeds",
+        "quorune.rules.player_speed_model.player_speed"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_control_change_starts_new_controller_without_moving_old_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_start_and_damage_trigger_increment_only_once_own_turn_and_replay",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_missing_start_engines_handler_skips_battlefield_reads",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_speed_uses_control_before_simultaneous_owner_departure",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_start_once_per_controller_across_duplicate_and_phased_markers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A rotated active seat, duplicate markers, phased marker and existing zero distinguish eligibility and ordering across consecutive checks. The controller starts before a departing owner removes its permanent. Control changes and exact replay exercise the same initializer. This case covers initialization only."
+      ]
     }
   ]
 }

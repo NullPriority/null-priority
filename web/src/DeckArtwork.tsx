@@ -1,3 +1,5 @@
+import { readPng, readIllustration } from "./artworkUploadImage";
+import { TypographyResult, type Profile } from "./DeckTypography";
 import { ArtworkUpload } from "./ArtworkUpload";
 import { DeckTabs } from "./DeckTabs";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
@@ -13,7 +15,7 @@ import { useArtworkSession } from "./ArtworkSession";
 import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
 import { type ArtworkGenerationStatus, artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
 import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
-import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { artworkBriefBase, applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -76,39 +78,6 @@ function selectedFace(data: ArtworkWorkspace, oracle: string, revision = data.se
   if (selected && faces.length) return { revision: selected.id, face: Math.min(...faces.map((row) => row.face)) };
 }
 
-function readPng(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error("Choose a PNG image up to 5 MiB."));
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result.slice(reader.result.indexOf(",") + 1));
-      else reject(new Error("Couldn’t read the selected file."));
-    };
-    reader.onerror = () => reject(new Error("Couldn’t read the selected file."));
-    reader.readAsDataURL(file);
-  });
-}
-async function readIllustration(file: File) {
-  const bytes = await readPng(file);
-  if (file.type !== "image/jpeg" && !/\.jpe?g$/i.test(file.name)) return bytes;
-  const image = new Image();
-  image.src = "data:image/jpeg;base64," + bytes;
-  await image.decode();
-  if (image.naturalWidth > 4096 || image.naturalHeight > 4096 || image.naturalWidth * image.naturalHeight > 8_000_000) {
-    throw new Error("Choose a source image under 4,096 pixels per side and 8 million pixels total.");
-  }
-  const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const ctx = canvas.getContext("2d", { alpha: false });
-  if (!ctx) throw new Error("This browser could not decode the source JPEG.");
-  ctx.drawImage(image, 0, 0);
-  const png = canvas.toDataURL("image/png").split(",")[1];
-  if (png.length > Math.ceil(5 * 1024 * 1024 / 3) * 4) throw new Error("The converted artwork exceeds 5 MiB.");
-  return png;
-}
-
-
 function portraitReviewParts(card: ArtworkFace): ArtworkFace[] {
   return card.shared_print ? [card, ...(card.related_faces ?? [])].sort((first, second) => first.index - second.index) : [card];
 }
@@ -166,6 +135,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const path = artworkPath(deckId);
   const artSession = useArtworkSession();
   const [data, setData] = useState<ArtworkWorkspace>();
+  const [typographyVersion, setTypographyVersion] = useState(0);
   const library = useArtworkRecipeLibrary(path, data?.deck_revision);
   const [unimportedCrop, setUnimportedCrop] = useState(false);
   useEffect(() => {
@@ -179,7 +149,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const [unapplied, setUnapplied] = useState(0);
   const [designOracle, setDesignOracle] = useState<string>();
   const [runRecipe, setRunRecipe] = useState({ brief: "", name: "Studio recipe" });
-  const [deckRunDraft, setDeckRunDraft] = useState<{ oracle: string; face: number; candidate: string }>();
+  const [deckRunDraft, setDeckRunDraft] = useState<{ copy_number?: number; oracle: string; face: number; candidate: string }>();
   const [unavailable, setUnavailable] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState("");
@@ -591,11 +561,11 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     if (signal?.aborted) return false;
     if (current.failure === "lettering_required") {
       const endpoint = "/candidates/" + candidate + "/lettering";
-      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string;lettering_layout?: string; flavor_text?: string }>(
+      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string;lettering_layout?: string; flavor_text?: string; typography?: Profile }>(
         path + endpoint, { signal, cache: "no-store" },
       );
       const ink = await studioLetteringPng("data:image/png;base64," + proof.png, proof.card, proof.lettering_style,
-        { layout: proof.lettering_layout, flavor: proof.flavor_text });
+        { layout: proof.lettering_layout, flavor: proof.flavor_text, typography: proof.typography });
       if (signal?.aborted) return false;
       current = await write<GenerationState>(endpoint, "PUT", {
         image_sha256: proof.image_sha256, png: ink.slice(ink.indexOf(",") + 1),
@@ -756,12 +726,13 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   function selectArtworkForFace(choice: Face, candidate: string | null) {
     if (!data) return;
     void run(async () => {
+      const number = data.candidates.find(row => row.id === candidate)?.copy_number;
       const { revision } = await write<{ revision: string | null }>("/selection/face", "PUT", {
-        ...choice, source: data.selected_revision, candidate,
+        ...choice, source: data.selected_revision, candidate, copy_number: number,
       });
       setPreview(undefined);
       if (revision && candidate) {
-        await readPreview(selectedImage(revision, choice.oracle, choice.face), {
+        await readPreview(selectedImage(revision, choice.oracle, choice.face, number), {
           ...choice, name: label(choice), selectedRevision: revision,
         });
       }
@@ -1035,6 +1006,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           <summary>Printed card reference</summary>
           <CanonicalPortraitFields card={preview.card} />
         </details>
+        <TypographyResult check={previewCandidate?.typography_check} />
         {previewCandidate?.text_check_warning && <p role="status">
           {preview.card.manual_text_review
             ? <strong>Manual text review.</strong>
@@ -1122,7 +1094,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           setStudioPage("advanced");
           await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
         })} />}
-      {studioPage === "cards" && <ArtworkRailWorkbench key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
+      {studioPage === "cards" && <ArtworkRailWorkbench typographyVersion={typographyVersion} onTypographySaved={() => setTypographyVersion(v => v + 1)} key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
           ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
           onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
@@ -1145,8 +1117,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             }), false);
           }} />}
       {studioPage === "runs" && <ArtworkDeckRun library={library} cards={data.cards} recipe={runRecipe.brief}
-        name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate) => {
-          setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate });
+        name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate, copyNumber) => {
+          setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate, copy_number: copyNumber });
           setStudioPage("cards");
         }} />}
       {studioPage === "advanced" && <>
@@ -1240,7 +1212,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
                   </button>
                   {row.approved && <button type="button" className="secondary-button" disabled={busy}
                     onClick={() => selectArtworkForFace({ oracle: row.oracle, face: row.face }, row.id)}>
-                    Use this artwork for this card
+                    {row.copy_number ? "Use this artwork for copy " + row.copy_number : "Use this artwork for this card"}
                   </button>}
                 </>}
                 {row.layered && <button type="button" className="secondary-button"
@@ -1280,7 +1252,10 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
               setFlavorDrafts(current => ({ ...current, [faceKey]: value }));
             }} placeholder="A line of lore, printed separately from the rules." />
         </label>}
-        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
+        {!overartImport && <ArtworkTemplateLab onCreator={template => {
+          setTheme(artworkBriefBase(template.brief));
+          useStudioRecipe(readArtworkRecipe(template.brief));
+        }} typographyDeck={{path, revision:data.deck_revision, onSaved:() => setTypographyVersion(v => v + 1)}} recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
           saveIngredient={library.saveIngredient} onApplyIngredient={useIngredient} canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");

@@ -138,16 +138,7 @@ def fixed_keyword_entry_nodes(
             runtime_coverage=("fixed_keyword_self_entry_counter",),
             mechanics=(mechanic,),
             residual_ids=dependency_residual_ids,
-            capability_dependencies=gate.capabilities,
-            capability_closure=(
-                gate.closure.reachable if gate.closure is not None else ()
-            ),
-            capability_profile=(
-                gate.closure.profile if gate.closure is not None else None
-            ),
-            capability_fingerprint=(
-                gate.closure.fingerprint if gate.closure is not None else None
-            ),
+            **gate.node_capabilities(closure_is_not_none=True),
         ),
         *(lifecycle_nodes or (OracleNode(
             node_id=f"{node_id}:lifecycle",

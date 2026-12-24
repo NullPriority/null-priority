@@ -3,10 +3,9 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.affected_permanents import (
     AffectedPermanentSetError,
@@ -14,7 +13,6 @@ from quorune.affected_permanents import (
     PermanentControllerRelation,
     select_affected_permanents,
 )
-from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import (
     MassDestructionEffectTemplate,
     mass_destruction_effect_template,
@@ -51,6 +49,8 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.destruction_handlers import (
     DestroyPermanentSetHandler,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def row(
@@ -155,9 +155,7 @@ class MassDestructionCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Greaves")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, oracle_text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -343,9 +341,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -357,14 +353,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -443,11 +432,7 @@ class MassDestructionRuntimeTests(unittest.TestCase):
             self.assertNotIn("logical_object_id", rendered)
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mass-destruction-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mass-destruction-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_mass_destruction_uses_typed_query_and_source_exclusion(self):

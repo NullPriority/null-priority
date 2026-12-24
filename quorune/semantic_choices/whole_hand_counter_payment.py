@@ -7,9 +7,9 @@ from ..rules.whole_hand_counter_payment import HAND_PAYMENT_SNAPSHOT, validate_w
 from ..semantic_runtime.intents import CounterStackIntent, MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _snapshot(query, actor):
@@ -41,20 +41,18 @@ def prepare_whole_hand_counter_payment(effect, context):
             validate_whole_hand_counter_effect(effect, target=None, actor=effect.get("player"))
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The targeted spell is no longer available"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The targeted spell is no longer available",
         )
     actor = context.actor
     _validate_payer(effect, context.query, actor, context.stack_ref, context.stack_controller)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Discard your hand to prevent this spell from being countered?",
-            choice=ScalarChoice(field_name="pay", legal_values=(True, False)),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"], "target_stack": effect["stack"],
-            }),
-        ),
+    return requested_preparation(
+        prompt="Discard your hand to prevent this spell from being countered?",
+        choice=ScalarChoice(field_name="pay", legal_values=(True, False)),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"], "target_stack": effect["stack"],
+        }),
         continuation_effect=FrozenMap({
             **dict(effect), HAND_PAYMENT_SNAPSHOT: _snapshot(context.query, actor),
             "_stack_label": context.stack_label,
@@ -76,14 +74,18 @@ def complete_whole_hand_counter_payment(continuation, response, query):
     if type(pay) is not bool:
         raise SemanticChoiceError("Choose whether to discard your entire hand")
     if not pay:
-        return SemanticChoiceCompletion(intents=(CounterStackIntent(
-            actor=actor, stack_ref=effect["stack"], reason=label, countered_by=source_controller,
-            source_controller=source_controller,
-        ),))
+        return intent_completion(
+            intent=CounterStackIntent(
+                actor=actor, stack_ref=effect["stack"], reason=label, countered_by=source_controller,
+                source_controller=source_controller,
+            ),
+        )
     if not current:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(MoveObjectsSimultaneouslyIntent(
-        actor=actor, object_refs=tuple(row[0] for row in current), expected_zones=("hand",),
-        destination="graveyard", reason=label, transition_kind=ZoneTransitionKind.DISCARD,
-        owned_only=True,
-    ),))
+    return intent_completion(
+        intent=MoveObjectsSimultaneouslyIntent(
+            actor=actor, object_refs=tuple(row[0] for row in current), expected_zones=("hand",),
+            destination="graveyard", reason=label, transition_kind=ZoneTransitionKind.DISCARD,
+            owned_only=True,
+        ),
+    )

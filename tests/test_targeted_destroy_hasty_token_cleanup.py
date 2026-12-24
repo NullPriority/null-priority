@@ -1,26 +1,22 @@
 """Whole-spell evidence for targeted destruction and an ordered temporary token batch."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_token_production import CREATED_TOKEN_HASTE_FIELD
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import FrozenMap, thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.created_token_cleanup_shapes import (
     FIXED_HASTY_TOKEN_CLEANUP_CAPABILITY, created_token_cleanup_closure,
 )
 from quorune.token_creation_events import publish_token_creations
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,24 +25,17 @@ PROFILE = "commander_review"
 
 
 class TargetedDestroyHastyTokenCleanupTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-destroy-hasty-cleanup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/targeted-destroy-hasty-token-cleanup-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Targeted destruction and tokens", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="targeted-destroy-hasty-cleanup.sqlite3",
+        sources=("targeted-destroy-hasty-token-cleanup-cards.json",),
+        deck_name="Targeted destruction and tokens",
+    )
 
     def start(self, game, *cards, active="A"):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active=active, mana={"B": 3, "R": 3, "W": 3, "C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active=active, mana={"B": 3, "R": 3, "W": 3, "C": 8})
 
     def tokens(self, game, name="Warrior Token"):
         return [card for card in game.state.cards.values()

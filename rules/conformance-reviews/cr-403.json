@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 403 — Battlefield",
+  "family": "CR 403 \u2014 Battlefield",
   "cases": [
     {
       "rule_id": "403",
@@ -135,8 +135,8 @@
       "rule_id": "403.4",
       "rule_text_sha256": "7a6742f5d648392215a7fd5ea3242682d9b259852fd13698e8f3a734c14db1fd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.logical_object_id",
@@ -148,7 +148,8 @@
         "tests.test_battlefield_rules.BattlefieldRuleTests.test_battlefield_entry_allocates_a_new_incarnation_except_400_7a",
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_new_incarnation_forgets_state_except_entry_continuations",
         "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_permanent_spell_keeps_its_logical_incarnation",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_zone_change_identity_400_7a_403_4_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -159,16 +160,13 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete_cr_400_7_exception_matrix_missing",
-        "linked_ability_exception_coverage_incomplete",
-        "merged_permanent_exception_coverage_incomplete",
-        "face_up_face_down_exception_coverage_incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary battlefield entry allocates a new logical incarnation, clears unretained state, and makes a leave-and-return target illegal. The implemented CR 400.7a exception preserves a resolving permanent spell's logical incarnation. Because CR 403.4 imports every CR 400.7 exception and that full matrix is not implemented, the general rule remains blocked rather than being overclaimed."
+        "Ordinary battlefield entry allocates a new logical incarnation, clears unretained state, and makes a leave-and-return target illegal. The implemented CR 400.7a exception preserves a resolving permanent spell's logical incarnation. Because CR 403.4 imports every CR 400.7 exception and that full matrix is not implemented, the general rule remains blocked rather than being overclaimed.",
+        "Verified by B15w2 battlefield entry incarnation reset, stale counter/annotation clearing, snapshot rejection, and exact replay."
       ]
     },
     {

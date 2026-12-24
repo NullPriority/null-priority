@@ -1,23 +1,19 @@
 """Actual ordered type selection and three ordinary APNAP sacrifice stages."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ordered_type_sacrifice import (
     ORDERED_TYPE_SACRIFICE_CAPABILITY, SACRIFICE_ORDER_CHOICES, ordered_type_sacrifice_effect,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,25 +21,17 @@ PROFILE = "commander_review"
 
 
 class OrderedPermanentTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ordered-permanent-type-sacrifices.sqlite3"
-        fixture = ROOT / "tests/fixtures/ordered-permanent-type-sacrifices-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Three ordered sacrifices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ordered-permanent-type-sacrifices.sqlite3",
+        sources=("ordered-permanent-type-sacrifices-cards.json",),
+        deck_name="Three ordered sacrifices",
+    )
 
     def ready(self, game, *cards, active="A"):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active=active, mana={"C": 5, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active=active, mana={"C": 5, "R": 2})
 
     def add_many(self, game, seat, name, count):
         return tuple(self.add(game.engine, name, seat=seat, ref=f"rite-{seat}-{name}-{index}")
@@ -64,8 +52,7 @@ class OrderedPermanentTypeSacrificeTests(InheritedNativeFixture, unittest.TestCa
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "order": "artifact, artifact, land"})
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def stage(self, game, seat, count):

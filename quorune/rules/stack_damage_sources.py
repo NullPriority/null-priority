@@ -92,6 +92,10 @@ def needs_stack_damage_source(value):
             return True
         if value.get("op") == GRAVEYARD_EXILE_BRANCH_OPERATION:
             return GraveyardExileBranchSpec.from_dict(value.get("result")).classifies_land
+        if value.get("op") == "reveal_each_library_top":
+            from .revealed_library_top import RevealedMaximumDamage
+
+            return value == RevealedMaximumDamage.effect()
         if value.get("op") == "mill" and uses_milled_mana_damage(value):
             return True
         if value.get("op") == "choose_option":
@@ -159,12 +163,18 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             context = template.get("context", {})
             prior = context.get(SOURCE_DAMAGE_CONTEXT)
             source = departing.get((trigger.source_object_id, trigger.source_logical_object_id))
-            if trigger.active and prior is not None and source is not None:
+            if not trigger.active or source is None:
+                continue
+            if prior is None and not needs_stack_damage_source(_frame_effects(host, template)):
+                continue
+            if prior is not None:
+                if not isinstance(prior, Mapping):
+                    raise DamageError("Delayed damage source snapshot is malformed")
                 known = DamageSourceSnapshot.from_dict(dict(prior))
                 if (known.object_id, known.logical_object_id) != (source.object_id, source.logical_object_id):
                     raise DamageError("Delayed damage source refers to another incarnation")
-                next_context = {**context, SOURCE_DAMAGE_CONTEXT: _public_source_snapshot(host, source).to_dict()}
-                delayed_updates.append((index, replace(trigger, stack_template={**template, "context": next_context})))
+            next_context = {**context, SOURCE_DAMAGE_CONTEXT: _public_source_snapshot(host, source).to_dict()}
+            delayed_updates.append((index, replace(trigger, stack_template={**template, "context": next_context})))
         frames = [item.to_dict() for item in host.state.stack]
         for batch in host.state.pending_trigger_batches:
             frames.extend(item for group in batch.to_dict()['groups'] for item in group['items'])
@@ -176,6 +186,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
         attack_recipient_updates = attack_recipient_departure_updates(host, frames, departing)
         from .sorcerer_class_cast_damage import departure_updates as cast_damage_departure_updates,SNAPSHOT as CAST_DAMAGE_SNAPSHOT
         cast_updates=cast_damage_departure_updates(host,frames,departing)
+        from .sectors import SCULPTOR_LKI, sculptor_departures
+        sector_updates = sculptor_departures(host, frames, departing)
         ordinary_frames = () if phase_out else frames
         for item in ordinary_frames:
             context = item.get('context', {})
@@ -202,6 +214,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             data = batch.to_dict(); changed = False
             for group in data['groups']:
                 for item in group['items']:
+                    if item['ref'] in sector_updates:
+                        item.setdefault('context', {})[SCULPTOR_LKI] = deepcopy(sector_updates[item['ref']])
+                        changed = True
                     if item['ref'] in cast_updates:
                         item.setdefault('context', {})[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item['ref']]); changed = True
                     if item['ref'] in updates:
@@ -214,6 +229,8 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             if changed:
                 pending.append((index, PendingTriggerBatch.from_dict(data)))
         for item in host.state.stack:
+            if item.ref in sector_updates:
+                item.context[SCULPTOR_LKI] = deepcopy(sector_updates[item.ref])
             if item.ref in cast_updates:
                 item.context[CAST_DAMAGE_SNAPSHOT] = deepcopy(cast_updates[item.ref])
             if item.ref in updates:
@@ -257,7 +274,7 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
     """Refresh represented damage-source power before losing the original public view."""
     from ..creature_power_damage import capture_creature_power_damage_source_lki, occurrence_creature_power_snapshot
     from .effect_shape_walkers import nested_effects
-    from ..creature_power_damage_model import uses_source_power_opponent_damage
+    from ..creature_power_damage_model import is_occurrence_power_opponent_damage, uses_source_power_opponent_damage
 
     try:
         departing = {(card.object_id, card.logical_object_id):card for card in cards}
@@ -268,7 +285,8 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
         snapshots = {}; updates = {}
         for item in frames:
             if phase_out and not any(
-                uses_source_power_opponent_damage(effect) for effect in nested_effects(_frame_effects(host, item))
+                uses_source_power_opponent_damage(effect) or is_occurrence_power_opponent_damage(effect)
+                for effect in nested_effects(_frame_effects(host, item))
             ):
                 continue
             context = item.get('context', {})

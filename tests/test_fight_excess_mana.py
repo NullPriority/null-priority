@@ -15,6 +15,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_retained_resolution_mana import FIGHT_EXCESS_RED_CAPABILITY, TURN_POOL_COLOR_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "The Last Agni Kai"
@@ -46,10 +47,7 @@ class FightExcessManaTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(command, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [command])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_fight_and_turn_mana_grammar_rejects_mutated_qualifiers(self):
         card = self.db.lookup(CARD, fuzzy=False)

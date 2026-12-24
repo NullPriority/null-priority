@@ -28,6 +28,7 @@ from .counter_replacements import (
 from .damage_replacements import default_damage_replacement_registry
 from .damage_results import default_damage_result_replacement_registry
 from .draw_replacements import default_draw_replacement_registry
+from .explore_replacements import default_explore_replacement_registry
 from .mill_replacements import default_mill_amount_replacement_registry
 from .draw_reveals import default_draw_reveal_registry
 from .draw_restrictions import default_draw_restriction_registry
@@ -47,7 +48,7 @@ from .mana_abilities import default_fixed_mana_ability_registry
 from .maximum_hand_size import default_no_maximum_hand_size_registry
 from .step_mana_retention import step_mana_retention_registry
 from .transform_opponent_designation import transform_opponent_designation_registry
-from .morph import default_fixed_mana_morph_registry
+from .morph import default_fixed_mana_morph_registry, default_variable_x_morph_registry
 from .bestow import default_fixed_mana_bestow_registry
 from .flashback import default_fixed_mana_flashback_registry
 from .cast_lifecycles import default_fixed_cast_lifecycle_registry
@@ -104,6 +105,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         default_damage_replacement_registry(),
         default_damage_result_replacement_registry(),
         default_draw_replacement_registry(),
+        default_explore_replacement_registry(),
         default_mill_amount_replacement_registry(),
         default_draw_reveal_registry(),
         default_draw_restriction_registry(),
@@ -120,6 +122,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         step_mana_retention_registry(),
         transform_opponent_designation_registry(),
         default_fixed_mana_morph_registry(),
+        default_variable_x_morph_registry(),
         default_fixed_mana_bestow_registry(),
         default_fixed_mana_flashback_registry(),
         default_fixed_cast_lifecycle_registry(),
@@ -177,6 +180,38 @@ def validate_runtime_handler_descriptors(
             None,
         )
         if registry is None:
+            from ..bestow import VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID:
+                from .bestow import VariableManaBestowHandler
+                VariableManaBestowHandler().validate(descriptor)
+                continue
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER:
+                CastActivateLifeProhibitionHandler().validate(descriptor)
+                continue
+            from ..morph import VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS
+            if handler_id in VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS.values():
+                from .morph import default_variable_x_morph_registry
+                default_variable_x_morph_registry().validate(descriptor)
+                continue
+            from ..rules.casting.beam_me_up import (
+                BEAM_ME_UP_TEMPLATE_ID,
+                CANT_BE_BEAMED_UP_TEMPLATE_ID,
+                SCOTTY_GRANT_TEMPLATE_ID,
+            )
+            if handler_id in (
+                BEAM_ME_UP_TEMPLATE_ID,
+                CANT_BE_BEAMED_UP_TEMPLATE_ID,
+                SCOTTY_GRANT_TEMPLATE_ID,
+            ):
+                if descriptor.get("schema_version") != 1:
+                    raise SemanticNodeError(
+                        f"Unsupported schema_version for runtime handler {handler_id!r}"
+                    )
+                continue
             raise SemanticNodeError(
                 f"Unknown runtime handler ID {handler_id!r}"
             )

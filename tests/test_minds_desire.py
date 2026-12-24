@@ -1,5 +1,7 @@
 """An original Mind's Desire and its Storm copy each shuffle before free play."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -8,11 +10,8 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.impulse_access_capability_shapes import SHUFFLED_TOP_FREE_SPELL_CAPABILITY, fixed_impulse_access_node_capabilities
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
@@ -43,11 +42,7 @@ class MindsDesireTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "minds-desire.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(DESIRE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name="Mind's Desire", land='Generic Bound Plains')
 
     def test_minds_desire_storm_copies_each_shuffle_and_keep_separate_original_free_play(self):
         game = self.session(702401)
@@ -60,9 +55,7 @@ class MindsDesireTests(InheritedNativeFixture, unittest.TestCase):
         )
         candidates = tuple(self.add(game.engine, "Grizzly Bears", zone="library", ref=f"desire-possible-{index}")
                            for index in range(3))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2, "B": 1})
         self.cast_for(game, "A", earlier, [earlier_target.ref])
         self.resolve_top(game)
         self.assertEqual(2, len(game.state.players["A"].zones["library"]))

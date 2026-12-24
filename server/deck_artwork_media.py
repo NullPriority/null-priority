@@ -165,6 +165,8 @@ class PortraitReading:
     lines: tuple[str, ...]
     line_y: tuple[float, ...] = ()
     line_x: tuple[float, ...] = ()
+    line_height: tuple[float, ...] = ()
+    line_right: tuple[float, ...] = ()
 
 
 PortraitReader = Callable[[bytes], PortraitReading]
@@ -471,7 +473,16 @@ def portrait_retry_canvas(raw: bytes) -> bytes:
         return output.getvalue()
 
 
+_PORTRAIT_FITS = BoundedSemaphore(4)
+
+
 def fit_generated_portrait(raw: bytes) -> bytes:
+    """Bound local pixel buffers even when many remote renders finish together."""
+    with _PORTRAIT_FITS:
+        return _fit_generated_portrait(raw)
+
+
+def _fit_generated_portrait(raw: bytes) -> bytes:
     """Fit a generated portrait to Magic trim without clipping any printed fields."""
     from PIL import Image, ImageOps
 
@@ -621,24 +632,25 @@ def windows_portrait_reader() -> PortraitReader | None:
     return _WindowsPortraitReader(exe, command)
 
 
+# Shared across gameplay text checks and typography proofs, including distinct reader instances.
+_OCR_SLOTS = BoundedSemaphore(2)
+
+
 class _WindowsPortraitReader:
     def __init__(self, exe: Path, command: str) -> None:
         self.exe = exe
         self.command = command
-        self.slots = BoundedSemaphore(2)
+        self.slots = _OCR_SLOTS
 
     def __call__(self, png: bytes) -> PortraitReading:
         return self._read(png)
 
     def _read(self, png: bytes, region: tuple[float, float, float, float, bool | str] | None = None) -> PortraitReading:
-        if not self.slots.acquire(blocking=False):
-            raise PortraitVerificationUnavailable("The local text check is busy. Try again.")
-        try:
+        # Each subprocess has its own hard timeout. Waiting for a slot is not a failed scan.
+        with self.slots:
             if region is None:
                 return _run_windows_ocr(self.exe, self.command, png)
             return _run_windows_ocr(self.exe, self.command, png, region)
-        finally:
-            self.slots.release()
 
     def read_overart(self, png: bytes, whole: PortraitReading, face: PrintedCardFace, title: str | None,
                      rows: tuple[float, float], subtitle: tuple[float, float] | None,
@@ -748,7 +760,9 @@ def _run_windows_ocr(exe: Path, command: str, png: bytes,
         lines = sorted(data["lines"], key=lambda line: (line["y"], line["x"]))
         return PortraitReading(data["png_sha256"], (data["width"], data["height"]),
                                tuple(line["text"] for line in lines), tuple(line["y"] for line in lines),
-                               tuple(line["x"] for line in lines))
+                               tuple(line["x"] for line in lines),
+                               tuple(line.get("height", 0) for line in lines),
+                               tuple(line["right"] for line in lines) if all("right" in line for line in lines) else ())
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         raise PortraitVerificationUnavailable("The local text check is unavailable. Try again.") from exc
 
@@ -843,6 +857,8 @@ try {
                 text = $line.Text
                 x = ($bounds | Measure-Object -Property X -Minimum).Minimum
                 y = ($bounds | Measure-Object -Property Y -Minimum).Minimum
+                height = ($bounds | Measure-Object -Property Height -Maximum).Maximum
+                right = ($bounds | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum
             }
         }
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new()

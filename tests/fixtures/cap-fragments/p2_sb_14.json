@@ -1,0 +1,159 @@
+{
+  "bundle": "p2-sb-14",
+  "worker": "p2-sb-14",
+  "base_bundle": "p2-b1-24",
+  "capabilities": [
+    {
+      "id": "activation.sac_x_clues.reveal_put_nonland_permanent",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "202.3",
+        "602.2",
+        "608.2b",
+        "701.16",
+        "701.17"
+      ],
+      "dependencies": [
+        "keyword_action.investigate.fixed",
+        "library.shuffle.fixed_controller",
+        "target.revalidate_resolution"
+      ],
+      "applicability": {
+        "summary": "Lonis, Cryptozoologist activated ability: {T}, Sacrifice X Clues (token or nontoken Clue artifacts): Target opponent reveals the top X cards of their library, controller may put one nonland permanent card with mana value X or less onto the battlefield under their control, and the rest go to the bottom of that opponent's library in a deterministic random order.",
+        "inputs": [
+          "untapped non-summoning-sick Lonis, Cryptozoologist controlled by actor",
+          "active opponent target seat",
+          "X distinct controlled non-phased-out Clue artifact permanents (X >= 0)"
+        ],
+        "outputs": [
+          "Lonis tapped and X chosen Clue artifacts sacrificed as cost",
+          "up to one revealed nonland permanent card with MV <= X put onto the battlefield under actor's control",
+          "remaining revealed cards placed on bottom of target opponent's library in deterministic random order"
+        ],
+        "exclusions": [
+          "reusing a Clue already sacrificed for another ability",
+          "targeting self or eliminated player",
+          "putting lands, instants, sorceries, or permanents with MV > X onto the battlefield",
+          "leaking hidden library contents or bottom order to third-party opponents"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_24",
+        "quorune.semantic_runtime.p2_b1_24_runtime.activate_lonis_ability",
+        "quorune.semantic_runtime.p2_b1_24_runtime.bind_lonis_reveal_put",
+        "quorune.semantic_runtime.p2_b1_24_runtime.execute_lonis_reveal_put_intent",
+        "quorune.semantic_choices.p2_b1_24_choices.LonisRevealPutChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_other_nontoken_creature_etb_investigates",
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_ruling_cannot_reuse_sacrificed_clue_or_target_self",
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_x_zero_and_all_ineligible_bottom_randomly",
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_target_opponent_eliminated_fizzles"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest",
+        "tests.test_p2_sb_14.P2Sb14CompilationAndBindingTests.test_compile_and_bind_both_cards"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest",
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_target_opponent_eliminated_fizzles"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_privacy_hides_library_contents"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_14.P2Sb14LonisEngineTests.test_lonis_activate_sac_x_clues_reveals_puts_nonland_and_bottoms_rest"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.beginning_combat.investigate_per_goaded_then_ungoad",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "507.1",
+        "603.2",
+        "701.15",
+        "701.16a"
+      ],
+      "dependencies": [
+        "keyword_action.investigate.fixed",
+        "token.creation.fixed_definition",
+        "trigger.placement.apnap"
+      ],
+      "applicability": {
+        "summary": "Serene Sleuth beginning-of-combat trigger: investigates once for each distinct goaded creature the controller controls at resolution (dispatches keyword_action.investigate and updates investigated_count_by_turn), then clears timed goad designations from every creature that player controls without affecting opponents' creatures.",
+        "inputs": [
+          "step.begin occurrence with player == $source.controller and step == 'beginning_combat'"
+        ],
+        "outputs": [
+          "Clue tokens equal to count of distinct goaded creatures controlled at resolution",
+          "investigated_count_by_turn incremented and keyword_action.investigate dispatched per Clue",
+          "timed goad designations cleared on all creatures controlled by actor"
+        ],
+        "exclusions": [
+          "double-counting creatures goaded by multiple opponents",
+          "ungoading opponents' creatures",
+          "creating Clue tokens when actor controls zero goaded creatures"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_24",
+        "quorune.semantic_runtime.p2_b1_24_runtime.bind_serene_sleuth_combat",
+        "quorune.semantic_runtime.p2_b1_24_runtime.SereneSleuthCombatHandler",
+        "quorune.semantic_runtime.p2_b1_24_runtime.execute_serene_sleuth_combat_intent"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_etb_investigates",
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_combat_investigates_per_goaded_creature_then_ungoads"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_zero_goaded_creates_no_clues"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_leaves_before_resolution_still_resolves",
+        "tests.test_p2_sb_14.P2Sb14CompilationAndBindingTests.test_compile_and_bind_both_cards"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_combat_investigates_per_goaded_creature_then_ungoads"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_combat_investigates_per_goaded_creature_then_ungoads"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_14.P2Sb14SereneSleuthEngineTests.test_serene_sleuth_combat_investigates_per_goaded_creature_then_ungoads"
+      ],
+      "blockers": []
+    }
+  ]
+}

@@ -17,23 +17,22 @@ from .model import (
     AutoContinue, SemanticChoiceCompletion, SemanticChoiceContinuation,
     ScalarChoice, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _prepare_library_counter_position(effect, context):
     stack, needs_position = bound_library_counter_position(effect)
     local = FrozenMap(effect)
     if not needs_position:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=local,
-            auto_continue=AutoContinue(reason="No physical spell card can move to the library",
-                                       prepend_effects=(FrozenMap(library_position_counter_effect(stack)),)),
+        return automatic_preparation(
+            continuation_effect=local,
+            reason="No physical spell card can move to the library",
+            prepend_effects=(FrozenMap(library_position_counter_effect(stack)),),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Put the countered card on top or bottom of its owner's library?",
-            choice=ScalarChoice("position", ("top", "bottom")),
-            public_context=FrozenMap({"stack": context.stack_ref, "target": stack}),
-        ),
+    return requested_preparation(
+        prompt="Put the countered card on top or bottom of its owner's library?",
+        choice=ScalarChoice("position", ("top", "bottom")),
+        public_context=FrozenMap({"stack": context.stack_ref, "target": stack}),
         continuation_effect=local,
     )
 
@@ -65,16 +64,14 @@ class StackCounterFollowupHandler:
             instructions = bound_stack_counter_instructions(effect, active_seats=context.query.active_seats)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason={
-                    STACK_CHARACTERISTIC_FOLLOWUP_VERSION: "bind the counter target's current characteristics before its ordered followup",
-                    STACK_MANA_VALUE_FOLLOWUP_VERSION: "capture the counter target's mana value before its ordered followup",
-                    STACK_SHARED_TYPE_HAND_CAST_VERSION: "capture the counter target's card types before the hand-cast offer",
-                }.get(effect.get("schema_version"), "bind the counter target controller before its ordered followups"),
-                prepend_effects=tuple(FrozenMap(child) for child in instructions),
-            ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason={
+                STACK_CHARACTERISTIC_FOLLOWUP_VERSION: "bind the counter target's current characteristics before its ordered followup",
+                STACK_MANA_VALUE_FOLLOWUP_VERSION: "capture the counter target's mana value before its ordered followup",
+                STACK_SHARED_TYPE_HAND_CAST_VERSION: "capture the counter target's card types before the hand-cast offer",
+            }.get(effect.get("schema_version"), "bind the counter target controller before its ordered followups"),
+            prepend_effects=tuple(FrozenMap(child) for child in instructions),
         )
 
     def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any],

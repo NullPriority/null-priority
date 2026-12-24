@@ -1,19 +1,15 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import ANNOUNCED_HASTY_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Twinflame"
@@ -21,17 +17,11 @@ PROFILE = "commander_review"
 
 
 class TwinflameCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "twinflame.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/twinflame-copies-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced Strive copies", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="twinflame.sqlite3",
+        sources=("twinflame-copies-cards.json",),
+        deck_name="Announced Strive copies",
+    )
 
     def test_paid_strive_copies_only_revalidated_targets_and_exiles_the_exact_batch(self):
         for index, (count, blink) in enumerate(((0, False), (2, False), (2, True))):
@@ -46,8 +36,7 @@ class TwinflameCopyTests(InheritedNativeFixture, unittest.TestCase):
                 blink_spell = self.add(host, "Ephemerate", zone="hand")
                 bear.tapped = True
                 bear.counters["+1/+1"] = 1
-                self.prepare(game, mana={"C": 3, "R": 2, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2, "W": 1})
                 offer = self.action(game, "A", spell)
                 payment = {"C": 3, "R": 2} if count else {"C": 1, "R": 1}
                 command = {"action_id": offer["id"], "targets": [bear.ref, giant.ref] if count else [],
@@ -58,8 +47,7 @@ class TwinflameCopyTests(InheritedNativeFixture, unittest.TestCase):
                         denied = game.act("pilot:A", {**command, "targets": denied_targets})
                         self.assertFalse(denied.ok)
                         self.assertEqual(before, authoritative_state_hash(game.state))
-                cast = game.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(1 if count else 4, sum(game.state.players["A"].mana_pool.values()))
                 stack_incarnation = game.state.cards[spell.object_id].logical_object_id
                 if blink:

@@ -1,4 +1,6 @@
 """Pinned CR608.2/701.20: private current color subset, then public fixed result."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace,FrozenInstanceError
 from pathlib import Path
@@ -222,8 +224,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         offered = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offered["id"], "targets": [target], "pay": "auto"}
         self.reject(session, "D", command)
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
 
     def test_activated_reveal_keeps_the_original_controller_and_replays_after_source_departure(self):
@@ -236,9 +237,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
         private = self.add(session.engine, "Counterspell", seat="C", zone="hand", ref="activated-reveal-private")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "R": 1})
         self.activate_reveal(session, source, "D")
         self.cast(session, "B", bounce, [source.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -263,9 +262,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
         private = self.add(session.engine, "Counterspell", seat="C", zone="hand", ref="activated-reveal-fizzle-private")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "G": 1})
         self.activate_reveal(session, source, target.ref)
         self.cast(session, "B", bounce, [target.ref])
         self.assertIsNone(self.resolve(session))
@@ -279,7 +276,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.colored_hand_reveals import ACTIVATED_COLORED_REVEAL_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == ACTIVATED_COLORED_REVEAL_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the colored reveal activation frame"])
         withdrawn = CapabilityRegistry(raw)
@@ -378,8 +375,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
                 victim=self.add(s.engine,'Grizzly Bears',seat='B',zone='hand')
                 self.add(s.engine,'Island');self.add(s.engine,'Plains')
                 private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='brine-private')
-                self.assert_closed(s,source);self.assert_closed(s,victim)
-                self.prepare(s,actor='B',active='B',mana={'C':3,'G':1});self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, victim, actor='B', active='B', mana={'C':3,'G':1})
                 self.cast(s,'B',victim);target=s.state.stack[-1].ref
                 self.cast(s,'A',source,[target]);self.assertEqual('semantic.choice',self.resolve(s).kind)
                 self.assertEqual(['pilot:A'],s.pending_principals())

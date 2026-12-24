@@ -1,38 +1,27 @@
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_hand_entry_followup as hand_entry
-from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import FixedCastLifecycleError, FixedCastLifecycleKind, FixedCastLifecycleSpec
 from quorune.compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class HybridWarpTests(InheritedNativeFixture, unittest.TestCase):
     advance = hand_entry.AnticausalVestigeNativeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "hybrid-warp.sqlite3"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "pinnacle-emissary-cards.json"],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Hybrid Warp",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="hybrid-warp.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "pinnacle-emissary-cards.json",
+        ),
+        deck_name="Hybrid Warp",
+        land="Generic Bound Plains",
+    )
 
     def test_each_printed_color_grants_the_same_later_normal_cast_and_replays(self):
         for index, color in enumerate(("U", "R")):
@@ -44,9 +33,7 @@ class HybridWarpTests(InheritedNativeFixture, unittest.TestCase):
                 island = self.add(game.engine, "Island")
                 mountain = self.add(game.engine, "Mountain")
                 wastes = self.add(game.engine, "Wastes")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
 
                 spec = compiled_fixed_cast_lifecycle_spec(game.engine, source, FixedCastLifecycleKind.WARP)
                 self.assertIsNotNone(spec)

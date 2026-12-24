@@ -5,6 +5,8 @@ incarnation and state. Its inherited mutation abilities see each legitimate merg
 An illegal target instead produces an ordinary creature entry under spell control.
 All originals use ordinary generated registration and complete-program binding.
 """
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from pathlib import Path
 
@@ -40,7 +42,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         record=self.db.lookup('Dreamtail Heron');unrelated=self.db.lookup('Grizzly Bears')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for capability in ('casting.mutate.fixed_mana','target.object.same_spell_owner',
@@ -63,8 +65,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(source.object_id, item.source_object_id)
         self.assertTrue(game.state.cards[source.object_id].tapped)
@@ -82,10 +83,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
                 blink = self.add(game.engine, "Cloudshift", zone="hand")
                 self.add(game.engine, "Fervor")
                 self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="private-mutate-control-hand")
-                self.assert_closed(game, first)
-                self.assert_closed(game, second)
-                self.prepare(game, mana={"C": 5, "R": 1, "U": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, first, second, mana={"C": 5, "R": 1, "U": 1, "W": 1})
                 self.mutate(game, first, root)
                 game = self.choose_merge(game, "bottom", load=True)
                 retained = game.state.cards[root.object_id]
@@ -128,8 +126,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         game = self.session(7302110)
         bird = self.add(game.engine, "Porcuparrot")
         self.add(game.engine, "Fervor")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._activate_mutation_damage(game, bird, "B")
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["B"].life)
@@ -192,8 +189,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         for card in (body, heron):
             self.assertEqual("graveyard", session.state.cards[card.object_id].zone)
@@ -229,8 +225,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
 
         payment = self.resolve(session)
         self.assertEqual(("semantic.choice", ["A"]), (payment.kind, payment.actors))
-        accepted = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         decision = session.state.pending_decision
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         self.assertEqual("choice.attachment.death-return-results.v1", decision.continuation["handler_id"])
@@ -245,8 +240,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertFalse(session.act("pilot:B", choice).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        accepted = session.act("pilot:A", choice)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", choice)
         self.assertEqual(part.object_id, session.state.cards[equipment.object_id].attached_to)
         self.replay(session, load=True)
 
@@ -282,6 +276,47 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertEqual("graveyard", session.state.cards[unrelated.object_id].zone)
                 self.replay(session, load=True)
 
+    def test_merged_exile_rejects_changed_principal_before_either_component_moves(self):
+        from dataclasses import replace
+        from quorune.composition_departure_batch import prepare_composition_departure_batch
+        from quorune.composition_departure_commit import commit_prepared_composition_departures
+        from quorune.errors import GameRuleError
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                session, root, part, *_ = self.scene(401_473_031)
+                self.mutate(session, part, root)
+                session = self.choose_merge(session, "bottom", load=True)
+                self.assertIsNone(self.resolve(session))
+                owner = ZoneTransitionOwner(session.engine)
+                batch = prepare_composition_departure_batch(
+                    owner, ((root.object_id, "exile"),), actor="C", reason="exile merged creature",
+                )
+                group, = batch.groups
+                self.assertEqual("C", group.subject.ordering_actor)
+                order = (part.ref, root.ref) if reverse else (root.ref, part.ref)
+                # An internally consistent replay can still lie about who ordered the exile.
+                forged = replace(group.subject, ordering_actor="A")
+                altered = replace(
+                    batch, request=replace(batch.request, subjects=(forged,)),
+                    groups=(replace(group, subject=forged),),
+                )
+                before = authoritative_state_hash(session.state)
+                with self.assertRaises(GameRuleError):
+                    commit_prepared_composition_departures(owner, altered.with_orders((order,)))
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                # Transaction rollback may replace the object store. Prepare against the restored state.
+                fresh = prepare_composition_departure_batch(
+                    owner, ((root.object_id, "exile"),), actor="C", reason="exile merged creature",
+                )
+                moved = commit_prepared_composition_departures(owner, fresh.with_orders((order,)))
+                self.assertEqual(order, tuple(card.ref for card in moved))
+                self.assertEqual({"exile"}, {card.zone for card in moved})
+                self.assertLess(moved[0].zone_timestamp, moved[1].zone_timestamp)
+                self.assertEqual(order[-1], max(moved, key=lambda card: card.zone_timestamp).ref)
+
+
     def test_merged_fixed_library_placement_uses_controller_then_private_owner_order(self):
         session = self.session(401_473_030)
         engine = session.engine
@@ -307,8 +342,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", apply).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        applied = session.act("pilot:A", apply)
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, session.act, "pilot:A", apply)
         decision = session.state.pending_decision
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
         owner_view = session.packet("pilot:B", full=True)["decision"]["ctx"]
@@ -320,8 +354,7 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertFalse(session.act("pilot:A", order).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        ordered = session.act("pilot:B", order)
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, "pilot:B", order)
         self.assertIsNone(self.resolve(session))
         expected = [*previous[:2], part.object_id, root.object_id, *previous[2:]]
         self.assertEqual(expected, list(reversed(session.state.players["B"].zones["library"])))

@@ -3,6 +3,8 @@
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..hideaway_model import (
     HIDEAWAY_DAMAGE_CAPABILITY, HIDEAWAY_DAMAGE_TEMPLATE, HIDEAWAY_DAMAGE_MECHANIC,
+    HIDEAWAY_GRAVEYARD_CAPABILITY, HIDEAWAY_GRAVEYARD_MECHANIC, HIDEAWAY_GRAVEYARD_TEMPLATE,
+    HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE, HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY,
     HIDEAWAY_ATTACK_CAPABILITY, HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_ATTACK_TEMPLATE, hideaway_attack_condition,
     HIDEAWAY_CAPABILITY, HIDEAWAY_PAIR, HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC,
     HIDEAWAY_PLAY_OPERATION, HIDEAWAY_PLAY_TEMPLATE, HIDEAWAY_REQUIRED_POWER, validate_hideaway_play_effect,
@@ -49,6 +51,39 @@ HIDEAWAY_ATTACK_CAPABILITIES = (
 )
 
 
+HIDEAWAY_LEGENDARY_CREATURES_CAPABILITIES = (
+    HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_CAPABILITY,
+    "zone.exile.linked_ability_pair", "zone.exile.fixed_top_resolving_play",
+)
+
+HIDEAWAY_GRAVEYARD_CAPABILITIES = (
+    HIDEAWAY_GRAVEYARD_CAPABILITY, HIDEAWAY_PLAY_CAPABILITY,
+    HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY,
+    "zone.exile.linked_ability_pair", "zone.exile.fixed_top_resolving_play",
+    "effect.choice.optional_fixed", "zone.mill.fixed",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+_GRAVEYARD_MILL_EFFECT = {"op": "offer_optional_effect", "player": "$controller",
+                          "effects": [{"op": "mill", "player": "$controller", "count": 3}]}
+_GRAVEYARD_UPKEEP_CONDITION = {"all": [
+    {"field": "player", "op": "eq", "value": "$source.controller"},
+    {"field": "step", "op": "eq", "value": "upkeep"},
+]}
+
+
+def hideaway_graveyard_trigger_capabilities(*, effects, target_schema, active_zone, event, event_condition):
+    if (len(effects) != 2 or target_schema is not None or active_zone != "battlefield"
+            or event != "step.begin" or thaw_value(event_condition or {}) != _GRAVEYARD_UPKEEP_CONDITION
+            or thaw_value(effects[0]) != _GRAVEYARD_MILL_EFFECT):
+        return ()
+    try:
+        validate_hideaway_play_effect(effects[1], player="$controller")
+    except (TypeError, ValueError):
+        return ()
+    return HIDEAWAY_GRAVEYARD_CAPABILITIES if "minimum_graveyard_cards" in effects[1] else ()
+
+
 def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone, cost_schema):
     if (len(effects) != 1 or target_schema is not None or active_zone != "battlefield"
             or cost_schema is None):
@@ -58,6 +93,8 @@ def hideaway_play_activation_capabilities(*, effects, target_schema, active_zone
     except (TypeError, ValueError):
         return ()
     cost = "".join(str(cost_schema.get("text", "")).split())
+    if "minimum_legendary_creatures" in effects[0]:
+        return HIDEAWAY_LEGENDARY_CREATURES_CAPABILITIES if cost == "{2},{T}" else ()
     if "minimum_opponent_damage_this_turn" in effects[0]:
         return HIDEAWAY_DAMAGE_CAPABILITIES if cost == "{R},{T}" else ()
     if "spell_pair" in effects[0]:
@@ -75,8 +112,20 @@ def hideaway_play_program_dependencies(program):
                     if effect.get("op") == HIDEAWAY_PLAY_OPERATION)
     if not effects and HIDEAWAY_DAMAGE_MECHANIC in program.coverage:
         raise ValueError("Missing Hideaway damage play effect")
+    if not effects and HIDEAWAY_GRAVEYARD_MECHANIC in program.coverage:
+        raise ValueError("Missing Hideaway graveyard play effect")
     if not effects and not {HIDEAWAY_PLAY_MECHANIC, HIDEAWAY_ATTACK_MECHANIC}.intersection(program.coverage):
         return ()
+    if "minimum_graveyard_cards" in effects[0]:
+        required = hideaway_graveyard_trigger_capabilities(
+            effects=program.effects, target_schema=program.target_schema,
+            active_zone=program.active_zone, event=program.event, event_condition=program.event_condition,
+        )
+        if (not required or len(effects) != 1 or program.cost_schema is not None or program.handlers
+                or getattr(program, "trigger_limit", None) is not None
+                or program.provenance.get("template_id") != HIDEAWAY_GRAVEYARD_TEMPLATE):
+            raise ValueError("Hideaway graveyard play requires the original upkeep mill trigger")
+        return required
     required = hideaway_play_activation_capabilities(
         effects=effects, target_schema=program.target_schema, active_zone=program.active_zone,
         cost_schema=program.cost_schema,
@@ -86,6 +135,8 @@ def hideaway_play_program_dependencies(program):
         template = LINKED_SPELL_TEMPLATE
     if required == HIDEAWAY_DAMAGE_CAPABILITIES:
         template = HIDEAWAY_DAMAGE_TEMPLATE
+    if "minimum_legendary_creatures" in effects[0]:
+        template = HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE
     if (not required or program.event != "activate" or program.event_condition is not None
             or tuple(program.effects) != effects
             or program.provenance.get("template_id") != template
@@ -122,12 +173,16 @@ def validate_hideaway_card_pair(abilities):
 
 
 def _resolving_hideaway_source(host, item, actor):
-    if (item is None or item.kind != "activated_ability" or item.controller != actor
+    if (item is None or item.controller != actor
             or item.context.get("currently_resolving") is not True):
         return None
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not is_closed_hideaway_play_program(program)):
+        return None
+    is_graveyard_trigger = program.provenance.get("template_id") == HIDEAWAY_GRAVEYARD_TEMPLATE
+    allowed_kinds = {"triggered_ability", "triggered_ability_copy"} if is_graveyard_trigger else {"activated_ability"}
+    if item.kind not in allowed_kinds:
         return None
     return ContinuousObjectIdentity(item.source_object_id, item.context.get("source_logical_object_id"))
 
@@ -139,7 +194,7 @@ def authorized_hideaway_exile(host, *, item, actor, card):
     if card.zone != "exile" or not card.is_card_object:
         return False
     source = _resolving_hideaway_source(host, item, actor)
-    if source is not None and "spell_pair" in host.semantics.get(item.semantic_key).effects[0]:
+    if source is not None and "spell_pair" in _hideaway_effect(host.semantics.get(item.semantic_key)):
         return False
     return bool(
         source is not None and (not card.face_down or actor in face_down_exile_viewers(host.state, card))
@@ -147,8 +202,23 @@ def authorized_hideaway_exile(host, *, item, actor, card):
     )
 
 
+def _hideaway_effect(program):
+    return next(effect for effect in program.effects if effect.get("op") == HIDEAWAY_PLAY_OPERATION)
+
+
 def _hideaway_qualified(host, item):
-    effect = host.semantics.get(item.semantic_key).effects[0]
+    effect = _hideaway_effect(host.semantics.get(item.semantic_key))
+    if "minimum_graveyard_cards" in effect:
+        return len(host.state.players[item.controller].zones["graveyard"]) >= effect["minimum_graveyard_cards"]
+    if "minimum_legendary_creatures" in effect:
+        from ..continuous_effect_state import matching_battlefield_objects
+        from ..object_predicate import ObjectQuerySpec
+
+        query = ObjectQuerySpec(
+            zones=("battlefield",), controller=item.controller,
+            types_all=("creature",), supertypes_all=("legendary",),
+        )
+        return len(matching_battlefield_objects(host, query)) >= effect["minimum_legendary_creatures"]
     if "minimum_opponent_damage_this_turn" in effect:
         from ..damage_turn_history import committed_damage_to_player_this_turn
 
@@ -174,7 +244,7 @@ def hideaway_play_options(host, *, item, actor, qualified):
     source = _resolving_hideaway_source(host, item, actor)
     if source is None or actor not in host.active_seats:
         return ()
-    spells = "spell_pair" in host.semantics.get(item.semantic_key).effects[0]
+    spells = "spell_pair" in _hideaway_effect(host.semantics.get(item.semantic_key))
     if spells:
         qualified = True
     if not qualified and not _hideaway_qualified(host, item):

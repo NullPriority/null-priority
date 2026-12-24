@@ -483,9 +483,10 @@ def attach_stack_arrivals(
         destination = current.get(spell.object_id)
         if destination is None or destination.ref != spell.ref:
             continue
-        # The engine preserves the cast incarnation on stack-to-battlefield
-        # entry. A move to a pile advances it once.
-        expected_counter = spell.counter + (destination.zone != "battlefield")
+        expected_counter = spell.counter + 1
+        if destination.zone == "battlefield":
+            from .stack_resolution_authority_model import permanent_entry_counter
+            expected_counter = permanent_entry_counter(spell.counter, state.permanent_entry_identity_version)
         if destination.counter != expected_counter:
             continue
         motion["arrival"] = {

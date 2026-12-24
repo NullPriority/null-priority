@@ -1,5 +1,6 @@
 """CR107.3a/601.2b/601.2h: one declared X for additional prices and results."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -20,6 +21,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedAdditionalXModelTests(unittest.TestCase):
@@ -49,7 +51,7 @@ class AnnouncedAdditionalXModelTests(unittest.TestCase):
     def test_new_cost_capabilities_withdraw_to_residual_without_losing_result_scope(self):
         for cap,text in (('casting.additional_cost.announced_x_life','As an additional cost to cast this spell, pay X life.\nTarget creature gets +X/+0 until end of turn.'),
                 ('casting.additional_cost.announced_x_graveyard_exile','As an additional cost to cast this spell, exile X cards from your graveyard.\nYou draw X cards and you lose X life.')):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn declared-X additional cost'])
             ir=compile_oracle_card(record(text,'Instant'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)
@@ -88,12 +90,9 @@ class AnnouncedAdditionalXRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'additional-x.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional X',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Additional X', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,session):return session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
 

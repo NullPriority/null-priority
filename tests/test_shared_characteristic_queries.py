@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from quorune.compiler.query_characteristic_templates import query_characteristic_quantity
+from native_database_fixture import native_database_teardown
 
 
 class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
@@ -85,10 +86,7 @@ class SharedCharacteristicQueryActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Shared queries', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live

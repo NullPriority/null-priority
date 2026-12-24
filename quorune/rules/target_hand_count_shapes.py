@@ -46,6 +46,20 @@ def target_hand_count_dependencies(effects,target_schema,mechanics):
     return (TARGET_HAND_COUNT_CAPABILITY,SCALAR_AMOUNT_CAPABILITY,'target.revalidate_resolution')
 
 
+def target_hand_count_draw_node_capabilities(*, effects, target_schema, cost_schema=None):
+    if cost_schema is not None or len(effects) != 1 or not direct_player_amount_target_is_closed(target_schema):
+        return ()
+    expected = {
+        "op": "draw",
+        "player": "$controller",
+        "count": ScalarEffectAmountSpec(ScalarAmountOrigin.TARGET_HAND_COUNT, schema_version=4).to_dict(),
+        "private": True,
+    }
+    if FrozenMap(effects[0]) != FrozenMap(expected):
+        return ()
+    return (TARGET_HAND_COUNT_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "target.revalidate_resolution", "zone.draw.library_to_hand")
+
+
 def target_hand_count_runtime_dependencies(program):
     schema = program.target_schema
     if (

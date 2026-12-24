@@ -42,7 +42,7 @@ def station_source_context(record, material_rows):
     if minimums != sorted(set(minimums)):
         return material_rows, None
     box = _CREATURE_BOX.findall(station[0])
-    power = toughness = None
+    box_minimum = power = toughness = None
     if record.power is not None or record.toughness is not None:
         # The pinned export may omit the reminder text while retaining the printed
         # Spacecraft stat box. A single threshold leaves its placement unambiguous.
@@ -53,8 +53,11 @@ def station_source_context(record, material_rows):
                     and len(headers) == 1 and "spacecraft" in subtypes)
         if (not isinstance(record.power, str) or not record.power.isdigit()
                 or not isinstance(record.toughness, str) or not record.toughness.isdigit()
-                or (not bare_box and box != [str(minimums[-1])])):
+                or (not bare_box and (len(box) != 1 or int(box[0]) not in minimums))):
             return material_rows, None
+        # The single exported pair belongs to the stated threshold, which
+        # need not be the last ability striation. Never infer a second pair.
+        box_minimum = minimums[0] if bare_box else int(box[0])
         power, toughness = int(record.power), int(record.toughness)
     elif box:
         return material_rows, None
@@ -64,8 +67,8 @@ def station_source_context(record, material_rows):
         end = headers[ordinal + 1][0] if ordinal + 1 < len(headers) else len(rows)
         symbols.append(ParsedStationSymbol(int(match['minimum']), index,
             frozenset(span.line for _text, _material, span in material_rows[index:end]),
-            power if ordinal == len(headers) - 1 else None,
-            toughness if ordinal == len(headers) - 1 else None))
+            power if minimums[ordinal] == box_minimum else None,
+            toughness if minimums[ordinal] == box_minimum else None))
         text, _material, span = rows[index]
         rows[index] = text, match['body'], span
     return tuple(rows), ParsedStationContext(tuple(symbols))
@@ -90,10 +93,15 @@ def station_activation_catalog_source(record):
     return '\n'.join(lines)
 
 
-def apply_station_context(*, context, oracle_id, face_id, oracle_text, material_rows, nodes,
+def apply_station_context(*, context, card_name, oracle_id, face_id, oracle_text, material_rows, nodes,
                           residuals, capability_registry, capability_profile):
     if context is None:
         return tuple(nodes)
+    from .station_attack_tokens import lower_station_attack_tokens
+    nodes = lower_station_attack_tokens(
+        nodes, card_name=card_name, context=context, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
     keys = [[] for _ in context.symbols]
     keywords = [[] for _ in context.symbols]
     annotated = []

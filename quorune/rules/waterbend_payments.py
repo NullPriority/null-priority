@@ -3,8 +3,15 @@ from __future__ import annotations
 """Waterbend reservations reuse the canonical mana solver and tap owner."""
 
 from ..waterbend import WaterbendObject,WaterbendPayment,WATERBEND_EVENT
-from ..object_predicate import ObjectQuerySpec
-from ..object_query import object_query_result,query_objects
+from ..object_query import ObjectQueryResult, object_query_result
+
+
+def can_tap_for_waterbend(row: ObjectQueryResult, actor: str) -> bool:
+    from _quorune_rules_native import native_ward_waterbend_can_tap
+    return native_ward_waterbend_can_tap(
+        row.controller == actor, row.zone == "battlefield", row.tapped, row.phased_out,
+        "artifact" in row.types, "creature" in row.types,
+    )
 
 
 def waterbend_candidates(host,seat,*,excluded=()):
@@ -14,19 +21,19 @@ def waterbend_candidates(host,seat,*,excluded=()):
         card=host.state.cards[oid];data=host._effective_card_data(card)
         rows.append(object_query_result(card,data,type_parts=host._type_parts(str(data.get('type_line') or '')),
             known_to_actor=True,attached_to_ref=None))
-    query=ObjectQuerySpec(zones=('battlefield',),controller=seat,types_any=('artifact','creature'),tapped=False,known_to_actor=True)
-    return tuple(host.state.cards[row.object_id] for row in sorted(query_objects(rows,query),key=lambda row:row.ref))
+    eligible = (row for row in rows if can_tap_for_waterbend(row, seat))
+    return tuple(host.state.cards[row.object_id] for row in sorted(eligible,key=lambda row:row.ref))
 
 
 def select_waterbend_payment(host,seat,cost,requirements,response,*,hint,spend_context,excluded=(),snow_required=0):
     candidates=waterbend_candidates(host,seat,excluded=excluded)
     maximum=min(cost.generic,int(requirements['GENERIC']))
+    mana_constraints = {"snow_required": snow_required} if snow_required else {}
     if hint:
         from .casting.costs import _find_improvise_plan
         reserved=tuple(host.state.cards[oid] for oid in excluded)
         found=_find_improvise_plan(host,seat,requirements,candidates,spend_context=spend_context,
-            reserved_cards=reserved,maximum_taps=maximum,
-            **({'snow_required':snow_required} if snow_required else {}))
+            reserved_cards=reserved,maximum_taps=maximum, **mana_constraints)
         if found is None:return None
         remaining,selected=found
     else:
@@ -34,7 +41,11 @@ def select_waterbend_payment(host,seat,cost,requirements,response,*,hint,spend_c
         if (type(refs) is not list or any(type(ref) is not str or ref not in byref for ref in refs)
                 or len(refs)!=len(set(refs)) or len(refs)>maximum):return None
         selected=[byref[ref] for ref in refs];remaining=dict(requirements);remaining['GENERIC']-=len(selected)
-        if not host._cost_is_affordable(seat,remaining,exclude_sources=set(excluded)|{card.object_id for card in selected},spend_context=spend_context):return None
+        if not host._cost_is_affordable(
+            seat, remaining, exclude_sources=set(excluded) | {card.object_id for card in selected},
+            spend_context=spend_context, **mana_constraints,
+        ):
+            return None
     payment=WaterbendPayment(cost,tuple(WaterbendObject(card.object_id,card.ref,card.logical_object_id) for card in selected))
     schema={'waterbend_cards':{'type':'object_ref_array','legal_refs':[card.ref for card in candidates],
         'minimum':0,'maximum':maximum,'distinct':True,'required':False,'label':'Tap artifacts or creatures for Waterbend'}}

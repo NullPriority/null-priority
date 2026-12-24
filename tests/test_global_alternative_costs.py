@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.9/107.3b: a current permanent may supply one fixed alternate mana price."""
 
@@ -19,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Fist of Suns','Jodah, Archmage Eternal','Rooftop Storm','Omniscience','Dracogenesis')
 CAPABILITY='casting.alternative_cost.fixed_battlefield_grant'
@@ -43,12 +45,9 @@ class GlobalAlternativeCostTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'global-alternative-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/global-alternative-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Global alternative costs',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Global alternative costs')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_global_alternative_cost_originals_have_normal_admission(self):
         for i,name in enumerate(NAMES):
@@ -404,7 +403,7 @@ class GlobalAlternativeCostTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['withdrawn current battlefield price owner'])
         registry=CapabilityRegistry(raw)
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

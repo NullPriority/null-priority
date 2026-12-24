@@ -18,10 +18,10 @@ match, witness card, test name, or generated row.
 Null Priority's current rules support is a partial, snapshot-scoped implementation. Current states,
 counts, fingerprints, and blockers are generated in
 [rules status](../RULES_COMPLETENESS_STATUS.md),
-[compiler status](../COMPILER_COVERAGE_STATUS.md),
+[compiler status](../development/ci-pipeline.md#generated-reports),
 [rules coverage](../../coverage/rules-coverage.md),
 [conformance coverage](../../coverage/rules-conformance.md), and the
-[dependency queue](../RULES_DEPENDENCY_QUEUE.md).
+[dependency queue](../development/ci-pipeline.md#generated-reports).
 
 ## Source precedence
 

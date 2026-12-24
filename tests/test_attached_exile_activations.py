@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -11,8 +13,6 @@ from types import SimpleNamespace
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from raw_semantic_program import raw_semantic_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.attachment_references import AttachmentReferenceKind as K, AttachmentReferenceSpec
 from quorune.compiler.exile_templates import attached_exile_effect_template
 from quorune.oracle_ir import compile_oracle_card
@@ -21,6 +21,7 @@ from quorune.rules.node_capability_shapes import targeted_exile_node_capabilitie
 from test_qualified_zone_event_queries import query_record
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AttachedExileActivationCompilerTests(unittest.TestCase):
@@ -213,16 +214,9 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'attached-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/attached-exile-activation-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source Aura exile',[
-            DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source Aura exile')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fixture(self, seed, *, name='Cooped Up', recipient_seat='B'):
         s = self.session(seed)
@@ -294,8 +288,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
     def test_keldon_mantle_paid_activation_grants_trample_to_its_attachment(self):
         session, aura, body, other, private = self.fixture(113700183, name='Keldon Mantle')
         self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 1, 'R': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1, 'G': 1})
         self.cast(session, aura, [body.ref], payment={'C': 1, 'R': 1})
         self.assertIsNone(self.settle(session))
         self.activate(session, aura)
@@ -319,16 +312,14 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         blink = self.add(session.engine, 'Cloudshift', zone='hand', ref='stats-blink')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='stats-private-hand')
         self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 1, 'R': 3, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 3, 'W': 1})
         self.cast(session, aura, [first.ref], payment={'C': 1, 'R': 1})
         self.assertIsNone(self.settle(session))
         self.assertEqual(first.object_id, session.state.cards[aura.object_id].attached_to)
 
         command = self.activation_command(session, aura)
         self.reject(session, command, seat='B')
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         item, = session.state.stack
         self.assertFalse(item.targets)
         self.assertEqual(1, item.context[ATTACHMENT_INFORMATION_VERSION])
@@ -355,8 +346,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         self.priority(departed, 'A')
         bounce = next(row['id'] for row in self.actions(departed)
                       if row['id'].startswith('activate:' + aura.ref + ':') and row['id'] != command['action_id'])
-        result = departed.act('pilot:A', {'action_id': bounce, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, departed.act, 'pilot:A', {'action_id': bounce, 'pay': 'auto'})
         self.resolve_top(departed)
         self.assertEqual('hand', departed.state.cards[aura.object_id].zone)
         item, = departed.state.stack
@@ -384,8 +374,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         disenchant = self.add(session.engine, 'Disenchant', zone='hand', ref='stats-type-restoration')
         self.add(session.engine, 'Vedalken Orrery')
         self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 3, 'G': 2, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'G': 2, 'W': 1})
         self.cast(session, aura, [body.ref], payment={'G': 1})
         self.assertIsNone(self.settle(session))
         self.assertEqual((3, 7), self.stats(session, body))
@@ -412,13 +401,11 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         aura = self.add(session.engine, 'Flowstone Embrace', zone='hand', ref='stats-tap-aura')
         body = self.add(session.engine, 'Generic Bound Body', seat='B', ref='stats-tap-aura-recipient')
         self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1})
         self.cast(session, aura, [body.ref], payment={'C': 1, 'R': 1})
         self.assertIsNone(self.settle(session))
         command = self.activation_command(session, aura)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertTrue(session.state.cards[aura.object_id].tapped)
         self.assertFalse(session.state.cards[body.object_id].tapped)
         self.reject(session, command)
@@ -433,8 +420,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
             with self.subTest(name=name):
                 s,aura,recipient,other,private = self.fixture(113700100+i,name=name)
                 robe = self.add(s.engine,'Robe of Mirrors',zone='hand')
-                self.prepare(s,mana={'C':12,'W':8,'U':4})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'C':12,'W':8,'U':4})
                 self.cast_aura(s,aura,recipient)
                 if name == 'Utter Insignificance':
                     self.assertEqual((1,1),(s.engine._numeric_stat(recipient.object_id,'power'),
@@ -452,8 +438,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
                 activation = next(program for program in programs if program.event == 'activate')
                 self.assertIsNone(activation.target_schema)
                 self.reject(s,command,seat='D')
-                result = s.act('pilot:A',command)
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, s.act, 'pilot:A',command)
                 self.assertEqual('graveyard' if name == 'Choking Restraints' else 'battlefield',
                     s.state.cards[aura.object_id].zone)
                 s = self.resume(s)
@@ -468,8 +453,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
     def test_actual_source_departure_keeps_original_attachment_and_replays_pending_ability(self):
         s,aura,recipient,other,private = self.fixture(113700120)
         destroy = self.add(s.engine,'Disenchant',zone='hand')
-        self.prepare(s,mana={'C':8,'W':5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':8,'W':5})
         self.cast_aura(s,aura,recipient)
         self.activate(s,aura)
         self.cast(s,destroy,[aura.ref],payment={'C':1,'W':1})
@@ -484,16 +468,14 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         s,aura,recipient,other,private = self.fixture(113700130)
         self.add(s.engine,'Vedalken Orrery')
         bounce = self.add(s.engine,'Boomerang',zone='hand')
-        self.prepare(s,mana={'C':9,'W':5,'U':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':9,'W':5,'U':2})
         self.cast_aura(s,aura,recipient)
         original_identity = s.state.cards[aura.object_id].logical_object_id
         self.activate(s,aura)
         self.cast(s,bounce,[aura.ref],payment={'U':2})
         # Resolve only the response; keep the older activated ability pending.
         while len(s.state.stack) > 1:
-            result = s.act(s.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0],{'action_id':'pass'})
         self.assertEqual('hand',s.state.cards[aura.object_id].zone)
         self.assertNotEqual(original_identity,s.state.cards[aura.object_id].logical_object_id)
         self.cast(s,s.state.cards[aura.object_id],[other.ref],payment={'C':1,'W':1})
@@ -508,8 +490,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
     def test_actual_recipient_blink_never_exiles_the_returned_creature(self):
         s,aura,recipient,other,private = self.fixture(113700140,recipient_seat='A')
         blink = self.add(s.engine,'Cloudshift',zone='hand')
-        self.prepare(s,mana={'C':8,'W':5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':8,'W':5})
         self.cast_aura(s,aura,recipient)
         original_identity = s.state.cards[recipient.object_id].logical_object_id
         self.activate(s,aura)
@@ -526,16 +507,14 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         s,aura,recipient,other,private = self.fixture(113700150,name='Choking Restraints')
         self.add(s.engine,'Vedalken Orrery')
         change = self.add(s.engine,'Song of the Dryads',zone='hand')
-        self.prepare(s,mana={'C':12,'W':8,'G':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':12,'W':8,'G':1})
         self.cast_aura(s,aura,recipient)
         original_identity = s.state.cards[recipient.object_id].logical_object_id
         self.activate(s,aura)
         self.assertEqual('graveyard',s.state.cards[aura.object_id].zone)
         self.cast(s,change,[recipient.ref],payment={'C':2,'G':1})
         while len(s.state.stack) > 1:
-            result = s.act(s.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0],{'action_id':'pass'})
         current = s.state.cards[recipient.object_id]
         types = s.engine._type_parts(s.engine._effective_card_data(current)['type_line'])[0]
         self.assertIn('land',types)
@@ -553,7 +532,7 @@ class AttachedExileActivationRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for cap in ('permanent.exile.effect','object.reference.source_attachment_information'):

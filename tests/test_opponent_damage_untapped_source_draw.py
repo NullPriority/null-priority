@@ -1,19 +1,15 @@
 """Native evidence for one optional draw from each opposing damage occurrence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,17 +17,11 @@ ORIGINAL = "Farsight Mask"
 
 
 class OpponentDamageUntappedSourceDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-damage-untapped-source-draw.sqlite3"
-        fixture = ROOT / "tests/fixtures/opponent-damage-untapped-source-draw-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Untapped damage draw", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-damage-untapped-source-draw.sqlite3",
+        sources=("opponent-damage-untapped-source-draw-cards.json",),
+        deck_name="Untapped damage draw",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -99,12 +89,10 @@ class OpponentDamageUntappedSourceDrawTests(InheritedNativeFixture, unittest.Tes
         if replay:
             command = {"action_id": "choose", "choice": choice}
             original = authoritative_state_hash(game.state)
-            denied = game.act("pilot:B", command)
-            self.assertFalse(denied.ok)
+            denied = scenario.rejected_action_without_message(self, game.act, "pilot:B", command)
             self.assertEqual(original, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
         return game
 
     def test_actual_distinct_opposing_damage_offers_one_private_draw_each_and_ignores_own_damage(self):

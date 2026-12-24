@@ -1,4 +1,6 @@
 """CR608.2b-c: fixed instructions sharing one announced player."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -100,7 +102,7 @@ class TargetPlayerSequenceCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Shared player sequence withdrawn'])
         registry=CapabilityRegistry(raw);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -229,6 +231,7 @@ import json,tempfile
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -282,9 +285,7 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_peer_into_the_abyss_departed_target_skips_both_results_and_replays(self):
         session = self.session(608200219)
         spell = self.add(session.engine, "Peer into the Abyss", zone="hand")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"B": 3, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"B": 3, "C": 4})
         self.cast(session, "A", spell, ["B"])
         self.priority(session, "B")
         self.assertTrue(session.act("pilot:B", {"action_id": "concede", "confirm_concede": True}).ok)
@@ -304,9 +305,7 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_actual_target_draws_first_and_can_privately_discard_the_new_cards(self):
         game = self.session(608200223)
         spell = self.add(game.engine, "Wistful Thinking", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "U": 1})
         initial = list(game.state.players["B"].zones["hand"])
         self.cast(game, "A", spell, ["B"])
         pending = self.resolve(game)
@@ -326,8 +325,7 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         self.assertCountEqual(initial[2:], game.state.players["B"].zones["hand"])
         self.assertTrue(set(selected) <= set(game.state.players["B"].zones["graveyard"]))
@@ -392,8 +390,7 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
         source=self.add(s.engine,'Generic Shared Player Archivist')
         removal=self.add(s.engine,'Disenchant',seat='B',zone='hand')
         lands=[self.add(s.engine,'Plains',seat='B',ref='sequence-remove-land-'+str(i)) for i in range(2)]
-        self.assert_closed(s,source);self.assert_closed(s,removal)
-        self.prepare(s,mana={'C':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, removal, mana={'C':2})
         hand=len(s.state.players['C'].zones['hand']);library=len(s.state.players['C'].zones['library'])
         rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         action=next(row for row in rows if row['id'].startswith('activate:'+source.ref+':'))
@@ -414,21 +411,14 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
 class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.TestCase):
     name = "Archon of Cruelty"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ordered-opponent-result.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/ordered-opponent-sacrifice-discard-life-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Ordered opponent choices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ordered-opponent-result.sqlite3",
+        sources=("ordered-opponent-sacrifice-discard-life-cards.json",),
+        deck_name="Ordered opponent choices",
+    )
 
     def choose_card(self, game, seat, card):
-        reply = game.act("pilot:" + seat, {"action_id": "choose", "cards": [card.ref]})
-        self.assertTrue(reply.ok, reply.summary)
+        reply = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": [card.ref]})
 
     def assert_choice(self, game, seat):
         decision = self.resolve(game)
@@ -439,8 +429,7 @@ class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.Test
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_archon_orders_sacrifice_and_private_discard_before_life_and_draw(self):
@@ -455,8 +444,7 @@ class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.Test
         for card in (source, victim, walker):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 2})
 
         self.cast(game, "A", source)
         self.resolve_top(game)
@@ -512,9 +500,7 @@ class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.Test
         self.add(game.engine, "Island", seat="B")
         for object_id in tuple(game.state.players["C"].zones["hand"]):
             game.engine.move_card(object_id, "library", log=False)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.target(game, "A", ["C"])
         self.cast(game, "B", bounce, [source.ref])
@@ -541,8 +527,7 @@ class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.Test
         self.add(game.engine, "Forest", seat="B")
         for card in (source, veil):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "C")])
         self.target(game, "A", ["B"])
         self.cast(game, "B", veil)
@@ -638,9 +623,7 @@ class FixedPairDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(loses_target=loses_target):
                 game = self.session(34210 + int(loses_target))
                 source = self.add(game.engine, self.SOURCE, ref="concord-speaker")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1})
                 tops = {
                     seat: game.state.cards[game.state.players[seat].zones["library"][-1]].ref
                     for seat in ("B", "D")
@@ -648,15 +631,13 @@ class FixedPairDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
                 action = f"activate:{source.ref}:ab1"
                 before = authoritative_state_hash(game.state)
                 for actor, players in (("A", ["B"]), ("A", ["D", "D"]), ("C", ["D", "B"])):
-                    denied = game.act("pilot:" + actor, {
+                    denied = scenario.rejected_action(self, game.act, "pilot:" + actor, {
                         "action_id": action, "targets": {"target_0": players}, "pay": "auto",
                     })
-                    self.assertFalse(denied.ok, denied.summary)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", {
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": action, "targets": {"target_0": ["D", "B"]}, "pay": "auto",
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 if loses_target:
                     self.priority(game, "B")
                     departed = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})

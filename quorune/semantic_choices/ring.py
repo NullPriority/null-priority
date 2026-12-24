@@ -11,9 +11,9 @@ from ..ring_model import (
 )
 from ..semantic_runtime.ring_intent import BeginRingTemptationIntent, CompleteRingBearerIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _validate(effect, actor):
@@ -63,11 +63,12 @@ class RingTemptationChoiceHandler:
         stage = _validate(effect,context.actor)
         if stage is None:
             next_effect = FrozenMap({'op':self.operation,'player':context.actor,'_ring_stage':'choose'})
-            return SemanticChoicePreparation(
-                request=None,continuation_effect=FrozenMap(effect),
-                preparation_intents=(BeginRingTemptationIntent(context.actor,context.stack_label),),
-                auto_continue=AutoContinue(reason='Prepare Ring progress before choosing a creature',
-                                           prepend_effects=(next_effect,)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=BeginRingTemptationIntent(context.actor,context.stack_label),
+                reason='Prepare Ring progress before choosing a creature',
+                prepend_effects=(next_effect,),
+            )
         current = context.query.ring_choice_plan(context.actor)
         if stage == 'commit' and not _same_progress(_retained(effect),current):
             raise SemanticChoiceError('Pending Ring progress changed')
@@ -75,19 +76,22 @@ class RingTemptationChoiceHandler:
                                   '_ring_stage':'commit','_ring_plan':current.to_dict(),
                                   '_ring_reason':context.stack_label})
         if not current.needs_choice:
-            return SemanticChoicePreparation(
-                request=None,continuation_effect=continuation,
-                preparation_intents=(CompleteRingBearerIntent(current,None,context.stack_label),),
-                auto_continue=AutoContinue(reason='Temptation completes without an available creature'))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt='Choose a creature you control as your Ring-bearer.',
-                choice=ObjectChoice(field_name='objects',
-                    legal_refs=tuple(row.identity.object_ref for row in current.candidates),
-                    zones=('battlefield',),minimum=1,maximum=1,visibility='public',
-                    owner_relation='any',controller_relation='actor'),
-                public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation})),
-            continuation_effect=continuation)
+            return automatic_preparation(
+                continuation_effect=continuation,
+                intent=CompleteRingBearerIntent(current,None,context.stack_label),
+                reason='Temptation completes without an available creature',
+            )
+        return requested_preparation(
+            prompt='Choose a creature you control as your Ring-bearer.',
+            choice=ObjectChoice(
+                field_name='objects',
+                legal_refs=tuple(row.identity.object_ref for row in current.candidates),
+                zones=('battlefield',),
+                controller_relation='actor',
+            ),
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation}),
+            continuation_effect=continuation,
+        )
 
     def complete(self, continuation, response: Mapping[str,Any], query):
         effect = continuation.effect
@@ -106,4 +110,4 @@ class RingTemptationChoiceHandler:
         live = next((row for row in current.candidates if offered is not None and row.identity==offered.identity),None)
         if offered is None or live is None or not offered.control_is_continuous(live.history):
             raise SemanticChoiceError('The chosen Ring-bearer is no longer a legal sealed choice')
-        return SemanticChoiceCompletion(intents=(CompleteRingBearerIntent(issued,refs[0],effect['_ring_reason']),))
+        return intent_completion(intent=CompleteRingBearerIntent(issued,refs[0],effect['_ring_reason']))

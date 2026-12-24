@@ -1,20 +1,16 @@
 """Native evidence for Bushido equal to the current attacking creature count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import AbilityFragmentError, CombatKeywordTriggerKind, CombatKeywordTriggerSpec
 from quorune.block_transitions import BLOCK_KEYWORD_TRIGGER_SEMANTIC_KEY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,17 +18,11 @@ ORIGINAL = "Fumiko the Lowblood"
 
 
 class BushidoCurrentAttackingCreaturesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bushido-current-attacking-creatures.sqlite3"
-        fixture = ROOT / "tests/fixtures/bushido-current-attacking-creatures-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bushido current attacking creatures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="bushido-current-attacking-creatures.sqlite3",
+        sources=("bushido-current-attacking-creatures-cards.json",),
+        deck_name="Bushido current attacking creatures",
+    )
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
@@ -90,8 +80,7 @@ class BushidoCurrentAttackingCreaturesTests(InheritedNativeFixture, unittest.Tes
                     card.acquired_control_turn_count = -1
                 for card in (source, first, second, response):
                     self.assert_closed(game, card)
-                self.prepare(game, actor="B", active="B")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B")
                 baseline = self.stats(game, source)
                 self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
                 before = authoritative_state_hash(game.state)
@@ -124,9 +113,7 @@ class BushidoCurrentAttackingCreaturesTests(InheritedNativeFixture, unittest.Tes
         second = self.add(game.engine, "Grizzly Bears", seat="B", ref="fumiko-second-blocker")
         for card in (source, attacking):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         baseline = self.stats(game, source)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         attacked = game.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B", attacking.ref: "C"}})

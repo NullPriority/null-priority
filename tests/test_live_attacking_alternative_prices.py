@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -131,8 +133,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
 
     def _reject(self, game, command):
         before = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:B", command)
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _no_price(self, game, trap, targets=()):
@@ -155,8 +156,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
                     self.assert_closed(game, card)
                 for card in (ground, flyer):
                     card.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.assertFalse(fixed_public_alternative_condition_met(game.engine, "B", trap, condition))
                 self._no_price(game, trap, [ground.ref])
                 attacking = flyer if flying else ground
@@ -168,8 +168,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
                 else:
                     cast = self._price(game, trap, {"W": 1})
                     self._reject(game, {**cast, "targets": [flyer.ref]})
-                    accepted = game.act("pilot:B", {**cast, "targets": [ground.ref]})
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:B", {**cast, "targets": [ground.ref]})
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("graveyard", game.state.cards[ground.object_id].zone)
                     self.assertTrue(game.state.cards[land.object_id].tapped)
@@ -192,14 +191,12 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
                     self.assert_closed(game, card)
                 for card in (bears, giant, small):
                     card.acquired_control_turn_count = -1
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(bears, "B"), (giant, "C"), (small, "D")])
                 if not remove_first:
                     cast = self._price(game, trap, {"U": 1})
                     self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
-                    accepted = game.act("pilot:B", cast)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:B", cast)
                 self.cast(game, "C", shock, [small.ref])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", game.state.cards[small.object_id].zone)
@@ -226,7 +223,7 @@ class LiveAttackingAlternativePriceTests(InheritedNativeFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, LIVE_BATTLEFIELD_QUANTITY_CAPABILITY):

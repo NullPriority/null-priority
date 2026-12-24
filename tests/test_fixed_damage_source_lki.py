@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h/120.3f: source identity and characteristics survive departure."""
 
@@ -11,13 +13,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedDamageSourceLkiValueTests(unittest.TestCase):
@@ -47,7 +48,7 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertIn('damage.source.stack_current_or_lki',ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='damage.source.stack_current_or_lki').update(status='blocked',blockers=['withdrawn'])
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status)
@@ -110,7 +111,8 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         batch = create_pending_trigger_batch(batch_id='batch-id',ref='batch-ref',items=[item.to_dict()],apnap_order=['A','B','C','D'],turn_sequence=1,priority_epoch=1)
         host = SimpleNamespace(state=SimpleNamespace(stack=[],pending_trigger_batches=[batch],delayed_triggers=[],
             cards={source.object_id:source}),
-            semantics=SimpleNamespace(get=lambda key:None))
+            semantics=SimpleNamespace(get=lambda key:None),
+            _effective_card_data=lambda card, **_: {"keywords": ()})
         with patch('quorune.rules.stack_damage_sources.source_snapshot',return_value=self.snapshot()):
             pin_stack_damage_departures(host,[source])
         current = host.state.pending_trigger_batches[0]
@@ -211,13 +213,9 @@ class FixedDamageSourceLkiRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/event-player-subject-cards.json',
             ROOT / 'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT / 'tests/fixtures/own-death-random-damage-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Damage source LKI witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Damage source LKI witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _resolve_own_death_damage_witness(self, recipient_name):
         from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
@@ -233,16 +231,14 @@ class FixedDamageSourceLkiRuntimeTests(unittest.TestCase):
             if card is not None:
                 self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         original = source.logical_object_id
         self.cast(game, "A", spell, [source.ref])
         for _ in range(20):
             pending = game.state.stack[-1] if game.state.stack else None
             if pending is not None and pending.kind == "triggered_ability":
                 break
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         else:
             self.fail("The source-death ability did not enter the stack")
 
@@ -454,8 +450,7 @@ class FixedDamageSourceLkiRuntimeTests(unittest.TestCase):
         self.assert_closed(session, source); self.assert_closed(session, aura)
         self.prepare(session); self.checkpoint(session); self.cast(session, 'A', source)
         self.assertEqual('semantic.target', self.resolve(session).kind)
-        selected = session.act('pilot:A', {'action_id':'choose','targets':['B']})
-        self.assertTrue(selected.ok,selected.summary)
+        selected = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose','targets':['B']})
         self.cast(session,'A',aura,[source.ref])
         self.assertEqual('semantic.choice',self.resolve(session).kind)
         self.assertIn('Lifelink',session.engine._effective_card_data(session.state.cards[source.object_id])['keywords'])

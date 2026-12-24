@@ -108,8 +108,5 @@ def opponent_discard_node(*, node_id, line, material_line, span, capability_regi
         effects=effects, target_schema=target_schema, mechanics=(*mechanics, "cr-603-handling-triggered-abilities"),
         event_condition=event_condition,
         runtime_coverage=coverage,
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )

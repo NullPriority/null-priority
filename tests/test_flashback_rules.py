@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -33,6 +35,8 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -119,12 +123,9 @@ class FixedManaFlashbackCompilerTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.record = cls.db.lookup("Think Twice")
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record=None, *, capabilities=None):
         return compile_oracle_card(
@@ -330,10 +331,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -467,8 +465,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
             rejected = session.act("pilot:B", {**command, "sacrifice_cards": values})
             self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
-        receipt = session.act("pilot:B", {**command, "sacrifice_cards": refs})
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, session.act, "pilot:B", {**command, "sacrifice_cards": refs})
         spell = engine.state.cards[spell.object_id]
         second = engine.state.cards[second.object_id]
         fuel = [engine.state.cards[card.object_id] for card in fuel]
@@ -488,11 +485,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
 
     def assert_session_replays(self, session):
         expected = authoritative_state_hash(session.engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "dread-return-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "dread-return-replay")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_actual_dread_return_requires_existing_graveyard_target_and_full_payment(self):
@@ -566,11 +559,10 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "cost_option": FLASHBACK_CAST_OPTION_ID},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", card.zone)
         self.assertIs(True, card.annotations.get(FLASHBACK_CAST_ANNOTATION))
         self.resolve_stack_with_passes(session)
@@ -586,11 +578,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
             self.assertNotIn(card.object_id, packet)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "flashback-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "flashback-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_laughing_mad_both_cast_routes_require_discard_and_replay(self):
@@ -632,11 +620,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
                 self.resolve_stack_with_passes(session)
                 self.assertEqual(destination, engine.state.cards[spell.object_id].zone)
                 self.assertEqual(starting_hand + (origin == "graveyard"), len(engine.state.players["B"].zones["hand"]))
-                with tempfile.TemporaryDirectory() as temporary:
-                    game_dir = Path(temporary) / "laughing-mad-replay"
-                    session.save(game_dir)
-                    replay = replay_record(game_dir, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "laughing-mad-replay")
                 self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_countered_flashback_uses_self_replacement_before_competing_destination(self):
@@ -862,11 +846,9 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.target", choice.kind)
         for ref in invalid:
             before = authoritative_state_hash(game.state)
-            denied = game.act("pilot:A", {"action_id": "choose", "targets": [ref]})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [card.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [card.ref]})
         self.assertIsNone(self.resolve(game))
 
     def _grant_cast_offer(self, game, card):
@@ -881,8 +863,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Think Twice", zone="graveyard", seat="B", ref="snap-think-foreign")
         nonspell = self.add(game.engine, "Mishra, Eminent One", zone="graveyard", ref="snap-nonspell")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"U": 3, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3, "C": 4})
         self._grant(game, snapcaster, chosen, (foreign.ref, nonspell.ref))
         game = self.replay(game, load=True)
         action = self._grant_cast_offer(game, chosen)
@@ -907,8 +888,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         chosen = self.add(game.engine, "Vault Passage", zone="graveyard")
         target = self.add(game.engine, "Copper Vault", seat="B")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"U": 1, "W": 1, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "W": 1, "C": 5})
         self._grant(game, snapcaster, chosen)
         game = self.replay(game, load=True)
         old_card = game.state.cards[chosen.object_id]
@@ -923,8 +903,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**request, "x": 1}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", request)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", request)
         self.assertEqual(2, game.state.stack[-1].x_value)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -955,8 +934,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                    and candidate.state.pending_decision.kind == "semantic.target")
         self.assertEqual(before - 3, game.state.players["B"].life)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [chosen.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertTrue(granted_flashback_permission(game.engine, "A", game.state.cards[chosen.object_id]))
         action = self._grant_cast_offer(game, chosen)

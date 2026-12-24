@@ -18,8 +18,50 @@ SCHEDULED_PLAYER_MECHANIC = 'scheduled-player-event-result'
 SCHEDULED_PLAYER_DEPARTURE_COVERAGE = 'scheduled_player_departure_v1'
 UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY = 'resolution.scheduled_player.upkeep_source_counter_draw'
 UPKEEP_SOURCE_COUNTER_DRAW_FIELD = 'upkeep_source_counter_draw'
+UPKEEP_HAND_COUNT_MILL_FIELD = 'upkeep_hand_count_mill'
 _ALL_UPKEEPS = {'all': [{'field': 'step', 'op': 'eq', 'value': 'upkeep'}]}
 _UPKEEP_DRAW_AMOUNT = ScalarEffectAmountSpec(ScalarAmountOrigin.SOURCE, counter_name='+1/+1', schema_version=2)
+
+
+def upkeep_hand_count_mill_effect():
+    return {'op': 'mill', 'player': '$context.player',
+            'count': {'kind': 'mill_upkeep_player_current_hand_count', 'schema_version': 1},
+            UPKEEP_HAND_COUNT_MILL_FIELD: 1}
+
+
+def _is_upkeep_hand_count_mill(effect):
+    return isinstance(effect, Mapping) and UPKEEP_HAND_COUNT_MILL_FIELD in effect
+
+
+def _upkeep_hand_count_mill_capabilities(effects):
+    if len(effects) != 1 or not _is_upkeep_hand_count_mill(effects[0]):
+        return ()
+    from ..query_effect_amount_model import OPPONENT_HAND_MILL_CAPABILITY
+
+    effect = effects[0]
+    if (type(effect[UPKEEP_HAND_COUNT_MILL_FIELD]) is not int
+            or thaw_value(effect) != upkeep_hand_count_mill_effect()):
+        return ()
+    return (SCHEDULED_PLAYER_CAPABILITY, OPPONENT_HAND_MILL_CAPABILITY,
+            'trigger.placement.apnap', 'zone.mill.fixed')
+
+
+def bind_upkeep_hand_count_mill(host, item, effect):
+    if not _is_upkeep_hand_count_mill(effect):
+        return effect
+    seat = item.context.get('player')
+    if (not _upkeep_hand_count_mill_capabilities((effect,)) or item.kind != 'triggered_ability'
+            or item.context.get('event') != 'step.begin' or item.context.get('step') != 'upkeep'
+            or type(seat) is not str or seat not in host.state.players):
+        raise ValueError('Scheduled hand-count mill requires its original upkeep participant')
+    player = host.state.players[seat]
+    if not player.in_game:
+        return None
+    hand = player.zones.get('hand')
+    if not isinstance(hand, list):
+        raise ValueError('Scheduled hand-count mill requires a represented hand')
+    count = len(hand)
+    return {'op': 'mill', 'player': seat, 'count': count} if count else None
 
 
 def upkeep_source_counter_draw_effect():
@@ -87,7 +129,13 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
     from .scheduled_life_return import is_scheduled_life_return
 
     from .paid_upkeep_untap import OPERATION as PAID_UNTAP
-    if is_scheduled_life_return(effect) or is_scheduled_land_untap(effect) or effect.get("op") == PAID_UNTAP:
+    from .upkeep_fade_counter_tap import uses_upkeep_fade_tap
+    if (
+        is_scheduled_life_return(effect)
+        or is_scheduled_land_untap(effect)
+        or effect.get("op") == PAID_UNTAP
+        or uses_upkeep_fade_tap(effect)
+    ):
         return effect.get("player") == "$context.player"
     operation = effect.get('op')
     if operation == 'hand_library_redraw':
@@ -100,7 +148,7 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
         return effect.get('target') == '$context.player'
     if operation == 'choose_cards_apnap':
         return effect.get('players') == ['$context.player']
-    return (operation in ('life', 'lose_life', 'draw', 'mill')
+    return (operation in ('life', 'lose_life', 'draw', 'mill', 'mana')
             and effect.get('player') == '$context.player')
 
 
@@ -138,6 +186,15 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
         return end_step_nonattacker_node_capabilities(effects, target_schema, mechanic_ids)
     if any(_is_upkeep_source_counter_draw(effect) for effect in effects):
         return _upkeep_source_counter_draw_capabilities(effects)
+    if any(_is_upkeep_hand_count_mill(effect) for effect in effects):
+        return _upkeep_hand_count_mill_capabilities(effects)
+    from .upkeep_fade_counter_tap import (
+        upkeep_fade_tap_node_capabilities,
+        uses_upkeep_fade_tap,
+    )
+
+    if any(uses_upkeep_fade_tap(effect) for effect in effects):
+        return upkeep_fade_tap_node_capabilities(effects, target_schema, mechanic_ids)
     from .upkeep_source_counter_sacrifice import (
         upkeep_source_counter_sacrifice_node_capabilities, uses_upkeep_source_counter_sacrifice,
     )
@@ -185,11 +242,12 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
             'lose_life':('amount',{'op','player','amount'},'life.change.effect'),
             'draw':('count',{'op','player','count','private'},'zone.draw.library_to_hand'),
             'mill':('count',{'op','player','count'},'zone.mill.fixed'),
+            'mana':('amount',{'op','player','color','amount','source'},'mana.production.fixed_resolution'),
             'damage':('amount',{'op','source','target','amount'},'damage.amount.positive')}
         if op not in layouts:return ()
         field,fields,capability=layouts[op]
         reference='target' if op=='damage' else 'player'
-        players = {'$context.player'} if op == 'damage' else {'$context.player', '$controller'}
+        players = {'$context.player'} if op in {'damage', 'mana'} else {'$context.player', '$controller'}
         if set(effect)!=fields or type(effect.get(reference)) is not str or effect.get(reference) not in players:
             return ()
         if op == 'lose_life':
@@ -198,6 +256,11 @@ def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],targ
             if value_capabilities and 'half-current-player-life-loss' not in set(mechanic_ids):return ()
             capabilities.update(value_capabilities)
         elif type(effect.get(field)) is not int or (effect[field]==0 if op=='life' else effect[field]<=0):return ()
+        if op=='mana':
+            if (effect.get('source')!='$source' or type(effect.get('color')) is not str
+                    or len(effect['color'])!=1 or effect['color'] not in 'WUBRGC'
+                    or effect['amount']>10):
+                return ()
         if op=='draw' and effect['private'] is not True:return ()
         if op=='damage':
             if effect['source']!='$source':return ()
@@ -237,11 +300,20 @@ def scheduled_player_result_step(program) -> str | None:
             return "end_step"
         from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
 
-        if KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies or end_step_nonattacker_runtime_dependencies(program):
+        if (KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies
+                or end_step_nonattacker_runtime_dependencies(program)
+                or (SCHEDULED_PLAYER_MECHANIC in program.coverage
+                    and is_closed_scheduled_player_program(program))):
             return 'end_step'
         return None
     if steps in ({'upkeep'}, {'draw'}):
         return next(iter(steps))
+    if (steps == {'main'}
+            and thaw_value(program.event_condition) == {
+                'all': [{'field': 'step', 'op': 'eq', 'value': 'main'},
+                        {'field': 'phase', 'op': 'eq', 'value': 'precombat_main'}]}
+            and any(effect.get('op') == 'mana' for effect in program.effects)):
+        return 'main'
     return None
 
 
@@ -337,7 +409,23 @@ def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
             raise ValueError('Scheduled source-counter draw requires the exact original battlefield upkeep trigger')
         return required
 
+    marked_mills = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                         if _is_upkeep_hand_count_mill(effect))
+    if marked_mills:
+        required = _upkeep_hand_count_mill_capabilities(program.effects)
+        if (not required or tuple(program.effects) != marked_mills or program.event != 'step.begin'
+                or program.active_zone != 'battlefield' or thaw_value(program.event_condition) != _ALL_UPKEEPS
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or SCHEDULED_PLAYER_DEPARTURE_COVERAGE not in program.coverage):
+            raise ValueError('Scheduled hand-count mill requires the exact original battlefield upkeep trigger')
+        return required
+
     if required := upkeep_source_counter_sacrifice_program_dependencies(program):
+        return required
+
+    from .upkeep_fade_counter_tap import upkeep_fade_tap_program_dependencies
+
+    if required := upkeep_fade_tap_program_dependencies(program):
         return required
 
     if any(is_scheduled_land_untap(effect) for effect in nested_effects((program.effects, program.handlers))):

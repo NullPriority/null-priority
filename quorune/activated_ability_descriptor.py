@@ -8,6 +8,7 @@ activation limits, and executable outputs.  Domain models may depend on this
 shape contract without importing that rules implementation.
 """
 
+from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
@@ -28,7 +29,9 @@ ABILITY_LOCAL_MANA_REDUCTION_FIELD = "ability_local_mana_reduction"
 SOURCE_COUNTER_PLACEMENT_FIELD = "source_counter_placement_cost"
 SOURCE_COUNTER_PLACEMENT_OFFER_FIELD = "place_source_counter"
 SOURCE_COUNTER_PLACEMENT_COST = CounterPlacementCostSpec("-1/-1", "source")
+SOURCE_MINUS_ZERO_MINUS_ONE_COST = CounterPlacementCostSpec("-0/-1", "source")
 SOURCE_COUNTER_PLACEMENT_CAPABILITY = "activation.source_counter_placement.fixed"
+SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY = "activation.mana.source_counter_placement"
 
 
 def normalize_source_library_bottom_cost(text: str) -> str:
@@ -62,10 +65,29 @@ def source_hand_return_mana_price(
     return mana if match["mana"] is None or any(mana.values()) else None
 
 
-def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec:
+@dataclass(frozen=True, slots=True)
+class PageCounterPrice:
+    counter_name = "page"
+    recipient_scope = "source"
+    schema_version = 2
+
+    def to_dict(self):
+        return {"counter_name": self.counter_name, "recipient_scope": self.recipient_scope,
+                "schema_version": self.schema_version}
+
+
+PAGE_PRICE = PageCounterPrice()
+def is_page_descriptor(value):
+    return (isinstance(value, Mapping) and type(value.get("schema_version")) is int
+            and dict(value) == PAGE_PRICE.to_dict())
+
+
+def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec | PageCounterPrice:
+    if is_page_descriptor(value):
+        return PAGE_PRICE
     cost = CounterPlacementCostSpec.from_dict(value)
-    if cost != SOURCE_COUNTER_PLACEMENT_COST:
-        raise ValueError("The fixed source counter price requires one -1/-1 counter on the source")
+    if cost not in (SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST):
+        raise ValueError("The fixed source counter price requires one -1/-1 or -0/-1 counter on the source")
     return cost
 
 ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
@@ -104,7 +126,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
         "mana_spend_restriction",
     }
 )
-_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value"}) | frozenset(
+_OPTIONAL_DESCRIPTOR_FIELDS = frozenset({"exert_source", "discard_hand", "linked_exile_mana_value", "ticket_payment"}) | frozenset(
     {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_HAND_RETURN_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
@@ -142,7 +164,11 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         raise ValueError("activated abilities use a closed schema")
     if "linked_exile_mana_value" in value and value["linked_exile_mana_value"] is not True:
         raise ValueError("A linked-exile mana price must be marked true")
-    if value["schema_version"] != 1:
+    if "ticket_payment" in value and (
+        type(value["ticket_payment"]) is not int or value["ticket_payment"] <= 0
+    ):
+        raise ValueError("Numbered ticket costs require a positive integer")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 1:
         raise ValueError("unsupported activated ability schema version")
     if "announced_energy_reanimation" in value and value["announced_energy_reanimation"] is not True:
         raise ValueError("The optional announced energy reanimation marker must be true")

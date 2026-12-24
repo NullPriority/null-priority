@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -18,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class EnlistCompilerTests(unittest.TestCase):
@@ -37,7 +40,7 @@ class EnlistCompilerTests(unittest.TestCase):
         for text in ('Enlist 2','Enlist with haste'):
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),keywords=('Enlist',)),capability_registry=registry).status)
         with self.assertRaises(ValueError):EnlistSpec(True)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in value['capabilities'] if c['id']=='combat.attack.enlist').update(status='blocked',blockers=['missing optional attack cost'])
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in value['capabilities'] if c['id']=='combat.attack.enlist').update(status='blocked',blockers=['missing optional attack cost'])
         blocked=CapabilityRegistry(value);blocked.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Enlist'),keywords=('Enlist',)),capability_registry=blocked).status)
 
@@ -74,7 +77,7 @@ class ExertAttackCompilerTests(unittest.TestCase):
         for wrong in ({**value,'unknown':True},{**value,'schema_version':True},
                       {**value,'fragment':{'kind':'exert_as_attacks','spec':{'schema_version':1,'result_semantic_key':''}}}):
             with self.assertRaises(ValueError):handler.lower(wrong,object())
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in data['capabilities'] if cap['id']=='untap.step.exert_player').update(status='blocked',blockers=['missing acting-player duration'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         text='You may exert this creature as it attacks. When you do, draw a card.'
@@ -104,10 +107,8 @@ class ExertAttackRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'exert.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/exert-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Exert',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Exert')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
@@ -164,10 +165,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
                 key = self.exert_key(session, source)
                 self.checkpoint(session)
 
-                accepted = session.act('pilot:A', {
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(['A'], engine.state.cards[source.object_id].annotations['exert_next_untap_players'])
                 if target is None:
                     self.assertFalse(engine.state.stack)
@@ -217,10 +217,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.attacks(session)
         key = self.exert_key(session, source)
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(session))
         shield, = engine.state.damage_prevention_shields
         self.assertEqual(('combat', source.ref), (shield.damage_kind.value, shield.subject.ref))
@@ -251,10 +250,9 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         key = self.exert_key(session, source)
         incarnation = source.logical_object_id
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': 'attack', 'attackers': {source.ref: 'B'}, 'exert': {source.ref: [key]},
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if row.get('card') == blink.ref)
         accepted = session.act('pilot:A', {'action_id': action['id'], 'targets': [source.ref], 'pay': 'auto'})
@@ -302,6 +300,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.assertTrue(accepted.ok,accepted.summary);self.resolve(s);self.replay(s,load=True)
         e.change_control(source.object_id,'B',reason='Exert duration distinction')
         def step(seat):
+            e.permissions.invalidate_current();e.state.pending_decision=None
             e.state.active_player=seat;e.state.phase='beginning';e.state.step='untap'
             e.state.phase_index=TURN_STEPS.index(('beginning','untap'))
             commit_untap_step(e,current_untap_step_plan(e,seat),(),selected_optional_ids=())
@@ -375,7 +374,7 @@ class ExertAttackRuntimeTests(unittest.TestCase):
         self.assertEqual(['A'],source.annotations['exert_next_untap_players']);self.replay(s,load=True)
 
     def test_exert_producer_omission_mutant_is_killed(self):
-        with patch('quorune.engine.commit_exert_costs',return_value=None):
+        with patch('quorune.rules.engine_attack_offers.commit_exert_costs',return_value=None):
             with self.assertRaises(AssertionError):
                 self.test_original_entangler_optional_attack_cost_linked_result_and_pending_replay()
 
@@ -410,8 +409,7 @@ class EnlistRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'enlist.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/enlist-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Enlist',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint

@@ -1,39 +1,29 @@
 """Chapter III shuffles its legal targets before producing unrestricted mana."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.any_number_target_shapes import any_number_target_node_capabilities
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_order_shapes import OWN_GRAVEYARD_SHUFFLE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class BathSongTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bath-song.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/saga-budgeted-graveyard-return-cards.json",
-            ROOT / "tests/fixtures/activated-self-transform-cards.json",
-            ROOT / "tests/fixtures/bath-song-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Shuffle and mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="bath-song.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "saga-budgeted-graveyard-return-cards.json",
+            "activated-self-transform-cards.json",
+            "bath-song-cards.json",
+        ),
+        deck_name="Shuffle and mana",
+    )
 
     def test_final_chapter_requires_ordered_untargeted_mana_and_owned_shuffle(self):
         record = self.db.lookup("The Bath Song", fuzzy=False)
@@ -66,9 +56,7 @@ class BathSongTests(InheritedNativeFixture, unittest.TestCase):
                               for index in range(2))
                 opponent = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="song-foreign")
                 game.state.players["B"].mana_pool["B"] = 1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1})
                 self.cast(game, "A", plan)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 chosen = game.act("pilot:A", {"action_id": "choose", "objects": [source.ref], "plan": "PROLIFERATE"})

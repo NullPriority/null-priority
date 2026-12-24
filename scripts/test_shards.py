@@ -163,7 +163,7 @@ def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
 
 # Retain a full current test inventory and room for edited or isolated cases.
 # A cache smaller than an ordered scan evicts every entry on the next scan.
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=8192)
 def _cached_test_module_facts(text, filename, analyzer, analyzer_code,
                               parse_source, walk_tree, syntax_types):
     # The code object also invalidates in-place changes to the analysis policy.
@@ -662,11 +662,38 @@ def run_modules(
     identifiers = canonical_test_ids(suite)
     configured_test_count = len(identifiers)
     fingerprint = test_collection_fingerprint(identifiers)
+    module_elapsed: dict[str, float] = {}
+
+    class _TimingTextTestResult(unittest.TextTestResult):
+        def startTest(self, test):
+            self._quorune_started = perf_counter()
+            super().startTest(test)
+
+        def stopTest(self, test):
+            elapsed = perf_counter() - getattr(self, "_quorune_started", perf_counter())
+            parts = test.id().split(".")
+            if len(parts) >= 2 and parts[0] == "tests":
+                mod = parts[1]
+                module_elapsed[mod] = module_elapsed.get(mod, 0.0) + elapsed
+            super().stopTest(test)
+
     started = perf_counter()
-    result = unittest.TextTestRunner(verbosity=verbosity).run(suite)
+    result = unittest.TextTestRunner(
+        verbosity=verbosity, resultclass=_TimingTextTestResult
+    ).run(suite)
     duration = round(perf_counter() - started, 3)
     successful = result.wasSuccessful() and result.testsRun > 0
     if result_json is not None:
+        module_timings = [
+            {
+                "module": module,
+                "worker_elapsed_seconds": round(seconds, 3),
+            }
+            for module, seconds in sorted(
+                module_elapsed.items(),
+                key=lambda item: (-item[1], item[0]),
+            )
+        ]
         document = {
             "schema_version": 3,
             "type": "unittest-shard-result",
@@ -692,7 +719,7 @@ def run_modules(
             ),
             "collection_fingerprint": fingerprint,
             "collection_parity": "authoritative",
-            "module_timings": [],
+            "module_timings": module_timings,
         }
         result_json.parent.mkdir(parents=True, exist_ok=True)
         result_json.write_text(

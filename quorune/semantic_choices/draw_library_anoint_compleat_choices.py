@@ -1,0 +1,167 @@
+"""Stage B semantic choice handlers for P2 Batch 6 ``p2-sb-281``
+(``p2-b6-41``).
+
+1. ``AnointWithAfflictionChoiceHandler`` — Targets any battlefield creature
+   (even MV > 3 or controller poison < 3). On resolution, exiles it if its
+   mana value is 3 or less or its controller has three or more poison counters.
+2. ``CompleatDevotionChoiceHandler`` — Targets a battlefield creature you
+   control. On resolution, gives it +2/+2 until end of turn, and if that
+   creature has toxic, draws a card.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from ..replacement.immutable import FrozenMap
+from ..semantic_runtime.draw_library_anoint_compleat_runtime import (
+    ANOINT_CAPABILITY,
+    ANOINT_HANDLER_ID,
+    ANOINT_NAME,
+    ANOINT_OP,
+    COMPLEAT_CAPABILITY,
+    COMPLEAT_HANDLER_ID,
+    COMPLEAT_NAME,
+    COMPLEAT_OP,
+    AnointWithAfflictionIntent,
+    CompleatDevotionIntent,
+    legal_battlefield_creatures,
+    legal_controlled_battlefield_creatures,
+)
+from .model import prepare_choice_request
+from .model import (
+    ObjectChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
+from .model import automatic_preparation, intent_completion
+
+
+from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
+
+
+@dataclass(frozen=True)
+class AnointWithAfflictionChoiceHandler:
+    handler_id: str = ANOINT_HANDLER_ID
+    operation: str = ANOINT_OP
+    capability: str = ANOINT_CAPABILITY
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 115.1", "CR 202.3", "CR 406.1", "CR 608.2", "CR 702.160")
+    capability_dependencies: tuple[str, ...] = (ANOINT_CAPABILITY,)
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        legal_refs = legal_battlefield_creatures(host_or_query)
+        if not legal_refs:
+            return automatic_preparation(
+                reason="no_legal_creatures",
+            )
+        return prepare_choice_request(effect,
+            prompt=f"{ANOINT_NAME}: Choose target creature.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                zones=("battlefield",),
+                legal_refs=legal_refs,
+                maximum=min(1, len(legal_refs)),
+            ),
+            public_context=capability_choice_context(
+                ANOINT_NAME, self.capability, controller, source_ref,
+            ),
+        )
+
+    def complete(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> SemanticChoiceCompletion:
+        controller, source_ref = choice_source_binding(effect, item)
+        target_ref = _extract_single_ref(response, "target_ref")
+        if target_ref not in request.choice.legal_refs:
+            raise SemanticChoiceError(
+                f"Illegal target creature for {ANOINT_NAME}: {target_ref!r}"
+            )
+        return intent_completion(
+            intent=AnointWithAfflictionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class CompleatDevotionChoiceHandler:
+    handler_id: str = COMPLEAT_HANDLER_ID
+    operation: str = COMPLEAT_OP
+    capability: str = COMPLEAT_CAPABILITY
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 115.1", "CR 121.1", "CR 608.2", "CR 613.4c", "CR 702.164")
+    capability_dependencies: tuple[str, ...] = (COMPLEAT_CAPABILITY,)
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        legal_refs = legal_controlled_battlefield_creatures(host_or_query, controller)
+        if not legal_refs:
+            return automatic_preparation(
+                reason="no_legal_controlled_creatures",
+            )
+        return prepare_choice_request(effect,
+            prompt=f"{COMPLEAT_NAME}: Choose target creature you control.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                zones=("battlefield",),
+                legal_refs=legal_refs,
+                maximum=min(1, len(legal_refs)),
+            ),
+            public_context=capability_choice_context(
+                COMPLEAT_NAME, self.capability, controller, source_ref,
+            ),
+        )
+
+    def complete(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> SemanticChoiceCompletion:
+        controller, source_ref = choice_source_binding(effect, item)
+        target_ref = _extract_single_ref(response, "target_ref")
+        if target_ref not in request.choice.legal_refs:
+            raise SemanticChoiceError(
+                f"Illegal controlled creature target for {COMPLEAT_NAME}: {target_ref!r}"
+            )
+        return intent_completion(
+            intent=CompleatDevotionIntent(
+                controller=controller,
+                source_ref=source_ref,
+                target_ref=target_ref,
+                power_bonus=2,
+                toughness_bonus=2,
+            ),
+        )
+
+
+P2_B6_41_CHOICE_HANDLERS = (
+    AnointWithAfflictionChoiceHandler(),
+    CompleatDevotionChoiceHandler(),
+)

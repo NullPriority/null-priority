@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 729 — Rad Counters",
+  "cases": [
+    {
+      "rule_id": "729",
+      "rule_text_sha256": "536dc2b27c43832eab47cb70a20fffbee4868aa1ef41c4024f4b8eb5d81e7dbb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rad_counters.collect_rad_trigger",
+        "quorune.rad_counters.plan_rad_removal",
+        "quorune.rad_counter_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_rad_counters.RadCounterTests.test_precombat_trigger_is_for_active_player_and_counts_committed_nonlands"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 729 Rad Counters."
+      ]
+    },
+    {
+      "rule_id": "729.1",
+      "rule_text_sha256": "dd3f4c0d84a602b71621f0f9dcc0366e65a407be5b3c125388924e8021f56493",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rad_counters.collect_rad_trigger",
+        "quorune.rad_counters.plan_rad_removal",
+        "quorune.rad_counter_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_rad_counters.RadCounterTests.test_precombat_trigger_is_for_active_player_and_counts_committed_nonlands",
+        "tests.test_rad_counters.RadCounterTests.test_wise_mothman_rad_mill_can_choose_none_and_hidden_stops_do_not_trigger",
+        "tests.test_rad_counters.RadCounterTests.test_intervening_condition_and_count_are_live_at_resolution",
+        "tests.test_rad_counters.RadCounterTests.test_public_exile_replacements_resume_the_same_private_mill"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Inherent sourceless precombat main-phase rad trigger mills N cards, losing 1 life and removing 1 rad counter per nonland milled."
+      ]
+    },
+    {
+      "rule_id": "729.1a",
+      "rule_text_sha256": "2d72b1183c52ab13c747ac183893fc0e7f958b175433cc8e89694f940ddc3a45",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rad_counters.collect_rad_trigger",
+        "quorune.rad_counters.plan_rad_removal",
+        "quorune.rad_counter_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_rad_counters.RadCounterTests.test_precombat_trigger_is_for_active_player_and_counts_committed_nonlands",
+        "tests.test_source_death_power_rad.SourceDeathPowerRadTests.test_original_death_trigger_needs_native_matcher_and_exact_rad_scope"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Life loss from radiation tracks life lost specifically due to the inherent rad-counter triggered ability."
+      ]
+    }
+  ]
+}

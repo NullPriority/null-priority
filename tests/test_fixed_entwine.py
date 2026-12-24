@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -11,7 +13,6 @@ from unittest import mock
 
 from common import ROOT
 from quorune.carddb import CardDatabase,CardRecord
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry,capability_dependencies_for_node
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs import bind_card_program_runtime
@@ -21,6 +22,7 @@ from quorune.entwine_model import EntwineModeCost,ENTWINE_FIXED_CAPABILITY
 from quorune.util import mana_cost_to_vector
 import test_spree_mode_costs as spree
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/fixed-entwine-cards.json'
 TEXT='Choose one —\n• Tap target permanent.\n• Untap target permanent.\nEntwine {1}'
@@ -86,7 +88,7 @@ class FixedEntwineCompilerTests(unittest.TestCase):
             self.assertFalse(capability_dependencies_for_node(effects=node.effects,target_schema=node.target_schema,
                 mechanic_ids=node.mechanics,cost_schema=cost))
         for capability in (ENTWINE_FIXED_CAPABILITY,'choice.modal.fixed_nonrepeating'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(status='blocked',blockers=['Entwine owner omitted'])
             self.assertNotEqual('exact',self.compile(registry=CapabilityRegistry(raw)).status)
 
@@ -106,12 +108,9 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entwine.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Entwine witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entwine witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_entwine_binds_both_targets_and_requires_the_extra_cost(self):
         session=self.session(70204201);engine=session.engine
@@ -120,8 +119,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         untapped=self.add(engine,'Generic Bound Body',seat='C',ref='entwine-untap-target')
         untapped.tapped=True
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='entwine-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'U':1})
         offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         both=['mode_1','mode_2'];targets=[tapped.ref,untapped.ref]
         cheap=next(row['id'] for row in offered['cost_options'] if row['target_schema']['legal_modes']==['mode_1'])
@@ -192,8 +190,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
                 source=self.add(engine,'Rain of Rust',zone='hand')
                 artifact=self.add(engine,'Great Furnace',seat='B')
                 land=self.add(engine,'Generic Bound Plains',seat='C',ref='entwine-other-land')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':6,'R':3});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':6,'R':3})
                 offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
                 result=session.act('pilot:A',{'action_id':offered['id'],'modes':['mode_1','mode_2'],
                     'targets':[artifact.ref,artifact.ref if same else land.ref],'pay':'auto'})
@@ -240,7 +237,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         expected={"Rain of Rust","Mirage Mockery","Abuna's Chant","Dream's Grip","Flourishing Strike",
             "Roar of the Kha","One Dozen Eyes","Unbounded Potential","Reap and Sow","Barbed Lightning","Goblin War Party",
             "Gravedig","Twisted Reflection","Tooth and Nail","Temporal Cascade","Journey of Discovery",
-            "Savage Beating","Wail of the Nim"}
+            "Savage Beating","Wail of the Nim","Plunge into Darkness"}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
             if 'Entwine' not in raw.get('keywords',[]):continue
             with self.subTest(name=raw['name']):
@@ -260,9 +257,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
                  for i in range(2)]
         held = [self.add(engine, "Generic Bound Plains", zone="hand", ref=f"journey-held-{i}")
                 for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "G": 2})
 
         action = "cast:" + source.ref
         modes = ["mode_1", "mode_2"]
@@ -275,8 +270,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         self.reject(session, "choose", "B", search_cards=query["search_cards"])
         session = self.replay(session, load=True)
         shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
-        result = session.act("pilot:A", query)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", query)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(shuffles + 1, session.state.players["A"].stats["shuffle_count"])
         self.assertTrue(all(session.state.cards[card.object_id].zone == "hand" for card in found))
@@ -284,8 +278,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
             ref = session.state.cards[card.object_id].ref
             offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             play, = (row for row in offered if row.get("card") == ref and row.get("kind") != "cast")
-            result = session.act("pilot:A", {"action_id": play["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": play["id"]})
             self.assertEqual("battlefield", session.state.cards[card.object_id].zone)
         ref = session.state.cards[held[1].object_id].ref
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -300,8 +293,7 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
         found=[self.add(engine,'Generic Bound Body',zone='library',ref='entwine-found-'+str(i)) for i in range(2)]
         held=self.add(engine,'Generic Bound Body',zone='hand',ref='entwine-held')
         private=self.add(engine,'Generic Bound Body',seat='B',zone='hand',ref='entwine-other-hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':7,'G':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':7,'G':2})
         offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                      if row['id']=='cast:'+source.ref)
         modes=['mode_1','mode_2']

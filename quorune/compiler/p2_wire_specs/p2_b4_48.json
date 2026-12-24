@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-48-lorthos-the-tidemaker",
+      "card_name": "Lorthos, the Tidemaker",
+      "face_name": "Lorthos, the Tidemaker",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Lorthos attacks, you may pay {8}. If you do, tap up to eight target permanents. Those permanents don't untap during their controllers' next untap steps."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b4-48-lorthos-the-tidemaker-attacks-v1",
+          "effects": [
+            {
+              "op": "p2_b4_48_lorthos_the_tidemaker_attacks",
+              "p2_b4_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-48",
+            "cr-508-1m",
+            "cr-603-2",
+            "cr-603-3d",
+            "cr-603-5",
+            "cr-611-2a",
+            "cr-701-21"
+          ],
+          "capability_deps": [
+            "trigger.lorthos_the_tidemaker.attacks_pay_8_tap_freeze_up_to_8"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LorthosAttacksChoiceHandler and LorthosAttacksIntent: whenever Lorthos attacks, controller may pay {8}; if paid, tap up to eight target permanents (including already-tapped permanents or permanents controlled by any player) and prevent them from untapping during their controllers' next untap steps."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-48-promise-of-power",
+      "card_name": "Promise of Power",
+      "face_name": "Promise of Power",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-48-promise-of-power-v1",
+          "effects": [
+            {
+              "op": "p2_b4_48_promise_of_power",
+              "p2_b4_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-48",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-702-42"
+          ],
+          "capability_deps": [
+            "spell.promise_of_power.modal_entwine_draw_life_or_demon_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PromiseOfPowerChoiceHandler and PromiseOfPowerIntent: modal sorcery with Entwine {4} that draws five cards and loses 5 life, and/or creates an X/X black Demon creature token with flying where X is the number of cards in controller's hand at resolution."
+        },
+        {
+          "match": {
+            "exact_material": "• You draw five cards and you lose 5 life."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-48-promise-of-power-mode-draw-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-48",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.promise_of_power.modal_entwine_draw_life_or_demon_token"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b4-48-promise-of-power-v1."
+        },
+        {
+          "match": {
+            "exact_material": "• Create an X/X black Demon creature token with flying, where X is the number of cards in your hand."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-48-promise-of-power-mode-token-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-48",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.promise_of_power.modal_entwine_draw_life_or_demon_token"
+          ],
+          "lowerable": false,
+          "reason": "Modal option line executed by p2-b4-48-promise-of-power-v1."
+        },
+        {
+          "match": {
+            "exact_material": "Entwine {4}"
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-48-promise-of-power-entwine-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-48",
+            "cr-702-42"
+          ],
+          "capability_deps": [
+            "spell.promise_of_power.modal_entwine_draw_life_or_demon_token"
+          ],
+          "lowerable": false,
+          "reason": "Entwine cost line executed by p2-b4-48-promise-of-power-v1."
+        }
+      ]
+    }
+  ]
+}

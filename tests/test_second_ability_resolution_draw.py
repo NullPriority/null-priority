@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -162,10 +164,8 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         for card in (source, resonator, recipient, wilds):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
-        played = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
-        self.assertTrue(played.ok, played.summary)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + first_land.ref})
         self.target(game, "A", [recipient.ref])
         original, = game.state.stack
         self._activate(game, resonator, [original.ref])
@@ -219,8 +219,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         envoy = self.add(game.engine, ENVOY, zone="hand")
         for card in (first, second, resonator, envoy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast(game, "A", envoy)
         self.resolve_top(game)
         self._order(game)
@@ -249,8 +248,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, "Island", seat="B")
         for card in (host, victim, rabbits, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
         self.cast(game, "A", host)
         self.resolve_top(game)
         self.target(game, "A", [victim.ref])
@@ -291,10 +289,8 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         second_basic = self.add(game.engine, "Forest", zone="library", ref="tannuk-next-turn-basic")
         for card in (source, first_land, spare_land):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, game)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + first_land.ref})
         before = self._hand(game)
         self.assertIsNone(self.resolve(game))
         self._assert_private_draw(game, before, 0)
@@ -329,7 +325,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (HISTORY, DRAW):

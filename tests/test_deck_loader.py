@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from http import HTTPStatus
 from io import BytesIO
@@ -12,10 +13,13 @@ from urllib.request import HTTPHandler, HTTPSHandler, ProxyHandler, build_opener
 from urllib.response import addinfourl
 
 from quorune.carddb import CardDatabase, build_card_database
+from quorune.designated_construction import DesignatedConstructionSpec
 from quorune.deck import (
+    CommanderDeckConstraints,
     DeckDefinition,
     DeckEntry,
     DeckLoader,
+    DeckParseError,
     MoxfieldFetchError,
     extract_moxfield_id,
     fetch_moxfield_deck,
@@ -28,6 +32,8 @@ from common import ROOT, keep_all, load_assets, make_session
 from scripts.build_test_database import build_fixture_database
 from quorune.deck_copy_limits import DECK_COPY_LIMIT_CAPABILITY, DECK_COPY_LIMIT_EVENT
 from quorune.record import authoritative_state_hash, replay_record
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _DeckExportBody(BytesIO):
@@ -67,6 +73,78 @@ class _DeckExportTransport(HTTPSHandler, HTTPHandler):
 
 
 class PublicDeckImportTests(unittest.TestCase):
+    def test_goldfish_preserves_commander_and_cards_missing_from_paper_export(self):
+        url = "https://www.mtggoldfish.com/deck/7601404#paper"
+        html = """<textarea class="copy-paste-box">About
+Name Jin Sakai &amp; My Hopes
+Commander
+1 Jin Sakai, Ghost of Tsushima
+Deck
+98 Island
+1 Strip Mine
+Sideboard
+1 Forest
+</textarea>"""
+        printing = "98 Island (dom) 254\n1 Jin Sakai, Ghost of Tsushima (sld) 2226\n1 Forest (dom) 266"
+        transport = _DeckExportTransport((200, {}, _DeckExportBody(html.encode())),
+                                         (200, {}, _DeckExportBody(printing.encode())))
+        with tempfile.TemporaryDirectory() as temporary, transport.install():
+            deck = fetch_public_deck(url, cache_dir=Path(temporary))
+            self.assertEqual("Jin Sakai & My Hopes", deck.name)
+            self.assertEqual(["Jin Sakai, Ghost of Tsushima"], deck.commanders)
+            self.assertEqual(["commander", "mainboard", "mainboard", "sideboard"], [e.board for e in deck.entries])
+            self.assertEqual("2226", deck.entries[0].printing.collector_number)
+            self.assertEqual("Strip Mine", deck.entries[2].name)
+            self.assertIsNone(deck.entries[2].printing)
+            self.assertEqual(deck.to_dict(), fetch_public_deck(
+                "https://mtggoldfish.com/deck/download/7601404?type=paper", cache_dir=Path(temporary)).to_dict())
+        self.assertEqual(["https://www.mtggoldfish.com/deck/arena_download/7601404",
+                          "https://www.mtggoldfish.com/deck/download/7601404?output=moxfield&type=paper"],
+                         [call.args[0] for call in transport.requested.call_args_list])
+
+    def test_top8_partner_boards_and_stable_source(self):
+        url = "https://www.mtgtop8.com/event?e=85243&d=900346&f=cEDH"
+        page = """<title>Partners @ mtgtop8.com</title>
+        <div class=O14>COMMANDER</div>
+        <div class="deck_line hover_tr">1 <span class=L14>Akiri, Line-Slinger</span></div>
+        <div class=deck_line>1 <span class=L14>Thrasios, Triton Hero</span></div>
+        <div class=O14>98 LANDS</div><div class=deck_line>98 <span class=L14>Island</span></div>
+        <div class=O14>SIDEBOARD</div><div class=deck_line>1 <span class=L14>Sol Ring</span></div>"""
+        with patch("quorune.deck_imports._download", return_value=page) as read:
+            deck = fetch_public_deck(url, cache_dir=None)
+        self.assertEqual(["Akiri, Line-Slinger", "Thrasios, Triton Hero"], deck.commanders)
+        self.assertEqual("sideboard", deck.entries[-1].board)
+        self.assertEqual("https://www.mtgtop8.com/event?d=900346", read.call_args.args[1])
+        with patch("quorune.deck_imports._download", side_effect=[TimeoutError(), page]) as retry:
+            alternate = fetch_public_deck(url, cache_dir=None)
+        self.assertEqual(deck.to_dict(), alternate.to_dict())
+        self.assertEqual("https://mtgtop8.com/event?d=900346", retry.call_args.args[1])
+        self.assertIs(retry.call_args_list[0].args[3], retry.call_args_list[1].args[3])
+        self.assertEqual(public_deck_source(url), public_deck_source("https://mtgtop8.com/mtgo?d=900346"))
+
+    def test_mtg_wtf_ignores_display_copy_and_mana_labels(self):
+        page = """<title>Sliver Swarm - Commander Masters - mtg.wtf</title>
+        <h6>Commander (1)</h6><div class="card_entry">1 <span><a href="/card/cmm/707/Sliver">
+        Sliver Gravemother<span class="manacost"><span>{W}</span></span></a></span></div>
+        <h6>Artifact (1)</h6><div class="card_entry">1 <a href="/card/trc/484/Orb">Orb (Alhammarret&#39;s Archive)</a></div>
+        <h6>Display Commander (1)</h6><div class="card_entry">1 <a href="/card/cmm/1/Copy">Copy</a></div>"""
+        with patch("quorune.deck_imports._download", return_value=page):
+            deck = fetch_public_deck("https://mtg.wtf/deck/cmm/sliver-swarm", cache_dir=None)
+        self.assertEqual(["Sliver Gravemother"], deck.commanders)
+        self.assertEqual("707", deck.entries[0].printing.collector_number)
+        self.assertEqual(["Sliver Gravemother", "Alhammarret's Archive"], [entry.name for entry in deck.entries])
+
+    def test_new_public_imports_reject_unrelated_pages_and_bad_sources(self):
+        for bad in ("https://mtggoldfish.com.invalid/deck/7601404", "https://mtgtop8.com/event?e=1",
+                    "https://mtgtop8.com/event?d=2&d=1", "https://mtg.wtf/deck/cmm/../outside",
+                    "https://www.mtggoldfish.com:443/deck/1", "https://user@mtg.wtf/deck/cmm/test"):
+            self.assertIsNone(public_deck_source(bad))
+        with patch("quorune.deck_imports._download", return_value="<title>Sign in</title>"):
+            for link in ("https://mtggoldfish.com/deck/12", "https://mtgtop8.com/event?d=12",
+                         "https://mtg.wtf/deck/cmm/test"):
+                with self.assertRaises(DeckImportError):
+                    fetch_public_deck(link, cache_dir=None)
+
     def test_archidekt_preserves_board_tags_and_printing(self):
         printing = "00000000-0000-4891-8060-00000000da01"
         payload = {
@@ -341,6 +419,137 @@ class PublicDeckImportTests(unittest.TestCase):
 
 
 class CardAliasResolutionTests(unittest.TestCase):
+    def test_reviewed_names_match_across_public_private_and_stack_views(self):
+        from types import SimpleNamespace
+        from quorune.carddb_characteristics import (
+            library_card_rules_names, public_object_rules_names, public_stack_rules_names,
+        )
+
+        canonical = "Greymond, Avacyn's Stalwart"
+        alternate = "Rick, Steadfast Leader"
+        for name in (canonical, alternate):
+            record = SimpleNamespace(name=name, faces=(), layout="normal")
+            self.assertEqual((canonical,), library_card_rules_names(record))
+            for zone in ("battlefield", "graveyard", "stack"):
+                obj = SimpleNamespace(zone=zone, face_down=False, phased_out=False, annotations={})
+                get_names = public_stack_rules_names if zone == "stack" else public_object_rules_names
+                effective = {"name": name}
+                self.assertEqual((canonical,), get_names(obj, effective, record))
+                self.assertEqual(name, effective["name"])
+                self.assertEqual(("Unrelated",), get_names(obj, {"name": "Unrelated"}, record))
+                obj.face_down = True
+                self.assertEqual((), get_names(obj, effective, record))
+
+    def test_english_printing_evidence_rejects_cosmetic_names_and_collisions(self):
+        from scripts.audit_printing_aliases import collect_aliases
+
+        card = {"oracle_id": "one", "name": "Original"}
+        printing = {**card, "id": "first", "lang": "en", "printed_name": "Alternate"}
+        other = {"oracle_id": "two", "name": "Unrelated"}
+        ignored = [{**printing, "lang": "fr"}, {**printing, "flavor_name": "Presentation"},
+                   {**printing, "printed_name": "ORIGINAL"}]
+        self.assertEqual([["one", "Original", "Alternate", ["first", "second"]]],
+                         collect_aliases([card], [*ignored, {**printing, "id": "second"}, printing]))
+        for cards, rows in (
+            ([card], []), ([card], [printing, printing]), ([card, card], [printing]),
+            ([card], [printing, {**printing, "printed_name": "Another"}]),
+            ([card], [{**printing, "name": "Wrong"}]), ([other], [printing]),
+            ([card, {**other, "name": "Alternate"}], [printing]),
+            ([card, {**other, "card_faces": [{"name": "Alternate"}]}], [printing]),
+            ([card, other], [printing, {**printing, **other, "id": "second"}]),
+        ):
+            with self.subTest(cards=cards, rows=rows), self.assertRaises(ValueError):
+                collect_aliases(cards, rows)
+
+    def test_printing_review_pin_rejects_remapped_and_malformed_records(self):
+        from quorune import card_printing
+
+        review = card_printing.reviewed_printing_aliases()
+        rows = review["aliases"]
+        for bad in ({**review, "schema_version": True}, {**review, "aliases": []},
+                    {**review, "aliases": [rows[0], rows[0]]},
+                    {**review, "aliases": [rows[0], [*rows[1][:3], rows[0][3]]]}):
+            with self.assertRaises(ValueError):
+                card_printing.validate_printing_aliases(bad)
+        rows[0][:2] = rows[1][:2]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "changed.json"
+            path.write_text(json.dumps(review), encoding="utf-8")
+            with patch.object(card_printing, "PRINTING_ALIAS_REVIEW", path):
+                with self.assertRaisesRegex(ValueError, "pin"):
+                    card_printing.reviewed_printing_aliases()
+
+    def test_printing_aliases_share_one_physical_identity_in_all_deck_paths(self):
+        from server.codex_deck_review import ReviewAddition, _add_rows
+        from server.room_deck_routes import StoreConflict, _validate_upload
+        from quorune.runtime_alias import lookup_runtime_alias
+        from quorune.entry_designations import resolve_entry_card_name
+        from types import SimpleNamespace
+
+        original = "Greymond, Avacyn's Stalwart"
+        alternate = "Rick, Steadfast Leader"
+        oid = "739a5220-50cd-4148-be58-1bbdeef2954e"
+        cards = [
+            {"oracle_id": oid, "name": original, "type_line": "Legendary Creature — Human"},
+            {"oracle_id": "00000000-0000-4000-8000-000000000002", "name": "Test Leader",
+             "type_line": "Legendary Creature — Human"},
+            {"oracle_id": "00000000-0000-4000-8000-000000000003", "name": "Plains",
+             "type_line": "Basic Land — Plains"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = root / "cards.json"
+            fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+                dict(c, color_identity=["W"], layout="normal", legalities={"commander": "legal"})
+                for c in cards], "rulings": []}), encoding="utf-8")
+            path = root / "cards.sqlite3"
+            build_fixture_database([fixture], path)
+            with CardDatabase(path) as db:
+                loader = DeckLoader(db)
+                self.assertEqual(oid, lookup_runtime_alias(db, alternate).oracle_id)
+                self.assertEqual(original, resolve_entry_card_name(db, alternate, nonland=True))
+                with self.assertRaises(ValueError):
+                    resolve_entry_card_name(db, alternate, nonland=False, land_only=True)
+                self.assertEqual([oid], [c.oracle_id for c in db.search_card_names("Rick, Steadfast")])
+                self.assertIn(alternate, db.suggest("Rick, Steadfast Leadr"))
+                self.assertEqual(original, db.lookup(alternate.upper(), fuzzy=False, nameable_only=True).name)
+                for a, b in ((original, alternate), (alternate, original)):
+                    text_file = root / "list.txt"
+                    text_file.write_text(f"1 {a} #Captain\n99 Plains\n", encoding="utf-8")
+                    imported = loader.load(text_file, commander=b)
+                    self.assertEqual([original], imported.commanders)
+                    self.assertEqual(100, imported.total_cards())
+                    self.assertEqual(["#Captain"], imported.entries[0].tags)
+                    self.assertEqual([], _validate_upload(loader, imported))
+                    text_file.write_text(f"1 {a}\n1 {b}\n98 Plains\n", encoding="utf-8")
+                    self.assertTrue(any("Singleton" in issue for issue in
+                                        loader.validate_commander_deck(loader.load(text_file, commander=b))))
+                    legal = DeckDefinition("Alias", [DeckEntry(a, board="commander"), DeckEntry("Plains", 99)], [b])
+                    self.assertEqual([], _validate_upload(loader, legal))
+                    deck = DeckDefinition("Duplicate", [DeckEntry(a, board="commander"), DeckEntry(b),
+                                                          DeckEntry("Plains", 98)], [a])
+                    self.assertEqual([f"Singleton warning: 2 copies of {original}"], loader.validate_commander_deck(deck))
+                    with self.assertRaisesRegex(StoreConflict, "Singleton warning"):
+                        _validate_upload(loader, deck)
+                    external = replace(legal, entries=[*legal.entries, DeckEntry(b, board="companion")])
+                    self.assertTrue(any("shares a name" in issue for issue in loader.validate_commander_deck(external)))
+                    package = SimpleNamespace(adds=[ReviewAddition(name=n, quantity=1) for n in (a, b)])
+                    with self.assertRaisesRegex(ValueError, "permitted copy count"):
+                        _add_rows(package, loader, ["Test Leader"], Counter())
+                distinct = DeckDefinition("Distinct", [DeckEntry("Test Leader", board="commander"),
+                    DeckEntry(alternate), DeckEntry("Plains", 98)], ["Test Leader"])
+                self.assertEqual([], loader.validate_commander_deck(distinct))
+                db.connection.executemany("INSERT INTO aliases VALUES (?, ?, ?, ?)", [
+                    (alternate.lower(), alternate, oid, 100),
+                    (alternate.lower(), alternate, cards[1]["oracle_id"], 80),
+                ])
+                with self.assertRaisesRegex(KeyError, "Ambiguous"):
+                    db.lookup(alternate, fuzzy=False)
+                db.connection.execute("DELETE FROM aliases WHERE normalized_alias = ?", (alternate.lower(),))
+                db.connection.execute("UPDATE cards SET name = ? WHERE oracle_id = ?", ("Changed", oid))
+                with self.assertRaises(KeyError):
+                    db.lookup(alternate, fuzzy=False)
+
     def test_deck_front_face_alias_prefers_game_card_over_art_series(self):
         front = "Boundary Gate"
         game_name = f"{front} // Boundary Guide"
@@ -387,7 +596,9 @@ class CardAliasResolutionTests(unittest.TestCase):
         oracle_ids = [f"00000000-0000-4891-8060-{index:012d}" for index in range(len(rows))]
         cards = [
             {"oracle_id": oracle_id, "name": name, "layout": layout,
-             "released_at": released_at, "legalities": legalities}
+             "released_at": released_at, "legalities": legalities,
+             **({"card_faces": [{"name": part} for part in name.split(" // ")]}
+                if layout == "split" else {})}
             for oracle_id, (name, layout, released_at, legalities) in zip(oracle_ids, rows, strict=True)
         ]
         cards[1]["image_uris"] = {"normal": art_uri}
@@ -417,7 +628,7 @@ class CardAliasResolutionTests(unittest.TestCase):
                 issue, = loader.commander_legality_issues(deck)
                 self.assertEqual(("commander_illegal", "banned"), (issue["code"], issue["legality"]))
                 self.assertEqual(oracle_ids[1], db.lookup(name, prefer_deck_cards=False).oracle_id)
-                self.assertEqual(oracle_ids[2], db.lookup(name, nameable_only=True).oracle_id)
+                self.assertEqual(oracle_ids[3], db.lookup(name, nameable_only=True).oracle_id)
                 self.assertEqual("token", db.by_oracle_id(oracle_ids[1]).layout)
                 self.assertEqual(oracle_ids[1], db.default_token_image(name, "normal")["oracle_id"])
                 self.assertEqual(art_uri, db.image_uris(oracle_ids[1])[0]["normal"])
@@ -429,9 +640,124 @@ class DeckLoaderTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.loader = DeckLoader(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_commander_size_counts_each_physical_designation_once(self):
+        for leaders in (["Azami, Lady of Scrolls"], ["Kraum, Ludevic's Opus", "Tymna the Weaver"]):
+            for total in (99, 100, 101):
+                with self.subTest(leaders=leaders, total=total):
+                    entries = [DeckEntry(name, board="commander") for name in leaders]
+                    entries += [DeckEntry("Island", total - len(leaders) - 1), DeckEntry("Island"),
+                                DeckEntry("Island", board="maybeboard")]
+                    deck = DeckDefinition("Size", entries, leaders)
+                    expected = [] if total == 100 else [f"Deck contains {total} cards; expected 100"]
+                    self.assertEqual(expected, self.loader.validate_commander_deck(deck))
+
+    def test_commander_import_counts_distinct_rows_and_rejects_invalid_quantities(self):
+        leader = {"name": "Azami, Lady of Scrolls", "quantity": 1}
+        for amount in (1, "1", 2, 3):
+            with self.subTest(amount=amount):
+                rows = [{"name": "Island", "quantity": q} for q in (97, amount)]
+                deck = parse_moxfield_json({"commanders": [leader], "mainboard": rows})
+                total = 98 + int(amount)
+                self.assertEqual(total, deck.total_cards())
+                expected = [] if total == 100 else [f"Deck contains {total} cards; expected 100"]
+                self.assertEqual(expected, self.loader.validate_commander_deck(deck))
+        for amount in (0, -1, True, 1.5, "unknown", None):
+            with self.subTest(amount=amount), self.assertRaises(DeckParseError):
+                parse_moxfield_json({"commanders": [leader], "mainboard": [{"name": "Island", "quantity": amount}]})
+
+    def test_commander_sideboard_rejected_before_preview_and_preserved_on_import(self):
+        from server.room_deck_routes import _validate_upload, StoreConflict
+
+        leader = "Azami, Lady of Scrolls"
+        entries = [DeckEntry(leader, board="commander"), DeckEntry("Island", 99)]
+        for board in ("maybeboard", "tokens", "companion", "sideboard"):
+            with self.subTest(board=board):
+                deck = DeckDefinition("Auxiliary", entries + [DeckEntry("Sol Ring" if board == "companion" else "Island", board=board)], [leader])
+                before = json.dumps(deck.to_dict(), sort_keys=True)
+                message = "Commander decks cannot use a sideboard"
+                for check in (True, False):
+                    self.assertEqual([message] if board == "sideboard" else [],
+                                     self.loader.validate_commander_deck(deck, check_legality=check))
+                if board == "sideboard":
+                    with self.assertRaisesRegex(StoreConflict, message):
+                        _validate_upload(self.loader, deck)
+                else:
+                    self.assertEqual([], _validate_upload(self.loader, deck))
+                self.assertEqual(before, json.dumps(deck.to_dict(), sort_keys=True))
+        for variant in ("sideboard", "Sideboard ", " SIDeBOARD"):
+            payload = {"boards": {"commanders": [{"name": leader, "quantity": 1}],
+                                  "mainboard": [{"name": "Island", "quantity": 99}],
+                                  variant: [{"name": "Island", "quantity": 1}]}}
+            imported = parse_moxfield_json(payload)
+            restored = imported.to_dict()
+            restored["entries"][-1]["board"] = variant
+            for deck in (imported, DeckDefinition.from_dict(restored)):
+                self.assertEqual("sideboard", deck.entries[-1].board)
+                with self.assertRaisesRegex(StoreConflict, message):
+                    _validate_upload(self.loader, deck)
+
+    def test_printed_identity_includes_faces_and_ignores_reminder_symbols(self):
+        from quorune.designated_construction import printed_identity
+
+        base = replace(self.db.lookup("Island"), type_line="Creature", raw={}, colors=(),
+                       mana_cost="{R}", oracle_text="Extort (Pay {W/B}.)", color_identity=())
+        for layout, cost, second, expected in (
+            ("transform", "{R}", {"color_indicator": ["U"]}, "RU"),
+            ("adventure", "{G}", {"mana_cost": "{W}"}, "GW"),
+            ("modal_dfc", "{R}", {"oracle_text": "{U/P}: Draw a card."}, "RU"),
+        ):
+            with self.subTest(layout=layout):
+                card = replace(base, layout=layout, mana_cost=cost, faces=({"mana_cost": cost}, second))
+                self.assertEqual(set(expected), printed_identity(card))
+                self.assertEqual(set(expected), CommanderDeckConstraints.from_commanders([card]).colors)
+                self.assertFalse(CommanderDeckConstraints.from_commanders([base]).permits_identity(card))
+        self.assertEqual({"G", "R"}, printed_identity(replace(base, color_identity=("G",))))
+
+
+    def test_commander_identity_combines_leaders_and_checks_colorless_and_multicolor(self):
+        base = self.db.lookup("Island")
+        for colors, required, allowed in (
+            (("",), "", True), (("",), "U", False), (("U",), "", True),
+            (("U",), "U", True), (("U",), "UR", False),
+            (("U", "R"), "UR", True), (("U", "R"), "URG", False),
+        ):
+            with self.subTest(colors=colors, required=required):
+                card = replace(base, type_line="Artifact", color_identity=tuple(required), colors=())
+                leaders = [replace(card, color_identity=tuple(value)) for value in colors]
+                self.assertEqual(allowed, CommanderDeckConstraints.from_commanders(leaders).permits_identity(card))
+
+    def test_commander_basic_land_types_restrict_mana_even_with_incomplete_identity(self):
+        base = replace(self.db.lookup("Island"), color_identity=(), produced_mana=())
+        cases = [(f"Snow Land — {name}", "", color) for name, color in
+                 zip(("Plains", "Island", "Swamp", "Mountain", "Forest"), "WUBRG", strict=True)]
+        cases += [("Land — Island Mountain", "C", "UR"), ("Land — Island", "UG", "UG"),
+                  ("Land — Gate", "WUBRG", ""), ("Basic Land", "C", ""),
+                  ("Artifact // Land — Island", "U", "")]
+        for line, mana, required in cases:
+            with self.subTest(line=line):
+                card = replace(base, type_line=line, produced_mana=tuple(mana))
+                self.assertTrue(CommanderDeckConstraints(frozenset(required)).permits_identity(card))
+                for color in required:
+                    self.assertFalse(CommanderDeckConstraints(frozenset(required) - {color}).permits_identity(card))
+        dual = replace(base, type_line="Land — Island Mountain")
+        leader = self.db.lookup("Azami, Lady of Scrolls")
+        db = Mock()
+        db.lookup.side_effect = {leader.name: leader, dual.name: dual}.__getitem__
+        deck = DeckDefinition("Dual", [DeckEntry(leader.name, board="commander"), DeckEntry(dual.name)], [leader.name])
+        issues = DeckLoader(db).validate_commander_deck(deck, expected_size=2, check_legality=False)
+        self.assertEqual(["Color identity warning: Island has ['R', 'U'], outside commander identity ['U']"], issues)
+
+    def test_only_basic_lands_get_the_default_singleton_exemption(self):
+        base = self.db.lookup("Island")
+        for line, exempt in (("Basic Snow Land — Island", True), ("Basic Land", True),
+                             ("Basic Creature", False), ("Land — Island", False),
+                             ("Artifact // Basic Land — Island", False)):
+            with self.subTest(line=line):
+                card = replace(base, type_line=line)
+                self.assertIsNone(CommanderDeckConstraints.copy_issue(card, 1))
+                self.assertEqual(exempt, CommanderDeckConstraints.copy_issue(card, 2) is None)
 
     def test_review_and_setup_agree_on_physical_commander_designations(self):
         from quorune.commander_pairing import validated_commander_counts
@@ -610,7 +936,6 @@ class DeckLoaderTests(unittest.TestCase):
         self.assertIn("expected 'commander'", issues[0])
 
     def test_recommended_additions_and_submitted_lists_agree_on_deck_constraints(self):
-        from collections import Counter
         from server.codex_deck_review import ReviewAddition, _add_rows
 
         red = "Krenko, Tin Street Kingpin"
@@ -737,13 +1062,196 @@ class DeckLoaderTests(unittest.TestCase):
         self.assertEqual("trusted", declaration.trust_level)
         keep_all(session)
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "printed-copy-limit"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "printed-copy-limit")
         self.assertGreater(replay["commands"], 0)
         self.assertEqual(expected, replay["final_state_hash"])
+
+
+class DesignatedConstructionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        folder = Path(temp.name)
+        cards = []
+
+        def add(name, line, text="", color="U", value=1):
+            creature = "Creature" in line
+            cards.append(dict(
+                name=name, oracle_id=f"00000000-0000-4000-8000-{len(cards)+1:012d}",
+                type_line=line, oracle_text=text, layout="normal", released_at="2020-01-01",
+                legalities={"commander": "legal"}, colors=list(color), color_identity=list(color),
+                mana_cost="{" + color + "}" if color else "", cmc=value,
+                power="1" if creature else None, toughness="1" if creature else None,
+                loyalty=None, defense=None, keywords=["Changeling"] if text == "Changeling" else [], produced_mana=[],
+            ))
+
+        for name, rule in (
+            ("Librarian", "A deck with this commander has no maximum deck size."),
+            ("Surveyor", "A deck with this commander can have any land cards."),
+            ("Guide", "A deck with this commander can have Angel cards of any color identity and any basic land cards."),
+            ("Smith", "A deck with this commander can have artifact creature and Equipment cards of any color identity and any basic land cards."),
+            ("Weaver", "A deck with this commander can have Aura cards of any color identity and any basic land cards."),
+            ("Invader", "A deck with this commander can have Phyrexian cards of any color identity and any basic land cards."),
+            ("Giant", "A deck with this commander can have creature cards with mana value 7 or greater of any color identity and any basic land cards."),
+            ("Scholar", "If Scholar is your commander, the color identity of instant and sorcery cards in your deck can include one color of your choice not in your commander's color identity, and your deck can have any basic land cards."),
+        ):
+            add(name, "Legendary Creature — Wizard", "Rulebreaker — " + rule)
+        add("Ordinary", "Legendary Creature — Wizard")
+        add("Island", "Basic Land — Island", color="", value=0)
+        add("Forest", "Basic Land — Forest", color="", value=0)
+        for name, line, color, value in (
+            ("Grove", "Land — Forest", "G", 0), ("Wing", "Creature — Angel", "W", 1),
+            ("Construct", "Artifact Creature — Construct", "R", 1), ("Sword", "Artifact — Equipment", "W", 1),
+            ("Trinket", "Artifact", "R", 1), ("Oil", "Creature — Phyrexian", "B", 1),
+            ("Charm", "Enchantment — Aura", "R", 1), ("Seven", "Creature — Cat", "G", 7),
+            ("Six", "Creature — Cat", "G", 6), ("Spark", "Instant", "R", 1),
+            ("Flame", "Sorcery", "R", 1), ("Fog", "Instant", "G", 1),
+            ("Fury", "Instant", "RG", 2),
+        ):
+            add(name, line, color=color, value=value)
+        add("Shape", "Creature — Shapeshifter", "Changeling", "R")
+        add("Plain", "Creature — Shapeshifter", color="R")
+        add("Monument", "Artifact", color="R", value=7)
+        fixture = folder / "declarations.json"
+        fixture.write_text(json.dumps(dict(schema_version=1, cards=cards, rulings=[])), encoding="utf-8")
+        database = folder / "deck.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.loader = DeckLoader(cls.db)
+
+    @staticmethod
+    def deck(leader, *others, size=100):
+        return DeckDefinition("Construction", [DeckEntry(leader, board="commander"),
+            *(DeckEntry(name) for name in others), DeckEntry("Island", size - len(others) - 1)], [leader])
+
+    def test_designation_controls_only_the_stated_permission(self):
+        for leader, included, excluded in (
+            ("Surveyor", "Grove", "Wing"), ("Guide", "Wing", "Grove"),
+            ("Smith", "Sword", "Trinket"), ("Smith", "Construct", "Trinket"),
+            ("Weaver", "Charm", "Spark"), ("Invader", "Oil", "Wing"),
+            ("Giant", "Seven", "Six"), ("Giant", "Seven", "Monument"),
+            ("Guide", "Shape", "Plain"), ("Invader", "Shape", "Plain"), ("Scholar", "Flame", "Six"),
+        ):
+            with self.subTest(leader=leader, included=included):
+                self.assertEqual([], self.loader.validate_commander_deck(self.deck(leader, included, "Forest")))
+                for deck in (self.deck(leader, excluded), self.deck("Ordinary", leader, included)):
+                    issue, = self.loader.validate_commander_deck(deck)
+                    self.assertIn("Color identity warning", issue)
+                issue, = self.loader.validate_commander_deck(self.deck(leader, included, included))
+                self.assertIn("Singleton", issue)
+        self.assertEqual([], self.loader.validate_commander_deck(self.deck("Librarian", "Ordinary", size=101)))
+        for leader, other, count in (("Ordinary", "Librarian", 101), ("Librarian", "Ordinary", 99)):
+            self.assertEqual([f"Deck contains {count} cards; expected 100"],
+                             self.loader.validate_commander_deck(self.deck(leader, other, size=count)))
+        ordinary = self.deck("Ordinary", "Wing")
+        ordinary.metadata["commander"] = "Guide"
+        self.assertTrue(self.loader.validate_commander_deck(ordinary))
+        self.assertTrue(self.loader.validate_commander_deck(self.deck("Librarian", "Forest")))
+        self.assertTrue(self.loader.validate_commander_deck(self.deck("Librarian", size=101), expected_size=99))
+
+    def test_shared_extra_color_is_consistent_across_loader_and_recommendations(self):
+        from server.codex_deck_review import ReviewAddition, _add_rows
+
+        for names, allowed in ((("Spark", "Flame"), True), (("Spark", "Fog"), False),
+                               (("Fog", "Spark"), False), (("Fury",), False)):
+            with self.subTest(names=names):
+                deck = self.deck("Scholar", *names)
+                self.assertEqual(allowed, not self.loader.validate_commander_deck(deck))
+                counts = Counter(names[:-1])
+                package = Mock(adds=[ReviewAddition(name=names[-1], quantity=1)])
+                if allowed:
+                    self.assertEqual(names[-1], _add_rows(package, self.loader, ["Scholar"], counts)[0][0].name)
+                else:
+                    with self.assertRaisesRegex(ValueError, "color identity"):
+                        _add_rows(package, self.loader, ["Scholar"], counts)
+                self.assertEqual(Counter(names[:-1]), counts)
+        constraints = CommanderDeckConstraints.from_commanders([self.db.lookup("Guide")])
+        self.assertFalse(constraints.permits_identity(self.db.lookup("Wing")))
+        self.assertEqual(frozenset("U"), constraints.colors)
+        self.assertFalse(constraints.invalid_inclusions([self.db.lookup("Wing")]))
+
+    def test_designated_permission_withdrawal_and_malformed_declarations(self):
+        from quorune.compiler.designated_construction import compiled_designated_construction
+
+        card = self.db.lookup("Scholar")
+        for text in (card.oracle_text.replace("Scholar", "Other"), card.oracle_text + " if permitted.",
+                     card.oracle_text + "\n" + card.oracle_text):
+            self.assertIsNone(compiled_designated_construction(replace(card, oracle_text=text)))
+        from quorune.compiler.deck_copy_limits import compiled_deck_copy_limit
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        mixed = replace(card, oracle_text=card.oracle_text + "\nA deck can have any number of cards named Scholar.")
+        self.assertIsNotNone(compiled_designated_construction(mixed))
+        self.assertIsNotNone(compiled_deck_copy_limit(mixed))
+        self.assertIsNone(compiled_designated_construction(replace(card, type_line="Creature — Wizard")))
+        reg = load_default_capability_registry()
+        ir = compile_oracle_card(card, capability_registry=reg, capability_profile="commander_review")
+        changed = replace(card, oracle_text=self.db.lookup("Surveyor").oracle_text)
+        with patch("quorune.oracle_ir.compile_oracle_card", return_value=ir):
+            self.assertIsNone(compiled_designated_construction(changed))
+            self.assertIsNone(compiled_designated_construction(replace(card, oracle_id="foreign")))
+            with patch("quorune.rules.capabilities.load_default_capability_registry") as load:
+                load.return_value.closure.return_value.trusted = False
+                self.assertIsNone(compiled_designated_construction(card))
+        for bad in ({"grant": True}, {"grant": "land", "all": True}, {"grant": "unknown"}):
+            with self.assertRaises(ValueError):
+                DesignatedConstructionSpec.from_dict(bad)
+        with patch("quorune.compiler.designated_construction.designated_construction_node", return_value=None):
+            self.assertEqual(["Deck contains 101 cards; expected 100"],
+                             self.loader.validate_commander_deck(self.deck("Librarian", size=101)))
+            self.assertTrue(self.loader.validate_commander_deck(self.deck("Guide", "Wing")))
+
+    def test_designated_size_permission_replays_without_identity_changes(self):
+        deck = self.deck("Librarian", size=101)
+        self.assertEqual([], self.loader.validate_commander_deck(deck))
+        session = make_session(self.db, deck, self.deck("Ordinary"), players=2, seed=903505)
+        self.assertEqual(101, sum(card.owner == "A" for card in session.state.cards.values()))
+        self.assertEqual({"U"}, session.engine._commander_identity("A"))
+        keep_all(session)
+        expected = authoritative_state_hash(session.state)
+        replay = assert_saved_fixture_replay(self, session, "permissions")
+        self.assertGreater(replay["commands"], 0)
+        self.assertEqual(expected, replay["final_state_hash"])
+
+
+    def test_physical_deck_and_review_progress_agree(self):
+        from server.codex_deck_review import resolve_deck_review, commander_build_issues, _construction_issues
+
+        def review(deck, *changes):
+            engine = dict.fromkeys(("commander", "supply", "conversion", "replenishment", "support", "finish"), "test")
+            packages = []
+            for cut, name in changes:
+                package = dict.fromkeys(("title", "job", "required_state", "first_return", "alternative", "tradeoff"), "test")
+                packages.append(dict(package, confidence="conditional",
+                                     cuts=[] if cut is None else [{"row": cut, "quantity": 1}],
+                                     adds=[{"name": name, "quantity": 1}]))
+            data = dict(brief="test", thesis="test", engine=engine, findings=[], packages=packages)
+            return resolve_deck_review({"review": json.dumps(data)}, self.loader, deck)
+
+        deck = self.deck("Librarian")
+        for source in (deck, replace(deck, commanders=[])):
+            result = review(source, (None, "Island"))
+            self.assertEqual(101, result["validation"]["starting_count"], result["skipped_packages"])
+            self.assertEqual([], commander_build_issues(result, None))
+        self.assertEqual([], _construction_issues(self.loader, self.deck("Librarian", size=151)))
+        self.assertFalse(review(self.deck("Ordinary"), (None, "Island"))["packages"])
+        self.assertFalse(review(replace(self.deck("Ordinary"), commanders=["Librarian"]), (None, "Island"))["packages"])
+        hidden = replace(deck, entries=[DeckEntry("Librarian"), DeckEntry("Island", 99)])
+        self.assertFalse(review(hidden, (0, "Island"))["packages"])
+        paired = self.deck("Librarian", "Ordinary", size=101)
+        paired.commanders.append("Ordinary")
+        self.assertIn("Deck contains 101 cards; expected 100", self.loader.validate_commander_deck(paired))
+        companion = self.deck("Guide")
+        companion.entries.append(DeckEntry("Wing", board="companion"))
+        self.assertTrue(any("companion Wing" in i for i in _construction_issues(self.loader, companion)))
+        result = review(self.deck("Scholar", "Spark"), (1, "Fog"), (2, "Flame"))
+        self.assertEqual(1, len(result["packages"]), result["skipped_packages"])
+        self.assertEqual("Fog", result["packages"][0]["adds"][0]["name"])
+        self.assertEqual(1, len(result["skipped_packages"]))
+        self.assertFalse(review(self.deck("Scholar", "Spark", "Flame"), (1, "Fog"))["packages"])
 
 
 if __name__ == "__main__":

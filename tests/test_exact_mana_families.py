@@ -1,9 +1,12 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
 from common import keep_all, load_assets, make_session
 from quorune.rules.activation import activation_condition_status
+from native_database_fixture import native_database_teardown
 
 
 class ExactManaFamilyTests(unittest.TestCase):
@@ -11,9 +14,7 @@ class ExactManaFamilyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -83,8 +84,7 @@ class ExactManaFamilyTests(unittest.TestCase):
 
                 def reject(principal, command):
                     before = authoritative_state_hash(session.state)
-                    result = session.act(principal, command)
-                    self.assertFalse(result.ok, result.summary)
+                    result = scenario.rejected_action(self, session.act, principal, command)
                     self.assertEqual(before, authoritative_state_hash(session.state))
 
                 if name == "Spire of Industry":
@@ -115,8 +115,7 @@ class ExactManaFamilyTests(unittest.TestCase):
                     command["mana_choice"] = "G"
                 reject("pilot:B", command)
                 life = session.state.players["A"].life
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertFalse(session.state.stack)
                 self.assertEqual("A", session.state.priority_player)
                 if name == "Ashnod's Altar":
@@ -358,25 +357,20 @@ class LandManaPotentialTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offer(self, session, card, *, actor="A"):
         actions = session.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
         return next(row for row in actions if row["id"] == f"activate:{card.ref}:ab1")
 
     def act(self, session, action_id, *, actor="A", **selection):
-        result = session.act("pilot:" + actor, {"action_id": action_id, **selection})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + actor, {"action_id": action_id, **selection})
 
     def reject(self, session, action_id, *, actor="A", **selection):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + actor, {"action_id": action_id, **selection})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + actor, {"action_id": action_id, **selection})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def output_options(self, offer):
@@ -532,7 +526,7 @@ class LandManaPotentialTests(unittest.TestCase):
         ):
             with self.subTest(oracle=changed):
                 self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        raw_registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         changed_registry = deepcopy(raw_registry)
         for row in changed_registry["capabilities"]:
             if row["id"] == LAND_MANA_POTENTIAL_CAPABILITY:
@@ -694,11 +688,10 @@ class LandManaPotentialTests(unittest.TestCase):
         self.reject(game, offer["id"], mana_output={"C": True})
         self.reject(game, offer["id"], mana_choice="U")
         before = authoritative_state_hash(game.state)
-        rejected = game.engine.try_submit(
+        rejected = scenario.rejected_action(self, game.engine.try_submit,
             token=old_cap, principal="pilot:A", action=offer["action"],
             payload={"card": druid.ref, "ability_id": "ab1", "mana_choice": "C"},
         )
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertIn("capability", rejected.summary.lower())
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.cards[druid.object_id].tapped)
@@ -755,7 +748,7 @@ class LandManaPotentialTests(unittest.TestCase):
         binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
         self.assertTrue(binding["strict_capability_ready"], binding)
         self.assertEqual("capability_closed", program.trust_closure["trust_basis"])
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         owner = next(row for row in raw["capabilities"]
                      if row["id"] == LAND_MANA_POTENTIAL_SOURCE_COUNTER_CAPABILITY)
         owner.update(status="blocked", blockers=["source counter production owner withdrawn"])

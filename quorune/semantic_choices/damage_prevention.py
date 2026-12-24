@@ -13,14 +13,13 @@ from ..object_query import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _LEGACY_FILTER_FIELDS = frozenset(
@@ -84,11 +83,19 @@ def _candidates(
             (
                 row
                 for row in rows
-                if row.ref in legal_refs
+                if row.ref in legal_refs and row.known_to_actor and not row.phased_out
+                and (not row.face_down or row.zone in {"battlefield", "stack"})
             ),
             key=lambda row: row.ref,
         )
     )
+
+
+def _source_identity(row) -> str:
+    """Bind the public ref to its offered occurrence without exposing internal IDs."""
+    from ..replacement.immutable import immutable_fingerprint
+
+    return immutable_fingerprint((row.ref, row.object_id, row.logical_object_id, row.zone))
 
 
 def _chosen_source_followup(effect):
@@ -125,6 +132,7 @@ class ChooseDamageSourceHandler:
         "redirection",
         "source_predicate",
         "_legal_refs",
+        "_source_identities",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -151,17 +159,19 @@ class ChooseDamageSourceHandler:
         followup = _chosen_source_followup(effect)
         from ..designation_prevention import unavailable_designation
         if unavailable_designation(effect.get('source_predicate')):
-            return SemanticChoicePreparation(request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap({**effect,'_legal_refs':[]}),
-                auto_continue=AutoContinue(reason='No source entry designation was made'))
+                reason='No source entry designation was made',
+            )
         predicate = _source_predicate(effect)
         from ..attached_prevention_model import BOUND_SUBJECT_VERSION, validate_bound_prevention_version
         if BOUND_SUBJECT_VERSION in followup:
             validate_bound_prevention_version(followup[BOUND_SUBJECT_VERSION])
             if followup.get('subject') is None:
-                return SemanticChoicePreparation(request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap({**effect,'source_predicate':predicate.to_dict(),'_legal_refs':[]}),
-                    auto_continue=AutoContinue(reason='The attached recipient is unavailable'))
+                    reason='The attached recipient is unavailable',
+                )
         candidates = _candidates(
             context.query,
             predicate=predicate,
@@ -171,6 +181,8 @@ class ChooseDamageSourceHandler:
                 "No legally known damage source is available to choose"
             )
         legal_refs = tuple(row.ref for row in candidates)
+        if len(set(legal_refs)) != len(legal_refs):
+            raise SemanticChoiceError("Ambiguous damage source reference")
         canonical_effect = {
             key: thaw_value(value)
             for key, value in effect.items()
@@ -182,33 +194,35 @@ class ChooseDamageSourceHandler:
                 **canonical_effect,
                 "source_predicate": predicate.to_dict(),
                 "_legal_refs": list(legal_refs),
+                "_source_identities": {row.ref: _source_identity(row) for row in candidates},
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(effect.get("prompt") or "Choose a damage source."),
-                choice=ObjectChoice(
-                    field_name="source",
-                    legal_refs=legal_refs,
-                    zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
-                    visibility="public",
-                    predicates=FrozenMap(
-                        predicate.to_dict()
-                    ),
+        return requested_preparation(
+            prompt=str(effect.get("prompt") or "Choose a damage source."),
+            choice=ObjectChoice(
+                field_name="source",
+                legal_refs=legal_refs,
+                zones=REPRESENTED_DAMAGE_SOURCE_ZONES,
+                predicates=FrozenMap(
+                    predicate.to_dict()
                 ),
-                public_context=FrozenMap(
-                    {
-                        "operation": self.operation,
-                        "objects": [
-                            {
-                                "id": row.ref,
-                                "name": row.printed_name,
-                                "zone": row.zone,
-                            }
-                            for row in candidates
-                        ],
-                    }
-                ),
+            ),
+            public_context=FrozenMap(
+                {
+                    "operation": self.operation,
+                    "objects": [
+                        {
+                            "id": row.ref,
+                            "name": (
+                                row.printed_name if not row.face_down
+                                else "Face-down spell" if row.zone == "stack"
+                                else "Face-down permanent"
+                            ),
+                            "zone": row.zone,
+                        }
+                        for row in candidates
+                    ],
+                }
             ),
             continuation_effect=continuation,
         )
@@ -230,14 +244,12 @@ class ChooseDamageSourceHandler:
                 "The selected damage source was not offered to this seat"
             )
         predicate = _source_predicate(continuation.effect)
-        current = {
-            row.ref: row
-            for row in _candidates(
-                query,
-                predicate=predicate,
-            )
-        }
-        if selected not in current:
+        matches = tuple(
+            row for row in _candidates(query, predicate=predicate) if row.ref == selected
+        )
+        identities = continuation.effect.get("_source_identities")
+        if (len(matches) != 1 or not isinstance(identities, Mapping)
+                or identities.get(selected) != _source_identity(matches[0])):
             raise SemanticChoiceError(
                 "The selected damage source is no longer a legal candidate"
             )

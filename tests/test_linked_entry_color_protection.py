@@ -1,4 +1,6 @@
 """Native evidence that an entry color belongs to its current linked ability."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,8 +60,7 @@ class LinkedEntryColorProtectionTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_already_present_color_choice_cannot_feed_a_copied_definition(self):
         game = self.session(607020701)
@@ -71,8 +72,7 @@ class LinkedEntryColorProtectionTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Glorious Anthem", seat="C")
         for card in (spirit, knight, weave):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 10, "W": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "W": 3, "U": 1})
         self.cast_for(game, "A", knight, reserve={"C": 7, "W": 3, "U": 1})
         self.choose_color(game, "A", "R")
         self.cast_for(game, "A", spirit, reserve={"C": 4, "W": 3})
@@ -112,8 +112,7 @@ class LinkedEntryColorProtectionTests(InheritedNativeFixture, unittest.TestCase)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         copy, = (item["id"] for item in options if item["id"].endswith(":" + voice.ref)
                  and not item.get("decline"))
-        result = game.act("pilot:A", {"action_id": "choose", "replacement": copy})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": copy})
         self.choose_color(game, "A", "U")
         game = self.replay(game, load=True)
         self.assertEqual(VOICE, game.engine.display_name(clone.object_id))
@@ -140,7 +139,7 @@ class LinkedEntryColorProtectionTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_color_protection_needs_a_unique_same_face_entry_and_exact_runtime_binding(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Withhold linked color protection"],
         )

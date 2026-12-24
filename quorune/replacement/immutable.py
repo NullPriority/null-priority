@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from copy import deepcopy
 import hashlib
 from typing import Any
 
 from ..native_rules import native as _native
-from ..util import stable_json_bytes
 
 
 class ImmutableValueError(ValueError):
@@ -18,8 +18,6 @@ class FrozenMap(Mapping[str, Any]):
     __slots__ = ("_lookup", "_hash")
 
     def __init__(self, values: Mapping[str, Any] | None = None):
-        if _native is None:
-            raise RuntimeError("Build the native rules extension to freeze immutable values")
         _native.initialize_frozen_map(self, values, _FREEZE_TYPES)
 
     def __getitem__(self, key: str) -> Any:
@@ -44,35 +42,33 @@ class FrozenMap(Mapping[str, Any]):
             return dict(self.items()) == dict(other.items())
         return False
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> FrozenMap:
+        if type(self) is FrozenMap:
+            return self
+        return type(self)(deepcopy(dict(self._lookup), memo))
+
 
 _FREEZE_TYPES = (FrozenMap, Mapping, ImmutableValueError)
-_FROZEN_LOOKUP = FrozenMap._lookup
-_FROZEN_GETATTRIBUTE = FrozenMap.__getattribute__
-_NATIVE_FROZEN_BYTES = getattr(_native, "canonical_frozen_bytes", None)
+_NATIVE_FROZEN_BYTES = _native.canonical_frozen_bytes
 
 
 def freeze_value(value: Any, *, field: str = "value") -> Any:
     """Deep-freeze one canonical JSON-compatible value."""
-    if _native is None:
-        raise RuntimeError("Build the native rules extension to freeze immutable values")
     return _native.freeze_rules_value(value, field, _FREEZE_TYPES)
 
 
 def thaw_value(value: Any) -> Any:
     """Return a fresh JSON-compatible representation of a frozen value."""
-
     if isinstance(value, (FrozenMap, tuple)):
-        if _native is None:
-            raise RuntimeError("Build the native rules extension to thaw immutable values")
         return _native.thaw_frozen_value(value, FrozenMap)
     return value
 
 
 def immutable_fingerprint(value: Any) -> str:
     frozen = freeze_value(value)
-    if (_NATIVE_FROZEN_BYTES is not None and FrozenMap._lookup is _FROZEN_LOOKUP
-            and FrozenMap.__getattribute__ is _FROZEN_GETATTRIBUTE):
-        encoded = _NATIVE_FROZEN_BYTES(frozen, FrozenMap)
-        if encoded is not None:
-            return hashlib.sha256(encoded).hexdigest()
-    return hashlib.sha256(stable_json_bytes(thaw_value(frozen))).hexdigest()
+    encoded = _NATIVE_FROZEN_BYTES(frozen, FrozenMap)
+    if encoded is None:
+        raise ImmutableValueError(
+            f"Native canonical_frozen_bytes could not encode frozen value of type {type(frozen).__name__}"
+        )
+    return hashlib.sha256(encoded).hexdigest()

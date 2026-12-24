@@ -1,37 +1,28 @@
 """A fixed Addendum suffix taps the original creature and prohibits one untap."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import MAIN_PHASE_CAST_UNTAP_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class FixedMainPhaseTargetUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-main-phase-target-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-main-phase-target-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exact main-phase target untap", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-main-phase-target-untap.sqlite3",
+        sources=("fixed-main-phase-target-untap-cards.json",),
+        deck_name="Exact main-phase target untap",
+    )
 
     def test_complete_original_keeps_both_base_effects_and_exactly_one_next_untap(self):
         admission, semantics = register_card(self.db, self.registry, "Code of Constraint")
@@ -68,9 +59,7 @@ class FixedMainPhaseTargetUntapTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Code of Constraint", zone="hand")
                 target = self.add(game.engine, "Grizzly Bears", seat="B")
                 target.tapped = was_tapped
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "U": 1})
                 self.cast_for(game, "A", source, [target.ref])
                 before = self.hand_count(game)
                 start = len(game.state.events)
@@ -91,9 +80,7 @@ class FixedMainPhaseTargetUntapTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60129003)
         source = self.add(game.engine, "Code of Constraint", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, active="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active="B", mana={"C": 2, "U": 1})
         self.cast_for(game, "A", source, [target.ref])
         prior = self.hand_count(game)
         self.assertIsNone(self.resolve(game))

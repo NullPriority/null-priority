@@ -1,20 +1,19 @@
 """A paid artifact's pre-move mana value bounds one private library entry."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import project_semantic_search_result_publication
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -27,7 +26,6 @@ from quorune.rules.paid_artifact_library_search import (
     PaidArtifactSearchReceipt, paid_artifact_search_effect, paid_artifact_search_runtime_dependencies,
 )
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -40,26 +38,20 @@ RULE_TEXT = (
 
 
 class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "paid-artifact-library-search.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-            fixtures / "ashiok-nightmare-weaver-cards.json",
-            fixtures / "library-search-rules-cards.json",
-            fixtures / "announced-artifact-copy-cards.json",
-            fixtures / "external-entry-tapped-cards.json",
-            fixtures / "paid-artifact-library-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid artifact library search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="paid-artifact-library-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "scryfall-exact-lists.json",
+            "ashiok-nightmare-weaver-cards.json",
+            "library-search-rules-cards.json",
+            "announced-artifact-copy-cards.json",
+            "external-entry-tapped-cards.json",
+            "paid-artifact-library-search-cards.json",
+        ),
+        deck_name="Paid artifact library search",
+        land="Generic Bound Plains",
+    )
 
     def test_birthing_pod_compiles_its_exact_creature_price_and_result(self):
         card = self.db.lookup("Birthing Pod", fuzzy=False)
@@ -118,8 +110,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         incarnation = paid.logical_object_id
         life = game.state.players["A"].life
         shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(("B", "graveyard"), (game.state.cards[paid.object_id].owner, game.state.cards[paid.object_id].zone))
         self.assertEqual((life - 2, 0, 1), (game.state.players["A"].life,
@@ -171,8 +162,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         prefix = f"activate:{source.ref}:"
         other_turn = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row["id"].startswith(prefix) for row in other_turn))
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         ability, = game.engine._activated_abilities(source)
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith(prefix))
@@ -185,15 +175,13 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "cost_option": life, "payment": {"C": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.players["A"].life)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         self.assertEqual("semantic.search", self.resolve(game).kind)
         candidates = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
         self.assertEqual({good.ref}, {row["id"] for row in candidates})
-        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual("library", game.state.cards[good.object_id].zone)
         self.assertEqual(shuffles + 1, sum(event.code == "library.shuffle" for event in game.state.events))
         self.replay(game, load=True)
@@ -241,10 +229,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         coating = self.add(game.engine, "Liquimetal Coating")
         found = self.add(game.engine, "Darksteel Ingot", zone="library")
         lower = self.add(game.engine, "Ichor Wellspring", zone="library")
-        self.assert_closed(game, source)
-        self.assert_closed(game, coating)
-        self.prepare(game, mana={"W": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, coating, mana={"W": 1, "C": 2})
 
         def offered(permanent):
             packet = game.packet("pilot:A", full=True)
@@ -265,8 +250,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
 
         original = game.state.cards[source.object_id].logical_object_id
         shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["W"])
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -318,7 +302,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known_tests = set(discover_tests(ROOT).values())
         for dependency in (PAID_ARTIFACT_SEARCH_CAPABILITY, "activation.selected_zone_change.fixed"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             affected = next(row for row in raw["capabilities"] if row["id"] == dependency)
             affected.update(status="blocked", blockers=["Test-only authority withdrawal"])
             registry = CapabilityRegistry(raw)
@@ -362,8 +346,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         chosen = {"action_id": activation, "cost_objects": [paid.ref], "pay": "auto"}
         original = game.state.cards[paid.object_id].logical_object_id
-        result = game.act("pilot:A", chosen)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", chosen)
         paid_after = game.state.cards[paid.object_id]
         self.assertEqual(("B", "graveyard"), (paid_after.owner, paid_after.zone))
         self.assertNotEqual(original, paid_after.logical_object_id)
@@ -442,8 +425,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         arrival = game.state.cards[good.object_id]
         self.assertEqual(("A", "battlefield", False), (arrival.controller, arrival.zone, arrival.tapped))
         self.assertEqual(before_shuffles + 1, sum(event.code == "library.shuffle" for event in game.state.events))

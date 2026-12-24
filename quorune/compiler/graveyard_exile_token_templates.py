@@ -9,8 +9,9 @@ from .token_templates import fixed_token_creation_effect_template
 
 
 _CLAUSE = (
-    r'Exile target card from a graveyard\. (?P<predicate>If it was a creature card|'
-    r'If a creature card is exiled this way), (?P<token>create [^\n]+)'
+    r"Exile target card from (?:a|(?P<opponent>an opponent['’]s)) graveyard\. "
+    r"(?P<predicate>If it was a creature card|If a creature card is exiled this way), "
+    r"(?:you )?(?P<token>create [^\n]+)"
 )
 
 
@@ -46,6 +47,7 @@ def graveyard_exile_token_template(text: str):
         recipe = GraveyardExileTokenSpec(predicate, token.effect)
     except (TypeError, ValueError):
         return None
-    target = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, owner_relation='any')
+    owner_relation = 'opponent' if match['opponent'] else 'any'
+    target = PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, owner_relation=owner_relation)
     mechanics = ('exile', 'fixed-public-zone-move', 'cr-115-targets', *token.mechanics)
     return 'graveyard-exile-fixed-creature-token-v1', (recipe.effect(),), target.to_target_schema(), mechanics

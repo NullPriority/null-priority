@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import asyncio
 from dataclasses import replace
 import json
@@ -27,6 +28,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.runtime import GameActor
 from quorune.service import GameService
+from native_database_fixture import native_database_teardown
 
 
 class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
@@ -39,9 +41,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 30),
         ], ["Derevi, Empyrial Tactician"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def known_top_turn_scene(self, *, return_source="Synthetic Turn-Thread Broker", turn_source="Time Warp"):
         game = self.session(1987249344234872)
@@ -64,8 +64,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         turn = game.state.turn_sequence
         start = len(game.state.events)
         mana, = (row for row in _actions(game, "A") if row.get("source") == sanctuary.ref and row.get("mana_ability"))
-        result = game.act("pilot:A", {"action_id": mana["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
         offer = next(row for row in _actions(game, "A") if row.get("card") == warp.ref and row["action"] == "cast")
         self.cast_for(game, "A", warp, ["A"] if offer.get("target_schema") else [])
         self.assertIsNone(self.resolve(game))
@@ -73,9 +72,8 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("trigger.order", self.resolve(game).kind)
         triggers = {item.source_object_id: item.ref for batch in game.state.pending_trigger_batches
                     for group in batch.groups if group.controller == "A" for item in group.items}
-        result = game.act("pilot:A", {"action_id": "order",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order",
                                       "triggers": [triggers[sanctuary.object_id], triggers[mage.object_id]]})
-        self.assertTrue(result.ok, result.summary)
         for _ in range(16):
             state = game.state
             if state.turn_sequence == turn + 1 and state.phase == "precombat_main" and state.step == "main":
@@ -212,12 +210,10 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         seed = self.add(game.engine, "Grizzly Bears")
         for card in (mage, spell, seed):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 3})
         cast, = (row for row in _actions(game, "A") if row.get("card") == spell.ref)
-        result = game.act("pilot:A", {"action_id": cast["id"], "targets": [seed.ref],
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "targets": [seed.ref],
                                       "pay": "manual", "payment": {"C": 1, "R": 1}})
-        self.assertTrue(result.ok, result.summary)
         original, = game.state.stack
         self.cast_for(game, "A", mage)
         self.assertEqual("semantic.target", self.resolve(game).kind)
@@ -339,8 +335,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             result = game.act("pilot:A", {"action_id": activation["id"], "targets": [original.ref], "pay": "auto"})
             self.assertTrue(result.ok, result.summary)
             self.assertEqual("semantic.choice", self.resolve(game).kind)
-            result = game.act("pilot:A", {"action_id": "choose"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
             self.resolve_top(game)
             self.assertEqual(repeat, len(game.state.extra_turns))
             self.assertEqual([original.ref], [item.ref for item in game.state.stack])
@@ -402,8 +397,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         legend = self.add(game.engine, "Talrand, Sky Summoner")
         for card in (horror, source, alternate, legend):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for repeat in (1, 2):
             self.assertIsNone(LoopShortcut().view(game, "pilot:A"))
             mana, = (row for row in _actions(game, "A") if row.get("source") == source.ref and row.get("mana_ability"))
@@ -437,6 +431,12 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         LoopShortcut().execute(native, native_proposal, {})
         self.assertEqual((3, "before-second-return"), (native_proposal.completed_repeats, native_proposal.reached_step))
         owner.execute_approved(game, proposal, {})
+        from quorune.semantic_runtime.draw_library_03_runtime import historic_spells_cast_this_turn
+        # Two demonstrated cycles, three approved cycles and both casts in
+        # the interrupted cycle precede the second return.
+        for state in (native.state, game.state):
+            self.assertEqual(12, historic_spells_cast_this_turn(state, "A"))
+            self.assertEqual(0, historic_spells_cast_this_turn(state, "B"))
         self.assertEqual(native.state.cards, game.state.cards)
         self.assertEqual(native.state.turn_history, game.state.turn_history)
         self.assertEqual(native.state.spell_resolution_name_ledger, game.state.spell_resolution_name_ledger)
@@ -448,8 +448,11 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         first, top = game.state.stack
         self.assertEqual((source.object_id, trigger.object_id, [alternate.ref]),
                          (first.card_object_id, top.source_object_id, top.targets))
-        self.assertEqual(initial[source.object_id] + 8, game.state.cards[source.object_id].zone_change_counter)
-        self.assertEqual(initial[alternate.object_id] + 7, game.state.cards[alternate.object_id].zone_change_counter)
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        entry_step = permanent_entry_counter(1, game.state.permanent_entry_identity_version)
+        cycle_step = permanent_entry_counter(2, game.state.permanent_entry_identity_version)
+        self.assertEqual(initial[source.object_id] + 3 * cycle_step + 2, game.state.cards[source.object_id].zone_change_counter)
+        self.assertEqual(initial[alternate.object_id] + 3 * cycle_step + entry_step, game.state.cards[alternate.object_id].zone_change_counter)
         row, = [row for row in game.commands if row["action"] == "loop_shortcut"]
         self.assertEqual(18, row["payload"]["version"])
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
@@ -474,8 +477,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         def activate(mana):
             ability, = (offer for offer in _actions(game, "A") if offer.get("source") == source.ref
                         and offer["action"] == "activate" and bool(offer.get("mana_ability")) == mana)
-            result = game.act("pilot:A", {"action_id": ability["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability["id"], "pay": "auto"})
 
         for count in (3, 4):
             self.assertIsNone(LoopShortcut().view(game, "pilot:A"))
@@ -484,8 +486,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             choice = self.resolve(game)
             self.assertEqual("semantic.choice", choice.kind)
             self.assertEqual("offer_optional_mana_payment", choice.payload_by_actor["A"]["operation"])
-            result = game.act("pilot:A", {"action_id": "choose", "pay": True})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
             self.resolve_top(game)
             activate(True)
             self.assertIsNone(self.resolve(game))
@@ -683,7 +684,13 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(8, proposal.completed_repeats, proposal.reason)
         self.assertIsNone(proposal.reason)
         commands = game.commands[start:]
-        self.assertEqual(["loop_shortcut", *["choose", "choose"] * 4], [row["action"] for row in commands])
+        # Under mana_auto_payment_preference_version 3 (colorless-first), Jayemdae Tome
+        # preserves {U: 1}, so Lonely Sandbar's cycling ability grants an explicit priority
+        # window (pass) before each Curiosity optional draw once Lonely Sandbar is drawn.
+        self.assertEqual(
+            ["loop_shortcut", "choose", "choose", "choose", *["pass", "choose", "choose"] * 2, "pass", "choose"],
+            [row["action"] for row in commands],
+        )
         self.assertEqual((16, 4), (commands[0]["payload"]["version"], commands[0]["payload"]["committed_repeats"]))
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
         Draft202012Validator(schema).validate(commands[0])
@@ -710,10 +717,9 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             offer, = (row for row in _actions(game, "A") if row.get("source") == source.ref
                       and (source is heliod or (row.get("cost_summary") or {}).get("remove_source_counter")))
             group, = offer["target_schema"]["groups"]
-            result = game.act("pilot:A", {"action_id": offer["id"], "choices": {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "choices": {
                 "targets": {group["id"]: [target]}, "pay": "auto",
             }})
-            self.assertTrue(result.ok, result.summary)
 
         activate(heliod, ballista.ref)
         self.resolve(game)
@@ -795,8 +801,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
         activation, = (row for row in _actions(game, "A") if row.get("source") == source.ref)
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("command", game.state.cards[source.object_id].zone)
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
         self.assertEqual("semantic.target", self.resolve(game).kind)
@@ -812,9 +817,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         legal = self.add(game.engine, "Sakura-Tribe Elder", zone="library")
         low = self.add(game.engine, "Elvish Mystic", zone="library")
         high = self.add(game.engine, "Reclamation Sage", zone="library")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 1, "U": 1})
 
         action = self.action(game, "A", spell)
         result = game.act("pilot:A", {"action_id": action["id"], "sacrifice_cards": [payment.ref], "pay": "auto"})
@@ -846,9 +849,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         warrior = self.add(game.engine, "Goblin Piker")
         defender = self.add(game.engine, "Grizzly Bears", seat="B")
         unrelated = self.add(game.engine, "Runeclaw Bear", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         self.attack(game, [(source, "B"), (warrior, "B")])
         self.assertEqual(1, self.trigger_count(game, source))
@@ -870,9 +871,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         ajani = self.add(game.engine, "Ajani, Nacatl Pariah // Ajani, Nacatl Avenger", zone="hand")
         feeder = self.add(game.engine, "Carrion Feeder")
         self.add(game.engine, "Goblin Piker")
-        self.assert_closed(game, ajani)
-        self.prepare(game, mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, ajani, mana={"W": 1, "C": 1})
         self.cast(game, "A", ajani)
         self.assertIsNone(self.resolve(game))
         cat, = (card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
@@ -883,19 +882,16 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
         self.assertEqual("semantic.choice", pending.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertIsNone(self.resolve(game))
         self.assertIn("Ajani, Nacatl Avenger", game.engine._effective_card_data(game.state.cards[ajani.object_id])["name"])
 
         loyalty, = (row for row in _actions(game, "A") if row.get("source") == ajani.ref
                     and (row.get("cost_summary") or {}).get("loyalty") == 0)
-        result = game.act("pilot:A", {"action_id": loyalty["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": loyalty["id"]})
         self.assertEqual("semantic.target", self.resolve(game).kind)
         life = game.state.players["B"].life
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life - 3, game.state.players["B"].life)
         self.replay(game, load=True)
@@ -907,15 +903,13 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, najeela)
         for name in ("Plains", "Island", "Swamp", "Mountain", "Forest"):
             self.add(game.engine, name, seat="B", ref=f"mana-{name}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.attack(game, [(warrior, "C")])
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
         self.assertEqual(("pilot:B",), tuple(game.pending_principals()))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "apply"})
         self.assertEqual(("pilot:A",), tuple(game.pending_principals()))
         packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
         token, = packet["legal_actions"][0]["choice_schema"]["legal_refs"]
@@ -925,11 +919,9 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("A", "A", True), (created.owner, created.controller, created.tapped))
         self.assertEqual("C", game.state.combat.attackers[created.object_id])
         while game.state.priority_player != "B":
-            step = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(step.ok, step.summary)
+            step = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         activation, = (row for row in _actions(game, "B") if row.get("source") == najeela.ref)
-        result = game.act("pilot:B", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         for card in (warrior, created):
             self.assertFalse(game.state.cards[card.object_id].tapped)
@@ -964,8 +956,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             self.attack(game, [(najeela, "B")])
             pending = self.resolve(game)
             self.assertEqual("semantic.choice", pending.kind)
-            result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
             expected_life = 1000 - 3 * repeat
             self.until(game, lambda session: session.state.phase == "combat"
                        and session.state.players["B"].life == expected_life
@@ -1135,8 +1126,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
 
         self.attack(game, [(najeela, "B")])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.until(game, lambda session: not session.state.players["B"].in_game)
         self.assertEqual({damage_key: 21}, game.state.players["B"].commander_damage_received)
         self.assertGreater(game.state.players["B"].life, 0)
@@ -1152,8 +1142,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("trigger.order", self.resolve(game).kind)
             options = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
             order = [item["id"] for item in reversed(options)]
-            result = game.act("pilot:A", {"action_id": "order", "triggers": order})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": order})
             if batch < 2:
                 self.assertIsNone(_observed_growing_mill_witness(game, "A"))
 
@@ -1179,7 +1168,8 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             del game.state.cards[alternate.object_id]
             oid = library[index]
             game.state.cards[oid] = replace(game.state.cards[oid], oracle_id=alternate.oracle_id,
-                                            printed_name=alternate.printed_name, printing=alternate.printing)
+                                            printed_name=alternate.printed_name, printing=alternate.printing,
+                                            initial_identity=alternate.initial_identity)
         graveyard_ability = self.add(game.engine, "Gravecrawler", seat="B", zone="outside")
         game.state.players["B"].zones["outside"].remove(graveyard_ability.object_id)
         del game.state.cards[graveyard_ability.object_id]
@@ -1189,7 +1179,8 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         del game.state.cards[shuffle_trigger.object_id]
         later_id = library[-15]
         game.state.cards[later_id] = replace(game.state.cards[later_id], oracle_id=graveyard_ability.oracle_id,
-                                            printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing)
+                                            printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing,
+                                            initial_identity=graveyard_ability.initial_identity)
         self.checkpoint(game)
         self.demonstrate_mill_actions(game, seed)
 
@@ -1290,13 +1281,15 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         different = _detached_session(game)
         next_id = different.state.players["B"].zones["library"][-3]
         different.state.cards[next_id] = replace(different.state.cards[next_id], oracle_id=graveyard_ability.oracle_id,
-                                                printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing)
+                                                printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing,
+                                                initial_identity=graveyard_ability.initial_identity)
         before = authoritative_state_hash(different.state)
         self.assertFalse(execute_with_compact_mill_record(different, replace(proposal), {}))
         self.assertEqual(before, authoritative_state_hash(different.state))
         changed = _detached_session(game)
         changed.state.cards[later_id] = replace(changed.state.cards[later_id], oracle_id=shuffle_trigger.oracle_id,
-                                               printed_name=shuffle_trigger.printed_name, printing=shuffle_trigger.printing)
+                                               printed_name=shuffle_trigger.printed_name, printing=shuffle_trigger.printing,
+                                               initial_identity=shuffle_trigger.initial_identity)
         interrupted = replace(proposal)
         LoopShortcut().execute_approved(changed, interrupted, {})
         self.assertEqual(3, interrupted.completed_repeats)
@@ -1424,10 +1417,9 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
                             if card.zone == "battlefield" and card.printed_name == "Squirrel Token")
             ability, = (offer for offer in _actions(game, "A") if offer.get("source") == source.ref)
             group, = ability["target_schema"]["groups"]
-            result = game.act("pilot:A", {"action_id": ability["id"], "choices": {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability["id"], "choices": {
                 "x": 1, "cost_cards": [squirrel.ref], "targets": {group["id"]: [target.ref]}, "pay": "auto",
             }})
-            self.assertTrue(result.ok, result.summary)
             self.until(game, lambda session: len(session.state.stack) == repeat + 1)
             if auto_mana:
                 if repeat < 2:
@@ -1575,11 +1567,14 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         self.prepare(game, mana={"C": 2})
         game.state.config.auto_pass_empty_priority = auto_pass
+        if alternating:
+            # The alternating two-cast gain cycle relies on the v2 surplus-first
+            # generic mana tie-break (v3 spends colorless first, preserving {U}).
+            game.state.mana_auto_payment_preference_version = 2
         self.checkpoint(game)
 
         def act(body):
-            result = game.act("pilot:A", body)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", body)
 
         self.cast_for(game, "A", scepter)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -1735,20 +1730,16 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         kept = self.add(game.engine, "Ornithopter", seat="B")
         sacrificed = self.add(game.engine, "Grizzly Bears", seat="B")
         land = self.add(game.engine, "Forest", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         loyalty, = (row for row in _actions(game, "A") if row.get("source") == ajani.ref
                     and (row.get("cost_summary") or {}).get("loyalty") == -4)
-        result = game.act("pilot:A", {"action_id": loyalty["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": loyalty["id"]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual(("pilot:B",), tuple(game.pending_principals()))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "artifact"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "artifact"})
         for _ in range(2):
-            result = game.act("pilot:B", {"action_id": "choose", "cards": [kept.ref]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [kept.ref]})
         self.assertEqual("battlefield", game.state.cards[kept.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[sacrificed.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)

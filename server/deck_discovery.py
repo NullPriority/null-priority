@@ -6,6 +6,7 @@ from typing import Any, Literal, TypedDict
 
 from quorune import DeckDefinition
 from quorune.card_printing import CardPrinting
+from quorune.commander_pairing_model import pairing_fields
 from quorune.deck import DeckEntry
 
 from .review_brackets import saved_game_changers
@@ -43,6 +44,7 @@ def library_deck_summary(row: sqlite3.Row, *, owner_list: bool = False) -> dict[
     changes = saved_game_changers(definition.get("entries", [])) if owner_list else []
     draft = preflight.get("library_draft")
     publication = library_publication(preflight) if draft is not None else None
+    precon_source = (definition.get("metadata") or {}).get("precon_source")
     return {
         "id": row["deck_id"], "name": row["name"],
         "commanders": definition.get("commanders", []),
@@ -52,6 +54,7 @@ def library_deck_summary(row: sqlite3.Row, *, owner_list: bool = False) -> dict[
         **({"bracket": preflight["library_bracket"]} if "library_bracket" in preflight else {}),
         **({"draft": draft} if draft is not None else {}),
         **({"publication": publication} if publication is not None else {}),
+        **({"precon_source": precon_source} if isinstance(precon_source, dict) else {}),
     }
 
 
@@ -137,18 +140,19 @@ def owner_deck_counts(connection: sqlite3.Connection, guest_id: str) -> dict[str
             """, (guest_id,)) if row["likes"] or row["views"] or row["follows"]}
 
 
-LIBRARY_MEMBERSHIP_SQL = """
+# A single-owner list can build this exclusion set once, even with many
+# duplicate room imports. Cross-owner reports still correlate it by owner.
+_LIBRARY_MEMBERSHIP_SQL = """
 d.library_removed_at IS NULL
 AND (
     json_type(d.preflight_json, '$.library_draft') = 'object'
     OR (
         json_extract(d.preflight_json, '$.primer_followed_deck_id') IS NULL
-        AND NOT EXISTS (
-            SELECT 1 FROM decks successor JOIN decks original
+        AND d.definition_json NOT IN (
+            SELECT original.definition_json FROM decks successor JOIN decks original
               ON original.deck_id = json_extract(successor.preflight_json, '$.library_draft.previous_id')
-            WHERE successor.owner_guest_id = d.owner_guest_id
-              AND original.owner_guest_id = d.owner_guest_id
-              AND original.definition_json = d.definition_json
+            WHERE successor.owner_guest_id = {owner}
+              AND original.owner_guest_id = successor.owner_guest_id
         )
         AND NOT EXISTS (
             SELECT 1 FROM decks source
@@ -158,6 +162,8 @@ AND (
     )
 )
 """
+LIBRARY_MEMBERSHIP_SQL = _LIBRARY_MEMBERSHIP_SQL.format(owner="d.owner_guest_id")
+_OWNER_MEMBERSHIP_SQL = _LIBRARY_MEMBERSHIP_SQL.format(owner=":owner")
 
 
 def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[dict[str, Any]]:
@@ -166,19 +172,20 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
     rows = connection.execute(
         f"""
         WITH library AS (
-            SELECT deck_id, name, definition_json, preflight_json, library_public,
+            SELECT deck_id,
                    MAX(created_at) OVER (PARTITION BY definition_json) AS latest,
                    ROW_NUMBER() OVER (
                        PARTITION BY definition_json
                        ORDER BY (json_type(preflight_json, '$.library_draft') = 'object') DESC,
                                 created_at DESC, deck_id DESC
                    ) AS position
-            FROM decks d WHERE d.owner_guest_id = ? AND {LIBRARY_MEMBERSHIP_SQL}
+            FROM decks d WHERE d.owner_guest_id = :owner AND {_OWNER_MEMBERSHIP_SQL}
         )
         SELECT deck_id, name, definition_json, preflight_json, library_public
-        FROM library WHERE position = 1 ORDER BY latest DESC, deck_id DESC
+        FROM library JOIN decks USING (deck_id)
+        WHERE position = 1 ORDER BY latest DESC, deck_id DESC
         """,
-        (guest_id,),
+        {"owner": guest_id},
     )
     counts = owner_deck_counts(connection, guest_id)
     return [{**library_deck_summary(row, owner_list=True), **counts.get(row["deck_id"], {})} for row in rows]
@@ -294,6 +301,7 @@ def public_deck_definition(row: sqlite3.Row) -> DeckDefinition:
     ]
     format_name = original.metadata.get("format")
     return DeckDefinition(original.name, entries, list(original.commanders),
+                          commander_pairing=original.commander_pairing,
                           metadata={"format": format_name} if isinstance(format_name, str) else {})
 
 
@@ -304,6 +312,7 @@ def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
         "id": row["deck_id"],
         "name": deck.name,
         "commanders": deck.commanders,
+        **pairing_fields(deck.commander_pairing),
         **deck.metadata,
         "saved_at": row["created_at"],
         **({"publication": publication} if publication is not None else {}),
@@ -331,6 +340,7 @@ def export_public_deck(connection: sqlite3.Connection, deck_id: str) -> bytes | 
             "name": deck.name,
             "commanders": deck.commanders,
             "entries": [entry.to_dict() for entry in deck.entries],
+            **pairing_fields(deck.commander_pairing),
             **({"metadata": deck.metadata} if deck.metadata else {}),
         },
     }

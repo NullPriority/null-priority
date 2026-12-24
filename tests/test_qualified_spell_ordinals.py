@@ -1,4 +1,5 @@
 """Per-caster matching spell ordinals survive later casts and observer changes."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -21,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
@@ -44,9 +46,11 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
             self.assertEqual(number,parsed.subject.caster_spell_number);self.assertIsNone(parsed.subject.qualified_spell_number)
             self.assertNotIn(CAPABILITY,qualified_spell_ordinal_dependencies(parsed.subject.event_condition))
         for text in ('Whenever you cast your first blue spell each turn, draw a card.',
-                'Whenever you cast your first spell with {X} in its mana cost each turn, draw a card.',
                 'Whenever an opponent casts their first instant spell from your graveyard each turn, draw a card.'):
             self.assertIsNone(fixed_spell_cast_binding_spec(text))
+        x_ordinal=fixed_spell_cast_binding_spec(
+            'Whenever you cast your first spell with {X} in its mana cost each turn, draw a card.')
+        self.assertEqual(1,x_ordinal.subject.x_cost_spell_number)
 
     def test_ordinal_is_matching_prefix_per_caster_not_whole_turn_or_current_objects(self):
         state,context,spec=self.scene();before=state.turn_history.to_dict()
@@ -122,7 +126,7 @@ class QualifiedSpellOrdinalCompilerTests(unittest.TestCase):
             text='Whenever '+subject+' each turn, draw a card.'
             ir=compile_oracle_card(query_record(text),capability_registry=registry)
             self.assertEqual('exact',ir.status,ir.material_residuals);self.assertIn(CAPABILITY,ir.faces[0].nodes[0].capability_dependencies)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['matching ordinal owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['matching ordinal owner withdrawn'])
         changed=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         changed.mark_evidence_verified(validate_capability_evidence_index(index,registry=changed))
         self.assertNotEqual('exact',compile_oracle_card(query_record('Whenever you cast your first enchantment spell each turn, draw a card.'),capability_registry=changed).status)
@@ -154,8 +158,7 @@ class QualifiedSpellOrdinalNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Spell ordinals',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_zenith_chronicler_draws_for_each_noncasting_player_on_each_casters_first_multicolor_cast(self):
         session = self.session(603634020)

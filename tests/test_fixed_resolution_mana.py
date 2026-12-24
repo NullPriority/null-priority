@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -17,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedResolutionManaCompilerTests(unittest.TestCase):
@@ -40,7 +43,7 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
         shape={'op':'mana','player':'$controller','color':'B','amount':3,'source':'$source'}
         for change in ({'amount':True},{'amount':0},{'color':'secret'},{'extra':1}):
             self.assertFalse(fixed_resolution_mana_capabilities(effects=({**shape,**change},),target_schema=None,mechanic_ids=('fixed-resolution-mana',)))
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in value['capabilities'] if c['id']=='mana.production.fixed_resolution').update(status='blocked',blockers=['missing mana effect owner'])
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in value['capabilities'] if c['id']=='mana.production.fixed_resolution').update(status='blocked',blockers=['missing mana effect owner'])
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Add {B}{B}{B}.'),type_line='Instant'),capability_registry=registry).status)
 
@@ -65,7 +68,7 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
 
         text = "Add {C}{C}. This mana can't be spent to cast spells."
         card = replace(query_record(text), type_line="Instant")
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         registry = load_default_capability_registry()
         ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
@@ -98,8 +101,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'fixed-resolution-mana.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-resolution-mana-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Resolution mana',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -133,7 +135,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
                     pieces-=residuals
                     pieces|={'residual.card_form.ordinary-saga-chapter-event-binding',
                         'residual.effect_clause.exact-typed-chapter-effect-body'}
-                supported = record.name in {'Cabal Ritual', 'Valki, God of Lies // Tibalt, Cosmic Impostor'}
+                supported = record.name in {'Cabal Ritual', 'Lake of the Dead', 'Valki, God of Lies // Tibalt, Cosmic Impostor'}
                 if supported:
                     pieces-=residuals
                 ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review')
@@ -195,8 +197,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", answer).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                outcome = session.act("pilot:A", answer)
-                self.assertTrue(outcome.ok, outcome.summary)
+                outcome = scenario.accepted_action(self, session.act, "pilot:A", answer)
                 player = session.state.players["A"]
                 self.assertEqual(2 if apply else 0, player.mana_pool.get("C", 0))
                 actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -309,11 +310,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards", "fixed-resolution-mana-cards",
             "activation-public-state-cards", "additional-conditional-modifier-cards",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current-turn loss", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Current-turn loss")
 
     def test_neheb_uses_actual_opponent_life_loss_through_resolution_and_replays(self):
         game = self.session(60311006)
@@ -327,8 +324,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Plains", seat="C", ref=f"neheb-white-land-{index}")
         self.assert_closed(game, source)
         game.state.players["B"].life = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", lethal, ["B"])
         self.settle(game)
         self.assertFalse(game.state.players["B"].in_game)
@@ -354,7 +350,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup("Neheb, the Eternal", fuzzy=False)
         exact = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Postcombat history authority withheld"])
         copy = CapabilityRegistry(raw)
@@ -547,6 +543,153 @@ class FirstMainSourceCounterManaTests(InheritedNativeFixture, unittest.TestCase)
                 source_counter_mana_program_dependencies(SimpleNamespace(**{**native, **change}))
 
 
+class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Nonmana declarations", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_brave_heart_uses_one_declaration_and_only_historic_attackers(self):
+        game = self.session(50831001)
+        source = self.add(game.engine, "Tegan Jovanka")
+        historic = self.add(game.engine, "Memnite")
+        ordinary = self.add(game.engine, "Grizzly Bears")
+        hidden = self.add(game.engine, "Opt", zone="hand", seat="C", ref="private-declaration-card")
+        historic.acquired_control_turn_count = ordinary.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(historic, "B"), (ordinary, "C")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [ordinary.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [historic.ref]})
+        self.assertEqual(2, game.engine._numeric_stat(historic.object_id, "power"))
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[historic.object_id]))
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.replay(game)
+
+
+    def declaration(self, game, source, *attackers):
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game, source)
+        self.attack(game, [(card, "B") for card in attackers])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+
+    def choose(self, game, **response):
+        command = {"action_id": "choose", **response}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
+
+    def test_declared_vampire_becomes_demon_then_grants_private_draw_on_death(self):
+        game = self.session(50831002)
+        source = self.add(game.engine, "Clavile\u00f1o, First of the Blessed")
+        vampire = self.add(game.engine, "Child of Night")
+        bear = self.add(game.engine, "Grizzly Bears")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand")
+        self.add(game.engine, "Mountain", seat="C")
+        from quorune.semantic_runtime.draw_library_01_runtime import CLAVILENO_DEATH_SEMANTIC_KEY
+
+        child = game.engine.semantics.get(CLAVILENO_DEATH_SEMANTIC_KEY)
+        self.assertIsNotNone(child)
+        self.assertTrue(child.provenance["granted_only"])
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(child))
+        self.declaration(game, source, vampire, bear)
+        self.choose(game, cards=[vampire.ref])
+        current = game.state.cards[vampire.object_id]
+        self.assertIn("demon", game.engine._effective_type_parts(current)[1])
+        self.assertNotIn("demon", game.engine._effective_type_parts(game.state.cards[bear.object_id])[1])
+        hand = set(game.state.players["A"].zones["hand"])
+        self.cast_for(game, "C", bolt, [vampire.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[vampire.object_id].zone)
+        draw, = set(game.state.players["A"].zones["hand"]) - hand
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(game.state.cards[draw].ref, json.dumps(game.packet(principal, full=True)))
+        token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertTrue(token.tapped)
+        self.assertEqual((4, 3), tuple(game.engine._numeric_stat(token.object_id, stat) for stat in ("power", "toughness")))
+        self.assertIn("flying", game.engine._combat_keywords(token))
+        self.replay(game, load=True)
+
+    def test_shaun_synth_chooses_independent_defender_without_another_declaration(self):
+        # 2024-03-08. Choose the copy's destination as it enters attacking.
+        game = self.session(50831003)
+        source = self.add(game.engine, "Shaun, Father of Synths")
+        legend = self.add(game.engine, "Isamaru, Hound of Konda", ref="declared-legend")
+        bear = self.add(game.engine, "Grizzly Bears")
+        self.declaration(game, source, legend, bear)
+        self.choose(game, cards=[legend.ref])
+        game = self.replay(game, load=True)
+        self.choose(game, defender="C")
+        token, = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual("B", game.state.combat.attackers[legend.object_id])
+        self.assertEqual("C", game.state.combat.attackers[token.object_id])
+        self.assertTrue(token.tapped)
+        types, subtypes, supertypes = game.engine._effective_type_parts(token)
+        self.assertIn("artifact", types)
+        self.assertIn("synth", subtypes)
+        self.assertNotIn("legendary", supertypes)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game)
+
+    def test_three_dog_sacrifices_one_aura_and_copies_for_other_attackers(self):
+        # 2024-03-08. The reflexive trigger uses the sacrificed Aura's copiable values.
+        from quorune.attachments import attach_objects
+
+        game = self.session(50831004)
+        source = self.add(game.engine, "Three Dog, Galaxy News DJ")
+        aura = self.add(game.engine, "Holy Strength")
+        attach_objects(game.state.cards, aura, source, source_timestamp=game.engine._next_zone_timestamp(),
+                       players=game.state.players)
+        bear = self.add(game.engine, "Grizzly Bears")
+        giant = self.add(game.engine, "Hill Giant")
+        lands = [self.add(game.engine, "Plains", ref=f"aura-land-{i}") for i in range(2)]
+        self.declaration(game, source, source, bear, giant)
+        self.choose(game, cards=[aura.ref])
+        self.assertTrue(all(game.state.cards[c.object_id].tapped for c in lands))
+        self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(2, len(tokens))
+        self.assertEqual({bear.object_id, giant.object_id}, {c.attached_to for c in tokens})
+        self.replay(game)
+
+    def test_seven_current_nonmana_declarations_bind_without_mana_authority(self):
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.attack_declaration_mana import CAPABILITY, EVENT, program_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        names = ("Shaun, Father of Synths", "Tahngarth, First Mate", "Clavile\u00f1o, First of the Blessed",
+                 "Kamiz, Obscura Oculus", "Family's Favor", "Tegan Jovanka", "Three Dog, Galaxy News DJ")
+        registry = SemanticRegistry()
+        result = semantic_preflight(self.db, DeckDefinition("Nonmana", [DeckEntry(name) for name in names], []),
+                                    registry=registry, collect_source_diagnostics=True)
+        self.assertEqual(set(names), {r["name"] for r in result["cards"]})
+        for row in result["cards"]:
+            with self.subTest(name=row["name"]):
+                self.assertEqual("fully_playable", row["status"])
+                self.assertTrue(row["card_program_strict_capability_ready"], row["card_program_runtime_binding"])
+                subscriber, = registry.programs_for_oracle(row["oracle_id"], event=EVENT)
+                self.assertEqual((), program_dependencies(subscriber))
+                self.assertNotIn(CAPABILITY, subscriber.capability_dependencies)
+
+
 class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
     name = "Avatar Roku, Firebender"
 
@@ -612,9 +755,7 @@ class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Grizzly Bears", seat=actor, ref="roku-first-attacker")
         second = self.add(game.engine, "Grizzly Bears", seat=actor, ref="roku-second-attacker")
         private = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="roku-d-private")
-        self.assert_closed(game, source)
-        self.prepare(game, active=actor, actor=actor)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active=actor, actor=actor)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         return game, source, first, second, private
 
@@ -906,3 +1047,133 @@ class PlayerAttackThresholdNativeTests(InheritedNativeFixture, unittest.TestCase
             self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
         with patch("quorune.compiler.fixed_public_action_event_bindings._player_attack_threshold_binding", return_value=None):
             self.assertEqual(2, len(compile_oracle_card(row, **settings).material_residuals))
+
+
+class RemainingAttackTests(InheritedNativeFixture, unittest.TestCase):
+    setUpClass = classmethod(NonmanaDeclarationTests.setUpClass.__func__)
+    tearDownClass = classmethod(NonmanaDeclarationTests.tearDownClass.__func__)
+
+    def respond(self, game, actor, **fields):
+        command = {"action_id": "choose", **fields}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:D", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
+
+    def test_tahngarth_chooses_only_attacked_players_and_returns_tapped(self):
+        # 2019-08-23. Handoff never untaps the source or declares a new attacker.
+        for mode in ("give_control", "decline", "untapped"):
+            with self.subTest(mode=mode):
+                game = self.session(50831201)
+                source = self.add(game.engine, "Tahngarth, First Mate", seat="B")
+                source.tapped = mode != "untapped"
+                first = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Hill Giant")
+                first.acquired_control_turn_count = second.acquired_control_turn_count = -1
+                hidden = self.add(game.engine, "Opt", seat="C", zone="hand", ref="private-opponent-answer")
+                scenario.prepare_checkpoint(self, game, source)
+                self.attack(game, [(first, "B"), (second, "C")])
+                self.assertEqual(int(mode != "untapped"), self.trigger_count(game, source))
+                if mode != "untapped":
+                    self.assertEqual(["B"], self.resolve(game).actors)
+                    self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)))
+                    self.respond(game, "B", handoff_action=mode)
+                if mode == "give_control":
+                    game = self.replay(game, load=True)
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:B", {"action_id": "choose", "attack_recipient": "D"}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.respond(game, "B", attack_recipient="C")
+                    self.assertEqual("A", game.state.cards[source.object_id].controller)
+                    self.assertEqual("C", game.state.combat.attackers[source.object_id])
+                    self.assertTrue(game.state.cards[source.object_id].tapped)
+                else:
+                    self.assertNotIn(source.object_id, game.state.combat.attackers)
+                self.until(game, lambda g: g.state.phase == "postcombat_main")
+                self.assertEqual("B", game.state.cards[source.object_id].controller)
+                self.assertEqual(mode != "untapped", game.state.cards[source.object_id].tapped)
+                self.replay(game)
+
+    def attack_target(self, game, first, second, idle):
+        first.acquired_control_turn_count = second.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, [(first, "B"), (second, "C")])
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [idle.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [first.ref])
+
+    def test_kamiz_connives_before_checking_lesser_power_and_hides_draw(self):
+        # 2022-04-29. Finish the entire connive instruction before the second choice.
+        game = self.session(50831202)
+        source = self.add(game.engine, "Kamiz, Obscura Oculus")
+        self.assert_closed(game, source)
+        first = self.add(game.engine, "Grizzly Bears", ref="conniver")
+        second = self.add(game.engine, "Grizzly Bears", ref="lesser-after-counter")
+        discard = self.add(game.engine, "Opt", zone="hand", ref="private-connive-discard")
+        hand = set(game.state.players["A"].zones["hand"])
+        self.attack_target(game, first, second, source)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        drawn, = set(game.state.players["A"].zones["hand"]) - hand
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = json.dumps(game.packet(principal, full=True))
+            self.assertNotIn(game.state.cards[drawn].ref, packet)
+            self.assertNotIn(discard.ref, packet)
+        game = self.replay(game, load=True)
+        self.respond(game, "A", cards=[discard.ref])
+        self.assertEqual(3, game.engine._numeric_stat(first.object_id, "power"))
+        self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
+        self.respond(game, "A", second_target_ref=[second.ref])
+        self.assertIn("double strike", game.engine._combat_keywords(game.state.cards[second.object_id]))
+        self.until(game, lambda g: g.state.step == "end_combat")
+        self.assertEqual((37, 36), tuple(game.state.players[s].life for s in "BC"))
+        self.replay(game)
+
+    def test_favor_draws_only_if_the_attacker_can_remove_a_shield(self):
+        for spent in (False, True):
+            with self.subTest(spent=spent):
+                game = self.session(50831203)
+                source = self.add(game.engine, "Family's Favor")
+                self.assert_closed(game, source)
+                first = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Hill Giant")
+                bolt = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
+                self.add(game.engine, "Mountain", seat="D")
+                hand = set(game.state.players["A"].zones["hand"])
+                self.attack_target(game, first, second, source)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, game.state.cards[first.object_id].counters.get("shield"))
+                self.assertFalse(game.state.cards[second.object_id].counters.get("shield"))
+                if spent:
+                    self.cast_for(game, "D", bolt, [first.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertFalse(game.state.cards[first.object_id].counters.get("shield"))
+                self.until(game, lambda g: any(i.context.get("event") == "damage.dealt.self" for i in g.state.stack))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(game.state.cards[first.object_id].counters.get("shield"))
+                draws = set(game.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(int(not spent), len(draws))
+                for oid in draws:
+                    for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(game.state.cards[oid].ref, json.dumps(game.packet(principal, full=True)))
+                self.replay(game)
+
+    def test_removing_the_announced_attacker_stops_each_result(self):
+        for name in ("Family's Favor", "Kamiz, Obscura Oculus"):
+            with self.subTest(name=name):
+                game = self.session(50831204)
+                source = self.add(game.engine, name)
+                first = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Hill Giant")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                prior = list(game.state.players["A"].zones["library"])
+                self.attack_target(game, first, second, source)
+                self.cast_for(game, "B", bounce, [first.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("hand", game.state.cards[first.object_id].zone)
+                self.assertEqual(prior, game.state.players["A"].zones["library"])
+                self.assertNotIn("double strike", game.engine._combat_keywords(game.state.cards[second.object_id]))
+                self.replay(game)

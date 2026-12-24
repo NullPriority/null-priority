@@ -278,27 +278,6 @@ body:has([data-meridian-lobby]) {
   border-color: #897653;
 }
 
-.meridian-room-seating {
-  display: grid;
-  gap: .85rem;
-  margin-block: 1.25rem;
-}
-
-.meridian-room-seating .seat-row {
-  margin: 0;
-}
-
-@media (min-width: 70rem) {
-  .meridian-room-seating:has(.room-rule-zero) {
-    grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
-    align-items: start;
-  }
-
-  .meridian-room-seating:has(.room-rule-zero) .seat-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 .seat-card[data-meridian-seat] {
   min-height: 0;
   padding: .7rem .85rem;
@@ -315,8 +294,8 @@ body:has([data-meridian-lobby]) {
   position: relative;
   display: grid;
   place-items: end start;
-  inline-size: 62px;
-  block-size: 70px;
+  inline-size: 52px;
+  block-size: 55px;
 }
 
 .meridian-seat-portrait img {
@@ -347,20 +326,12 @@ body:has([data-meridian-lobby]) {
   letter-spacing: .04em;
 }
 
-[data-meridian-lobby].room-shell {
-  padding-block-start: clamp(1.25rem, 3vw, 2.3rem);
-}
-
-[data-meridian-lobby] .room-header h1 {
-  font-size: clamp(2rem, 4vw, 3.4rem);
-}
-
 [data-meridian-lobby] .room-header-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  inline-size: min(100%, 33rem);
+  flex: 1;
 }
 
 [data-meridian-lobby] .invite-chip {
@@ -373,20 +344,6 @@ body:has([data-meridian-lobby]) {
   display: flex;
   flex-wrap: wrap;
   min-inline-size: 0;
-}
-
-[data-meridian-lobby] .room-action-bar:has(.room-deck-submit),
-[data-meridian-lobby] .start-bar {
-  position: static;
-}
-
-[data-meridian-lobby] .start-bar {
-  background: var(--surface);
-  box-shadow: none;
-}
-
-.meridian-room-seating .room-rule-zero {
-  padding: 1.1rem;
 }
 
 @media (forced-colors: active) {
@@ -416,11 +373,12 @@ body:has([data-meridian-lobby]) {
 
 [data-meridian-lobby] .room-header h1 {
   margin-block-start: 0;
-  font-size: clamp(1.9rem, 3.3vw, 3.05rem);
+  font-size: clamp(1.75rem, 2.7vw, 2.65rem);
+  margin-bottom: .4rem;
 }
 
 [data-meridian-lobby] .room-header-actions {
-  inline-size: min(100%, 43rem);
+  min-width: 0;
   gap: .35rem;
 }
 
@@ -440,14 +398,14 @@ body:has([data-meridian-lobby]) {
   padding: .35rem .55rem;
 }
 
-[data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+[data-meridian-lobby] .room-header-actions .room-player-invites {
   position: relative;
   margin: 0;
   padding: 0;
   border-radius: var(--radius-sm);
 }
 
-[data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+[data-meridian-lobby] .room-header-actions .room-player-invite-body {
   position: absolute;
   z-index: 10;
   inset-block-start: calc(100% + .3rem);
@@ -462,38 +420,10 @@ body:has([data-meridian-lobby]) {
   box-shadow: var(--shadow);
 }
 
-[data-meridian-lobby] .room-header-actions .codex-seat-setup-body {
-  max-block-size: min(35rem, calc(100dvh - 10rem));
-  gap: .55rem;
-}
-
-[data-meridian-lobby] .room-header-actions .codex-seat-editor fieldset {
-  gap: .6rem;
-}
-
 .room-invite-actions {
   display: flex;
   flex-wrap: wrap;
   gap: .35rem;
-}
-
-[data-meridian-lobby] .meridian-room-seating {
-  margin-block: .75rem;
-  gap: .65rem;
-}
-
-[data-meridian-lobby] .seat-card[data-meridian-seat] {
-  padding-block: .45rem;
-}
-
-[data-meridian-lobby] .meridian-seat-portrait {
-  inline-size: 52px;
-  block-size: 55px;
-}
-
-[data-meridian-lobby] :is(.deck-ready-card, .start-bar) {
-  margin-block-start: .65rem;
-  padding-block: .7rem;
 }
 
 @media (max-width: 660px) {
@@ -501,11 +431,11 @@ body:has([data-meridian-lobby]) {
     justify-content: flex-start;
   }
 
-  [data-meridian-lobby] .room-header-actions :is(.room-player-invites, .codex-seat-setup) {
+  [data-meridian-lobby] .room-header-actions .room-player-invites {
     position: static;
   }
 
-  [data-meridian-lobby] .room-header-actions :is(.room-player-invite-body, .codex-seat-setup-body) {
+  [data-meridian-lobby] .room-header-actions .room-player-invite-body {
     position: static;
     inline-size: min(35rem, calc(100vw - 2rem));
   }

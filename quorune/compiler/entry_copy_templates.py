@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from . import regex_working_set as re
 
+from ..entry_copy import (OWN_GRAVEYARD_NAMED_COPY_VERSION, OWN_GRAVEYARD_NAMED_COPY_HANDLER, OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES, OWN_GRAVEYARD_NAMED_COPY_QUERY)
 from ..entry_copy import (EntryCopySpec, ENTRY_COPY_HANDLER, ENTRY_COPY_CAPABILITY,
     ENTRY_COPY_QUERY_HANDLER, ENTRY_COPY_QUERY_CAPABILITIES, ENTRY_COPY_VALUES_HANDLER, ENTRY_COPY_VALUES_CAPABILITY,
     ENTRY_COPY_TAPPED_HANDLER, ENTRY_COPY_TAPPED_CAPABILITIES,
@@ -113,6 +114,16 @@ def entry_copy_spec(text: str, *, source_name: str) -> EntryCopySpec | None:
     subject = re.sub(r'^(?:any |a |an )', '', match['subject'], flags=re.I)
     subject = re.sub(r' on the battlefield$', '', subject, flags=re.I)
     subject = re.sub(r' an opponent controls$', ' your opponents control', subject, flags=re.I)
+    if subject.casefold() == "creature card in your graveyard that was put there from the battlefield this turn":
+        exception_text = (match["exception"] or "").rstrip(".").replace(chr(8217), "'")
+        if (labeled or predicate or match["tapped"]
+                or exception_text != f"her name is {source_name} and she's a legendary Trill in addition to her other types"):
+            return None
+        return EntryCopySpec(
+            OWN_GRAVEYARD_NAMED_COPY_QUERY,
+            TokenCopyExceptionSpec(schema_version=3, name=source_name, add_subtypes=("trill",)),
+            schema_version=OWN_GRAVEYARD_NAMED_COPY_VERSION,
+        )
     if subject.casefold()=='creature card in a graveyard that was put there from the battlefield this turn':
         subject='creature card in a graveyard';predicate=EntryCopyPredicate('graveyard_from_battlefield_this_turn')
     if subject.casefold()=='creature on the battlefield with mana value less than or equal to the amount of mana spent to cast this creature':
@@ -160,7 +171,6 @@ def entry_copy_spec(text: str, *, source_name: str) -> EntryCopySpec | None:
         except ValueError:
             return None
     if exception_text.casefold()=="if this creature was embalmed, the token has no mana cost, it's white, and it's a zombie in addition to its other types":
-        from ..token_copy_recipes import TokenCopyExceptionSpec
         exception=TokenCopyExceptionSpec(schema_version=2,remove_mana_cost=True,colors=('W',),add_subtypes=('zombie',));conditional=ConditionalCopyException()
     else:exception = _entry_copy_value_exception(exception_text,source_name=source_name)
     if exception is None:
@@ -285,6 +295,7 @@ def entry_copy_node(*, node_id, line, material_line, span, source_name,
         13: (GRAVEYARD_PAIR_COPY_HANDLER, GRAVEYARD_PAIR_COPY_CAPABILITIES),
         14: (RETAINED_COLOR_ENTRY_HANDLER, (ENTRY_COPY_CAPABILITY, RETAINED_COLOR_COPY_CAPABILITY)),
         TEMPORARY_HASTE_COPY_VERSION: (TEMPORARY_HASTE_COPY_HANDLER, TEMPORARY_HASTE_COPY_CAPABILITIES),
+        OWN_GRAVEYARD_NAMED_COPY_VERSION: (OWN_GRAVEYARD_NAMED_COPY_HANDLER, OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES),
         NAMED_LEGENDARY_ENTRY_COPY_VERSION: (NAMED_LEGENDARY_ENTRY_COPY_HANDLER, NAMED_LEGENDARY_ENTRY_COPY_CAPABILITIES),
     }[spec.schema_version]
     return runtime_handler_node(node_id=node_id, line=line, span=span,

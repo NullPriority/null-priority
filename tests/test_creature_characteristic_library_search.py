@@ -1,5 +1,7 @@
 """Creature power and toughness searches through the original recruiter triggers."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,12 +11,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -33,14 +32,7 @@ class CreatureCharacteristicLibrarySearchTests(InheritedNativeFixture, unittest.
         build_fixture_database(
             ROOT / "tests/fixtures/creature-characteristic-library-search-cards.json", path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Creature characteristic search",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+        native_fixture.finish_native_database(cls, path, deck_name='Creature characteristic search')
 
     def scene(self, seed, *, optional=False):
         game = self.session(seed)
@@ -64,8 +56,7 @@ class CreatureCharacteristicLibrarySearchTests(InheritedNativeFixture, unittest.
         self.assert_closed(game, source)
         self.assert_closed(game, cards["cda"])
         mana = {"C": 2, ("W" if optional else "R"): 1}
-        self.prepare(game, active="B", actor="B", mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana=mana)
         return game, source, cards
 
     def start_trigger(self, game, source, *, optional=False):
@@ -78,13 +69,11 @@ class CreatureCharacteristicLibrarySearchTests(InheritedNativeFixture, unittest.
         self.assertEqual((expected, ["B"]), (decision.kind, list(decision.actors)))
 
     def act_ok(self, game, command):
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def search_refs(self, game):

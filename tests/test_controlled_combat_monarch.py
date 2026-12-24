@@ -1,32 +1,23 @@
 """Forth Eorlingas! groups simultaneous damage and keeps its same-turn watch."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_combat_monarch import CAPABILITY, CONTROLLED_COMBAT_MONARCH_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-combat-monarch.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-combat-monarch-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat monarch", [DeckEntry(commander, 1, "commander"),
-                                                       DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-combat-monarch.sqlite3",
+        sources=("controlled-combat-monarch-cards.json",),
+        deck_name="Combat monarch",
+    )
 
     def test_native_exact_whole_spell_under_each_supported_profile(self):
         from _quorune_rules_native import DamageEventBindings
@@ -55,12 +46,9 @@ class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
         for card in (first, second):
             card.acquired_control_turn_count = -1
             self.assert_closed(game, card)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "R": 1, "W": 1})
         action = self.action(game, "A", spell)
-        cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto", "x": 2})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto", "x": 2})
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertIsNone(game.state.monarch)

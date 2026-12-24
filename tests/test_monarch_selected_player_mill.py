@@ -2,21 +2,16 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.monarch_selected_player_mill import MONARCH_SELECTED_PLAYER_MILL_CAPABILITY
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_monarch_movement_replacements as movement_fixture
 
@@ -30,17 +25,11 @@ class MonarchSelectedPlayerMillTests(InheritedNativeFixture, unittest.TestCase):
     transfer = movement_fixture.MonarchMovementReplacementTests.transfer
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "monarch-selected-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monarch-selected-player-mill-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Court of Cunning", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monarch-selected-mill.sqlite3",
+        sources=("monarch-selected-player-mill-cards.json",),
+        deck_name="Court of Cunning",
+    )
 
     def cue(self, seed, *, response=False, redirected=False, short=False, competing=False):
         game = self.session(seed)

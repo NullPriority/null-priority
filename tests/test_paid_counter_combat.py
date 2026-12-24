@@ -1,38 +1,27 @@
 """Normal combat priority, repeated X, reflexive target allocation and replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.announced_counter_allocation import COUNTER_ALLOCATION_FIELD
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.departing_x_reflexive import COUNTER_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 SOURCE = "Numa, Joraga Chieftain"
 
 
 class PaidCounterCombatTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "paid-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "priority23-cards.json",
-                                fixtures / "targeted-opponent-library-top-exile-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid counters", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                                  DeckEntry("Plains", 30)], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='paid-counter.sqlite3',
+        sources=('priority23-cards.json', 'targeted-opponent-library-top-exile-cards.json'),
+        deck_name='Paid counters',
+    )
 
     def command(self, game, seat, command, *, reject=False):
         before = authoritative_state_hash(game.state)
@@ -49,9 +38,7 @@ class PaidCounterCombatTests(InheritedNativeFixture, TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="hidden-return")
         self.add(game.engine, "Island", seat="B", ref="blue-land")
         lands = [self.add(game.engine, "Forest", ref=f"forest-{index}") for index in range(6)]
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 3})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.until(game, lambda match: match.state.step == "beginning_combat" and bool(match.state.stack))

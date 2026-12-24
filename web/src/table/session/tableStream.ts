@@ -130,11 +130,19 @@ export function startTableStream({
       }
       setNotice(caught instanceof Error ? caught.message : String(caught));
     });
-  connect();
-  return () => {
+  function stop() {
+    window.removeEventListener("pagehide", departing);
     stopped = true;
     window.clearTimeout(timer);
     socket?.close();
     viewRef.current = null;
-  };
+  }
+  function departing(event: PageTransitionEvent) {
+    // A discarded document can still receive a final projection during
+    // teardown. Cached pages keep the normal socket recovery lifecycle.
+    if (!event.persisted) stop();
+  }
+  window.addEventListener("pagehide", departing);
+  connect();
+  return stop;
 }

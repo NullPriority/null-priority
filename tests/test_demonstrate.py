@@ -1,9 +1,14 @@
 """Independent CR702.144a stage/copy/actor boundaries; live integration remains pending."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
+import json
+from copy import deepcopy
+from itertools import product
+from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT as KEY
 from dataclasses import FrozenInstanceError
 
-from quorune.demonstrate_model import DemonstrateState, DemonstrateStage
-from quorune.event_spell_copy_model import EventSpellCopySource
+from quorune.rules.demonstrate import DemonstrateState, DemonstrateStage
+from quorune.rules.event_spell_copy_source import EventSpellCopySource
 from quorune.model import StackItem
 
 
@@ -419,7 +424,7 @@ class DemonstrateRegistrationTests(DemonstrateNativeFixture,unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('keyword.demonstrate.intrinsic','stack.copy.cast_event_spell'):
@@ -651,7 +656,7 @@ class HealingTechniqueWithdrawalTests(DemonstrateNativeFixture,unittest.TestCase
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('quantity_expression.graveyard_target_mana_value','quantity_expression.scalar_effect_amount',
                 'card.return.own_graveyard_to_owner_hand','target.revalidate_resolution','zone.exile.resolving_spell','life.change.effect'):
@@ -667,3 +672,64 @@ class HealingTechniqueWithdrawalTests(DemonstrateNativeFixture,unittest.TestCase
             if cap!='target.revalidate_resolution':
                 for name in ('Excavation Technique','Replication Technique','Cremate'):
                     self.assertEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=registry,capability_profile='commander_review').status,(cap,name))
+
+
+def receipt(departed, version):
+    announcement = {"schema_version": version, "shares": [2, 1]}
+    if version == 2:
+        announcement["total"] = 3
+    item = StackItem("original-stack", "S1", "spell", "A", "Original",
+                     card_object_id="original-card", semantic_key="test:spell",
+                     targets=["C", "B"], context={KEY: announcement,
+                     "target_groups": {"target_0": ["C", "B"]}})
+    return dict(schema_version=1, departed=departed, logical_object_id="original-card@1",
+                stack_item=item.to_dict(), characteristics={"type_line": "Sorcery"},
+                target_schema={"damage_allocation": {"schema_version": version, "total": 3},
+                               "groups": [{"zones": ["player"], "categories": ["player"],
+                                           "min": 1, "max": 3}]})
+
+
+def mutations(raw):
+    for shares in ([3], [1, 1], [3, 0], [2, True], [1, 1, 1]):
+        bad = deepcopy(raw)
+        bad["stack_item"]["context"][KEY]["shares"] = shares
+        yield repr(shares), bad
+    bad = deepcopy(raw)
+    del bad["stack_item"]["context"][KEY]
+    yield "missing announcement", bad
+    yield "missing schema", dict(raw, target_schema=None)
+    bad = deepcopy(raw)
+    bad["stack_item"]["context"][KEY]["total"] = 4
+    yield "unexpected or inconsistent total", bad
+    bad = deepcopy(raw)
+    bad["stack_item"]["targets"] = ["B", "B"]
+    bad["stack_item"]["context"]["target_groups"]["target_0"] = ["B", "B"]
+    yield "duplicate target", bad
+    bad = deepcopy(raw)
+    bad["target_schema"]["groups"][0]["max"] = 1
+    yield "excess slots", bad
+
+
+class AllocationParity(unittest.TestCase):
+    def test_source_and_nested_decode(self):
+        for departed, version in product((False, True), (1, 2)):
+            raw = json.loads(json.dumps(receipt(departed, version)))
+            for stage in (None, *DemonstrateStage):
+                with self.subTest(departed=departed, version=version, stage=stage):
+                    def decode(value):
+                        if stage is None:
+                            return EventSpellCopySource.from_dict(value)
+                        state = DemonstrateState.from_dict(dict(
+                            schema_version=1, actor="A", trigger_ref="TRIGGER",
+                            source=value, stage=stage.value))
+                        self.assertIs(state.stage, stage)
+                        return state.source
+
+                    source = decode(deepcopy(raw))
+                    self.assertEqual(raw, source.to_dict())
+                    self.assertEqual(["C", "B"], source.item().targets)
+                    self.assertEqual([2, 1], source.item().context[KEY]["shares"])
+                    for reason, bad in mutations(raw):
+                        with self.subTest(reason=reason), self.assertRaises(ValueError):
+                            decode(deepcopy(bad))
+                    self.assertEqual(raw, source.to_dict())

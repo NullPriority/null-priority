@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.abilities import ActivatedAbility, parse_activated_abilities
 from quorune import abilities as abilities_module
 from quorune.rules.activation_counter_cost import (
@@ -23,6 +26,8 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -42,7 +47,7 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(name: str, oracle_text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{2}",
@@ -51,17 +56,7 @@ def fixture_card(name: str, oracle_text: str) -> CardRecord:
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("G", "U"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -85,7 +80,7 @@ def focused_database(directory: str) -> CardDatabase:
 class FixedSourceCounterCostCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
     def compile(self, record: CardRecord, *, registry=None):
@@ -246,10 +241,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -352,9 +344,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(1, source.counters["charge"])
         self.assertTrue(source.tapped)
         self.assertEqual(
@@ -365,11 +355,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "source-counter-cost-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-counter-cost-replay")
 
     def test_insufficient_and_stale_counter_costs_roll_back(self):
         session = self.session(19702)
@@ -382,9 +368,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         before_pool = dict(session.state.players["A"].mana_pool)
         source.counters["charge"] = 1
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(1, source.counters["charge"])
         self.assertFalse(source.tapped)
         self.assertEqual(before_pool, dict(session.state.players["A"].mana_pool))
@@ -422,11 +406,10 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         source.counters["charge"] = 2
         self.prepare_priority(session, players_mana=0)
         ability = session.engine._activated_abilities(source)[0]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, source.counters["charge"])
         self.assertEqual(1, session.state.players["A"].mana_pool["G"])
         self.assertFalse(session.state.stack)
@@ -444,11 +427,10 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
             source.counters["charge"] = 1
             self.prepare_priority(session, players_mana=0)
             ability = session.engine._activated_abilities(source)[0]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertNotIn("charge", source.counters)
 
         assert_paid(19706)
@@ -504,18 +486,17 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        equip_result = session.act(
+        equip_result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{equipment.ref}:{equip.ability_id}",
                 "targets": [carrier.ref],
             },
         )
-        self.assertTrue(equip_result.ok, equip_result.summary)
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(carrier.object_id, equipment.attached_to)
 
-        restriction_result = session.act(
+        restriction_result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": (
@@ -524,7 +505,6 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
                 "targets": [blocker.ref],
             },
         )
-        self.assertTrue(restriction_result.ok, restriction_result.summary)
         self.assertNotIn("charge", equipment.counters)
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(carrier.object_id, equipment.attached_to)
@@ -539,11 +519,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
             engine._can_block(carrier, blocker),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "equip-declaration-interaction-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "equip-declaration-interaction-replay")
 
     def test_counter_cost_projection_is_public_and_seat_scoped(self):
         session = self.session(19705, players=4)

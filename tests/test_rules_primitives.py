@@ -778,6 +778,26 @@ class PreventionEffectTests(unittest.TestCase):
             ).options,
         )
 
+    def test_prevention_consumes_only_remaining_damage_then_runs_sibling(self):
+        # CR 609.3. A previous operation may leave less than the next
+        # instruction requests, including nothing at all.
+        effect = self.prevention(operations=(
+            {"op": "prevent", "amount": 2},
+            {"op": "prevent", "amount": 3},
+            {"op": "set", "field": "prevented_by", "value": "completed"},
+        ))
+        for damage, residue, prevented in ((2, 0, 2), (4, 0, 4), (6, 1, 5)):
+            with self.subTest(damage=damage):
+                event = self.event(amount=damage)
+                result = resolve_replacements(event, [effect], selections=["prevent"])
+                self.assertEqual(residue, result.payload["amount"])
+                self.assertEqual(prevented, result.payload["prevented"])
+                self.assertEqual(prevented, result.payload["prevention_applied"]["prevent"])
+                self.assertEqual("completed", result.payload["prevented_by"])
+                self.assertEqual(("prevent",), result.applied_effects)
+                self.assertEqual(damage, event.payload["amount"])
+                self.assertNotIn("prevented", event.payload)
+
     def test_prevention_produces_a_modified_damage_event(self):
         prevention = self.prevention(amount=2)
 

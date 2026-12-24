@@ -39,6 +39,12 @@ def strip_inline_reminder_and_granted_text(line: str) -> str:
         preserve_token_declaration |= native_legendary_graveyard_play_text(
             " ".join(cost.split()), " ".join(effect_text.split()),
         )
+    if colon and re.search(
+        r'\bloses banding and all ["“]bands with other["”] abilities until end of turn\.',
+        effect_text,
+        re.IGNORECASE,
+    ):
+        preserve_token_declaration = True
     result: list[str] = []
     parenthetical_depth = 0
     quoted = False

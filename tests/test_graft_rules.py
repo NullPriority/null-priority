@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -23,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GraftCompilerTests(unittest.TestCase):
@@ -48,7 +51,7 @@ class GraftCompilerTests(unittest.TestCase):
         trigger = compile_oracle_card(record, capability_registry=registry).faces[0].nodes[1]
         for change in ({'to_identity': True}, {'from_ref': '$target.0'}, {'extra': 1}):
             self.assertFalse(graft_node_capabilities(effects=({**trigger.effects[0], **change},), target_schema=None, mechanic_ids=('graft',)))
-        value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']=='counter.lifecycle.graft').update(status='blocked', blockers=['omitted movement owner'])
         blocked = CapabilityRegistry(value)
         blocked.mark_evidence_verified(registry.evidence_fingerprint)
@@ -61,14 +64,9 @@ class GraftRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name)/'graft.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', ROOT/'tests/fixtures/graft-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Graft', [DeckEntry('Generic Bound Commander',1,'commander'), DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Graft')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = witnesses.BoundEffectProgramRuntimeTests.session
     add = witnesses.BoundEffectProgramRuntimeTests.add
@@ -84,8 +82,7 @@ class GraftRuntimeTests(unittest.TestCase):
         wrong = session.act('pilot:B', {'action_id':'choose', 'choice':choice})
         self.assertFalse(wrong.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {'action_id':'choose', 'choice':choice})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose', 'choice':choice})
         self.resolve(session)
 
     def cast(self, session, card, targets=()):
@@ -135,8 +132,7 @@ class GraftRuntimeTests(unittest.TestCase):
         e.pump()
         self.checkpoint(s)
         action = next(a for a in s.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == foreign.ref)
-        accepted = s.act('pilot:B', {'action_id':action['id'], 'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id':action['id'], 'pay':'auto'})
         self.resolve(s)
         self.assertEqual((), tuple(e.state.stack[-1].targets))
         from quorune.session import CommanderSession
@@ -180,8 +176,7 @@ class GraftRuntimeTests(unittest.TestCase):
         self.ready(s, body, {'W':2})
         self.checkpoint(s)
         self.cast(s, body)
-        accepted = s.act('pilot:A', {'action_id':'choose', 'choice':'move'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id':'choose', 'choice':'move'})
         self.assertEqual('replacement.order', e.state.pending_decision.kind)
         self.assertEqual(2, e.state.cards[source.object_id].counters['+1/+1'])
         self.assertFalse(e.state.cards[body.object_id].counters)

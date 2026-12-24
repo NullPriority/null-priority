@@ -24,15 +24,23 @@ _COPY_LIMIT = re.compile(
 )
 
 
+def _single_copy_limit_candidate(record: CardRecord) -> bool:
+    """Reject ineligible records early. Only an exact compiled node grants a limit."""
+    return not record.faces and sum(
+        text.casefold().startswith(DECK_COPY_LIMIT_PREFIX)
+        for _, text, _ in material_source_lines(record.oracle_text)
+    ) == 1
+
+
 def printed_deck_copy_limit_node(
     *, record: CardRecord, node_id: str, line: str, material_line: str, span: SourceSpan,
     capability_registry: CapabilityRegistry | None, capability_profile: str,
     residuals: list[OracleResidual],
 ) -> OracleNode | None:
     match = _COPY_LIMIT.fullmatch(material_line)
-    if record.faces or match is None or match["name"] != record.name:
+    if match is None or match["name"] != record.name:
         return None
-    if sum(text.casefold().startswith(DECK_COPY_LIMIT_PREFIX) for _, text, _ in material_source_lines(record.oracle_text)) != 1:
+    if not _single_copy_limit_candidate(record):
         return None
     try:
         maximum = fixed_number(match["maximum"]) if match["maximum"] is not None else None
@@ -54,20 +62,31 @@ def printed_deck_copy_limit_node(
     )
 
 
+def exact_construction_node(ir, template):
+    """Allow independent pregame families while rejecting duplicate producers."""
+    nodes = tuple(node for face in ir.faces for node in face.nodes
+                  if node.event == DECK_COPY_LIMIT_EVENT and node.template_id == template)
+    if len(nodes) != 1 or not nodes[0].exact:
+        return None
+    node = nodes[0]
+    if node.active_zone != "deck" or len(node.handlers) != 1:
+        return None
+    return node
+
+
 def compiled_deck_copy_limit(card: CardRecord) -> DeckCopyLimitSpec | None:
     """Read the current exact declaration for one canonical deck record."""
 
+    if not _single_copy_limit_candidate(card):
+        return None
     from ..oracle_ir import compile_oracle_card
     from ..rules.capabilities import load_default_capability_registry
     from ..semantic_runtime.deck_copy_limits import DeckCopyLimitFragmentHandler
 
     ir = compile_oracle_card(card, capability_registry=load_default_capability_registry(),
         capability_profile="commander_review")
-    nodes = tuple(node for face in ir.faces for node in face.nodes if node.event == DECK_COPY_LIMIT_EVENT)
-    if len(nodes) != 1 or not nodes[0].exact:
-        return None
-    node = nodes[0]
-    if node.template_id != DECK_COPY_LIMIT_TEMPLATE or node.active_zone != "deck" or len(node.handlers) != 1:
+    node = exact_construction_node(ir, DECK_COPY_LIMIT_TEMPLATE)
+    if node is None:
         return None
     spec = DeckCopyLimitFragmentHandler().validate(node.handlers[0])
     return spec if spec.card_name == card.name else None

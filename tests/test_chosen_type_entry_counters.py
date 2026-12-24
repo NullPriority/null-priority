@@ -1,4 +1,6 @@
 """The exact entry designation and named counters use one replacement choice."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,9 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler import entry_designation_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import (
     COUNTED_CREATURE_TYPE_ENTRY_CAPABILITY as CAPABILITY,
     COUNTED_CREATURE_TYPE_ENTRY_HANDLER_ID as HANDLER,
@@ -23,11 +23,11 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.counted_entry_counters import CreateCountedEntryCounters
 from quorune.replacement.operations import operation_from_dict
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.entry_designations import CountedCreatureTypeEntryDesignationHandler
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 BANNER = "Banner of Kinship"
@@ -65,11 +65,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(file)
         path = folder / "chosen-type-entry.sqlite3"
         build_fixture_database(inputs, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen Entry Count", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Chosen Entry Count")
 
     def test_the_entry_and_derived_counter_operations_are_closed(self):
         oracle = self.db.lookup(BANNER, fuzzy=False).oracle_text.splitlines()[0]
@@ -121,8 +117,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _options(self, game):
         pending = game.state.pending_decision
@@ -131,15 +126,13 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, replacement, **response):
         command = {"action_id": "choose", "replacement": replacement, **response}
         self._reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _type_option(self, game, card, subtype):
         option, = (row["id"] for row in self._options(game)
@@ -257,7 +250,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped counted designation authority withdrawal"],

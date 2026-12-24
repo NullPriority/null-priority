@@ -1,34 +1,24 @@
 """An Aura may move to the original entrant without targeting it."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attachment_actions import ENTRY_AURA_REATTACHMENT_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EntryAuraReattachmentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-aura-reattachment.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-aura-reattachment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entry Aura", [DeckEntry(commander, 1, "commander"),
-                                               DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="entry-aura-reattachment.sqlite3",
+        sources=("entry-aura-reattachment-cards.json",),
+        deck_name="Entry Aura",
+    )
 
     def test_native_exact_untargeted_creature_entry_attachment(self):
         record = self.db.lookup("Shielded by Faith", fuzzy=False)

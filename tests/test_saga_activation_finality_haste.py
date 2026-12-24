@@ -1,36 +1,25 @@
 """Exact announced activation X and incarnation-bound Saga return riders."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_mana_value_target import bind_announced_mana_value_limit, saga_activation_graveyard_schema
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaActivationFinalityHasteTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "saga-activation-finality-haste.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "saga-activation-finality-haste-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga activation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="saga-activation-finality-haste.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "reflexive-payment-cards.json",
+            "saga-activation-finality-haste-cards.json",
+        ),
+        deck_name="Saga activation",
+    )
 
     def test_exact_activated_saga_scope_rejects_open_target_and_untyped_values(self):
         schema = saga_activation_graveyard_schema()
@@ -49,9 +38,7 @@ class SagaActivationFinalityHasteTests(InheritedNativeFixture, unittest.TestCase
         own = self.add(session.engine, "Counter-entry Creature Saga", zone="graveyard", ref="own-saga")
         foreign = self.add(session.engine, "Counter-entry Creature Saga", seat="B", zone="graveyard", ref="foreign-saga")
         ordinary = self.add(session.engine, "Counter-entry Non-Saga", zone="graveyard")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3})
         decision = session.packet("pilot:A", full=True)["decision"]
         offer = next(action for action in decision["legal_actions"]
                      if action["id"].startswith(f"activate:{source.ref}:"))
@@ -78,8 +65,7 @@ class SagaActivationFinalityHasteTests(InheritedNativeFixture, unittest.TestCase
         command = {"action_id": "choose", "choices": {"replacement": finality}}
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        ordered = session.act("pilot:A", command)
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         entered = session.state.cards[own.object_id]
         self.assertEqual(("A", "battlefield"), (entered.controller, entered.zone))

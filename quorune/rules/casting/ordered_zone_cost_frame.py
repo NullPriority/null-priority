@@ -33,6 +33,7 @@ class OrderedZoneCostFrame:
     payment_origins: tuple[tuple[str, str], ...] = ()
     event_incarnations: tuple[str, ...] = ()
     spell_incarnation: str | None = None
+    casualty: bool = False
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in (self.spell_ref, self.option_id)):
@@ -42,6 +43,16 @@ class OrderedZoneCostFrame:
                        or any(type(part) is not str or not part for part in payment)
                        for payment in self.payments)):
             raise ReplacementEffectError("The ordered cost frame has malformed selected payments")
+        if type(self.casualty) is not bool:
+            raise ReplacementEffectError("Invalid ordered cost family")
+        if self.casualty:
+            if (self.event_ids is not None or self.payment_origins or self.event_incarnations
+                    or self.spell_incarnation is not None or len(self.payments) < 2
+                    or self.option_id.count("+casualty:") != len(self.payments)
+                    or any(origin != "battlefield" or ref == self.spell_ref for origin, ref in self.payments)
+                    or len({ref for _, ref in self.payments}) != len(self.payments)):
+                raise ReplacementEffectError("Casualty requires distinct battlefield payments")
+            return
         if self.event_ids is not None:
             self._validate_granted_escape()
             return
@@ -85,12 +96,12 @@ class OrderedZoneCostFrame:
         version = value["schema_version"]
         if version == 2:
             fields.update({"event_ids", "payment_origins", "event_incarnations", "spell_incarnation"})
-        if (version not in {1, 2} or set(value) != fields or not isinstance(value["payments"], (list, tuple))
+        if (version not in {1, 2, 3} or set(value) != fields or not isinstance(value["payments"], (list, tuple))
                 or any(not isinstance(payment, (list, tuple)) for payment in value["payments"])):
             raise ReplacementEffectError("The ordered cost frame is malformed")
         base = (value["spell_ref"], value["option_id"], tuple(tuple(row) for row in value["payments"]))
-        if version == 1:
-            return cls(*base)
+        if version in {1, 3}:
+            return cls(*base, casualty=version == 3)
         if (not isinstance(value["event_ids"], (list, tuple)) or not value["event_ids"]
                 or any(not isinstance(row, (list, tuple)) for row in value["event_ids"])
                 or not isinstance(value["payment_origins"], (list, tuple))
@@ -104,7 +115,8 @@ class OrderedZoneCostFrame:
         )
 
     def to_dict(self):
-        value = {"schema_version": 2 if self.event_ids is not None else 1, "spell_ref": self.spell_ref,
+        version = 3 if self.casualty else 2 if self.event_ids is not None else 1
+        value = {"schema_version": version, "spell_ref": self.spell_ref,
                  "option_id": self.option_id, "payments": [list(payment) for payment in self.payments]}
         if self.event_ids is not None:
             value.update(
@@ -118,6 +130,12 @@ class OrderedZoneCostFrame:
     def validate_response(self, response):
         if response.get("card") != self.spell_ref or response.get("cost_option") not in (None, self.option_id):
             raise ReplacementEffectError("The continuation cast or cost option changed")
+        if self.casualty:
+            refs = response.get("sacrifice_cards")
+            if (not isinstance(refs, (tuple, list)) or tuple(refs) != tuple(ref for _, ref in self.payments)
+                    or response.get("cost_option") != self.option_id or "cost_cards" in response):
+                raise ReplacementEffectError("The continuation changed Casualty payments")
+            return
         if self.event_ids is not None:
             for origin, field in _ESCAPE_CHOICE_FIELDS.items():
                 refs = tuple(ref for payment_origin, ref in self.payments if payment_origin == origin)

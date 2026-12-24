@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune.carddb import CardDatabase
@@ -30,6 +32,7 @@ from quorune.semantic_runtime.destruction_handlers import (
     DestroyPermanentHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -51,10 +54,7 @@ class DestructionRuleTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4, murder: bool = False):
         mishra = copy.deepcopy(self.mishra)
@@ -71,14 +71,7 @@ class DestructionRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def permanent(engine, seat: str, *, card_type: str = "creature"):
@@ -427,7 +420,7 @@ class DestructionRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -436,12 +429,11 @@ class DestructionRuleTests(unittest.TestCase):
                 "payment": {"B": 3},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -450,7 +442,6 @@ class DestructionRuleTests(unittest.TestCase):
                 "payment": {"B": 3},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         self.assertEqual("graveyard", target.zone)

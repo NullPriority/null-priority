@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +38,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 def reveal_descriptor(
@@ -151,9 +153,7 @@ class DrawRevealCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Island")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, name: str = "Reveal Fixture"):
         return compile_oracle_card(
@@ -227,9 +227,7 @@ class DrawRevealCoordinatorTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_sources(
         self,
@@ -531,8 +529,7 @@ class DrawRevealCoordinatorTests(unittest.TestCase):
         ):
             engine._begin_draw_sequence("A", 1, reason="two policies", private=True)
             first_source_ref = session.packet("pilot:A", full=True)["decision"]["ctx"]["source"]["id"]
-            first = session.act("pilot:A", {"action_id": "reveal"})
-            self.assertTrue(first.ok, first.summary)
+            first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "reveal"})
             self.assertIn(object_id, engine.state.players["A"].zones["library"])
             second_packet = session.packet("pilot:A", full=True)
             self.assertEqual("draw.reveal", second_packet["decision"]["kind"])
@@ -590,8 +587,7 @@ class DrawRevealCoordinatorTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            result = session.act("pilot:A", {"action_id": "reveal"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "reveal"})
             expected_hash = authoritative_state_hash(engine.state)
             with tempfile.TemporaryDirectory() as temporary:
                 record_dir = Path(temporary) / "draw-reveal-replay"

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from quorune.carddb import CardRecord
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 def role_creator(text: str) -> CardRecord:
@@ -196,10 +198,7 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Roles', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_strict(self, session, source):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -216,8 +215,7 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         self.assert_strict(session, source)
         offered = self.ready(session, source, {'W': 1, 'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve(session)
         tokens = [card for card in engine.state.cards.values() if card.is_token and card.zone == 'battlefield']
         self.assertEqual(1, len(tokens))
@@ -237,8 +235,7 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         self.assert_strict(session, source)
         offered = self.ready(session, source, {'G': 1, 'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.assertEqual('semantic.target', self.resolve(session).kind)
         before = authoritative_state_hash(session.state)
         denied = session.act('pilot:A', {'action_id': 'choose', 'targets': [foreign.ref]})
@@ -376,8 +373,7 @@ class PredefinedRoleNativeTests(unittest.TestCase):
         blink = self.add(engine, 'Cloudshift', zone='hand')
         offered = self.ready(session, source, {'G': 1, 'C': 2, 'W': 3})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve(session)
         accepted = session.act('pilot:A', {'action_id': 'choose', 'targets': [body.ref]})
         self.assertTrue(accepted.ok, accepted.summary)

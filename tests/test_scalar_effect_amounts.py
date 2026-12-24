@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1b/107.2/113.7a/608.2h: bound scalar information, not printed constants.
 
@@ -31,6 +33,7 @@ import test_linked_exile_return as action_helpers
 import test_bound_effect_programs as bound_actions
 import test_resolution_public_conditions as combat_actions
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def scalar_record(text: str, *, type_line: str = "Creature — Goblin") -> CardRecord:
@@ -208,7 +211,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         for zone in ('hand','graveyard'):
             altered=deepcopy(value);altered['quantity']['query']['zones']=[zone]
             with self.assertRaises(ValueError):PublicQueryAmountSpec.from_dict(altered)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='quantity_expression.public_query_effect_amount').update(status='blocked',blockers=['currenttapquantitywithdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Sorcery'),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.query_characteristic_templates._query_quantity_descriptor',return_value=None):
@@ -237,7 +240,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):handler.validate(altered)
         for body in (text+' Draw a card.',text.replace('two','X')):
             self.assertNotEqual('exact',self.compile(body,type_line='Land').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='zone.entry.tapped_state').update(status='blocked',blockers=['compoundentrytapauthoritywithdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Land'),capability_registry=CapabilityRegistry(raw)).status)
 
@@ -260,7 +263,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         handler=FixedManaSelectedCostAbilityHandler();spec=handler.validate(descriptor)
         self.assertEqual(3,spec.choices[0].count)
         for cap in ('activation.selected_tap.fixed','mana.activated.fixed_output'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['tapmanacostauthoritywithdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(scalar_record(text),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.activated_mana_nodes.fixed_activated_tap_cost',side_effect=lambda ability:ability):
@@ -297,7 +300,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
             'Discard a card at random: Add one mana of any color.',
             'Sacrifice a creature: Add {G}. This artifact deals 1 damage to you.'):
             self.assertNotEqual('exact',self.compile(body,type_line='Artifact').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='activation.selected_zone_change.fixed').update(status='blocked',blockers=['selectedmanacostwithdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Artifact'),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.activated_mana_nodes.fixed_activated_zone_change_cost',side_effect=lambda ability:ability):
@@ -331,7 +334,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
             'Put a -1/-1 counter on each attacking creature and untap it.'):
             self.assertNotEqual('exact',self.compile(text,type_line='Instant').status)
         text='Put a -1/-1 counter on each attacking creature.'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='counter.producer.fixed_permanent_set_effect').update(status='blocked',blockers=['combatsetcounter authoritywithdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Instant'),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.counter_resolution_effect_templates.fixed_counter_placement_set_effect_template',return_value=None):
@@ -369,7 +372,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         self.assertIsNone(resolve_event_counter_recipient(host,item));body.logical_object_id='old'
         self.assertEqual('body',resolve_event_counter_recipient(host,item))
         text='Whenever a creature you control attacks, put a +1/+1 counter on it.'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='counter.producer.fixed_event_object').update(status='blocked',blockers=['actioncounter authority withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.event_counter_results.entry_event_counter_result',return_value=None):
@@ -396,7 +399,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         text='Whenever another creature you control enters, put a +1/+1 counter on that creature.'
         self.assertEqual('exact',self.compile(text).status)
         for cap in ('counter.producer.fixed_event_object','counter.producer.fixed_effect'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['eventcounter authority withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(scalar_record(text),capability_registry=CapabilityRegistry(raw)).status)
         for altered in ('Whenever another creature dies, put a +1/+1 counter on that creature.',
@@ -460,7 +463,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         for altered in ('If a source of the chosen color would deal damage to you, prevent 2 of that damage.',
             text+' Draw a card.',text.replace('prevent 2','prevent X')):
             self.assertNotEqual('exact',self.compile(altered,type_line='Enchantment').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='damage.prevention.static_fixed').update(status='blocked',blockers=['colored prevention authority withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Enchantment'),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.damage_templates._colored_fixed_prevention_handler',return_value=None):
@@ -536,7 +539,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         text='Whenever an opponent casts a spell, that player draws seven cards.'
         self.assertEqual('exact',self.compile(text).status)
         for cap in ('resolution.event_player.fixed_result','zone.draw.library_to_hand'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['event player result withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(scalar_record(text),capability_registry=CapabilityRegistry(raw)).status)
         for altered in (
@@ -576,7 +579,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         text='Whenever this creature deals combat damage to a player, draw that many cards.'
         self.assertEqual('exact',self.compile(text).status)
         for capability in ('quantity_expression.scalar_effect_amount','trigger.event.normalized_damage'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(status='blocked',blockers=['event amount dependency withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(scalar_record(text),capability_registry=CapabilityRegistry(raw)).status)
         with mock.patch('quorune.compiler.scalar_effect_amounts._AMOUNT_EVENTS',{'life.gained','damage.dealt','combat.damage.player'}):
@@ -638,7 +641,7 @@ class ScalarEffectAmountCompilerTests(unittest.TestCase):
         database=type('NoRulings',(),{'rulings':lambda self,record:()})()
         program=compile_card_program(database,scalar_record(text,type_line='Sorcery'),capability_registry=self.registry,capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw)
         next(row for row in changed['capabilities'] if row['id']=='quantity_expression.public_characteristic_aggregate').update(status='blocked',blockers=['aggregate producer withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(scalar_record(text,type_line='Sorcery'),capability_registry=CapabilityRegistry(changed)).status)
@@ -990,10 +993,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
         cls.deck = DeckDefinition("Generic scalar",[DeckEntry("Generic Blink Commander",1,"commander"),
             DeckEntry("Generic Blink Plains",15)],["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session):
         register_generated_programs(self.db,session.engine.semantics,
@@ -1039,8 +1039,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
         self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
         self.assertEqual(1, len(session.state.stack))
@@ -1068,8 +1067,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual(context, session.state.stack[0].context)
         self.assertTrue(session.state.cards[source.object_id].phased_out)
@@ -1106,8 +1104,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
             else:
                 self.assertEqual("priority",decision["kind"])
                 response={"action_id":"pass"}
-            result=session.act(principal,response)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,response)
         self.fail("Scalar fixture did not finish")
 
     def test_trusted_scalar_actions_controller_privacy_and_replay(self):
@@ -1148,8 +1145,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal=session.pending_principals()[0]
-            result=session.act(principal,{"action_id":"pass"})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,{"action_id":"pass"})
         self.assertEqual(4,session.engine._numeric_stat(source.object_id,"power"))
         self.cast(session,response,[source.ref])
         for _ in range(20):
@@ -1157,8 +1153,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
                 break
             session.engine.pump()
             principal=session.pending_principals()[0]
-            result=session.act(principal,{"action_id":"pass"})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,{"action_id":"pass"})
         self.assertNotEqual(old_identity,session.state.cards[source.object_id].logical_object_id)
         self.finish(session)
         self.assertEqual(before_life+4,session.state.players["A"].life)
@@ -1255,16 +1250,9 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
                                ROOT / 'tests/fixtures/linked-exile-return-cards.json',
                                ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Generic Event Subject Deck',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Generic Event Subject Deck')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def trusted_binding(self, session, card):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -1292,8 +1280,7 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
                 response = {'action_id': 'order', 'triggers': [item.ref for item in session.state.pending_trigger_batches[0].items]}
             else:
                 self.fail('Unexpected subject-control decision ' + decision.kind)
-            result = session.act(session.pending_principals()[0], response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], response)
         self.fail('Subject-control action did not reach the required state')
 
     def cast_at_priority(self, session, seat, card, targets):

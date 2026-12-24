@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -6,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.spell_additional_cost_templates import (
@@ -32,6 +35,8 @@ from quorune.rules.casting_additional_cost_groups import (
 )
 from quorune.rules.casting_additional_costs import AdditionalCostError
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -44,26 +49,15 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000601023",
         name="Fixed Alternative Cost Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -188,7 +182,7 @@ class FixedAlternativeAdditionalCostCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
             "trigger.event.normalized_zone_change",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]
@@ -251,10 +245,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -445,16 +436,11 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"a": "cast", "card": spell.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "cast", "card": spell.ref})
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual("stack", spell.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-life-cast-cost-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-life-cast-cost-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_life_cost_stale_payment_rolls_back(self):
@@ -555,7 +541,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -564,7 +550,6 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
                 "discard_cards": [paid.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         spell = engine.state.cards[spell.object_id]
         paid = engine.state.cards[paid.object_id]
@@ -594,10 +579,9 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 selected, restarted_packet["ctx"]["options"][0]["id"]
             )
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A", {"a": "choose", "replacement": selected}
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile", restarted.engine.state.cards[paid.object_id].zone
             )

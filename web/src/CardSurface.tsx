@@ -20,6 +20,7 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
 import { ManaText, spokenMana } from "./ManaText";
+import { CardDesignations, cardDesignations, heldDrawLabel, maskedOrder, PrintedSides } from "./CardDesignations";
 import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions, effectiveCardKeywords, InspectionRules, InspectorCardBadges, printedKeywordBaseline } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchPreview, useOriginalArtworkWarmup } from "./MatchArtwork";
@@ -288,6 +289,8 @@ export function CardTile({
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const [loadedImage, setLoadedImage] = useState<string>();
   const { anchor: previewAnchor, show: showPreview, hide: hidePreview } = useFloatingCardPreview();
+  const maskedStatus = heldDrawLabel(card) || maskedOrder(card, view.state);
+  const statusId = useId();
   const costDescription = useId();
   const loyaltyDescription = useId();
   const attachmentDescription = useId();
@@ -417,6 +420,7 @@ export function CardTile({
         ? [actions.map((action) => spokenMana(action.label ? actionTitle(action) : `${actionHint} ${cardName(value)}`)).join(" or "), origin].filter(Boolean).join(" · ")
         : interactive || inspectable ? `Inspect ${cardName(value)}` : undefined}
       aria-describedby={[
+        maskedStatus ? statusId : "",
         visibleCost || commandZone && showPrintedCost ? costDescription : "",
         (battlefield ? describedBattlefieldCounters.length > 0 : plusCounters > 0) ? counterDescription : "",
         loyalty === undefined ? "" : loyaltyDescription, battlefield && statusDescription ? statDescription : "",
@@ -509,7 +513,8 @@ export function CardTile({
       {attackSource?.description && <span hidden id={attackDescription}>{attackSource.description}</span>}
       <div className="card-copy">
         <strong>{cardName(value)}</strong>
-        {showFaceStatus && card.fd && card.n !== "?" && <small className="zone-face-status">Face down</small>}
+        {maskedStatus ? <small id={statusId} className="zone-face-status">{maskedStatus}</small>
+          : showFaceStatus && card.fd && card.n !== "?" && <small className="zone-face-status">Face down</small>}
         {attachment && <small id={attachmentDescription} className="attachment-label" title={`Attached to ${attachment}`}>
           <span className="attachment-prefix">Attached to </span>{attachment}
         </small>}
@@ -598,7 +603,7 @@ export function CardInspector({
   onShowDetails,
 }: {
   value: JsonValue | null;
-  view: Pick<ProjectedView, "definitions" | "events" | "tokenArt">;
+  view: Pick<ProjectedView, "definitions" | "events" | "tokenArt"> & Partial<Pick<ProjectedView, "state">>;
   onExpand?: () => void;
   expanded?: boolean;
   previewOnly?: boolean;
@@ -680,7 +685,8 @@ export function CardInspector({
   const keywords = showKeywords ? faceKeywords(card, definition, effectiveCardKeywords(card, face.k ?? definition?.k)) : undefined;
   const counters = asRecord(card.ctr);
   const temporaryStats = asRecord(card.temp_pt);
-  const changed = isCurrentFace && Boolean(card.summoning_sick || card.tap || card.dmg || Object.keys(counters).length
+  const designations = isCurrentFace ? cardDesignations(card, view.state) : [];
+  const changed = isCurrentFace && Boolean(designations.length || card.summoning_sick || card.tap || card.dmg || Object.keys(counters).length
     || Object.keys(temporaryStats).length || Object.keys(display).length
     || card.o && (face.o ?? definition?.o) && card.o !== (face.o ?? definition?.o));
 
@@ -756,6 +762,9 @@ export function CardInspector({
         </div>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
         {!showCurrentKeywords && printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
+        <CardDesignations facts={designations} />
+        {isCurrentFace && (!previewOnly || pinnedPreview) && <PrintedSides key={identity} card={card}
+          state={view.state} hasFaceSwitcher={!card.fd && faces.length > 1} />}
         {isCurrentFace && <CardConditions view={view} stats={stats} sick={card.summoning_sick === 1} damage={card.dmg} damageSources={card.damage_sources} tapped={Boolean(card.tap)}
           counters={counters} temporaryStats={temporaryStats} statDetails={display.stats} compact={previewOnly} />}
         <InspectionRules activations={isCurrentFace ? activations : undefined} key={identity+":"+faceIndex} view={view} display={display}

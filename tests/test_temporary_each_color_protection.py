@@ -1,35 +1,25 @@
 """Actual normal and paid Overload protection through public targeting and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import canonical_ability_fragments, protection_specs
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_ability_grant import TEMPORARY_EACH_COLOR_PROTECTION_CAPABILITY as CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class TemporaryEachColorProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "temporary-each-color-protection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/temporary-each-color-protection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Temporary all-color protection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="temporary-each-color-protection.sqlite3",
+        sources=("temporary-each-color-protection-cards.json",),
+        deck_name="Temporary all-color protection",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -84,8 +74,7 @@ class TemporaryEachColorProtectionTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, "Wastes", seat="B", ref=f"spatial-source-{i}")
         for card in (source, bolt, spatial):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_choice(game, source, "normal", [rival.ref], accepted=False)
         self.cast_choice(game, source, "normal", [owned.ref])
         game = self.replay(game, load=True)
@@ -110,9 +99,7 @@ class TemporaryEachColorProtectionTests(InheritedNativeFixture, unittest.TestCas
         colorless = self.add(game.engine, "Ornithopter", ref="original-colorless")
         rival = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-colored")
         late = self.add(game.engine, "Ornithopter", zone="hand", ref="late-colorless")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5})
         self.cast_choice(game, source, "overload", [colored.ref], accepted=False)
         self.cast_choice(game, source, "overload")
         self.assertFalse(game.state.stack[-1].targets)

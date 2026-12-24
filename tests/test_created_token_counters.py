@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -13,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_token_article_composition as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='token.creation.post_creation_counter'
 NAMES=('Wild Hypothesis','Paradox Zone','Fractal Anomaly','Berta, Wise Extrapolator','Recon Craft Theta',
@@ -45,11 +48,9 @@ class CreatedTokenCounterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'created-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/created-token-counter-cards.json',ROOT/'tests/fixtures/additional-token-status-cards.json',ROOT/'tests/fixtures/precons-finish-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Creation followed by actual counters',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Creation followed by actual counters')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fractals(self,s,count,size):
         rows=[c for c in self.tokens(s) if c.printed_name=='Fractal Token'];self.assertEqual(count,len(rows))
@@ -68,8 +69,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         land = self.add(s.engine, 'Generic Bound Plains')
         self.assertTrue(self.binding(s, spell)['strict_capability_ready'])
         mana = {'C': 3, 'G': 1, 'U': 1}
-        self.prepare(s, mana=mana)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=mana)
         self.reject(s, {'action_id':'cast:'+spell.ref, 'pay':'manual', 'payment':mana}, 'pilot:D')
         self.normal(s, spell, mana)
         s = self.replay(s, load=True)
@@ -102,8 +102,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         self.assertFalse(binding['strict'])
         self.assertIn('capability:undeclared_runtime_dependency:' + CAP, binding['blockers'])
         mana = {'C': 3, 'G': 1, 'U': 1}
-        self.prepare(s, mana=mana)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=mana)
         self.normal(s, spell, mana)
         self.assertIsNone(self.settle(s))
         self.assertEqual(len(s.state.players), sum(e.code == 'token.create' for e in s.state.events))
@@ -259,8 +258,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
                 if x:
                     self.add(s.engine, 'Parallel Lives')
                 price = {'C': x, 'W': 2}
-                self.prepare(s, mana=price)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=price)
                 self.normal(s, spell, price, x=x)
                 self.assertEqual([], s.state.stack[-1].targets)
                 self.assertEqual(x, s.state.stack[-1].x_value)
@@ -298,8 +296,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
             self.assertTrue(self.binding(s, card)['strict_capability_ready'])
         before_life = s.state.players['A'].life
         price = {'C': 5, 'W': 2}
-        self.prepare(s, mana=price)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana=price)
         self.normal(s, spell, price, x=5)
         decision = self.settle(s)
         self.assertEqual('replacement.order', decision.kind)
@@ -322,12 +319,10 @@ class CreatedTokenCounterTests(unittest.TestCase):
             raise DestructionError('Injected failure after Twilight destruction committed')
 
         with patch.object(owner, 'commit_destruction_plan', fail_after_destruction):
-            rejected = s.act('pilot:A', command)
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, s.act, 'pilot:A', command)
         self.assertEqual([destroyed], partial)
         self.assertEqual(old_state, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.settle(s))
         self.assertEqual(before_life + 5, s.state.players['A'].life)
         self.assertTrue(all(s.state.cards[card.object_id].zone == 'graveyard' for card in (own, opposing, chatterfang)))
@@ -506,7 +501,7 @@ class CreatedTokenCounterTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for capability in (CAP,'token.creation.fixed_definition','counter.producer.fixed_effect'):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn creation/counter binding'],dependency_fail_closed_status='not_run')
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))

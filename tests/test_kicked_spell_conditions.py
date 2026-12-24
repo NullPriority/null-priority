@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -22,6 +23,7 @@ from quorune.oracle_ir import _reviewed_effect_template
 from quorune.resolution_conditions import validate_resolution_condition_instruction
 from quorune.semantic_choices.resolution_condition import PublicResolutionConditionHandler
 from quorune.semantic_choices import SemanticChoiceContext, SnapshotSemanticChoiceQuery, SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 
 class KickedSpellConditionTests(unittest.TestCase):
@@ -78,7 +80,7 @@ class KickedSpellConditionTests(unittest.TestCase):
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
         record = payment_record('Kicker {1}{U}\nDraw two cards. If this spell was kicked, you gain 3 life.', type_line='Sorcery')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for id in ('resolution.effect.fixed_cast_fact', 'resolution.effect.public_condition', 'casting.kicker.fixed_mana'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)
             cap.update(status='blocked', blockers=['Independent cast-fact mutation'])
@@ -99,9 +101,7 @@ class KickedSpellActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Kicked spell deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in 'ABCD'}, first_player='A', seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))

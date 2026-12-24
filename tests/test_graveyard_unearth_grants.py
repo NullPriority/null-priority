@@ -1,38 +1,29 @@
 """Check current-source graveyard grants through native paid actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.ability_fragments import AbilityFragmentError, ability_fragment_from_dict
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import GRAVEYARD_UNEARTH_GRANT_CAPABILITY, GRANTED_UNEARTH_VERSION
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class GraveyardUnearthGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "unearth-grants.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/opponent-discard-results-cards.json",
-            ROOT / "tests/fixtures/graveyard-unearth-grant-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Unearth grants", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="unearth-grants.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-discard-results-cards.json",
+            "graveyard-unearth-grant-cards.json",
+        ),
+        deck_name="Unearth grants",
+    )
 
     @staticmethod
     def graveyard_offers(game, player, card):
@@ -67,8 +58,7 @@ class GraveyardUnearthGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
         selected, = [ability for ability in abilities if ability.cost_text == "{2}{B}"]
         offer, = [row for row in offers if row["ability"] == selected.ability_id]
-        result = game.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual("graveyard", game.state.cards[subject.object_id].zone)
         self.cast_for(game, "C", bounce, [grantor.ref])
         self.resolve_top(game)
@@ -99,16 +89,14 @@ class GraveyardUnearthGrantTests(InheritedNativeFixture, unittest.TestCase):
         for card in (party, artifacts, warrior, relic, other, beast):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"W": 2, "C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 8})
         self.assertEqual(["{2}{W}"], [a.cost_text for a in self.graveyard_abilities(game, warrior)])
         self.assertEqual(["{4}"], [a.cost_text for a in self.graveyard_abilities(game, relic)])
         self.assertEqual([], self.graveyard_offers(game, "A", other))
         self.assertEqual((), self.graveyard_abilities(game, other))
         self.assertEqual([], self.graveyard_offers(game, "A", beast))
         offer, = self.graveyard_offers(game, "A", relic)
-        result = game.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[relic.object_id].zone)
         self.assertTrue(game.state.cards[relic.object_id].unearthed)

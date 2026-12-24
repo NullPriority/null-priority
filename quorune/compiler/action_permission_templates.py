@@ -3,10 +3,13 @@ from __future__ import annotations
 """Closed Oracle grammar for controller-wide static action permissions."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
+from dataclasses import replace
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..rules.general_object_qualities import CurrentQuality
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.action_permissions import (
     ACTION_PERMISSION_EVENT,
@@ -66,11 +69,11 @@ _REVEAL_ALL_LIBRARY_TOPS = re.compile(
     re.IGNORECASE,
 )
 _ADDITIONAL_LAND_PLAYS = re.compile(
-    r"^You may play (?P<count>an|two) additional lands? on each of your turns\.?$",
+    r"^You may play (?P<count>an|two) additional lands? (?:on|during) each of your turns\.?$",
     re.IGNORECASE,
 )
 _SHARED_ADDITIONAL_LAND_PLAYS = re.compile(
-    r"^Each player may play (?P<count>an|two) additional lands? on each of their turns\.?$",
+    r"^Each player may play (?P<count>an|two) additional lands? (?:on|during) each of their turns\.?$",
     re.IGNORECASE,
 )
 _TOP_LIBRARY_CAST = re.compile(
@@ -140,12 +143,7 @@ def _descriptor(
     handler_id: str,
     permission: ActionPermissionKind,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": handler_id,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "permission": permission.value,
-    }
+    return descriptor_envelope(handler_id, ACTION_PERMISSION_EVENT, permission=permission.value)
 
 
 def _query(**kwargs: Any) -> dict[str, Any]:
@@ -161,12 +159,14 @@ def _spell_query(**kwargs: Any) -> dict[str, Any]:
 
 
 def _historic_queries(*, land: bool) -> list[dict[str, Any]]:
-    query = _query if land else _spell_query
     required = ("land",) if land else ()
     return [
-        query(types_all=(*required, "artifact")),
-        query(types_all=required, supertypes_all=("legendary",)),
-        query(types_all=required, subtypes_all=("saga",)),
+        replace(
+            query,
+            types_all=(*required, *query.types_all),
+            excluded_types=() if land else ("land",),
+        ).to_dict()
+        for query in CurrentQuality.HISTORIC.queries
     ]
 
 
@@ -243,13 +243,10 @@ def _library_visibility_descriptor(
     visibility: LibraryTopVisibility,
     scope: ActionPermissionScope,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": LIBRARY_TOP_VISIBILITY_HANDLER_ID,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "visibility": visibility.value,
-        "scope": scope.value,
-    }
+    return descriptor_envelope(
+        LIBRARY_TOP_VISIBILITY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+        visibility=visibility.value, scope=scope.value,
+    )
 
 
 def _library_action_descriptor(
@@ -257,13 +254,10 @@ def _library_action_descriptor(
     land_queries: tuple[dict[str, Any], ...] = (),
     spell_queries: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
-    return {
-        "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
-        "schema_version": 1,
-        "event": ACTION_PERMISSION_EVENT,
-        "land_queries": list(land_queries),
-        "spell_queries": list(spell_queries),
-    }
+    return descriptor_envelope(
+        LIBRARY_TOP_ACTION_HANDLER_ID, ACTION_PERMISSION_EVENT,
+        land_queries=list(land_queries), spell_queries=list(spell_queries),
+    )
 
 
 def opening_hand_battlefield_permission_handler(text: str, *, source_name: str | None = None):
@@ -317,8 +311,7 @@ def _static_hand_visibility_handler(normalized: str) -> ActionPermissionHandlerT
               'your opponents play with their hands revealed': 'source_opponents'}
     scope=scopes.get(' '.join(normalized.casefold().split()).removesuffix('.'))
     if scope is None:return None
-    return ('public-hand-visibility-v1',{'handler_id':HAND_VISIBILITY_HANDLER,
-        'schema_version':1,'event':ACTION_PERMISSION_EVENT,'scope':scope},HAND_VISIBILITY_CAPABILITY)
+    return ('public-hand-visibility-v1',descriptor_envelope(HAND_VISIBILITY_HANDLER,ACTION_PERMISSION_EVENT,scope=scope),HAND_VISIBILITY_CAPABILITY)
 
 
 def _tap_mana_production_handler(normalized: str) -> ActionPermissionHandlerTemplate | None:
@@ -480,24 +473,20 @@ def static_action_permission_handler(
     if land_match is not None:
         return (
             "additional-land-plays-v1",
-            {
-                "handler_id": ADDITIONAL_LAND_PLAY_HANDLER_ID,
-                "schema_version": 1,
-                "event": ACTION_PERMISSION_EVENT,
-                "amount": 1 if land_match.group("count").casefold() == "an" else 2,
-            },
+            descriptor_envelope(
+                ADDITIONAL_LAND_PLAY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+                amount=1 if land_match.group("count").casefold() == "an" else 2,
+            ),
             "land.play.additional.static",
         )
     shared_land_match = _SHARED_ADDITIONAL_LAND_PLAYS.fullmatch(normalized)
     if shared_land_match is not None:
         return (
             "shared-additional-land-plays-v1",
-            {
-                "handler_id": SHARED_ADDITIONAL_LAND_PLAY_HANDLER_ID,
-                "schema_version": 1,
-                "event": ACTION_PERMISSION_EVENT,
-                "amount": 1 if shared_land_match.group("count").casefold() == "an" else 2,
-            },
+            descriptor_envelope(
+                SHARED_ADDITIONAL_LAND_PLAY_HANDLER_ID, ACTION_PERMISSION_EVENT,
+                amount=1 if shared_land_match.group("count").casefold() == "an" else 2,
+            ),
             SHARED_ADDITIONAL_LAND_PLAY_CAPABILITY,
         )
     if _LOOK_AND_PLAY_LIBRARY_TOP.fullmatch(normalized) is not None:
@@ -533,6 +522,16 @@ def _history_library_top_action_handler(text: str, source_name: str | None):
 
 def _qualified_library_top_action_handler(normalized: str, source_name: str | None):
     text = normalized.removesuffix(_TOP_LAND_REMINDER)
+    if text.casefold() == (
+        "you may cast creature spells with power 4 or greater from the top of your library. "
+        "if you cast a creature spell this way, it gains haste until end of turn."
+    ):
+        qualifier = LibraryTopQualifier.POWER_FOUR_HASTE
+        descriptor = _library_action_descriptor(spell_queries=(_spell_query(types_all=("creature",)),))
+        return ("library-top-power-four-haste-v2",
+                {**descriptor, "handler_id": QUALIFIED_LIBRARY_TOP_HANDLER_ID,
+                 "schema_version": 2, "qualifier": qualifier.value},
+                ("library.action.top.static", *library_top_qualifier_capabilities(qualifier)))
     if (numeric := _MINIMUM_MANA_VALUE_TOP_CAST.fullmatch(text)) is not None:
         qualifier = LibraryTopQualifier.MINIMUM_SPELL_MANA_VALUE
         descriptor = _library_action_descriptor(

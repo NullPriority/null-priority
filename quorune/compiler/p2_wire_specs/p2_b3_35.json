@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-35-neyam-shai-murad",
+      "card_name": "Neyam Shai Murad",
+      "face_name": "Neyam Shai Murad",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Rogue Trader — Whenever Neyam Shai Murad deals combat damage to a player, you may have that player return target permanent card from their graveyard to their hand. If you do, that player chooses a permanent card in your graveyard, then you put it onto the battlefield under your control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.damage.player",
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "owner": "damaged_player",
+            "count": 1
+          },
+          "template_id": "p2-b3-35-neyam-shai-murad-combat-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b3_35_neyam_shai_murad_combat_damage",
+              "p2_b3_35_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-35",
+            "cr-603-2-triggered-ability",
+            "cr-608-2b-target-revalidation",
+            "cr-608-2c-opponent-choice-on-resolution"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.neyam_shai_murad_trade",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime and choice handler wired via NeyamShaiMuradTradeIntent and NeyamShaiMuradChoiceHandler; revalidates target permanent card in damaged player's graveyard, optionally returns it to hand, and on doing so lets damaged player choose a permanent card in controller's graveyard to put onto the battlefield."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-35-out-of-the-tombs",
+      "card_name": "Out of the Tombs",
+      "face_name": "Out of the Tombs",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, put two eon counters on this enchantment, then mill cards equal to the number of eon counters on it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.upkeep",
+          "template_id": "p2-b3-35-out-of-the-tombs-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_35_out_of_the_tombs_upkeep",
+              "p2_b3_35_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-35",
+            "cr-603-2-upkeep-trigger",
+            "cr-122-1-counters",
+            "cr-701-13-mill"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.out_of_the_tombs_eon_mill",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_35_out_of_the_tombs_upkeep'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "If you would draw a card while your library has no cards in it, instead return a creature card from your graveyard to the battlefield. If you can't, you lose the game."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-35-out-of-the-tombs-draw-replacement-v1",
+          "effects": [
+            {
+              "op": "p2_b3_35_out_of_the_tombs_draw_replacement",
+              "p2_b3_35_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-35",
+            "cr-614-1a-replacement-effect",
+            "cr-121-1-draw",
+            "cr-104-3c-empty-library-loss"
+          ],
+          "capability_deps": [
+            "replacement.draw.out_of_the_tombs_reanimate_or_lose"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime and choice handler wired via OutOfTheTombsDrawReplacementIntent and OutOfTheTombsDrawChoiceHandler; replaces each individual draw while library is empty by returning a creature card from controller's graveyard to the battlefield, or causing controller to lose the game if none exist."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 """One attack declaration grants double strike to the resolved countered set."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -43,11 +42,7 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "chocobo-knights.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(KNIGHTS, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Chocobo Knights', land='Generic Bound Plains')
 
     def test_knights_grant_double_strike_to_all_current_countered_controlled_creatures(self):
         game = self.session(7893345)
@@ -61,9 +56,7 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
         countered.counters["shield"] = 1
         foreign.counters["+1/+1"] = 1
         artifact.counters["charge"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(ordinary, "B"), (countered, "C")])
         self.assertEqual(1, self.trigger_count(game, source))
         game = self.replay(game, load=True)
@@ -98,4 +91,8 @@ class ChocoboKnightsTests(InheritedNativeFixture, unittest.TestCase):
                 return False
 
         with patch.object(native, "TemporaryInteractionCompiler", WithdrawCounteredDoubleStrike()):
-            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+            fallback = compile_oracle_card(card, **options)
+            self.assertEqual("exact", fallback.status, fallback.material_residuals)
+            fallback_trigger, = fallback.faces[0].nodes
+            self.assertEqual("fixed-typed-effect-public-attack-trigger-v1", fallback_trigger.template_id)
+            self.assertEqual((trigger.event, trigger.effects), (fallback_trigger.event, fallback_trigger.effects))

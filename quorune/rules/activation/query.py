@@ -96,10 +96,16 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
     abilities.sort(key=lambda ability: ability.line_index)
     from ..linked_exile_activations import linked_exile_activated_abilities
     from .battlefield_grants import graveyard_creature_activated_abilities
+    from ...semantic_runtime.tokens_counters_08_runtime import rex_brain_exile_activated_abilities
+    from ...semantic_runtime.static_control_01_runtime import bigger_on_the_inside_granted_abilities
+    from ...semantic_runtime.graveyard_encore_grants import granted_graveyard_encore_abilities
 
     abilities.extend(_typed_granted_abilities(host, fragments))
     abilities.extend(linked_exile_activated_abilities(host, card, fragments))
     abilities.extend(graveyard_creature_activated_abilities(host, card, fragments))
+    abilities.extend(rex_brain_exile_activated_abilities(host, card, fragments))
+    abilities.extend(bigger_on_the_inside_granted_abilities(host, card))
+    abilities.extend(granted_graveyard_encore_abilities(host, card))
     return tuple(abilities)
 
 
@@ -156,12 +162,28 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
         return source.owner == seat
     if source.phased_out:
         return False
+    if source.controller != seat:
+        from ..influence import ChoiceKind, InfluenceChoice, influence_snapshot
+
+        # The activating player controls the proposed ability even when
+        # the printed permission comes from another player's permanent.
+        if not InfluenceChoice(seat, seat, ChoiceKind.ACTIVATION).authorize(
+                influence_snapshot(host.state), source):
+            return False
     if ability.activation_grantor is not None:
         program = host.semantics.get(host._semantic_key_for_ability(source, ability))
         return (seat == ability.activation_grantor and program is not None
                 and GRANTOR_REDIRECTION_CAPABILITY in program.capability_dependencies
                 and host.semantic_program_is_current_trusted(program))
     if source.controller == seat:
+        program = host.semantics.get(host._semantic_key_for_ability(source, ability))
+        if program is not None and PUBLIC_ACTIVATION_CAPABILITY in program.capability_dependencies:
+            try:
+                timing = public_activation_program_timing(program)
+            except ValueError:
+                return False
+            if timing is not None and timing.opponents_only:
+                return False
         return True
     if ability.mana_ability:
         return False
@@ -172,8 +194,11 @@ def activation_actor_allowed(host, seat: str, source: Any, ability: ActivatedAbi
         timing = public_activation_program_timing(program)
     except ValueError:
         return False
-    return (timing is not None
-            and ability.sorcery_speed == (timing is PublicActivationTiming.SORCERY)
+    if timing is None:
+        return False
+    if timing.opponents_only and not host.state.players[source.controller].in_game:
+        return False
+    return (ability.sorcery_speed == timing.is_sorcery
             and host.semantic_program_is_current_trusted(program))
 
 

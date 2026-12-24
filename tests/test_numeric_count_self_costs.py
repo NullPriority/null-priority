@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR107.3/601.2f: current numeric qualifiers reduce payment, never announced X."""
 
@@ -11,11 +13,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.self_cost_numeric_counts import CAPABILITY, self_cost_numeric_count_dependencies
@@ -24,6 +24,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_runtime.cast_costs import SelfSpellCostReductionHandler
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class NumericCountSelfCostTests(unittest.TestCase):
@@ -46,16 +47,9 @@ class NumericCountSelfCostTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'numeric-count-self-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/numeric-count-self-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Current numeric count prices',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Current numeric count prices')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_growth_reduces_cast_payment_and_retains_two_mana_counter_demand(self):
         self.counter_witness(743200)
@@ -103,8 +97,7 @@ class NumericCountSelfCostTests(unittest.TestCase):
         command = {'action_id': 'cast:' + source.ref, 'targets': [target], 'x': 2, 'pay': 'auto'}
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(0 if suppress else 2 if floor else 1, session.state.players['A'].mana_pool['C'])
         self.assertEqual(0, session.state.players['A'].mana_pool['U'])
         self.assertEqual(2, session.state.stack[-1].x_value)
@@ -122,8 +115,7 @@ class NumericCountSelfCostTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertFalse(session.act('pilot:B', {'action_id':'choose','pay':'false'}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', {'action_id':'choose','pay':paid})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id':'choose','pay':paid})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
@@ -193,7 +185,7 @@ class NumericCountSelfCostTests(unittest.TestCase):
                 bound = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile='commander_review')
                 self.assertFalse(bound['strict'])
                 self.assertIn('capability:undeclared_runtime_dependency:'+cap, bound['blockers'])
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id'] == cap).update(status='blocked', blockers=['withdrawn numeric price authority'])
                 ir = compile_oracle_card(self.db.lookup('Spectral Denial'), capability_registry=CapabilityRegistry(raw),
                     capability_profile='commander_review')

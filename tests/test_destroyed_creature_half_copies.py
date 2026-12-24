@@ -1,4 +1,7 @@
 """Copy the real dying creature from its sealed battlefield snapshot."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -19,23 +22,19 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class DestroyedCreatureHalfCopiesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "destroyed-creature-half-copies.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "destroyed-creature-half-copies-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-            *[fixtures / name for name in ('activation-paid-creature-subtype-cards.json', 'activation-paid-result-slot-cards.json', 'activation-public-state-cards.json', 'attack-declaration-power-cards.json')],
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed death snapshots", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='destroyed-creature-half-copies.sqlite3',
+        sources=(
+            'actual-card-play-and-fixed-cleanup-limit-cards.json',
+            'destroyed-creature-half-copies-cards.json',
+            'enchanted-player-static-cards.json',
+            'activation-paid-creature-subtype-cards.json',
+            'activation-paid-result-slot-cards.json',
+            'activation-public-state-cards.json',
+            'attack-declaration-power-cards.json',
+        ),
+        deck_name='Committed death snapshots',
+    )
 
     def test_exact_original_rejects_an_undeclared_death_copy_owner(self):
         bind, registry = register_card(self.db, self.registry, "Saw in Half")
@@ -56,8 +55,7 @@ class DestroyedCreatureHalfCopiesTests(InheritedNativeFixture, unittest.TestCase
         game.engine.change_control(original.object_id, "B", reason="Prepare borrowed creature")
         for card in (effect, weaken, original):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 2})
         self.cast_for(game, "A", weaken, [original.ref], reserve={"C": 2, "B": 1})
         self.resolve_top(game)
         self.assertEqual((-3, 1), tuple(game.engine._numeric_stat(original.object_id, s) for s in ("power", "toughness")))
@@ -98,8 +96,7 @@ class DestroyedCreatureHalfCopiesTests(InheritedNativeFixture, unittest.TestCase
                     replacement = self.add(game.engine, "Rest in Peace", seat="D")
                     self.assert_closed(game, replacement)
                 target = self.add(game.engine, "Grizzly Bears" if redirect else "Darksteel Myr", seat="B")
-                self.prepare(game, mana={"C": 2, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1})
                 self.cast_for(game, "A", spell, [target.ref])
                 self.resolve_top(game)
                 self.assertEqual("exile" if redirect else "battlefield", game.state.cards[target.object_id].zone)
@@ -129,10 +126,7 @@ class DestroyedCreatureHalfCopiesTests(InheritedNativeFixture, unittest.TestCase
                 operations=operations, origin=ContinuousEffectOrigin.RESOLUTION,
                 duration=ContinuousEffectDuration.UNTIL_END_OF_TURN, locked_objects=(identity,),
             ))
-        self.assert_closed(game, source)
-        self.assert_closed(game, original)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, original, mana={"C": 2, "B": 1})
         self.cast_for(game, "A", source, [original.ref])
         self.until(game, lambda state: state.state.pending_decision is not None
                    and state.state.pending_decision.kind == "aura.entry")
@@ -146,8 +140,7 @@ class DestroyedCreatureHalfCopiesTests(InheritedNativeFixture, unittest.TestCase
             command = {"action_id": "choose", "aura_target": attachment.ref}
             self.assertFalse(game.act("pilot:A", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", command)
         copies = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(2, len(copies))
         self.assertEqual({"B"}, {card.controller for card in copies})
@@ -197,8 +190,7 @@ class HofriGhostforgeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def leave(self, game, spell, token):
@@ -413,8 +405,7 @@ class HofriGhostforgeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("replacement.order", self.resolve(game).kind)
         option = next(option["id"] for option in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
                       if model.ref in option["id"] and not option["id"].startswith("decline:"))
-        chosen = game.act("pilot:A", {"action_id": "choose", "replacement": option})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": option})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("Grizzly Bears", game.engine.display_name(original.object_id))
         self.cast(game, "A", kill, [original.ref])
@@ -554,8 +545,7 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
         tyrant.counters['+1/+1'] = 2
         for card in (tyrant, steal, blocker, murder):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'C': 2, 'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'R': 1})
 
         self.cast(game, 'A', steal, [tyrant.ref])
         self.resolve_top(game)
@@ -567,14 +557,12 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:D', block).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act('pilot:C', block)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:C', block)
         self.until(game, lambda current: current.state.pending_decision.kind == 'combat.damage')
-        result = game.act('pilot:A', {'a': 'dmg', 'assignments': [
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'a': 'dmg', 'assignments': [
             {'source': tyrant.ref, 'target': blocker.ref, 'amount': 3},
             {'source': tyrant.ref, 'target': 'C', 'amount': 5},
         ]})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(35, game.state.players['C'].life)
         old = game.state.cards[tyrant.object_id]
         self.assertEqual((True, 3), (old.tapped, old.marked_damage))
@@ -709,7 +697,7 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         record = self.db.lookup('Vaultborn Tyrant')
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry).status)
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(cap for cap in source['capabilities'] if cap['id'] == SOURCE_DEATH_COPY_CAPABILITY)
         row.update(status='blocked', blockers=['death-copy authority withdrawn'])
         registry = CapabilityRegistry(source)
@@ -721,6 +709,9 @@ class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual('exact', withdrawn.status)
         self.assertTrue(any(SOURCE_DEATH_COPY_CAPABILITY in blocker
                             for residual in withdrawn.material_residuals for blocker in residual.blockers))
-        with patch.object(token_copy_templates, 'source_death_copy_node', return_value=None):
+        with (
+            patch('quorune.compiler.early_typed_event_nodes._LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE', None),
+            patch.object(token_copy_templates, 'source_death_copy_node', return_value=None),
+        ):
             mutant = compile_oracle_card(record, capability_registry=self.registry)
         self.assertNotEqual('exact', mutant.status)

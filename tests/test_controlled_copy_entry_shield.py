@@ -1,5 +1,7 @@
 
 """Native verification of shield counters tied to the selected copy's controller."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -71,11 +73,9 @@ class ControlledCopyEntryShieldTests(InheritedNativeFixture, unittest.TestCase):
     def _apply_choice(self, game, choice):
         command = {"action_id": "choose", "replacement": choice["id"]}
         previous = authoritative_state_hash(game.state)
-        denied = game.act("pilot:D", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:D", command)
         self.assertEqual(previous, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def _selected_option(self, options, target):
@@ -154,7 +154,7 @@ class ControlledCopyEntryShieldTests(InheritedNativeFixture, unittest.TestCase):
         def compile(row, registry):
             return compile_oracle_card(row, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", compile(source, self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(r for r in raw["capabilities"] if r["id"] == CONTROLLED_COPY_SHIELD_CAPABILITY)
         cap.update(status="blocked", blockers=["Controlled copy shield withdrawn."])
         withdrawn = CapabilityRegistry(raw)

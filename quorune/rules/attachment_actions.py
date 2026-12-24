@@ -442,6 +442,10 @@ def aura_attachment_is_legal(host, attachment, creature) -> bool:
     from ..aura import legal_aura_target_refs
     from ..characteristic_read_frames import read_characteristic_field
 
+    if (attachment.zone != "battlefield" or attachment.phased_out
+            or host.state.cards.get(attachment.object_id) is not attachment
+            or host.state.cards.get(creature.object_id) is not creature):
+        return False
     attachment_types, attachment_subtypes, _ = host._type_parts(
         str(read_characteristic_field(host, attachment, "type_line") or "")
     )
@@ -450,6 +454,15 @@ def aura_attachment_is_legal(host, attachment, creature) -> bool:
     )
     if "creature" not in creature_types:
         return False
+    # A dual-role Aura must pass the same protection and artifact checks
+    # as the actual attachment instruction before offering the choice.
+    if "aura" in attachment_subtypes and "enchantment" in attachment_types:
+        if "equipment" in attachment_subtypes:
+            return equipment_attachment_is_legal(host, attachment, creature)
+        if "fortification" in attachment_subtypes:
+            return artifact_attachment_is_legal(
+                host, attachment, creature, kind="fortification", recipient_type="land",
+            )
     enchant_spec = host._compiled_enchant_spec(attachment)
     return bool(
         "enchantment" in attachment_types
@@ -462,17 +475,62 @@ def aura_attachment_is_legal(host, attachment, creature) -> bool:
 
 
 def equipment_attachment_is_legal(host, equipment, creature, *, recipient_type="creature") -> bool:
+    if recipient_type not in ("creature", "planeswalker"):
+        return False
+    return artifact_attachment_is_legal(host, equipment, creature, kind="equipment",
+                                        recipient_type=recipient_type,
+                                        allow_graveyard_source=True)
+
+
+def artifact_attachment_is_legal(host, equipment, creature, *, kind: str, recipient_type: str,
+                                 retaining: bool = False, allow_graveyard_source: bool = False) -> bool:
+    """Validate the live relation independently of equip/fortify activation restrictions."""
+    from ..attachments import artifact_recipient_types, attachment_source_allowed, current_protection_attachment
     from .reconfigure import source_has_reconfigure
     from ..protection import ProtectionVerdict
     from ..target_protection_engine_adapter import protection_verdict_for_ref
 
+    source_zones = ("battlefield", "graveyard") if allow_graveyard_source and not retaining else ("battlefield",)
+    if ((kind, recipient_type) not in {("equipment", "creature"), ("equipment", "planeswalker"),
+                                       ("fortification", "land")}
+            or equipment.object_id == creature.object_id
+            or creature.zone != "battlefield" or creature.phased_out
+            or host.state.cards.get(creature.object_id) is not creature
+            or equipment.zone not in source_zones or equipment.phased_out
+            or host.state.cards.get(equipment.object_id) is not equipment):
+        return False
     types, subtypes, _ = host._type_parts(str(host._effective_card_data(equipment).get("type_line") or ""))
     recipient = host._effective_card_data(creature)
     recipient_types, _, _ = host._type_parts(str(recipient.get("type_line") or ""))
-    return (recipient_type in recipient_types and "artifact" in types and "equipment" in subtypes
-            and equipment.object_id != creature.object_id
-            and ("creature" not in types or source_has_reconfigure(host, equipment))
-            and protection_verdict_for_ref(host, recipient, equipment.ref) is ProtectionVerdict.ALLOWED)
+    # Direct callers, including optional Equipment effects, may only ask
+    # about one kind. The other artifact subtype still restricts attachment.
+    required = artifact_recipient_types(
+        subtypes, equipment_type=recipient_type if kind == "equipment" else "creature",
+    )
+    if not (attachment_source_allowed(types, subtypes) and required.issubset(recipient_types)
+            and "artifact" in types and kind in subtypes):
+        return False
+    # Optional and direct artifact instructions can bypass the generic
+    # multiple-kind dispatch. Enchant still restricts a dual-role source.
+    if "aura" in subtypes:
+        from ..aura import legal_aura_target_refs
+
+        spec = host._compiled_enchant_spec(equipment)
+        if spec is None or creature.ref not in legal_aura_target_refs(
+            host, equipment, spec, controller=equipment.controller, as_target=False,
+        ):
+            return False
+    # Only an existing reciprocal relation may retain an Equipment exception.
+    relation = current_protection_attachment(
+        host.state.cards, equipment, creature, players=getattr(host.state, "players", None),
+    ) if retaining else None
+    if retaining and relation is None:
+        return False
+    retention = relation if "equipment" in subtypes else None
+    return (("creature" not in types or (kind == "equipment" and source_has_reconfigure(host, equipment)))
+            and protection_verdict_for_ref(
+                host, recipient, equipment.ref, retaining_attachment=retention,
+            ) is ProtectionVerdict.ALLOWED)
 
 
 def unavailable_optional_attachment(host, raw_effect, effect) -> bool:
@@ -492,6 +550,11 @@ def unavailable_optional_attachment(host, raw_effect, effect) -> bool:
         validate_entry_attachment(child)
         validate_entry_attachment(resolved, resolved=True)
         equipment_ref, creature_ref = resolved["source"], resolved["target"]
+    # Versions select both the kind and which role the entrant occupies.
+    # Independent schema validity does not prove the same instruction survived.
+    version_field = TARGETED_EQUIPMENT_VERSION if targeted else ENTRY_ATTACHMENT_VERSION
+    if child[version_field] != resolved[version_field]:
+        raise ValueError("Optional attachment changed instruction during resolution")
     cards = {card.ref: card for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out}
     if isinstance(equipment_ref, tuple):
         creature = cards.get(creature_ref)
@@ -511,7 +574,7 @@ _FIXED_MANA = r"(?:\{(?:\d+|[WUBRGC](?:/[WUBRG]|/P)?|[WUBRG]/[WUBRG]/P|2/[WUBRG]
 _EQUIP_SUBTYPE = r"[A-Z][A-Za-z'-]*"
 _EQUIP = re.compile(
     rf"^Equip(?: (?P<restriction>creature token|commander|legendary creature|planeswalker|"
-    rf"{_EQUIP_SUBTYPE}(?:(?:, {_EQUIP_SUBTYPE})?,? or {_EQUIP_SUBTYPE})?))? "
+    rf"{_EQUIP_SUBTYPE}(?:(?:, {_EQUIP_SUBTYPE})?,? or {_EQUIP_SUBTYPE})?(?: creature)?))? "
     rf"(?P<cost>{_FIXED_MANA}(?: or {_FIXED_MANA})?)"
     r"(?P<once>\. Activate only once each turn\.)?\.?$",
 )
@@ -555,6 +618,39 @@ class FixedEquipAbilitySpec:
         )
 
 
+FORTIFY_SEMANTIC_KEY = "builtin:fortify"
+FORTIFY_RESULT = "fortify_version"
+
+
+@dataclass(frozen=True, slots=True)
+class FixedFortifyAbilitySpec:
+    cost_text: str
+    semantic_key = FORTIFY_SEMANTIC_KEY
+
+    @property
+    def target_schema(self) -> dict[str, Any]:
+        return _controlled_attachment_target(types_all=["land"])
+
+
+def fixed_fortify_ability_spec(text: str) -> FixedFortifyAbilitySpec | None:
+    match = re.fullmatch(r"Fortify\s+((?:\{(?:0|[1-9][0-9]*|[WUBRGC])\})+)\.?", text.strip(), re.I | re.ASCII)
+    return FixedFortifyAbilitySpec(match[1].upper()) if match else None
+
+
+def ordinary_equip_target_schema() -> dict[str, Any]:
+    return _controlled_attachment_target(creature=True)
+
+
+def _controlled_attachment_target(**criteria) -> dict[str, Any]:
+    return {
+        "zones": ["battlefield"],
+        "categories": ["permanent"],
+        "controller": "you",
+        **criteria,
+        "count": 1,
+    }
+
+
 def fixed_equip_ability_spec(text: str) -> FixedEquipAbilitySpec | None:
     """Parse fixed Equip prices and preserve an ability-local cost clause."""
 
@@ -585,13 +681,7 @@ def fixed_equip_ability_spec(text: str) -> FixedEquipAbilitySpec | None:
     planeswalker = restriction == "planeswalker"
     if planeswalker and (local_cost_text or not re.fullmatch(r"(?:\{(?:\d+|[WUBRGC])\})+", cost)):
         return None
-    schema: dict[str, Any] = {
-        "zones": ["battlefield"],
-        "categories": ["permanent"],
-        "controller": "you",
-        "creature": True,
-        "count": 1,
-    }
+    schema = ordinary_equip_target_schema()
     if restriction is not None:
         normalized = restriction.casefold()
         if planeswalker:
@@ -604,6 +694,7 @@ def fixed_equip_ability_spec(text: str) -> FixedEquipAbilitySpec | None:
         elif normalized == "legendary creature":
             schema["supertypes_any"] = ["legendary"]
         else:
+            restriction = restriction.removesuffix(" creature")
             subtypes = tuple(canonical_creature_subtype(value) for value in re.split(r',? or |, ', restriction))
             if any(value is None for value in subtypes) or len(set(subtypes)) != len(subtypes):
                 return None
@@ -624,6 +715,10 @@ __all__ = [
     "FIXED_RESTRICTED_EQUIP_CAPABILITY",
     "FIXED_SOURCE_ATTACHMENT_CAPABILITY",
     "FixedEquipAbilitySpec",
+    "FixedFortifyAbilitySpec",
+    "fixed_fortify_ability_spec",
+    "FORTIFY_RESULT",
+    "FORTIFY_SEMANTIC_KEY",
     "LIVING_WEAPON_CAPABILITY",
     "JOB_SELECT_CAPABILITY",
     "fixed_equip_ability_spec",

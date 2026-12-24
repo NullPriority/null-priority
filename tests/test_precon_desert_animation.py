@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -13,8 +14,7 @@ class DesertAnimationTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Shore Leave Planet")
         own = self.add(game.engine, "Generic Bound Commander", ref="own")
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="foreign")
-        self.prepare(game, mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 4})
         ability, = [a for a in game.engine._activated_abilities(source) if a.target_schema]
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)
@@ -34,8 +34,7 @@ class DesertAnimationTests(ActivatedOracleFixture, unittest.TestCase):
     def test_commander_max(self):
         game = self.session(602295)
         source = self.add(game.engine, "Cactus Preserve")
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         ability, = [a for a in game.engine._activated_abilities(source) if not a.mana_ability]
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)
@@ -68,8 +67,7 @@ class DesertAnimationTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Lair of the Hydra")
         # Auto-payment could otherwise tap this land to pay for X=5.
         source.tapped = True
-        self.prepare(game, mana={"G": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 4})
         ability, = [a for a in game.engine._activated_abilities(source) if a.announced_x_minimum]
         action = f"activate:{source.ref}:{ability.ability_id}"
         for amount in (0, -1, True, 5):
@@ -101,8 +99,7 @@ class DesertAnimationTests(ActivatedOracleFixture, unittest.TestCase):
         own = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="own")
         foreign = self.add(game.engine, "Generic Bound Plains", seat="B", zone="graveyard", ref="foreign")
         body = self.add(game.engine, "Generic Bound Body", zone="graveyard", ref="body")
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         ability, = [a for a in game.engine._activated_abilities(source) if a.choices]
         action = f"activate:{source.ref}:{ability.ability_id}"
         for seat, payment in (("A", foreign.ref), ("A", body.ref), ("B", own.ref), ("A", "stale")):

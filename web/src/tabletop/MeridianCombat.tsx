@@ -1,5 +1,6 @@
+import type { PendingAttackers } from "./EnteringAttackers";
 import { PriorityButtonCluster } from "./PriorityButtonCluster";
-import { useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { executableChoices, initialChoices, list, record, validateChoices, type ChoiceValues } from "../choices";
 import { combatAssignmentRows, combatLinks, toggleCombatAssignment, type CombatAim } from "../combatPresentation";
 import type { JsonValue, LegalAction } from "../generated/protocol";
@@ -10,6 +11,7 @@ import type { useBattlefieldAttacks } from "../BattlefieldAttacks";
 type Blocks = Record<string, JsonValue>;
 export type CombatGuide = Readonly<{
   kind: "attack" | "block";
+  entering?: PendingAttackers;
   drag?: {
     scope: string;
     destinations: (ref: string) => readonly string[] | undefined;
@@ -27,8 +29,8 @@ export type CombatGuide = Readonly<{
 function combatHit(field: HTMLElement, x: number, y: number) {
   const hit = document.elementFromPoint(x, y);
   if (!hit || !field.contains(hit)) return;
-  const node = hit.closest<HTMLElement>("[data-seat-target], [data-meridian-plinth], [data-scene-key][data-card-ref]:not([data-zone-well])");
-  if (node) return node.dataset.seatTarget ?? node.dataset.playerRef ?? node.dataset.cardRef;
+  const node = hit.closest<HTMLElement>("[data-entering-attacker], [data-seat-target], [data-meridian-plinth], [data-scene-key][data-card-ref]:not([data-zone-well])");
+  if (node) return node.dataset.enteringAttacker ?? node.dataset.seatTarget ?? node.dataset.playerRef ?? node.dataset.cardRef;
   if (!(hit instanceof HTMLCanvasElement)) return;
   for (const card of field.querySelectorAll<HTMLElement>("[data-scene-key][data-card-ref]:not([data-zone-well])")) {
     const rect = card.getBoundingClientRect();
@@ -36,12 +38,45 @@ function combatHit(field: HTMLElement, x: number, y: number) {
   }
 }
 
+// Keep the card near the pointer without covering its destination. Measure
+// once per lift; pointer motion only updates the face's compositor transform.
+function liftedCard(face: HTMLElement, field: HTMLElement) {
+  const bounds = field.getBoundingClientRect();
+  const origin = face.getBoundingClientRect();
+  return {
+    reset: () => face.style.removeProperty("transform"),
+    move(x: number, y: number, distance: number) {
+      const gap = 18;
+      const left = x + gap + origin.width <= bounds.right ? x + gap : x - gap - origin.width;
+      const top = Math.min(bounds.bottom - origin.height - 4, Math.max(bounds.top + 4, y - origin.height / 2));
+      const lift = Math.min(1, distance / origin.width);
+      const dx = (left - origin.left) * lift, dy = (top - origin.top) * lift;
+      face.style.transform = "translate3d(" + dx + "px," + dy + "px,0)";
+    },
+  };
+}
+
 export function useCombatDrag(drag: CombatGuide["drag"], activate: (ref: string) => void) {
-  const press = useRef<{ id: number; x: number; y: number; source: string; scope: string; moving: boolean } | undefined>(undefined);
+  const press = useRef<{ id: number; x: number; y: number; source: string; scope: string; moving: boolean; card?: ReturnType<typeof liftedCard> } | undefined>(undefined);
   const released = useRef<{ scope: string; click?: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!drag) return;
+    function cancel(event: KeyboardEvent) {
+      if (event.key !== "Escape" || !press.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      press.current.card?.reset();
+      press.current = undefined;
+      released.current = { scope: drag!.scope };
+      drag!.preview("");
+    }
+    window.addEventListener("keydown", cancel, true);
+    return () => window.removeEventListener("keydown", cancel, true);
+  }, [drag]);
   function finish(event: PointerEvent<HTMLElement>, drop = false) {
     const start = press.current;
     if (!start || event.pointerId !== start.id) return;
+    start.card?.reset();
     press.current = undefined;
     // The raycast plane snaps to the end of a tap animation while the
     // projected card still moves. Resolve a canvas click at press time.
@@ -60,15 +95,23 @@ export function useCombatDrag(drag: CombatGuide["drag"], activate: (ref: string)
       if (!drag || !event.isPrimary || event.button !== 0) return;
       const source = combatHit(event.currentTarget, event.clientX, event.clientY);
       if (!source || !drag.destinations(source)?.length) return;
-      press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, source, scope: drag.scope, moving: false };
+      const card = (event.target as Element).closest("[data-entering-attacker]")?.querySelector<HTMLElement>(".attacker-card");
+      press.current = { id: event.pointerId, x: event.clientX, y: event.clientY, source, scope: drag.scope,
+        moving: false, card: card ? liftedCard(card, event.currentTarget) : undefined };
       (event.target as Element).setPointerCapture(event.pointerId);
     },
     onPointerMoveCapture(event: PointerEvent<HTMLElement>) {
       const start = press.current;
-      if (!start || start.moving || start.id !== event.pointerId || start.scope !== drag?.scope) return;
-      if (Math.hypot(start.x - event.clientX, start.y - event.clientY) < 7) return;
-      start.moving = true;
-      drag.preview(start.source);
+      if (!start || start.id !== event.pointerId || start.scope !== drag?.scope) return;
+      const dx = event.clientX - start.x, dy = event.clientY - start.y;
+      if (!start.moving) {
+        if (Math.hypot(dx, dy) < 7) return;
+        start.moving = true;
+        drag.preview(start.source);
+      }
+      // Move only the face. The slot stays put as the arrow's origin, and
+      // elementFromPoint still reaches the seat or permanent underneath.
+      start.card?.move(event.clientX, event.clientY, Math.hypot(dx, dy));
     },
     onPointerUpCapture: (event: PointerEvent<HTMLElement>) => finish(event, true),
     onPointerCancelCapture: (event: PointerEvent<HTMLElement>) => finish(event),

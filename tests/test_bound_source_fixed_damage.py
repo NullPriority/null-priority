@@ -1,19 +1,15 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
 from quorune.compiler.trigger_result_templates import binding_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EventDamageSourceReference
 from quorune.oracle_ir import _effect_template
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class BoundSourceFixedDamageCompilerTests(unittest.TestCase):
@@ -54,24 +50,13 @@ class BoundSourceFixedDamageRuntimeTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bound-source-fixed-damage.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bound-source-fixed-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bound source fixed damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='bound-source-fixed-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'bound-source-fixed-damage-cards.json'),
+        deck_name='Bound source fixed damage',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_tapping_source_triggers_once_and_damage_survives_its_departure(self):
         session = self.session(968_000)
@@ -87,16 +72,14 @@ class BoundSourceFixedDamageRuntimeTests(unittest.TestCase):
         self.advance(session, lambda s: getattr(s.state.pending_decision, "kind", None) == "combat.attackers")
         command = {"action_id": "attack", "atk": {source.ref: "B"}}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("semantic.target", self.settle(session).kind)
         session = self.replay(session, load=True)
         self.choose(session, targets=["B"])
         self.priority(session, "B")
         self.assertEqual(1, len(session.state.stack))
         row = next(row for row in self.actions(session, "B") if row["id"].startswith("activate:" + island.ref + ":"))
-        result = session.act("pilot:B", {"action_id": row["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": row["id"], "pay": "auto"})
         self.assertEqual(1, len(session.state.stack))
         self.cast(session, bounce, [source.ref], seat="B")
         self.settle(session)

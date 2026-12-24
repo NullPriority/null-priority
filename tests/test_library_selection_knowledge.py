@@ -1,27 +1,23 @@
 """Library reordering preserves identities without exposing hidden positions."""
-from pathlib import Path
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_selection_knowledge_model import remainder_knowledge_viewers
 from quorune.model import GameConfig, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hand_or_top_reveal import CAPABILITY, FIELD, reveal_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_witnesses
 
 
@@ -77,21 +73,13 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'library-knowledge.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/library-selection-knowledge-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Library knowledge', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='library-knowledge.sqlite3',
+        sources=('bound-effect-program-cards.json', 'library-selection-knowledge-cards.json'),
+        deck_name='Library knowledge',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare_cast(self, name, library, *, current=True):
         session = self.session(679001)
@@ -155,8 +143,7 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
                 failed = session.act('pilot:A', {'action_id':'choose', 'cards':[]})
             self.assertFalse(failed.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {'action_id':'choose', 'cards':[]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose', 'cards':[]})
         self.assertIsNone(self.resolve(session))
         actual = [session.state.cards[oid].ref for oid in reversed(session.state.players['A'].zones['library'])]
         self.assertCountEqual([card.ref for card in cards], actual)
@@ -224,26 +211,18 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
 class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
     name = "Eladamri, Korvecdal"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hand-or-top.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/eladamri-korvecdal-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Private reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="hand-or-top.sqlite3",
+        sources=("eladamri-korvecdal-cards.json",),
+        deck_name="Private reveal",
+    )
 
     def act(self, game, seat, **command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
         prior = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(prior, authoritative_state_hash(game.state))
 
     def actions(self, game, seat):
@@ -345,8 +324,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
                 creature = self.add(game.engine, "Elvish Visionary", zone="hand", ref="eladamri-hand-creature")
                 top = self.add_top(game, "Forest", "eladamri-visionary-draw")
                 rival = self.add(game.engine, "Thought Scour", seat="B", zone="hand", ref="eladamri-rival-card")
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1})
                 self.pay(game, source, first, second)
                 options = self.offer(game)
                 self.assertTrue({"top", "hand:" + spell.ref, "hand:" + creature.ref} <= options.keys())
@@ -381,8 +359,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
         own_land = self.add(game.engine, "Forest", ref="eladamri-not-a-creature")
         follow = self.add_top(game, "Dryad Arbor", "eladamri-land-top")
         castable = self.add_top(game, "Grizzly Bears", "eladamri-creature-top")
-        self.prepare(game, mana={"G": 2, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 2, "C": 1})
         self.assertEqual([castable.ref], self.known_top(game, "A"))
         self.reject(game, "B", action_id="cast:" + castable.ref, pay="auto")
         self.cast(game, "A", castable)
@@ -425,8 +402,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
     def test_native_top_adventure_offer_and_empty_or_noncreature_reveal(self):
         game, source, _, _ = self.scene(40105077)
         adventurer = self.add_top(game, "Ondu Knotmaster // Throw a Line", "eladamri-adventure-top")
-        self.prepare(game, mana={"W": 4, "B": 4, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 4, "B": 4, "C": 4})
         self.assertIn(adventurer.ref, self.known_top(game, "A"))
         rows = [row for row in self.actions(game, "A").values() if row.get("card") == adventurer.ref]
         self.assertTrue(rows)
@@ -441,8 +417,7 @@ class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
                 for object_id in tuple(available["hand"]) + tuple(available["library"]):
                     game.engine.move_card(object_id, "graveyard", log=False, semantic_events=False)
                 top = self.add_top(game, "Forest", "eladamri-revealed-noncreature") if with_top else None
-                self.prepare(game, mana={"G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1})
                 self.pay(game, source, first, second)
                 if with_top:
                     self.assertEqual({"top"}, self.offer(game).keys())

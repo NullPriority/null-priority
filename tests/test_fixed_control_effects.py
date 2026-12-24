@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -38,12 +41,13 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.untap_step import UntapStepPlan
 from quorune.errors import GameRuleError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FixedControlCompilerTests(unittest.TestCase):
     def test_control_and_optional_untap_dependency_closures_fail_closed(self):
         registry = load_default_capability_registry()
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         for row in raw["capabilities"]:
             if row["id"] == "permanent.untap.effect":
                 row["status"] = "blocked"
@@ -211,9 +215,7 @@ class FixedControlJournalTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self):
         self.session = make_session(self.db, self.mishra, self.zimone, players=4, seed=61120001)
@@ -298,6 +300,50 @@ class FixedControlJournalTests(unittest.TestCase):
         with self.assertRaises(ControlEffectError):
             self.gain("A")
         self.assertEqual(before, authoritative_state_hash(self.engine.state))
+
+
+class ControlDamageCompositionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db, _, _ = load_assets()
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Control", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_original_beast_control_and_damage_to_owner_compose_with_stun_and_private_draw(self):
+        game = self.session(61120131)
+        game.state.config.semantic_policy = "trusted_only"
+        beast = self.add(game.engine, "The Beast, Deathless Prince", zone="hand")
+        stolen = self.add(game.engine, "Llanowar Elves", seat="B")
+        stolen.tapped = True
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1, "R": 1})
+        self.assert_closed(game, beast)
+        self.cast(game, "A", beast)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        response = game.act("pilot:A", {"action_id": "choose", "targets": [stolen.ref]})
+        self.assertTrue(response.ok, response.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("A", "B", False), (stolen.controller, stolen.owner, stolen.tapped))
+        self.assertTrue({"menace", "haste"} <= set(game.engine._combat_keywords(stolen)))
+        self.assertTrue(beast.tapped)
+        self.assertEqual(6, beast.counters.get("stun"))
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        attack = game.act("pilot:A", {"action_id": "attack", "attackers": {stolen.ref: "B"}})
+        self.assertTrue(attack.ok, attack.summary)
+        self.until(game, lambda s: s.state.step == "combat_damage" and bool(s.state.stack))
+        player = game.state.players["A"]
+        top = player.zones["library"][-1]
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(beast.tapped)
+        self.assertEqual(5, beast.counters.get("stun"))
+        self.assertIn(top, player.zones["hand"])
+        self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game)
 
 
 class FixedControlGameplayTests(unittest.TestCase):
@@ -450,29 +496,30 @@ class FixedControlGameplayTests(unittest.TestCase):
 
         registry = load_default_capability_registry()
         boundaries = (
-            (self.db.lookup("The Akroan War"), ("residual.card_form.ordinary-saga-chapter-event-binding",)),
-            (self.db.lookup("The Beast, Deathless Prince"), (
+            (self.db.lookup("The Akroan War"), False, ("residual.card_form.ordinary-saga-chapter-event-binding",)),
+            (self.db.lookup("The Beast, Deathless Prince"), True, (
                 "capability.zone.entry.tapped_state",
                 "capability.counter.producer.fixed_self_entry",
-                "residual.event_binding.normalized-event-binding",
-                "residual.event_binding.intervening-if-and-reflexive-trigger-grammar",
+                "capability.trigger.event.normalized_damage",
+                "capability.trigger.combat_damage_to_owner.untap_source_and_draw",
             )),
         )
-        for record, residuals in boundaries:
+        for record, ready, pieces in boundaries:
             with self.subTest(card=record.name):
                 ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
                 program = compile_best_available_card_program(self.db, record,
                     semantic_registry=SemanticRegistry(), capability_registry=registry, capability_profile="commander_review")
                 row = analyze_card_unlocks(ir, program=program, program_error=None,
                     capabilities=registry, profile="commander_review")
-                self.assertLessEqual({"capability.continuous.control.fixed_resolution", *residuals}, _observed_piece_ids(row))
-                self.assertEqual("residual", row["card_program_status"])
+                self.assertLessEqual({"capability.continuous.control.fixed_resolution", *pieces}, _observed_piece_ids(row))
+                self.assertEqual("trusted" if ready else "residual", row["card_program_status"])
                 self.assertIsNone(row["hard_construction_failure"])
-                self.assertEqual("unresolved", program.trust_closure["trust_basis"])
+                self.assertEqual("capability_closed" if ready else "unresolved", program.trust_closure["trust_basis"])
                 binding = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
-                self.assertFalse(binding["strict_capability_ready"])
-                self.assertFalse(binding["compatible_ready"])
-                self.assertIn("trust_basis:unresolved", binding["blockers"])
+                self.assertEqual(ready, binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual(ready, binding["compatible_ready"])
+                if not ready:
+                    self.assertIn("trust_basis:unresolved", binding["blockers"])
 
     def test_printed_control_spell_offers_accepts_principal_correct_targets_and_replays(self):
         session = self.session(61120101)
@@ -585,8 +632,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         self.assertFalse(engine.state.stack)
         self.assertIsNone(engine.state.priority_player)
         self.checkpoint(session)
-        chosen = session.act("pilot:A", {"action_id": "choose", "refs": [source.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": [source.ref]})
         self.assertEqual("upkeep", engine.state.step)
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
         options = engine.state.pending_decision.payload_by_actor["A"]["triggers"]
@@ -858,8 +904,7 @@ class FixedControlGameplayTests(unittest.TestCase):
             if engine.state.turn_sequence != before_turn:
                 break
             if engine.state.pending_decision.kind == "combat.attackers":
-                accepted = session.act("pilot:A", {"a": "attack", "atk": {}})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {}})
             else:
                 pass_current(session)
         self.assertNotEqual(before_turn, engine.state.turn_sequence)
@@ -1046,8 +1091,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         rejected = session.act("pilot:B", {"action_id": "choose", "refs": [source.ref]})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act("pilot:A", {"action_id": "choose", "refs": []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": []})
         self.assertTrue(source.tapped)
         self.assertEqual("upkeep", engine.state.step)
         self.replay(session)
@@ -1124,8 +1168,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         target = engine.state.cards[target.object_id]
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.checkpoint(session)
-        chosen = session.act("pilot:A", {"action_id": "choose", "refs": [source.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "refs": [source.ref]})
         self.assertFalse(source.tapped)
         self.assertFalse(target.tapped, "CR 502.3 untaps the original set simultaneously")
         self.assertEqual("B", target.controller)
@@ -1282,8 +1325,7 @@ class FixedControlGameplayTests(unittest.TestCase):
                 mana = next(action for action in actions if action['id'].startswith(f'activate:{retained.ref}:'))
                 self.checkpoint(session)
                 before = engine.state.players['A'].mana_pool.get('G', 0)
-                accepted = session.act('pilot:A', {'action_id': mana['id']})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': mana['id']})
                 self.assertEqual(before + 1, engine.state.players['A'].mana_pool.get('G', 0))
                 self.assertTrue(retained.tapped)
                 self.replay(session)
@@ -1342,25 +1384,19 @@ class FixedControlGameplayTests(unittest.TestCase):
 
 
 class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-control.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "counter-placement-event-cards.json",
-            fixtures / "optional-object-action-counters.json",
-            fixtures / "linked-temporary-control-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Linked temporary control",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='linked-control.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ability-source-counter-cards.json',
+            'counter-placement-event-cards.json',
+            'optional-object-action-counters.json',
+            'linked-temporary-control-cards.json',
+        ),
+        deck_name='Linked temporary control',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_actual_metallic_mastery_uses_only_the_announced_artifact_and_expires(self):
         for leaves in (False, True):
@@ -1422,8 +1458,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
         doubler = self.add(session.engine, "Branching Evolution")
         for source in (spell, scales, doubler):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 1})
         self.cast_for(session, "A", spell, [target.ref])
         decision = self.resolve(session)
         self.assertEqual("replacement.order", decision.kind)
@@ -1439,8 +1474,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[target.object_id]
         self.assertEqual(("A", False, {"+1/+1": 4}), (current.controller, current.tapped, current.counters))
@@ -1465,8 +1499,7 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
                     self.assert_closed(session, source)
                 engine = session.engine
                 power = engine._numeric_stat(target.object_id, "power")
-                self.prepare(session, mana={"C": 6, "R": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 6, "R": 2})
                 self.cast_for(session, "A", spell, [target.ref], reserve={"R": 1})
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[target.object_id]
@@ -1487,24 +1520,18 @@ class LinkedTemporaryControlNativeTests(InheritedNativeFixture, unittest.TestCas
                 self.replay(session, load=True)
 
 class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "suspect.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "fixed-evasion-grants.json",
-            fixtures / "suspect-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Suspect designation",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='suspect.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ability-source-counter-cards.json',
+            'fixed-evasion-grants.json',
+            'suspect-cards.json',
+        ),
+        deck_name='Suspect designation',
+        commander='Generic Bound Commander',
+        land='Generic Bound Plains',
+    )
 
     def test_suspect_shape_and_production_fail_closed(self):
         from quorune.oracle_ir import compile_oracle_card
@@ -1524,7 +1551,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
             effects=({"op": SUSPECT_OPERATION, "card": "$target.0"},),
             target_schema=schema, mechanic_ids=(SUSPECT_MECHANIC, "cr-115-targets"),
         ))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SUSPECT_CAPABILITY).update(
             status="blocked", blockers=["test withdraws Suspect authority"],
         )
@@ -1545,9 +1572,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", seat="B", ref="suspect-second-island")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         target.tapped = True
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 4, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 4, "R": 1})
         self.cast_for(session, "A", spell, [target.ref])
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[target.object_id]
@@ -1700,8 +1725,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature_target]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         targets = [{"group": "clause_0", "ref": stack_ref}, creature_target]
-        cast = session.act("pilot:A", {**command, "targets": targets})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": targets})
         pending = self.resolve(session)
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -1712,8 +1736,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", payment).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", payment)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", payment)
         self.assertEqual(0, session.state.players["B"].mana_pool["C"])
         self.assertIsNotNone(session.state.cards[suspect.object_id].suspected_at)
         self.assertIsNone(self.resolve(session))
@@ -1800,3 +1823,116 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[victim.object_id].zone)
         self.assertEqual({"+1/+1": 1}, session.state.cards[own.object_id].counters)
         self.replay(session, load=True)
+
+    def test_akroan_conscriptor_and_jeering_instigator_exclude_source_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "54216953-c575-4e08-9bee-384721c0bc4d",
+                "name": "Akroan Conscriptor",
+                "mana_cost": "{4}{R}", "cmc": 5.0,
+                "type_line": "Creature — Human Shaman",
+                "oracle_text": (
+                    "Heroic — Whenever you cast a spell that targets this creature, "
+                    "gain control of another target creature until end of turn. "
+                    "Untap that creature. It gains haste until end of turn."
+                ),
+                "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["R"], "color_identity": ["R"], "keywords": ["Heroic"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2014-02-07",
+            },
+            {
+                "oracle_id": "170adfe9-ffbe-40b1-b665-e756e7eb0302",
+                "name": "Jeering Instigator",
+                "mana_cost": "{1}{R}", "cmc": 2.0,
+                "type_line": "Creature — Goblin Rogue",
+                "oracle_text": (
+                    "Morph {2}{R} (You may cast this card face down as a 2/2 creature for {3}. "
+                    "Turn it face up any time for its morph cost.)\n"
+                    "When this creature is turned face up, if it's your turn, "
+                    "gain control of another target creature until end of turn. "
+                    "Untap that creature. It gains haste until end of turn."
+                ),
+                "power": "2", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["R"], "color_identity": ["R"], "keywords": ["Morph"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2015-01-17",
+            },
+            {
+                "oracle_id": "fixture:akroan-pump",
+                "name": "Test Target Growth",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Instant",
+                "oracle_text": "Target creature gets +1/+1 until end of turn.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "akroan.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Akroan Conscriptor witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "akroan.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                sem = SemanticRegistry()
+                for name in ("Akroan Conscriptor", "Jeering Instigator"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, **options)
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        prog = compile_best_available_card_program(db, rec, semantic_registry=sem, **options)
+                        bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound)
+                        self.assertEqual("capability_closed", bound["trust_basis"])
+                        # Negative: invalid target modifier fails closed.
+                        bad = replace(rec, oracle_text=rec.oracle_text.replace("another target creature", "every target creature"))
+                        self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    session = self.session(70160099)
+                    conscriptor = self.add(session.engine, "Akroan Conscriptor", ref="akroan-a")
+                    victim = self.add(session.engine, "Generic Bound Body", seat="B", ref="victim-b")
+                    victim.tapped = True
+                    pump = self.add(session.engine, "Test Target Growth", zone="hand", ref="pump-a")
+                    scenario.prepare_checkpoint(self, session, conscriptor, mana={"G": 1})
+                    cast = session.act("pilot:A", {"action_id": f"cast:{pump.ref}", "targets": [conscriptor.ref], "pay": "auto"})
+                    self.assertTrue(cast.ok, cast.summary)
+                    pending = session.state.pending_decision
+                    self.assertIsNotNone(pending)
+                    self.assertEqual("semantic.target", pending.kind)
+                    legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+                    self.assertIn(victim.ref, legal)
+                    self.assertNotIn(conscriptor.ref, legal)
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:A", {"action_id": "choose", "targets": [conscriptor.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    session = self.replay(session, load=True)
+                    choose = session.act("pilot:A", {"action_id": "choose", "targets": [victim.ref]})
+                    self.assertTrue(choose.ok, choose.summary)
+                    self.assertIsNone(self.resolve(session))
+                    stolen = session.state.cards[victim.object_id]
+                    self.assertEqual("A", stolen.controller)
+                    self.assertFalse(stolen.tapped)
+                    self.assertIn("haste", session.engine._combat_keywords(stolen))
+                    self.replay(session, load=True)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

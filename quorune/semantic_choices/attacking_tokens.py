@@ -9,14 +9,13 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import CreateTokenIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     DecisionMapChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 ATTACKING_TOKEN_DESTINATION_OPERATION = "choose_attacking_token_destinations"
@@ -108,6 +107,34 @@ ATTACKING_TOKEN_CHOICE_HANDLERS = (
 )
 
 
+def _myriad_opponents(query, actor, defending):
+    from .token_destination_plans import attacking_opponents
+
+    seats = attacking_opponents(query, actor)
+    if defending not in seats:
+        raise SemanticChoiceError("Myriad participants changed")
+    return tuple(seat for seat in seats if seat != defending)
+
+
+def _myriad_groups(preview):
+    return tuple(
+        str(row.get("_attacking_group") or "")
+        for row in preview
+        for _ in range(int(row.get("quantity", 1)))
+        if row.get("_attacking_group") is not None
+    )
+
+
+def _myriad_token_ids(opponent_by_token):
+    ordinals: dict[str, int] = {}
+    token_ids: list[str] = []
+    for opponent in opponent_by_token:
+        ordinal = ordinals.get(opponent, 0)
+        ordinals[opponent] = ordinal + 1
+        token_ids.append(f"myriad:{opponent}:{ordinal}")
+    return tuple(token_ids)
+
+
 def _myriad_destinations(
     query: SemanticChoiceQuery,
     opponent: str,
@@ -129,7 +156,7 @@ class MyriadTokenDestinationChoiceHandler:
     operation: str = MYRIAD_TOKEN_DESTINATION_OPERATION
     handler_id: str = "choice.token.myriad-destinations.v1"
     schema_version: int = 1
-    rule_references: tuple[str, ...] = ("CR 508.4", "CR 702.116a")
+    rule_references: tuple[str, ...] = ("CR 508.4", "CR 702.116a", "CR 702.116b")
     capability_dependencies: tuple[str, ...] = (
         "token.creation.fixed_copy",
     )
@@ -142,6 +169,7 @@ class MyriadTokenDestinationChoiceHandler:
         "opponents",
         "_choice_actor",
         "_opponents",
+        "_myriad_trigger",
         "_destinations",
         "_token_ids",
         "_opponent_by_token",
@@ -187,46 +215,40 @@ class MyriadTokenDestinationChoiceHandler:
         ):
             raise SemanticChoiceError("Myriad token choice is malformed")
         defending = str(effect["defending_player"])
-        opponents = tuple(
-            seat
-            for seat in context.query.active_seats
-            if seat not in {context.actor, defending}
-        )
+        opponents = _myriad_opponents(context.query, context.actor, defending)
         continuation = FrozenMap(
             {
                 **dict(effect),
                 "stage": "optional",
+                "_myriad_trigger": context.stack_ref,
                 "_choice_actor": context.actor,
                 "_opponents": opponents,
                 "_stack_label": context.stack_label,
             }
         )
         if not opponents:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(reason="no other opponent"),
+                reason="no other opponent",
             )
         token_ids = tuple(f"myriad:{opponent}" for opponent in opponents)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "For each other opponent, choose whether to create a "
-                    "Myriad copy."
-                ),
-                choice=DecisionMapChoice(
-                    field_name="attacking",
-                    legal_refs=token_ids,
-                    required=len(token_ids),
-                    legal_values=("create", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "opponents": opponents,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "For each other opponent, choose whether to create a "
+                "Myriad copy."
+            ),
+            choice=DecisionMapChoice(
+                field_name="attacking",
+                legal_refs=token_ids,
+                required=len(token_ids),
+                legal_values=("create", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "opponents": opponents,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -244,6 +266,7 @@ class MyriadTokenDestinationChoiceHandler:
             "defending_player",
             "stage",
             "opponents",
+            "_myriad_trigger",
             "_stack_label",
             "_replacement_selections",
         }
@@ -252,6 +275,7 @@ class MyriadTokenDestinationChoiceHandler:
             set(effect) - {"_replacement_selections"} != allowed
             - {"_replacement_selections"}
             or effect.get("player") != context.actor
+            or effect.get("_myriad_trigger") != context.stack_ref
             or not isinstance(opponents_value, (list, tuple))
             or not isinstance(
                 effect.get("_replacement_selections", ()), (list, tuple)
@@ -260,23 +284,11 @@ class MyriadTokenDestinationChoiceHandler:
             raise SemanticChoiceError("Myriad destination stage is malformed")
         opponents = tuple(str(value) for value in opponents_value)
         defending = str(effect.get("defending_player") or "")
-        legal_opponents = {
-            seat
-            for seat in context.query.active_seats
-            if seat not in {context.actor, defending}
-        }
-        if (
-            len(opponents) != len(set(opponents))
-            or any(opponent not in legal_opponents for opponent in opponents)
-        ):
+        legal_opponents = _myriad_opponents(context.query, context.actor, defending)
+        if not opponents or opponents != tuple(x for x in legal_opponents if x in opponents):
             raise SemanticChoiceError("Myriad opponents are stale or malformed")
         preview = tuple(context.query.token_creation_preview())
-        opponent_by_token = tuple(
-            str(row.get("_attacking_group") or "")
-            for row in preview
-            for _ in range(int(row.get("quantity", 1)))
-            if row.get("_attacking_group") is not None
-        )
+        opponent_by_token = _myriad_groups(preview)
         if (
             not preview
             or not opponent_by_token
@@ -287,12 +299,7 @@ class MyriadTokenDestinationChoiceHandler:
             opponent: _myriad_destinations(context.query, opponent)
             for opponent in opponents
         }
-        ordinals: dict[str, int] = {}
-        token_ids: list[str] = []
-        for opponent in opponent_by_token:
-            ordinal = ordinals.get(opponent, 0)
-            ordinals[opponent] = ordinal + 1
-            token_ids.append(f"myriad:{opponent}:{ordinal}")
+        token_ids = _myriad_token_ids(opponent_by_token)
         continuation = FrozenMap(
             {
                 **dict(effect),
@@ -310,22 +317,20 @@ class MyriadTokenDestinationChoiceHandler:
                 for destination in destinations[opponent]
             )
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose what each replacement-expanded Myriad copy attacks.",
-                choice=DecisionMapChoice(
-                    field_name="attacking",
-                    legal_refs=tuple(token_ids),
-                    required=len(token_ids),
-                    legal_values=legal_values,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "destinations": destinations,
-                    }
-                ),
+        return requested_preparation(
+            prompt="Choose what each replacement-expanded Myriad copy attacks.",
+            choice=DecisionMapChoice(
+                field_name="attacking",
+                legal_refs=tuple(token_ids),
+                required=len(token_ids),
+                legal_values=legal_values,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "destinations": destinations,
+                }
             ),
             continuation_effect=continuation,
         )
@@ -337,10 +342,17 @@ class MyriadTokenDestinationChoiceHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
+        # Public response keys are local to a trigger. Keep that occurrence
+        # through optional selection, replacement retries and final assignment.
+        if (effect.get("_myriad_trigger", continuation.stack_ref) != continuation.stack_ref
+                or effect.get("stage") in ("optional", "destinations") and (
+                    effect.get("_myriad_trigger") != continuation.stack_ref
+                    or effect.get("_choice_actor") != effect.get("player"))):
+            raise SemanticChoiceError("Myriad choice belongs to another trigger")
         if effect.get("stage") == "optional":
-            opponents = tuple(
-                str(value) for value in effect.get("_opponents", ())
-            )
+            opponents = _myriad_opponents(query, effect.get("player"), effect.get("defending_player"))
+            if tuple(effect.get("_opponents", ())) != opponents:
+                raise SemanticChoiceError("Myriad optional opponents changed")
             raw = response.get("attacking", {})
             decisions = (
                 {str(key): str(value) for key, value in raw.items()}
@@ -375,6 +387,7 @@ class MyriadTokenDestinationChoiceHandler:
                             ),
                             "stage": "destinations",
                             "opponents": selected,
+                            "_myriad_trigger": continuation.stack_ref,
                             "_stack_label": str(
                                 effect.get("_stack_label") or "Myriad"
                             ),
@@ -406,6 +419,9 @@ class MyriadTokenDestinationChoiceHandler:
             if isinstance(raw, Mapping)
             else {}
         )
+        legal = _myriad_opponents(query, effect.get("player"), effect.get("defending_player"))
+        if not opponents or opponents != tuple(x for x in legal if x in opponents):
+            raise SemanticChoiceError("Myriad destination opponents changed")
         current_destinations = {
             opponent: _myriad_destinations(query, opponent)
             for opponent in opponents
@@ -413,7 +429,10 @@ class MyriadTokenDestinationChoiceHandler:
         expected_destinations = effect.get("_destinations")
         current_preview = tuple(query.token_creation_preview())
         if (
-            len(token_ids) != len(opponent_by_token)
+            not token_ids
+            or opponent_by_token != _myriad_groups(current_preview)
+            or token_ids != _myriad_token_ids(opponent_by_token)
+            or any(group not in opponents for group in opponent_by_token)
             or set(decisions) != set(token_ids)
             or not isinstance(expected_destinations, Mapping)
             or current_preview != tuple(effect.get("_preview_specs", ()))
@@ -431,27 +450,25 @@ class MyriadTokenDestinationChoiceHandler:
                 "Myriad assignments are stale, illegal, or incomplete"
             )
         actor = str(effect.get("player") or "")
-        return SemanticChoiceCompletion(
-            intents=(
-                CreateTokenIntent(
-                    actor=actor,
-                    controller=actor,
-                    name="",
-                    quantity=len(opponents),
-                    copy_of=str(effect.get("copy_of") or ""),
-                    copy_snapshot=FrozenMap(effect["copy_snapshot"]),
-                    tapped=True,
-                    attacking_assignments=tuple(
-                        decisions[token_id] for token_id in token_ids
-                    ),
-                    attacking_groups=opponents,
-                    exile_at_end_of_combat=True,
-                    reason=str(effect.get("_stack_label") or "Myriad"),
-                    replacement_selections=tuple(
-                        effect.get("_replacement_selections", ())
-                    ),
+        return intent_completion(
+            intent=CreateTokenIntent(
+                actor=actor,
+                controller=actor,
+                name="",
+                quantity=len(opponents),
+                copy_of=str(effect.get("copy_of") or ""),
+                copy_snapshot=FrozenMap(effect["copy_snapshot"]),
+                tapped=True,
+                attacking_assignments=tuple(
+                    decisions[token_id] for token_id in token_ids
                 ),
-            )
+                attacking_groups=opponents,
+                exile_at_end_of_combat=True,
+                reason=str(effect.get("_stack_label") or "Myriad"),
+                replacement_selections=tuple(
+                    effect.get("_replacement_selections", ())
+                ),
+            ),
         )
 
     def _complete_legacy(

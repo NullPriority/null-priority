@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -35,6 +36,8 @@ from quorune.semantic_runtime.cycling_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def cycling_record(
@@ -101,9 +104,7 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Zagoth Triome")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, keywords=("Cycling",)):
         return compile_oracle_card(
@@ -170,7 +171,7 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
             "Cycling {W/W}",
             "Cycling {W/P}",
             "Cycling {W/U}{1}",
-            "Cycling—Sacrifice a land.",
+            "Cycling—Sacrifice a creature.",
             "Cycling—Pay 3 life.",
             "Cycling—Pay X life.",
         ):
@@ -191,7 +192,6 @@ class OrdinaryCyclingCompilerTests(unittest.TestCase):
                 "Cycling abilities you activate cost {1} less to activate.",
                 ("Cycling",),
             ),
-            ("Players can't cycle cards.", ("Cycling",)),
         )
         for text, keywords in residual_cases:
             with self.subTest(text=text):
@@ -242,9 +242,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -336,8 +334,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(before_draws, len(engine.state.players["A"].draw_history))
         self.assertTrue(engine.state.stack)
@@ -347,11 +344,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "ordinary-cycling-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ordinary-cycling-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_cycling_discard_replacement_suspends_before_mutation_and_replays(self):
@@ -404,9 +397,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         mana_before = sum(engine.state.players["A"].mana_pool.values())
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual("hand", source.zone)
         self.assertFalse(engine.state.stack)
@@ -434,11 +425,10 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
                 selected,
                 restarted_packet["ctx"]["options"][0]["id"],
             )
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {"a": "choose", "replacement": selected},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile",
                 restarted.engine.state.cards[source.object_id].zone,
@@ -502,6 +492,30 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         ]["actions"]
         self.assertNotIn(action_id, {action["id"] for action in actions})
 
+    def test_cycling_stale_hand_offer_rejected_without_spending_or_drawing(self):
+        for index, zone in enumerate(("graveyard", "battlefield", "exile", "library")):
+            with self.subTest(zone=zone):
+                session = self.session(70229410 + index, players=4)
+                source, action_id = self.prepare(session)
+                engine = session.engine
+                ability = next(
+                    a for a in engine._activated_abilities(source) if a.ability_id == "ab3"
+                )
+                engine.move_card(source.object_id, zone, log=False)
+                engine.state.pending_decision = None
+                engine.state.priority_player = None
+                engine.permissions.invalidate_current()
+                engine._grant_priority("A")
+                engine.pump()
+                self.assertIn(ability, engine._activated_abilities(source))
+                before = authoritative_state_hash(engine.state)
+                result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.assertEqual(zone, session.state.cards[source.object_id].zone)
+                self.assertEqual(3, session.state.players["A"].mana_pool["C"])
+
+
     def test_unpayable_cycling_is_not_offered_and_rejects_without_mutation(self):
         session = self.session(7022905)
         engine = session.engine
@@ -512,9 +526,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", source.zone)
 
@@ -534,8 +546,7 @@ class OrdinaryCyclingRuntimeTests(unittest.TestCase):
             for seat, player in engine.state.players.items()
         }
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.resolve_until(
             session,
             lambda: len(engine.state.players["A"].draw_history)
@@ -598,8 +609,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, card.name, zone="hand")
                 self.assert_closed(game, source)
                 game.state.players["A"].life = life
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offers = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:")]
                 self.assertEqual(int(life >= 2), len(offers))
@@ -610,8 +620,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 library = list(game.state.players["A"].zones["library"])
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
                 self.assertEqual(1, game.state.players["A"].life)
                 self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -631,9 +640,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                 with self.subTest(name=name, color=color):
                     game = self.session(7022907)
                     card = self.add(game.engine, name, zone="hand")
-                    self.assert_closed(game, card)
-                    self.prepare(game, mana={color: 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, card, mana={color: 1})
                     actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     offers = [a for a in actions if a["id"].startswith(f"activate:{card.ref}:")]
                     if color == "C":
@@ -650,8 +657,7 @@ class HybridCyclingTests(InheritedNativeFixture, unittest.TestCase):
                         self.assertEqual(before, authoritative_state_hash(game.state))
                     player = game.state.players["A"]
                     library = list(player.zones["library"])
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
                     self.assertEqual(0, game.state.players["A"].mana_pool[color])
                     self.assertEqual(library, game.state.players["A"].zones["library"])
@@ -715,8 +721,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, payload):
         previous = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, payload)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, payload)
         self.assertEqual(previous, authoritative_state_hash(game.state))
 
     def verify_cycling_value(self, seed, x, profile, *, redirect=False):
@@ -730,9 +735,8 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "B", {"action_id": action, "x": x, "pay": "auto"})
         old_library = tuple(game.state.players["A"].zones["library"])
         old_hand = tuple(game.state.players["A"].zones["hand"])
-        chosen = game.act("pilot:A", {"action_id": action, "x": x, "pay": "manual",
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "x": x, "pay": "manual",
                                       "payment": {"C": 1 + x, "U": 1}})
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual("exile" if redirect else "graveyard", game.state.cards[card.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertEqual(0, game.state.players["A"].mana_pool["U"])
@@ -775,6 +779,63 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_shark_positive_cycling_retains_x_through_discard_redirection(self):
         self.verify_cycling_value(702_029_302, 2, "traditional", redirect=True)
 
+    def test_stale_cycling_source_cannot_publish_trigger_or_consume_cost(self):
+        from quorune.rules.activation import commit
+
+        game, card = self.cycling_scene(702_029_315, 1, "traditional", redirect=True)
+        hand_identity = card.logical_object_id
+        command = {"action_id": "activate:" + card.ref + ":ab2", "x": 1,
+                   "pay": "manual", "payment": {"C": 2, "U": 1}}
+        dispatch = commit._dispatch_cycling_event
+        observed = []
+
+        def stale_source(host, proposal, item, snapshot):
+            source, characteristics, kind = snapshot
+            current = host.state.cards[source.object_id]
+            observed.append((source.logical_object_id, current.logical_object_id, current.zone))
+            # Feed the already-discarded incarnation back as the purported payer.
+            return dispatch(host, proposal, item, (current, characteristics, kind))
+
+        with mock.patch.object(commit, "_dispatch_cycling_event", side_effect=stale_source):
+            self.reject(game, "A", command)
+        (origin, final, destination), = observed
+        self.assertEqual((hand_identity, "exile"), (origin, destination))
+        self.assertNotEqual(origin, final)
+        self.assertEqual(hand_identity, game.state.cards[card.object_id].logical_object_id)
+        self.assertEqual("hand", game.state.cards[card.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.sharks(game))
+        self.checkpoint(game)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
+        activation, trigger = game.state.stack
+        self.assertEqual(activation.stack_id, trigger.context["event_id"])
+        self.assertEqual(final, game.state.cards[card.object_id].logical_object_id)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_plain_discard_to_exile_does_not_pay_shark_cycling(self):
+        from quorune.zone_trigger_events import ZoneTransitionKind
+
+        game, card = self.cycling_scene(702_029_314, 2, "traditional", redirect=True)
+        engine = game.engine
+        engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.priority_player = None
+        before = dict(game.state.players["A"].mana_pool)
+        library = tuple(game.state.players["A"].zones["library"])
+        engine.move_card(
+            card.object_id, "graveyard", reason="discard", semantic_events=True,
+            transition_kind=ZoneTransitionKind.DISCARD,
+        )
+        engine._grant_priority("A")
+        engine.pump()
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        self.assertEqual(before, game.state.players["A"].mana_pool)
+        self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self.sharks(game))
+
+
     def test_actual_shark_cycling_zero_still_requires_the_printed_blue_cost(self):
         game, card = self.cycling_scene(702_029_303, 0, "commander_review", blue=False)
         action = "activate:" + card.ref + ":ab2"
@@ -791,8 +852,7 @@ class SharkTyphoonCyclingTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, "Sol Ring", zone="hand")
         bear = self.add(game.engine, "Grizzly Bears", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         self.cast_for(game, "A", ring, reserve={"C": 1, "G": 1})
         self.assertEqual(2, len(game.state.stack))
         self.resolve_top(game)

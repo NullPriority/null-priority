@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "coin-flip-burn-goblin-bangchuckers",
+      "card_name": "Goblin Bangchuckers",
+      "face_name": "Goblin Bangchuckers",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Flip a coin. If you win the flip, this creature deals 2 damage to any target. If you lose the flip, this creature deals 2 damage to itself."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "goblin-bangchuckers-coin-flip-burn-v1",
+          "effects": [
+            {
+              "op": "goblin_bangchuckers_coin_flip_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "coin-flip",
+            "direct-damage",
+            "self-damage-on-loss",
+            "any-target",
+            "cr-115-1c",
+            "cr-120-3",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-705-1",
+            "cr-705-2"
+          ],
+          "capability_deps": [
+            "activated.coin_flip_burn_any_target_or_self"
+          ],
+          "lowerable": true,
+          "reason": "Wired via GoblinBangchuckersChoiceHandler: target is chosen on activation; coin is flipped at resolution only if the target is still legal, dealing 2 damage to that target on a win or 2 damage to Goblin Bangchuckers itself on a loss."
+        }
+      ]
+    },
+    {
+      "handler_id": "empires-tap-steal-crown-of-empires",
+      "card_name": "Crown of Empires",
+      "face_name": "Crown of Empires",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{3}, {T}: Tap target creature. Gain control of that creature instead if you control artifacts named Scepter of Empires and Throne of Empires."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "crown-of-empires-tap-or-steal-v1",
+          "effects": [
+            {
+              "op": "crown_of_empires_tap_or_steal",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "tap-target-creature",
+            "conditional-gain-control-instead",
+            "named-artifact-check-at-resolution",
+            "cr-115-1c",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-613-1b",
+            "cr-614-1",
+            "cr-701-26a"
+          ],
+          "capability_deps": [
+            "activated.tap_creature_or_gain_control_with_named_artifacts"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CrownOfEmpiresChoiceHandler: checks at resolution whether controller controls phased-in artifacts named Scepter of Empires and Throne of Empires; if both, gains control of target creature without tapping it; otherwise taps it."
+        }
+      ]
+    }
+  ]
+}

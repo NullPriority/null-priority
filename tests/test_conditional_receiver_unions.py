@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from copy import deepcopy
@@ -22,6 +24,7 @@ from scripts.build_test_database import build_fixture_database
 import test_mixed_permanent_targets as native_mixed
 import test_qualified_attack_subjects as qualified_attacks
 import test_ring_native_actions as turns
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ConditionalReceiverUnionModelTests(unittest.TestCase):
@@ -113,12 +116,9 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'conditional-unions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/conditional-receiver-union-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Conditional receiver unions',[
-            DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional receiver unions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stats(self,s,card):
         card=s.state.cards[card.object_id]
@@ -135,8 +135,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         vehicle = self.add(engine, "Cultivator's Caravan")
         opposing_mount = self.add(engine, "Brightfield Glider", seat="B", ref="opposing-mount")
         self.assertTrue(self.binding(session, captain)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertEqual((2, 2), self.stats(session, mount))
         self.assertEqual((1, 1), self.stats(session, opposing_mount))
         self.assertEqual((2, 3), self.stats(session, captain))
@@ -161,15 +160,13 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         for index in range(2):
             self.add(engine, "Generic Bound Plains", seat="B", ref=f"miriam-removal-mana-{index}")
         self.assertTrue(self.binding(session, miriam)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
 
         self.priority(session, "B")
         offered = next(action for action in self.actions(session, "B") if action["id"] == f"cast:{removal.ref}")
         command = {"action_id": offered["id"], "targets": [vehicle.ref], "pay": "auto"}
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:B", command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         self.attack(session, ((mount, "B"), (dual, "C"), (ordinary, "D")))
@@ -181,8 +178,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         self.until(session, lambda game: game.state.active_player == "B" and game.state.phase == "precombat_main")
         self.priority(session, "B")
         offered = next(action for action in self.actions(session, "B") if action["id"] == f"cast:{removal.ref}")
-        result = session.act("pilot:B", {**command, "action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {**command, "action_id": offered["id"]})
         self.assertIsNone(self.settle(session))
         self.assertEqual("graveyard", session.state.cards[vehicle.object_id].zone)
         self.replay(session, load=True)
@@ -196,8 +192,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         vehicle = self.add(engine, "Cultivator's Caravan", seat="B")
         helper = self.add(engine, "Generic Bound Body")
         self.assertTrue(self.binding(session, lagorin)["strict_capability_ready"])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         saddle = next(action for action in self.actions(session, "A")
             if action["id"].startswith(f"activate:{lagorin.ref}:"))
         paid = session.act("pilot:A", {"action_id": saddle["id"], "cost_cards": [helper.ref]})
@@ -266,7 +261,7 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
         for cap in ('state_query.permanent.receiver_union','continuous.characteristics.fixed_public_state'):

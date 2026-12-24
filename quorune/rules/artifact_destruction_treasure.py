@@ -56,12 +56,19 @@ class ArtifactDestructionTreasure:
 def uses_artifact_destruction_treasure(value):
     from .destroyed_creature_copy import uses_destroyed_creature_copy
     from .destroyed_creature_toughness_life import uses_destroyed_creature_toughness_life
+    from .destroy_nonbasic_land_damage import uses_destroy_nonbasic_land_damage
+    from .destroy_other_died_draw import uses_destroy_other_died_draw
+    from .destroy_subtype_toughness_life import uses_destroy_subtype_toughness_life
     from .nonbasic_land_source_untap import uses_nonbasic_land_source_untap
     from .target_controller_library_reveal import uses_target_controller_library_reveal
 
     return (isinstance(value, Mapping) and value.get("op") == "destroy" and "followup" in value
             and not uses_nonbasic_land_source_untap(value) and not uses_destroyed_creature_copy(value)
-            and not uses_destroyed_creature_toughness_life(value) and not uses_target_controller_library_reveal(value))
+            and not uses_destroyed_creature_toughness_life(value)
+            and not uses_destroy_nonbasic_land_damage(value)
+            and not uses_destroy_other_died_draw(value)
+            and not uses_destroy_subtype_toughness_life(value)
+            and not uses_target_controller_library_reveal(value))
 
 
 def artifact_destruction_treasure_dependencies(effect, target_schema):

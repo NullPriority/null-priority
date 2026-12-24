@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -114,17 +116,14 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
             mana = "Generic Bound Plains" if reply == "Cloudshift" else "Island"
             self.add(game.engine, mana, seat=response.controller)
             self.assert_closed(game, response)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, seat)])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
         command = {"action_id": "block", "blocks": {blocker.ref: source.ref for blocker in blockers}}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         items = [item for item in game.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(1, len(items))
         self.assertEqual("creature.becomes_blocked", items[0].context["event"])
@@ -143,10 +142,9 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.damage")
         blocker_id = game.state.combat.blockers[source.object_id][0]
-        result = game.act("pilot:A", {"a": "dmg", "assignments": [
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": source.ref, "target": game.state.cards[blocker_id].ref, "amount": 2},
         ]})
-        self.assertTrue(result.ok, result.summary)
         self.until(game, lambda s: s.state.phase == "postcombat_main")
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", True, 0, 0, None),
@@ -214,7 +212,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap, blocked in ((REGENERATION, ORIGINALS), (RANDOM, ("Corrupt Official",))):

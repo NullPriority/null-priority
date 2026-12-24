@@ -18,9 +18,9 @@ games for deterministic replay.
 Four-player Free-for-All Commander is the primary supported format. A narrower
 duel profile supports local testing and play. Unsupported material interactions
 fail trusted preflight or stop before changing game state. See the current
-[platform scope](docs/PLATFORM_IMPLEMENTATION_STATUS.md),
+[platform scope](docs/development/ci-pipeline.md#generated-reports),
 [rules scope](docs/RULES_COMPLETENESS_STATUS.md), and
-[compiler coverage](docs/COMPILER_COVERAGE_STATUS.md).
+[compiler coverage](docs/development/ci-pipeline.md#generated-reports).
 
 ## Play locally
 

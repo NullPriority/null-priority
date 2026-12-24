@@ -1,18 +1,14 @@
 """The legally resolving Equipment trigger gains life before its optional return."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_clause_shapes import fixed_optional_effect_node_capabilities
 from quorune.rules.fixed_homogeneous_target_set_capability_shapes import OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -20,18 +16,11 @@ ORIGINAL = "Sword of Light and Shadow"
 
 
 class EquippedLifeAndOptionalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "equipped-life-and-optional-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/equipped-life-and-optional-graveyard-return-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped life and optional return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-life-and-optional-return.sqlite3",
+        sources=("equipped-life-and-optional-graveyard-return-cards.json",),
+        deck_name="Equipped life and optional return",
+    )
 
     def test_complete_original_keeps_the_fixed_life_before_the_optional_own_graveyard_target(self):
         outcome, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -82,8 +71,7 @@ class EquippedLifeAndOptionalGraveyardReturnTests(InheritedNativeFixture, unitte
         self.assert_closed(game, sword)
         if removal is not None:
             self.assert_closed(game, removal)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         self.cast(game, "A", sword)
         self.resolve_top(game)
         self.activate(game, "A", sword, targets=[carrier.ref])
@@ -127,8 +115,7 @@ class EquippedLifeAndOptionalGraveyardReturnTests(InheritedNativeFixture, unitte
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(43, game.state.players["A"].life)
                 self.assertEqual("hand" if choice == "apply" else "graveyard", game.state.cards[target.object_id].zone)

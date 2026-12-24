@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -7,14 +8,13 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.resolution_mana_model import ResolutionManaChoiceSpec,RESOLUTION_MANA_CHOICE_CAPABILITY as CAP
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Quirion Sentinel','Manamorphose','Lotus Cobra','Crumbling Vestige','Traitorous Greed','Outcaster Trailblazer')
 
@@ -42,11 +42,9 @@ class ResolutionManaChoiceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'resolution-mana.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/resolution-mana-choice-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Resolution mana choices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Resolution mana choices')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def mana_choice(self,s):
         for _ in range(12):
@@ -117,7 +115,9 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)
         self.assertTrue(ir.material_residuals)
-        held=('Apex of Power','Boommobile')
+        apex=compile_oracle_card(self.db.lookup('Apex of Power'),capability_registry=self.registry,capability_profile='commander_review')
+        self.assertEqual('exact',apex.status,apex.material_residuals)
+        held=('Boommobile',)
         for name in held:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);self.assertTrue(ir.material_residuals,name)
@@ -330,7 +330,7 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn fixed color result'],dependency_fail_closed_status='not_run')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn fixed color result'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

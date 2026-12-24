@@ -1,3 +1,6 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -11,17 +14,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.block_transitions import BlockTransitionAssignment, BlockTransitionError, BlockTransitionEvent, BlockTransitionParticipant
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import is_unblocked_attacker_after_declaration
 from quorune.compiler import resolution_effect_templates
 from quorune.continuous_conditions import FixedPublicStateFact
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.delayed_object_model import forced_block_status_effect, forced_block_status_target_schema
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -67,12 +67,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "forced-block-status.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Blocked status", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Blocked status', land='Generic Bound Plains')
 
     def original_result(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -142,8 +137,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _declare_then_pass_blockers(self, game, attackers):
@@ -169,8 +163,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         self._mana_lands(game, "A", "Island", 2)
         self._mana_lands(game, "B", "Generic Bound Plains", 2)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         unavailable = "cast:" + curtain.ref
         self.assertNotIn(unavailable, {row["id"] for row in self._actions(game, "B")})
         self._reject(game, "B", {"action_id": unavailable, "targets": [attacker.ref], "pay": "auto"})
@@ -210,8 +203,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         validate_state_versions({"format": provenance}, game.state)
         with self.assertRaisesRegex(ValueError, "Combat relationship provenance"):
             validate_state_versions({"format": {**provenance, "combat_relationship_version": True}}, game.state)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         old_identity = ninja.logical_object_id
         self.attack(game, [(ninja, "B"), (substitute, "B")])
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
@@ -260,8 +252,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         self._mana_lands(game, "C", "Generic Bound Plains", 2)
         for card in (attacker, runner, reply):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         prefix = "activate:" + runner.ref + ":"
         self.assertFalse(any(row["id"].startswith(prefix) for row in self._actions(game, "B")))
         self._declare_then_pass_blockers(game, [attacker])
@@ -271,8 +262,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([attacker.ref], offered["target_schema"]["legal_refs"])
         command = {"action_id": offered["id"], "targets": [attacker.ref], "pay": "auto"}
         self._reject(game, "C", command)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertTrue(game.state.cards[runner.object_id].tapped)
         original = game.engine._numeric_stat(attacker.object_id, "power")
         self.resolve_top(game)
@@ -301,8 +291,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         self._mana_lands(game, "C", "Generic Bound Plains", 5)
         for card in (giant, second, beauty, later, curtain):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._declare_then_pass_blockers(game, [giant, second])
         power = game.engine._numeric_stat(giant.object_id, "power")
         other_power = game.engine._numeric_stat(second.object_id, "power")
@@ -375,7 +364,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        before = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        before = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         rows = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         witnesses = ((BLOCK_STATUS, set()), (CAST_WINDOW, {RUNNER}), (ACTIVATE_WINDOW, {CURTAIN, DAZZLING}))

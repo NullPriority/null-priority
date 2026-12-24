@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -117,8 +119,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
                 self.assertFalse(binding["strict"], binding)
 
     def _accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _activate(self, game, seat, card, targets=()):
         self.priority(game, seat)
@@ -148,8 +149,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Unexpected actual decision during turn advance: {pending.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Native turn advance did not reach the requested boundary")
 
     def test_actual_zero_paid_cast_damage_survives_source_and_original_spell_departure(self):
@@ -163,8 +163,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
             self.add(game.engine, "Ornithopter", ref=f"vortex-affinity-{index}")
         for card in (vortex, seal, free, counter):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", free)
         spell = next(item for item in game.state.stack if item.card_object_id == free.object_id)
         pending, = self._trigger_for(game, vortex)
@@ -199,8 +198,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
         self._lands(game, "D", ["Plains", "Forest"])
         for card in (vortex, rhox, removal, earlier, denied, restored):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
 
         self.cast(game, "B", earlier)
         self.assertIsNone(self.resolve(game))
@@ -235,9 +233,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
     def test_actual_retained_upkeep_damages_only_the_active_player(self):
         game = self.session(76156843)
         vortex = self.add(game.engine, NAME)
-        self.assert_closed(game, vortex)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, vortex)
         self._advance(game, lambda session: bool(self._trigger_for(session, vortex)))
         trigger, = self._trigger_for(game, vortex)
         self.assertEqual(("step.begin", "B", "A"),
@@ -263,7 +259,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (SPELL_CAST, LIFE_GAIN_PROHIBITION_CAPABILITY):

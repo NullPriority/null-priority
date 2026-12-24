@@ -48,10 +48,7 @@ def previous_turn_transform_trigger_node(
             event_condition={"field": "controller_upkeep_each_life_at_most_ten", "op": "eq", "value": True},
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", SPELL_HISTORY_TRANSFORM_COVERAGE),
             mechanics=("cr-603-handling-triggered-abilities", "upkeep-all-life-threshold-transform"),
-            residual_ids=(), capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+            residual_ids=(), **gate.node_capabilities(),
         )
     source_name = SourceReferenceSpec(card_name).regex_pattern
     match = re.fullmatch(
@@ -76,21 +73,15 @@ def previous_turn_transform_trigger_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "Previous-turn self-transform requires its typed history "
-                    "and transform owners"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "Previous-turn self-transform requires its typed history "
+                "and transform owners"
             ),
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     return OracleNode(
@@ -115,12 +106,7 @@ def previous_turn_transform_trigger_node(
             SPELL_HISTORY_TRANSFORM_MECHANIC_ID,
         ),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -155,10 +141,7 @@ def paid_noncreature_counter_transform_node(
         active_zone="battlefield", event="spell.cast", lowerable=True, exact=not rejected,
         template_id=TEMPLATE, effects=ordered_effects(), event_condition=event_condition(),
         runtime_coverage=COVERAGE, mechanics=(MECHANIC,), residual_ids=rejected,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

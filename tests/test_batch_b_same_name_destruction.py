@@ -1,4 +1,5 @@
 """Original announced anchor, current rules names, replacement and replay witnesses."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -11,13 +12,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.qualified_destruction import SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -44,10 +44,7 @@ class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/fixed-basic-type-setting-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Raze the Pattern", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Raze the Pattern")
 
     def _scene(self, seed, *, shore=False, shield=False, escape=False):
         game = self.session(seed)
@@ -114,7 +111,7 @@ class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
                                  capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertIn(SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY, program.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY)
         row.update(status="blocked", blockers=["Withdraw the named-set authority for this witness"])
         withheld = CapabilityRegistry(raw)

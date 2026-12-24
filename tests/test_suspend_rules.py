@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,10 +10,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 import test_fixed_reveal_additional_costs as reveal
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -50,6 +54,8 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -119,7 +125,7 @@ def record(
     type_line: str = "Creature — Beast",
     mana_cost: str = "{4}{G}",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"18000000-0000-4000-8000-{suffix:012d}",
         name=f"Suspend Compiler Fixture {suffix}",
         mana_cost=mana_cost,
@@ -128,17 +134,9 @@ def record(
         oracle_text=text,
         power="5" if "Creature" in type_line else None,
         toughness="5" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
         keywords=("Suspend",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -148,6 +146,8 @@ def focused_database(directory: str) -> CardDatabase:
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
             ROOT / "tests" / "fixtures" / "suspend-cards.json",
+            ROOT / "tests" / "fixtures" / "static-player-restriction-cards.json",
+            ROOT / "tests" / "fixtures" / "baleful-mastery-cards.json",
         ],
         database,
     )
@@ -256,7 +256,7 @@ class SuspendCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
             "zone.change.destination_replacement",
         ):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in raw["capabilities"]
@@ -290,9 +290,11 @@ class SuspendRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls) -> None:
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -304,17 +306,10 @@ class SuspendRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -384,11 +379,10 @@ class SuspendRuntimeTests(unittest.TestCase):
 
     def commit_suspend_action(self, session, card: CardInstance) -> None:
         action = self.suspend_action(session, card)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{card.owner}",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def place_upkeep_trigger(self, session, card: CardInstance):
         engine = session.engine
@@ -418,6 +412,333 @@ class SuspendRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
         self.assertIn(cast_trigger, engine.state.stack)
+
+    def test_suspend_private_offer_rejects_other_seat_before_reading_card(self):
+        session = self.session(2552406, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Creature Fixture", ref="PRIVATE")
+        engine.state.players["A"].mana_pool.update({"U": 1})
+        self.prepare_priority(session)
+        before = authoritative_state_hash(session.state)
+        with patch.object(engine, "card_record", side_effect=AssertionError("other player's hand")):
+            for seat in "BCD":
+                self.assertIsNone(build_suspend_offer(engine, seat, card))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertIsNotNone(build_suspend_offer(engine, "A", card))
+
+    def test_suspend_checks_prospective_legendary_restriction_before_paying(self):
+        session = self.session(2552401, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Bolt Fixture", ref="LEGENDARY-BOLT")
+        engine.state.players["A"].mana_pool.update({"R": 1})
+        self.prepare_priority(session, active="B")
+        action = self.suspend_action(session, card)
+        # Isolate the type-layer boundary. Use the real legendary restriction
+        # and current battlefield instead of overriding its verdict.
+        with patch("quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line",
+                   return_value="Legendary Instant"):
+            before = authoritative_state_hash(session.state)
+            self.assertIsNone(build_suspend_offer(engine, "A", card))
+            with self.assertRaisesRegex(GameRuleError, "cannot currently"):
+                commit_suspend(engine, seat="A", response={"card": card.ref, "ability": action["ability"]})
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            commander = engine.state.players["A"].zones["command"][0]
+            engine.move_card(commander, "battlefield", log=False)
+            self.assertIsNotNone(build_suspend_offer(engine, "A", card))
+            engine.change_control(commander, "B", reason="Lose the qualifying permanent")
+            self.assertIsNone(build_suspend_offer(engine, "A", card))
+
+    def test_suspend_fault_after_placement_restores_payment_card_and_offer(self):
+        from quorune import suspend
+
+        session = self.session(2552402, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Creature Fixture", ref="ROLLBACK")
+        engine.state.players["A"].mana_pool.update({"U": 1})
+        self.prepare_priority(session)
+        response = {"action_id": self.suspend_action(session, card)["id"], "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        place = suspend.commit_prepared_counter_placements
+
+        def fail_after_placement(*args, **kwargs):
+            placed = place(*args, **kwargs)
+            self.assertEqual(1, placed[0].placed)
+            self.assertEqual("exile", session.state.cards[card.object_id].zone)
+            self.assertEqual(0, session.state.players["A"].mana_pool["U"])
+            raise GameRuleError("Injected suspend placement failure")
+
+        with patch.object(suspend, "commit_prepared_counter_placements", side_effect=fail_after_placement) as fault:
+            result = scenario.rejected_action(self, session.act, "pilot:A", response)
+            fault.assert_called_once()
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        restored = session.state.cards[card.object_id]
+        self.assertEqual(("hand", {}, 1), (restored.zone, restored.counters, session.state.players["A"].mana_pool["U"]))
+        self.assertEqual(response["action_id"], self.suspend_action(session, restored)["id"])
+        for seat in "BCD":
+            packet = session.packet(f"pilot:{seat}", full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(restored.printed_name, json.dumps(packet))
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        session.commands.clear()
+        session.decisions.clear()
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
+        current = session.state.cards[card.object_id]
+        self.assertEqual(("exile", {"time": 1}), (current.zone, current.counters))
+        self.assertFalse(session.state.stack)
+        replay = assert_saved_fixture_replay(self, session, "suspend-retry")
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_suspend_hidden_exile_does_not_disclose_or_trigger(self):
+        from quorune.counter_state import CounterTransition
+        from quorune.semantic_choices.time_travel import TimeTravelChoice
+        from quorune.suspend import record_cast_suspension, suspend_last_counter_trigger_items, suspended_card_spec
+
+        for name in ("Suspend Creature Fixture", "Island"):
+            with self.subTest(name=name):
+                session = self.session(2552403, players=4)
+                engine = session.engine
+                card = self.add_card(session, name=name, ref="HIDDEN", zone="exile")
+                if name == "Island":
+                    record_cast_suspension(engine, card)
+                card.counters["time"] = 1
+                self.assertIsNotNone(suspended_card_spec(engine, card))
+                card.face_down = True
+                card.known_to = ["A"]
+                card.revealed_to = []
+                with patch.object(engine, "card_record", side_effect=AssertionError("hidden lookup")):
+                    self.assertIsNone(suspended_card_spec(engine, card))
+                    self.assertEqual((), suspend_upkeep_trigger_items(engine, active_player="A"))
+                    choice = TimeTravelChoice.prepare(
+                        engine, "A", {"op": "time_travel", "player": "A"}, source_ref=None,
+                    )
+                    self.assertIsNone(choice.request_for("A"))
+                    card.counters.clear()
+                    transition = CounterTransition(
+                        "permanent", card.object_id, "time", -1, -1, 1, 0, "exile", card.logical_object_id,
+                    )
+                    self.assertEqual((), suspend_last_counter_trigger_items(engine, (transition,)))
+
+    def test_suspend_last_counter_tracks_exile_identity_when_time_is_added_back(self):
+        from quorune.counter_placement import (
+            CounterPlacementRequest, commit_prepared_counter_placements, prepare_counter_placements,
+        )
+        from quorune.counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
+        from quorune.suspend import suspend_last_counter_trigger_items
+
+        for reenter in (False, True):
+            with self.subTest(reenter=reenter):
+                session = self.session(2552404, players=4)
+                engine = session.engine
+                card = self.add_card(session, name="Suspend Creature Fixture", ref="REPLACED-TIME", zone="exile")
+                card.counters["time"] = 1
+                removal = plan_counter_removal_effect(engine, CounterRemoval(
+                    card.object_id, "time", 1, expected_zone="exile",
+                    expected_logical_object_id=card.logical_object_id,
+                ))
+                commit_counter_removal_effect(engine, removal)
+                self.assertFalse(begin_pending_trigger_batch(engine))
+                trigger, = engine.state.stack
+                self.assertEqual(SUSPEND_CAST_SEMANTIC_KEY, trigger.semantic_key)
+                if reenter:
+                    engine.move_card(card.object_id, "hand", log=False)
+                    engine.move_card(card.object_id, "exile", log=False)
+                    self.assertEqual((), suspend_last_counter_trigger_items(engine, removal.counter_plan.transitions))
+                placement = prepare_counter_placements(engine, (
+                    CounterPlacementRequest("permanent", card.object_id, "time", 1, "A", card.ref),
+                ))
+                commit_prepared_counter_placements(engine, placement, reason="Restore time before resolution")
+                engine.state.priority_player = None
+                engine._prepare_stack_resolution()
+                if reenter:
+                    self.assertNotIn(trigger, engine.state.stack)
+                    self.assertIsNone(engine.state.pending_decision)
+                else:
+                    self.assertEqual(["pilot:A"], session.pending_principals())
+                    for seat in "BCD":
+                        self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
+                current = session.state.cards[card.object_id]
+                self.assertEqual(("exile", 1), (current.zone, current.counters["time"]))
+                self.assertEqual(1, len(suspend_upkeep_trigger_items(engine, active_player="A")))
+
+    def test_suspend_off_turn_play_ignores_normal_timing_but_rechecks_prohibition(self):
+        from quorune.counter_removal import (
+            CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect,
+        )
+
+        for blocker in (False, True):
+            with self.subTest(blocker=blocker):
+                session = self.session(2552405, players=4)
+                engine = session.engine
+                card = self.add_card(session, name="Suspend Creature Fixture", ref="OFF-TURN", zone="exile")
+                card.counters["time"] = 1
+                engine.state.active_player = "B"
+                engine.state.phase = "beginning"
+                engine.state.step = "upkeep"
+                removal = CounterRemoval(card.object_id, "time", 1, expected_zone="exile",
+                                         expected_logical_object_id=card.logical_object_id)
+                commit_counter_removal_effect(engine, plan_counter_removal_effect(engine, removal))
+                self.assertFalse(begin_pending_trigger_batch(engine))
+                trigger, = engine.state.stack
+                self.assertEqual(SUSPEND_CAST_SEMANTIC_KEY, trigger.semantic_key)
+                if blocker:
+                    self.add_card(session, name="Grand Abolisher", seat="B", ref="PROHIBIT", zone="battlefield")
+                engine.state.priority_player = None
+                engine._prepare_stack_resolution()
+                if blocker:
+                    self.assertFalse(engine.state.stack)
+                    self.assertIsNone(engine.state.pending_decision)
+                    self.assertEqual(("exile", {}), (card.zone, card.counters))
+                    self.assertEqual((), suspend_upkeep_trigger_items(engine, active_player="A"))
+                else:
+                    self.assertEqual(["pilot:A"], session.pending_principals())
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
+                    spell, = session.state.stack
+                    self.assertEqual(("spell", card.object_id, "A"), (spell.kind, spell.card_object_id, spell.controller))
+                    self.assertEqual("stack", session.state.cards[card.object_id].zone)
+
+    def test_external_removal_triggers_once_only_on_last_time_counter(self):
+        from quorune.counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
+
+        session = self.session(7026256)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Creature Fixture", ref="EXTERNAL", zone="exile")
+        card.counters["time"] = 2
+        for remaining in (1, 0):
+            removal = CounterRemoval(
+                object_id=card.object_id, counter_name="time", amount=1,
+                expected_zone="exile", expected_logical_object_id=card.logical_object_id,
+            )
+            commit_counter_removal_effect(engine, plan_counter_removal_effect(engine, removal))
+            self.assertEqual(remaining, card.counters.get("time", 0))
+            if remaining:
+                self.assertFalse(engine.state.pending_trigger_batches)
+            else:
+                self.assertTrue(engine.state.pending_trigger_batches)
+                self.assertFalse(begin_pending_trigger_batch(engine))
+                self.assertEqual([SUSPEND_CAST_SEMANTIC_KEY], [item.semantic_key for item in engine.state.stack])
+
+    def test_suspend_rechecks_active_opponent_cast_prohibition(self):
+        session = self.session(7026251, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Bolt Fixture", ref="BLOCKED-BOLT")
+        engine.state.players["A"].mana_pool.update({"R": 1})
+        self.prepare_priority(session, active="B")
+        action = self.suspend_action(session, card)
+        self.add_card(session, name="Grand Abolisher", seat="B", zone="battlefield", ref="BLOCKER")
+        self.prepare_priority(session, active="B")
+        before = authoritative_state_hash(engine.state)
+        self.assertIsNone(build_suspend_offer(engine, "A", card))
+        with self.assertRaisesRegex(GameRuleError, "cannot currently"):
+            commit_suspend(engine, seat="A", response={"card": card.ref, "ability": action["ability"]})
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.prepare_priority(session, active="C")
+        self.assertIsNotNone(build_suspend_offer(engine, "A", card))
+
+    def test_suspend_mandatory_tax_and_no_second_alternative(self):
+        session = self.session(7026252)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Creature Fixture", ref="TAXED")
+        self.add_card(session, name="Sphere of Resistance", seat="B", zone="battlefield", ref="TAX")
+        engine.state.players["A"].mana_pool.update({"U": 1})
+        self.prepare_priority(session)
+        self.commit_suspend_action(session, card)
+        self.assertEqual(0, engine.state.players["A"].mana_pool["U"])
+        self.assertFalse(engine._one_shot_exile_cast_options(
+            actor="A", card=card, maximum_mana_value=None,
+        ))
+        engine.state.players["A"].mana_pool.update({"C": 1})
+        self.resolve_upkeep_to_cast_choice(session, card)
+        options = engine.state.pending_decision.payload_by_actor["A"]["cast_options"]
+        self.assertEqual([("without_mana_cost", 1)], [
+            (row["id"], row["requirements"]["GENERIC"]) for row in options
+        ])
+        before = authoritative_state_hash(session.state)
+        rejected = session.act("pilot:A", {"action_id": "cast", "cost_option": "normal"})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
+        self.assertEqual("stack", session.state.cards[card.object_id].zone)
+        self.assertEqual(0, session.state.players["A"].mana_pool["C"])
+
+    def test_suspended_grant_requires_current_exile_incarnation_and_time(self):
+        from quorune.rules.cast_spell_suspend import EXILE_MARKER
+        from quorune.suspend import record_cast_suspension, suspended_card_spec
+
+        session = self.session(7026253)
+        engine = session.engine
+        card = self.add_card(session, name="Island", ref="HISTORY", zone="exile")
+        card.counters["time"] = 1
+        self.assertIsNone(suspended_card_spec(engine, card))
+        record_cast_suspension(engine, card)
+        self.assertIsNotNone(suspended_card_spec(engine, card))
+        old = dict(card.annotations[EXILE_MARKER])
+        card.counters.clear()
+        self.assertIsNone(suspended_card_spec(engine, card))
+        engine.move_card(card.object_id, "hand", log=False)
+        card.counters["time"] = 1
+        self.assertIsNone(suspended_card_spec(engine, card))
+        engine.move_card(card.object_id, "exile", log=False)
+        card.annotations[EXILE_MARKER] = old
+        card.counters["time"] = 1
+        self.assertNotEqual(old["logical_object_id"], card.logical_object_id)
+        self.assertIsNone(suspended_card_spec(engine, card))
+        self.assertEqual((), suspend_upkeep_trigger_items(engine, active_player="A"))
+
+    def test_suspend_land_uses_existing_quota_and_optional_play(self):
+        from quorune.rules.land_play_permissions import resolving_exile_land_play_options
+        from quorune.suspend import record_cast_suspension
+
+        for choice in ("decline", "cast"):
+            with self.subTest(choice=choice):
+                session = self.session(7026254, players=4)
+                engine = session.engine
+                card = self.add_card(session, name="Island", ref="LAND", zone="exile")
+                record_cast_suspension(engine, card)
+                card.counters["time"] = 1
+                self.prepare_priority(session, active="B")
+                self.assertFalse(resolving_exile_land_play_options(engine, "A", card))
+                self.prepare_priority(session)
+                self.resolve_upkeep_to_cast_choice(session, card)
+                options = engine.state.pending_decision.payload_by_actor["A"]["cast_options"]
+                self.assertEqual(["land"], [row["kind"] for row in options])
+                for seat in "ABCD":
+                    self.assertNotIn(card.object_id, json.dumps(session.packet(f"pilot:{seat}", full=True)))
+                session.initial_checkpoint = checkpoint_envelope(engine.state)
+                session.commands.clear()
+                session.decisions.clear()
+                before = authoritative_state_hash(session.state)
+                rejected = session.act("pilot:B", {"action_id": "cast"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": choice})
+                engine = session.engine
+                self.assertEqual("battlefield" if choice == "cast" else "exile", engine.state.cards[card.object_id].zone)
+                replay = assert_saved_fixture_replay(self, session, "land-play")
+                self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+                self.assertFalse(engine.state.stack)
+                other = self.add_card(session, name="Island", ref="SECOND", zone="exile")
+                self.assertEqual(choice == "decline", bool(resolving_exile_land_play_options(engine, "A", other)))
+
+    def test_fixed_special_actions_reject_injected_x_before_payment_or_reveal(self):
+        from quorune.rules.morph_actions import commit_turn_face_up
+
+        session = self.session(7026255)
+        engine = session.engine
+        card = self.add_card(session, name="Suspend Creature Fixture", ref="FIXED")
+        engine.state.players["A"].mana_pool.update({"U": 1})
+        self.prepare_priority(session)
+        action = self.suspend_action(session, card)
+        before = authoritative_state_hash(engine.state)
+        for value in (0, 3, True, None):
+            with self.assertRaisesRegex(GameRuleError, "no X choice"):
+                commit_suspend(engine, seat="A", response={
+                    "card": card.ref, "ability": action["ability"], "x": value,
+                })
+            with patch.object(engine, "_resolve_object", side_effect=AssertionError("private query")):
+                with self.assertRaisesRegex(GameRuleError, "no X choice"):
+                    commit_turn_face_up(engine, seat="A", response={"card": "HIDDEN", "x": value})
+            self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_suspend_offer_commit_uses_timing_not_targets_or_printed_cost(self):
         session = self.session(7026201)
@@ -550,11 +871,10 @@ class SuspendRuntimeTests(unittest.TestCase):
                 self.prepare_priority(session)
                 self.commit_suspend_action(session, card)
                 self.resolve_upkeep_to_cast_choice(session, card)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": choice},
                 )
-                self.assertTrue(result.ok, result.summary)
                 if choice == "decline":
                     self.assertEqual("exile", card.zone)
                     self.assertFalse(card.counters)
@@ -596,8 +916,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         self.prepare_priority(session)
         self.commit_suspend_action(session, card)
         self.resolve_upkeep_to_cast_choice(session, card)
-        result = session.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast"})
         spell = engine.state.stack[-1]
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -678,6 +997,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(build_suspend_offer(engine, "A", card))
         self.commit_suspend_action(session, card)
 
+        upkeep = self.place_upkeep_trigger(session, card)
         exile_effect = ContinuousEffect(
             effect_id="fixture:remove-suspend-exile",
             source_id="fixture:ability-removal",
@@ -699,6 +1019,12 @@ class SuspendRuntimeTests(unittest.TestCase):
             (),
             suspend_upkeep_trigger_items(engine, active_player="A"),
         )
+        engine._prepare_stack_resolution()
+        self.assertNotIn(upkeep, engine.state.stack)
+        # CR 702.62a/b: with Suspend removed in exile, the intervening-if fails
+        # at resolution so both time counters remain.
+        self.assertEqual(2, card.counters["time"])
+        self.assertFalse(any(item.semantic_key == SUSPEND_CAST_SEMANTIC_KEY for item in engine.state.stack))
         engine.state.continuous_effects.clear()
         self.assertEqual(
             1,
@@ -749,11 +1075,10 @@ class SuspendRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             packet = json.dumps(session.packet(principal, full=True), sort_keys=True)
             self.assertNotIn(card.object_id, packet)
@@ -814,21 +1139,13 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
     resolve = reveal.FixedRevealCostRuntimeTests.resolve
     replay = reveal.FixedRevealCostRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "printed-prices.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/suspend-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Printed price witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='printed-prices.sqlite3',
+        sources=('bound-effect-program-cards.json', 'suspend-cards.json'),
+        deck_name='Printed price witness',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def offers(session):
@@ -845,7 +1162,7 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
         self.assertEqual({thopter.ref}, cast_refs)
         before = authoritative_state_hash(session.state)
         for card, targets in ((vision, ["A"]), (bloom, [])):
-            with self.assertRaisesRegex(GameRuleError, "no currently payable"):
+            with self.assertRaisesRegex(GameRuleError, "has no mana cost to pay"):
                 session.engine._cast("A", {"card": card.ref, "targets": targets, "pay": "auto"})
             self.assertEqual(before, authoritative_state_hash(session.state))
         actual = session.act("pilot:A", {"action_id": f"cast:{thopter.ref}", "pay": "auto"})
@@ -854,8 +1171,7 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
         self.assertEqual("battlefield", session.state.cards[thopter.object_id].zone)
         suspend = next(row["id"] for row in self.offers(session)
             if row["action"] == "suspend" and row.get("card") == bloom.ref)
-        actual = session.act("pilot:A", {"action_id": suspend, "pay": "auto"})
-        self.assertTrue(actual.ok, actual.summary)
+        actual = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": suspend, "pay": "auto"})
         current = session.state.cards[bloom.object_id]
         self.assertEqual(("exile", 3), (current.zone, current.counters["time"]))
         reloaded = self.replay(session, load=True)

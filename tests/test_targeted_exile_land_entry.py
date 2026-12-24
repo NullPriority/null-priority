@@ -1,25 +1,20 @@
 """A self-cast trigger exiles one opponent's library top and then recruits land cards."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_exile_land_entry import (
     TARGETED_EXILE_LAND_ENTRY_CAPABILITY, targeted_exile_land_entry_instruction,
     validate_targeted_exile_land_entry,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 
@@ -45,21 +40,16 @@ class TargetedExileLandEntryShapeTests(unittest.TestCase):
 
 
 class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "targeted-exile-land-entry.sqlite3"
-        names = (
-            "targeted-exile-land-entry-cards.json", "targeted-opponent-library-top-exile-cards.json",
-            "color-cast-land-entry-cards.json", "activation-paid-creature-subtype-cards.json",
-        )
-        build_fixture_database([ROOT / "tests" / "fixtures" / name for name in names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Public exile land entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='targeted-exile-land-entry.sqlite3',
+        sources=(
+            'targeted-exile-land-entry-cards.json',
+            'targeted-opponent-library-top-exile-cards.json',
+            'color-cast-land-entry-cards.json',
+            'activation-paid-creature-subtype-cards.json',
+        ),
+        deck_name='Public exile land entry',
+    )
 
     def add_hidden(self, game, name, seat, zone, ref):
         card = self.add(game.engine, name, seat=seat, zone=zone, ref=ref)
@@ -95,8 +85,7 @@ class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(("spell", "triggered_ability"), tuple(item.kind for item in game.state.stack))
 
     def select(self, game, *, objects):
-        result = game.act("pilot:A", {"action_id": "choose", "objects": objects})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": objects})
 
     def test_actual_sower_uses_earlier_public_lands_after_its_spell_is_countered(self):
         game = self.session(76380201)
@@ -160,8 +149,7 @@ class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("exile", game.state.cards[earlier.object_id].zone)
         self.reject(game, "A", {"action_id": "choose", "pay": "yes"})
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         arrivals = tuple(game.state.cards[card.object_id] for card in (top, earlier))
         self.assertEqual(1, len({card.zone_timestamp for card in arrivals}))
         self.assertEqual({("battlefield", "B", "A", False)},
@@ -202,8 +190,7 @@ class TargetedExileLandEntryNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.select(game, objects=[second.ref, first.ref])
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertEqual("priority", game.state.pending_decision.kind)
         self.assertEqual(1, game.state.players["A"].life)
         self.assertEqual(40, game.state.players["B"].life)

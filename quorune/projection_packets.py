@@ -3,6 +3,8 @@ from __future__ import annotations
 """Packet delivery and isolated observation snapshots for state projections."""
 
 from contextlib import nullcontext
+import copy
+from copy import deepcopy as _standard_deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,7 +13,8 @@ from .event_log_projection import (
     attach_public_zone_transfers, attach_resolved_damage, attach_stack_arrivals, entry_history_boundary,
     public_spell_positions, public_zone_positions,
 )
-from .protocol import PROTOCOL_VERSION, detach_projection, snapshot_json_patch, view_hash
+from .native_rules import native as _quorune_rules_native
+from .protocol import PROTOCOL_VERSION, ProtocolError, detach_projection, view_hash
 
 
 @dataclass(slots=True)
@@ -84,13 +87,30 @@ class ProjectionPacketOwner:
         # principal. Only principal-independent display and catalog inputs are
         # reused, and wire packets never borrow their nested containers.
         previous = self._sharing_observation_inputs
-        self._sharing_observation_inputs = observation_epoch is not None
+        previous_display = self._display_characteristics
+        previous_land_plays = self._land_play_snapshot
+        previous_oracle_index = self._oracle_prefix_index
+        previous_view_seats = self._packet_view_seats
+        previous_hand_public = self._packet_hand_public
+        self._sharing_observation_inputs = True
+        if observation_epoch is None:
+            self._display_characteristics = {}
+            self._land_play_snapshot = {}
+            self._oracle_prefix_index = None
+        self._packet_view_seats = {}
+        self._packet_hand_public = {}
         try:
             scope = self._projection_read_scope
             with scope() if scope is not None else nullcontext():
                 return self._project_packet(principal, cursor, force_full=force_full, observation_epoch=observation_epoch)
         finally:
             self._sharing_observation_inputs = previous
+            if observation_epoch is None:
+                self._display_characteristics = previous_display
+                self._land_play_snapshot = previous_land_plays
+                self._oracle_prefix_index = previous_oracle_index
+            self._packet_view_seats = previous_view_seats
+            self._packet_hand_public = previous_hand_public
 
     def _project_packet(self, principal, cursor, *, force_full, observation_epoch):
         cached = (
@@ -106,28 +126,37 @@ class ProjectionPacketOwner:
             cursor.observation_principal is not None and cursor.observation_principal != principal
         )
         full = force_full or principal_changed or cursor.snapshot is None or cursor.packet_no == 0
-        payload: dict[str, Any] = {
-            "v": PROTOCOL_VERSION,
-            "mode": "full" if full else "delta",
-            "principal": principal,
-            "base": None if full else cursor.view_hash,
-            "view": current_view_hash,
-        }
-        if full:
-            payload["state"] = detach_projection(snapshot)
-        else:
-            payload["rev"] = snapshot["rev"]
-            payload["event"] = snapshot["event"]
-            payload["patch"] = [] if cached else snapshot_json_patch(cursor.snapshot, snapshot)
 
         # Decision capabilities are delivery metadata rather than persistent
         # view state. Repeat the live capability until it is consumed, and send
         # null explicitly so a client clears a stale decision after a delta.
-        payload["decision"] = self._decision(principal)
-        payload["view_revision"] = snapshot["rev"]
+        decision = self._decision(principal)
+        # The active chooser keeps the existing context field. A waiting
+        # pilot receives inspection only, outside the decision capability.
+        parallel = None
+        if self.state.pending_decision is not None and self.state.pending_decision.kind == "semantic.search":
+            from .selection.targeted_search_round import pending_search_views
 
-        decision = payload["decision"]
-        previews = decision["ctx"].get("preview_cards", []) if decision is not None else []
+            parallel = pending_search_views(self.state, principal)
+
+        begun = _quorune_rules_native.begin_projection_packet(
+            PROTOCOL_VERSION,
+            principal,
+            full,
+            cached,
+            cursor.view_hash,
+            current_view_hash,
+            snapshot,
+            cursor.snapshot,
+            decision,
+            parallel,
+            copy.deepcopy,
+            copy.deepcopy is _standard_deepcopy,
+        )
+        if begun is None:
+            raise ProtocolError("Projection diff requires exact JSON-compatible values within depth limit")
+        payload, previews = begun
+
         events = self._events(principal, 0 if principal_changed else cursor.event_id)
         positions = cursor.public_zone_positions
         spells = cursor.public_spell_positions
@@ -142,29 +171,17 @@ class ProjectionPacketOwner:
                 attach_stack_arrivals(self.state, events, cursor.public_spell_positions, positions)
                 attach_resolved_damage(self.state, events, cursor.public_zone_positions, positions, cursor.public_spell_positions)
                 attach_permanent_entries(self.state, events, cursor.entry_history, cursor.public_zone_positions, positions)
-        activity_cards = [card for row in events for card in row.get("cards", ())]
+        activity_cards = _quorune_rules_native.collect_activity_cards(events)
         views = (previews, activity_cards) if cached and not full else (snapshot, previews, activity_cards)
         visible, ambiguous = self._visible_oracles(*views)
         seen_oracles = set() if principal_changed else cursor.seen_oracles
         # Existing clients merge definition rows, including across a full
         # reconnect. An identity-only row replaces any stale fallback text.
-        newly_visible = visible - seen_oracles
-        definitions = [{"cid": prefix} for prefix in ambiguous]
-        if newly_visible:
-            previous_keys = {oracle_id[:8] for oracle_id in seen_oracles}
-            read_definition = self._observation_definition if observation_epoch is not None else self._definition
-            for oracle_id in sorted(newly_visible):
-                prefix = oracle_id[:8]
-                if prefix in ambiguous:
-                    continue
-                if prefix in previous_keys:
-                    definitions.append({"cid": prefix})
-                else:
-                    definitions.append(read_definition(oracle_id))
-        if definitions:
-            payload["defs"] = sorted(definitions, key=lambda definition: definition["cid"])
-        if events:
-            payload["events"] = events
+        read_definition = self._observation_definition if observation_epoch is not None else self._definition
+        next_packet_no = cursor.packet_no + 1
+        _quorune_rules_native.finalize_projection_packet(
+            payload, events, visible, ambiguous, seen_oracles, read_definition, next_packet_no,
+        )
 
         if not cached:
             cursor.snapshot = detach_projection(snapshot)
@@ -177,6 +194,5 @@ class ProjectionPacketOwner:
         cursor.event_id = self.state.event_sequence
         cursor.seen_oracles = seen_oracles
         cursor.seen_oracles.update(visible)
-        cursor.packet_no += 1
-        payload["pkt"] = cursor.packet_no
+        cursor.packet_no = next_packet_no
         return payload

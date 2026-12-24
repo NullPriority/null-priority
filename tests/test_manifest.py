@@ -1,10 +1,13 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
 from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 def manifest_record(text: str) -> CardRecord:
@@ -237,13 +240,16 @@ class ManifestChoiceModelTests(unittest.TestCase):
         for changed in ({**effects[0], 'mode': 'unknown'}, {**effects[0], 'player': '$opponent'},
             {**effects[0], 'unknown': True}):
             self.assertEqual((), manifest_node_capabilities(effects=(changed,), target_schema=None, mechanics={'manifest'}))
-        with patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None),
+        ):
             self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),
                 capability_registry=load_default_capability_registry()).status)
         import json
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'keyword_action.manifest.card').update(
             status='blocked', blockers=['Manifest authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),
@@ -300,17 +306,37 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         from quorune.deck import DeckDefinition, DeckEntry
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'manifest.sqlite3'
+        import json
+
+        variants = path.with_name("turn-up-variants.json")
+        cards = []
+        for index, keyword in enumerate(("Morph", "Disguise"), 1):
+            cards.append({
+                "oracle_id": f"cab17281-65b1-427c-8534-5c489833a44{index}",
+                "name": f"Fixture {keyword} Heron",
+                "layout": "normal", "type_line": "Creature — Bird",
+                "mana_cost": "{G/U}", "cmc": 1, "colors": ["G", "U"],
+                "color_identity": ["G", "U"], "power": "1", "toughness": "3",
+                "oracle_text": f"{keyword} {{2}}", "keywords": [keyword],
+                "legalities": {"commander": "legal"},
+            })
+        cards.append({
+            "oracle_id": "cab17281-65b1-427c-8534-5c489833a443",
+            "name": "Fixture Costless Heron", "layout": "normal",
+            "type_line": "Creature — Bird", "mana_cost": "", "cmc": 0,
+            "colors": [], "color_identity": [], "power": "1", "toughness": "3",
+            "oracle_text": "", "keywords": [], "legalities": {"commander": "legal"},
+        })
+        variants.write_text(json.dumps({"schema_version": 1, "source": "Turn-up fixtures",
+                                        "cards": cards, "rulings": []}), encoding="utf-8")
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/manifest-cards.json', ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
+            ROOT / 'tests/fixtures/manifest-cards.json', variants, ROOT / 'tests/fixtures/precons-wave2-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Manifest', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witness
     session = _Witness.session
@@ -374,9 +400,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
             hidden = self.add(session.engine, "Viashino Firstblade", zone="library", ref="form-top")
             library.remove(hidden.object_id)
             library.append(hidden.object_id)
-        self.assert_closed(session, form)
-        self.prepare(session, mana={"U": 2, "W": 3, "R": 1, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, form, mana={"U": 2, "W": 3, "R": 1, "C": 3})
         self.cast_for(session, "A", form)
         self.resolve_top(session)
         self.assertEqual(form.object_id, session.state.stack[-1].source_object_id)
@@ -432,8 +456,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
             before = authoritative_state_hash(session.state)
             self.assertFalse(session.act("pilot:B", command).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            accepted = session.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
             self.assertFalse(session.state.cards[creature.object_id].face_down)
             self.assertEqual(creature.object_id, session.state.cards[form.object_id].attached_to)
             self.replay(session)
@@ -454,9 +477,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                 library = session.state.players["A"].zones["library"]
                 library.remove(hidden.object_id)
                 library.append(hidden.object_id)
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 3, "W": 1, "B": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "W": 1, "B": 1})
                 rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer = next(row for row in rows if row["id"].startswith(f"activate:{source.ref}:"))
                 command = {"action_id": offer["id"], "pay": "auto"}
@@ -466,8 +487,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                     self.assertFalse(denied.ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     command["cost_cards"] = [fodder.ref]
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertEqual("library", session.state.cards[hidden.object_id].zone)
                 if priest:
                     self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -495,23 +515,20 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library.extend((second.object_id, first.object_id))
         for card in (source, ambush):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 7, "G": 2, "U": 1, "W": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 7, "G": 2, "U": 1, "W": 1, "R": 1})
         self.cast_for(session, "A", ambush)
         self.assertEqual("trigger.order", self.resolve(session).kind)
         packet = session.packet("pilot:A", full=True)["decision"]
         refs = [trigger["id"] for trigger in packet["ctx"]["triggers"]]
         self.assertEqual(2, len(refs))
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertTrue(all(item.source_object_id == source.object_id for item in session.state.stack))
         self.assertIsNone(self.resolve(session))
         self.assertEqual({"+1/+1": 2}, session.state.cards[source.object_id].counters)
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"] == f"turn-face-up:{first.ref}:manifest")
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         trigger, = session.state.stack
         self.assertEqual(source.object_id, trigger.source_object_id)
         self.assertIsNone(self.resolve(session))
@@ -537,8 +554,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                 library.append(hidden.object_id)
                 for source in (pipes, threats, spell):
                     self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 5, "R": 1, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 5, "R": 1, "W": 2})
                 hand = len(session.state.players["A"].zones["hand"])
                 self.cast_for(session, "A", spell)
                 if not suppressed:
@@ -581,8 +597,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library.extend((second.object_id, first.object_id))
         for source in (ours, theirs, identity, ambush, other_effect):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "G": 1, "U": 1, "W": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "G": 1, "U": 1, "W": 1, "R": 1})
         self.cast_for(session, "A", ambush)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[card.object_id].face_down for card in (first, second)))
@@ -604,8 +619,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"] == f"turn-face-up:{first.ref}:manifest")
-        result = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         trigger, = session.state.stack
         self.assertEqual((ours.object_id, "A"), (trigger.source_object_id, trigger.controller))
         self.assertIsNone(self.resolve(session))
@@ -622,9 +636,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library = session.state.players["A"].zones["library"]
         library.remove(body.object_id)
         library.append(body.object_id)
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"G": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"G": 2, "C": 2})
         action = self.action(session, "A", spell)
         result = session.act("pilot:A", {"action_id": action["id"], "x": 2, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -652,9 +664,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         for card in cards:
             library.remove(card.object_id)
         library.extend(card.object_id for card in reversed(cards))
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"G": 1, "U": 1, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"G": 1, "U": 1, "C": 3})
         self.cast_for(session, "A", spell)
         self.assertIsNone(self.resolve(session))
         top, next_card, third = (session.state.cards[card.object_id] for card in cards)
@@ -673,16 +683,12 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         for card in (other, chosen):
             library.remove(card.object_id)
         library.extend((chosen.object_id, other.object_id))
-        self.assert_closed(session, room)
-        self.prepare(session, mana={"G": 2, "C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, room, mana={"G": 2, "C": 8})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Weight Room")
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(session).kind)
-        result = session.act("pilot:A", {"action_id": "choose", "card": chosen.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": chosen.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[other.object_id].zone)
         self.assertEqual({}, session.state.cards[other.object_id].counters)
@@ -710,9 +716,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                 for card in (first, second):
                     library.remove(card.object_id)
                 library.extend((second.object_id, first.object_id))
-                self.assert_closed(session, equipment)
-                self.prepare(session, mana={"C": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, equipment, mana={"C": 4})
                 self.cast_for(session, "A", equipment)
                 self.resolve_top(session)
                 trigger = session.state.stack[-1]
@@ -733,8 +737,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if not removed:
                     self.assertEqual("replacement.order", session.state.pending_decision.kind)
                     self.assertTrue(session.state.cards[second.object_id].face_down)
@@ -762,8 +765,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library.append(card.object_id)
         offered = self.ready(session, spell, {'W': 3, 'R': 1, 'C': 4})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve(session)
         self.assertTrue(engine.state.cards[card.object_id].face_down)
         self.assertEqual(2, engine._numeric_stat(card.object_id, 'power'))
@@ -778,8 +780,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered = next(a for a in actions if a['id'] == 'turn-face-up:' + card.ref + ':manifest')
         before_timestamp=session.state.cards[card.object_id].zone_timestamp
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.assertFalse(session.state.cards[card.object_id].face_down)
         self.assertGreater(session.state.cards[card.object_id].zone_timestamp,before_timestamp)
         self.assertEqual(2, session.engine._numeric_stat(card.object_id, 'power'))
@@ -799,8 +800,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library.extend([second.object_id, first.object_id])
         offered = self.ready(session, spell, {'G': 1, 'C': 1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         for seat in 'BCD':
             projected = str(session.packet('pilot:' + seat, full=True))
@@ -812,13 +812,207 @@ class ManifestEntryOwnerTests(unittest.TestCase):
             denied = session.act(principal, {'action_id': 'choose', 'card': selected})
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'card': second.ref})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'card': second.ref})
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[first.object_id].zone)
         self.assertEqual('battlefield', session.state.cards[second.object_id].zone)
         self.assertTrue(session.state.cards[second.object_id].face_down)
         self.replay(session)
+
+    def test_printed_quote_preserves_zero_and_refuses_absent_or_unsupported_cost(self):
+        from quorune.manifest import _printed_creature_price
+
+        game = self.session(7014001)
+        for method in ("manifest", "cloak"):
+            def quote(cost, line="Creature"):
+                return _printed_creature_price(line, cost, method=method, type_parts=game.engine._type_parts)
+
+            for invalid in ("", "{Y}", "{G/G}", "{U}junk"):
+                self.assertIsNone(quote(invalid))
+            self.assertIsNone(quote("{G/U}", "Instant"))
+            self.assertEqual(0, sum(quote("{0}").requirements_dict.values()))
+            fixed = quote("{X}{2}{C}")
+            self.assertEqual((method, "{0}{2}{C}", ()), (fixed.method, fixed.cost_text, fixed.mana_cost_options))
+            self.assertEqual((2, 1), (fixed.requirements_dict["GENERIC"], fixed.requirements_dict["C"]))
+            hybrid = quote("{X}{G/U}")
+            self.assertEqual(method, hybrid.method)
+            self.assertCountEqual([(1, 0), (0, 1)], [
+                (dict(opt.requirements)["G"], dict(opt.requirements)["U"])
+                for opt in hybrid.mana_cost_options
+            ])
+
+    def test_costless_manifest_has_no_paid_action_even_with_mana(self):
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014003)
+        card = self.add(game.engine, "Fixture Costless Heron", zone="library", ref="unpriced")
+        self.assert_closed(game, card)
+        ZoneTransitionOwner(game.engine).move_card(
+            card.object_id, "battlefield", controller="A", manifest_entry=True,
+        )
+        scenario.prepare_checkpoint(self, game, mana={"G": 3, "C": 5})
+        self.assertTrue(is_manifested(card))
+        self.assertFalse(build_turn_face_up_offers(game.engine, "A", card))
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": f"turn-face-up:{card.ref}:manifest", "pay": "auto"})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+
+    def test_manifest_quotes_physical_card_and_filters_unaffordable_routes(self):
+        from copy import deepcopy
+        from quorune.manifest import manifest_turn_up_spec
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014004)
+        engine = game.engine
+        bird = self.add(engine, "Fixture Morph Heron", zone="library", ref="physical-bird")
+        spell = self.add(engine, "Lightning Bolt", zone="library", ref="physical-bolt")
+        for card in (bird, spell):
+            ZoneTransitionOwner(engine).move_card(
+                card.object_id, "battlefield", controller="A", manifest_entry=True,
+            )
+        # A different face-up characteristic view cannot change the card being shown.
+        copied_spell = deepcopy(spell)
+        copied_spell.annotations["copy_overrides"] = {
+            "type_line": "Creature", "mana_cost": "{0}", "_copiable_oracle_id": bird.oracle_id,
+        }
+        copied_bird = deepcopy(bird)
+        copied_bird.annotations["copy_overrides"] = {
+            "type_line": "Instant", "mana_cost": "{R}", "_copiable_oracle_id": spell.oracle_id,
+        }
+        from unittest.mock import patch
+        with patch.dict(engine.state.cards, {spell.object_id: copied_spell, bird.object_id: copied_bird}):
+            self.assertIsNone(manifest_turn_up_spec(engine, "A", copied_spell))
+            self.assertEqual("{G/U}", manifest_turn_up_spec(engine, "A", copied_bird).cost_text)
+        self.assertIsNone(manifest_turn_up_spec(engine, "B", bird))
+        self.assertFalse(build_turn_face_up_offers(engine, "A", bird))
+        pool = game.state.players["A"].mana_pool
+        pool.update({"G": 1})
+        green, = build_turn_face_up_offers(engine, "A", bird)
+        self.assertEqual("manifest", green.to_dict()["method"])
+        self.assertEqual(1, green.to_dict()["requirements"]["G"])
+        pool.update({"G": 0, "C": 2})
+        morph, = build_turn_face_up_offers(engine, "A", bird)
+        self.assertEqual("morph", morph.to_dict()["method"])
+        self.assertEqual(2, morph.to_dict()["requirements"]["GENERIC"])
+
+    def test_controller_cannot_use_manifest_during_another_players_priority(self):
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(7014005)
+        card = self.add(game.engine, "Fixture Disguise Heron", zone="library", ref="priority-bird")
+        ZoneTransitionOwner(game.engine).move_card(
+            card.object_id, "battlefield", controller="A", manifest_entry=True,
+        )
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
+        offer, = build_turn_face_up_offers(game.engine, "A", card)
+        self.assertEqual("manifest", offer.to_dict()["method"])
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
+        self.assertEqual("B", game.state.priority_player)
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": offer.action_id, "pay": "auto"})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.replay(game, load=True)
+
+    def test_manifest_hybrid_and_morph_choices_pay_once_and_replay(self):
+        self._exercise_manifest_prices("morph")
+
+    def test_manifest_hybrid_and_disguise_choices_pay_once_and_replay(self):
+        self._exercise_manifest_prices("disguise")
+
+    def _exercise_manifest_prices(self, keyword):
+        import json
+        from quorune.manifest import is_manifested
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.morph_actions import build_turn_face_up_offers
+
+        game = self.session(7014002)
+        spell = self.add(game.engine, "Soul Summons", zone="hand")
+        name = f"Fixture {keyword.title()} Heron"
+        card = self.add(game.engine, name, zone="library", ref="hidden-heron")
+        library = game.state.players["A"].zones["library"]
+        library.remove(card.object_id)
+        library.append(card.object_id)
+        cast = self.ready(game, spell, {"W": 1, "C": 3, "G": 1, "U": 1})
+        self.checkpoint(game)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
+            "action_id": cast["id"], "pay": "manual", "payment": {"W": 1, "C": 1},
+        })
+        self.resolve(game)
+        original = game
+        for route in ("G", "U", keyword):
+            with self.subTest(keyword=keyword, route=route):
+                game = self.replay(original, load=True)
+                current = game.state.cards[card.object_id]
+                self.assertTrue(is_manifested(current))
+                self.assertEqual("A", game.state.priority_player)
+                for seat in "BCD":
+                    self.assertFalse(build_turn_face_up_offers(game.engine, seat, current))
+                    self.assertNotIn(name, json.dumps(game.packet("pilot:" + seat, full=True)))
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                offers = [a for a in actions if a.get("action") == "turn_face_up"]
+                self.assertCountEqual(["manifest", "manifest", keyword], [a["method"] for a in offers])
+                self.assertEqual(3, len({a["id"] for a in offers}))
+                self.assertEqual({"{G/U}", "{2}"}, {a["cost"] for a in offers})
+                printed = [a for a in offers if a["method"] == "manifest"]
+                self.assertCountEqual([(1, 0), (0, 1)], [
+                    (a["requirements"]["G"], a["requirements"]["U"]) for a in printed
+                ])
+                if route == keyword:
+                    chosen = next(a for a in offers if a["method"] == keyword)
+                    self.assertEqual(2, chosen["requirements"]["GENERIC"])
+                    payment = {"C": 2}
+                else:
+                    chosen = next(a for a in printed if a["requirements"][route])
+                    payment = {route: 1}
+                before = authoritative_state_hash(game.state)
+                # A submitted alternative must be the exact advertised option.
+                if route != keyword:
+                    other = next(a for a in printed if a["id"] != chosen["id"])
+                    for forged in (None, other["mana_cost_option"], "complex-999"):
+                        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:A", {
+                            "action_id": chosen["id"], "mana_cost_option": forged, "pay": "auto",
+                        })
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                for seat in "BCD":
+                    self.assertNotIn(name, json.dumps(game.packet("pilot:" + seat, full=True)))
+                for pilot, wrong in (("B", payment), ("A", {"R": 1})):
+                    rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + pilot, {
+                        "action_id": chosen["id"], "pay": "manual", "payment": wrong,
+                    })
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.assertTrue(is_manifested(game.state.cards[card.object_id]))
+                result = scenario.accepted_action(self, game.act, "pilot:A", {
+                    "action_id": chosen["id"], "pay": "manual", "payment": payment,
+                })
+                self.assertFalse(game.state.stack)
+                self.assertEqual("A", game.state.priority_player)
+                self.assertEqual((1, 3), tuple(
+                    game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness")
+                ))
+                self.assertFalse(game.state.cards[card.object_id].face_down)
+                self.assertEqual(0, game.state.cards[card.object_id].counters.get("+1/+1", 0))
+                pool = game.state.players["A"].mana_pool
+                self.assertEqual([amount - payment.get(color, 0) for color, amount in
+                                  (("C", 2), ("G", 1), ("U", 1))], [pool.get(k, 0) for k in "CGU"])
+                after = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": chosen["id"], "pay": "auto"}).ok)
+                self.assertEqual(after, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                for seat in "BCD":
+                    self.assertIn(name, json.dumps(game.packet("pilot:" + seat, full=True)["state"]))
+                self.assertEqual(1, sum(e.code == "permanent.turn_face_up" for e in game.state.events))
 
     def test_original_manifested_megamorph_offers_both_costs_and_counter_only_for_megamorph(self):
         for method in ('manifest', 'megamorph'):
@@ -878,8 +1072,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         library.append(card.object_id)
         offered = self.ready(session, spell, {'W': 1, 'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve(session)
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(a.get('card') == card.ref and a.get('action') == 'turn_face_up' for a in actions))
@@ -972,8 +1165,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         flashback = self.add(game.engine, "Deep Analysis", zone="graveyard")
         for card in (cage, crucible, arbor, flashback):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
         old_land, = [row for row in self.actions(game) if row.get("card") == arbor.ref]
         self.assertEqual("play_land", old_land["action"])
         self.assertTrue(any(row.get("card") == flashback.ref for row in self.actions(game)))
@@ -984,8 +1176,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("graveyard", game.state.cards[arbor.object_id].zone)
         allowance = land_play_accounting(game.engine, "A")
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", {"action_id": old_land["id"]})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": old_land["id"]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         with self.assertRaisesRegex(GameRuleError, "cannot enter the battlefield"):
             game.engine._play_land("A", {"card": arbor.ref, "from": "graveyard"})
@@ -993,12 +1184,46 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(allowance, land_play_accounting(game.engine, "A"))
         self.assertFalse(game.engine._current_turn_history("land_played"))
         legal, = [row for row in self.actions(game) if row.get("card") == plains.ref]
-        result = game.act("pilot:A", {"action_id": legal["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": legal["id"]})
         self.assertEqual("battlefield", game.state.cards[plains.object_id].zone)
         self.assertEqual((allowance[0], allowance[1] + 1), land_play_accounting(game.engine, "A"))
         self.assertEqual(1, len(tuple(game.engine._current_turn_history("land_played"))))
         self.replay(game, load=True)
+
+    def test_cloak_veto_preserves_face_library_position_and_characteristics(self):
+        from copy import deepcopy
+        from quorune.manifest import is_cloaked, face_down_entry_source_zone
+        from quorune.record import authoritative_state_hash
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        self.assertTrue(face_down_entry_source_zone("library", cloaked=True))
+        self.assertFalse(face_down_entry_source_zone("hand", cloaked=True))
+        self.assertTrue(face_down_entry_source_zone("hand", cloaked=False))
+        for denied in (False, True):
+            with self.subTest(cage=denied):
+                game = self.session(70158006)
+                if denied:
+                    self.assert_closed(game, self.add(game.engine, self.cage))
+                card = self.add(game.engine, "Lightning Bolt", zone="library", ref="cloak-subject")
+                self.add(game.engine, "Grizzly Bears", zone="library", ref="cloak-neighbor")
+                library = game.state.players["A"].zones["library"]
+                original = list(library)
+                self.assertFalse(card.face_down)
+                snapshot = deepcopy(card)
+                before = authoritative_state_hash(game.state)
+                ZoneTransitionOwner(game.engine).move_card(
+                    card.object_id, "battlefield", controller="A", cloak_entry=True,
+                )
+                if denied:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.assertEqual(original, game.state.players["A"].zones["library"])
+                    self.assertEqual(snapshot, game.state.cards[card.object_id])
+                    self.assertFalse(is_cloaked(card))
+                else:
+                    self.assertTrue(is_cloaked(card))
+                    self.assertEqual([key for key in original if key != card.object_id],
+                                     game.state.players["A"].zones["library"])
+                    self.assertEqual(1 + snapshot.zone_change_counter, card.zone_change_counter)
 
     def test_actual_manifest_dread_moves_all_unmanifested_cards_and_cloak_is_denied(self):
         import json
@@ -1015,8 +1240,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         ZoneTransitionOwner(game.engine).move_card(noncreature.object_id, "battlefield", controller="A", cloak_entry=True)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_for(game, "A", spell)
         for seat in "BCD":
             shown = json.dumps(game.packet("pilot:" + seat, full=True))
@@ -1043,8 +1267,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Sol Ring", seat="C")
         for card in (cage, first, blocked, admitted):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 2})
         self.cast_for(game, "A", first, [blocked.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[blocked.object_id].zone)
@@ -1075,8 +1298,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
                 spell = self.add(game.engine, "Open the Vaults", zone="hand")
                 for card in (source, spell):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 4, "W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
                 self.cast_for(game, "A", spell)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard" if active else "battlefield", game.state.cards[creature.object_id].zone)
@@ -1100,8 +1322,7 @@ class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase)
         other = self.add(game.engine, "Grizzly Bears")
         for card in (cage, spell, creature):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         self.cast_for(game, "A", spell, [creature.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)

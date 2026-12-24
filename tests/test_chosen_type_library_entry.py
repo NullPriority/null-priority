@@ -1,4 +1,6 @@
 """Native chosen-type reveal prefix, entry, and shuffle."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -17,6 +19,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -45,19 +48,13 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         ], database)
         cls.use_database(database, "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activate(self, session, source):
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "U": 2})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
@@ -80,8 +77,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
                          for index in range(available)]
                 self.add(session.engine, "Ornithopter", zone="library", ref="skip")
                 size = len(session.state.players["A"].zones["library"])
-                self.prepare(session, mana={"G": 2, "C": 5})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"G": 2, "C": 5})
                 self.cast(session, "A", spell)
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
                 before = authoritative_state_hash(session.state)
@@ -150,8 +146,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(session.engine, self.source)
         before = set(session.state.players["A"].zones["library"])
         self.activate(session, source)
-        result = self.choose_type(session, "Bear")
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose_type, session, "Bear")
         self.assertEqual(before, set(session.state.players["A"].zones["library"]))
         event = next(row for row in reversed(session.state.events) if row.code == "library.selection")
         self.assertEqual((len(before), 0), (event.details["looked_count"], event.details["selected_count"]))
@@ -173,7 +168,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
                                                                   "two cards of that type"))
         self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry,
                                                        capability_profile=self.profile).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY).update(
             status="blocked", blockers=["chosen-type entry authority withdrawn"])
         registry = CapabilityRegistry(raw)

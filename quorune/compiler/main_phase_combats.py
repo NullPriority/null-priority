@@ -15,17 +15,22 @@ _TEMPLATE = f"{MAIN_COMBAT_MECHANIC}-v1"
 def controlled_attacker_combat_template(text):
     route = native.main_phase_combat_material_version(" ".join(text.casefold().replace("’", "'").split()))
     if route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS.value:
-        mechanic = CONTROLLED_ATTACKERS_MECHANIC
+        mechanics = (CONTROLLED_ATTACKERS_MECHANIC,)
+        template_id = f"{CONTROLLED_ATTACKERS_MECHANIC}-v1"
     elif route == MainPhaseCombatInstruction.ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP.value:
-        mechanic = ENTRY_NEXT_ATTACK_UNTAP_MECHANIC
+        mechanics = (ENTRY_NEXT_ATTACK_UNTAP_MECHANIC,)
+        template_id = f"{ENTRY_NEXT_ATTACK_UNTAP_MECHANIC}-v1"
+    elif route == MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP.value:
+        mechanics = ()
+        template_id = f"{IMMEDIATE_COMBAT_MECHANIC}-v1"
     else:
         return None
     effect = main_phase_combat_effect(MainPhaseCombatInstruction(route))
-    return f"{mechanic}-v1", (effect,), None, (mechanic,)
+    return template_id, (effect,), None, mechanics
 
 
 def own_main_combat_after_entry_untap_template(body):
-    route = native.main_phase_combat_material_version(" ".join(body.casefold().replace("â€™", "'").split()))
+    route = native.main_phase_combat_material_version(" ".join(body.casefold().replace("’", "'").split()))
     instruction = MainPhaseCombatInstruction.ENTRY_UNTAP_AND_OWN_MAIN_COMBAT
     if route != instruction.value:
         return None
@@ -60,9 +65,6 @@ def compile_main_phase_combat_face(
     node = OracleNode(
         node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span, active_zone="stack", event="resolve",
         lowerable=True, exact=not residual_ids, template_id=template_id, effects=effects,
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals))

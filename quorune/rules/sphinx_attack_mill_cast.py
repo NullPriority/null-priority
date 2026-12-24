@@ -7,6 +7,7 @@ from ..errors import GameRuleError
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from .committed_quantity_followups import CommittedQuantityFollowup
+from .rdup_4_common import execute_free_cast,free_cast_pairs
 
 CAPABILITY='zone.mill.sphinx_attack_each_player_free_cast'
 FIELD='sphinx_attack_mill_cast_v1'
@@ -147,24 +148,16 @@ def _available_cards(host, item, actor, owner):
 
 
 def cast_pairs(host,*,item,actor,effect):
-    from ..discover_model import discover_options_fingerprint
-    from .casting.face_queries import offered_cast_methods
-    from .casting.proposal import build_cast_offer
     if (set(effect)!={'op','player','owner','stack'} or effect['op']!=OFFER
             or effect['player']!=actor or item is None or effect['stack']!=item.ref):
         raise GameRuleError('Sphinx cast offer lost its original owner and stack')
-    rows=[]
-    for card in _available_cards(host,item,actor,effect['owner']):
-        for method,face in offered_cast_methods(host,card):
-            if method is not None:continue
-            proposal=build_cast_offer(host,actor,card,face_name=face,resolving_payment='free',resolving_origin=card.zone)
-            if proposal.offer is None:continue
-            offer=proposal.offer.to_dict(include_fingerprint=False)
-            for price in offer['cost_options']:
-                canonical={**price,'card':card.ref,'face':offer.get('face'),'from':card.zone}
-                fingerprint=discover_options_fingerprint(({'incarnation':card.logical_object_id,'option':canonical},))
-                rows.append(({**canonical,'id':'sphinx-mill:'+fingerprint},canonical,card))
-    return tuple(rows)
+    return free_cast_pairs(
+        host,
+        actor,
+        _available_cards(host,item,actor,effect['owner']),
+        id_prefix='sphinx-mill',
+        fingerprint_key='incarnation',
+    )
 
 
 def cast_options(host,*,item,actor,effect):
@@ -197,28 +190,22 @@ class SphinxMillCastIntent:
 
 
 def execute_cast(host,intent):
-    from ..discover_model import discover_options_fingerprint
-    from .resolving_cast_payments import commit_resolving_cast
     item=next((row for row in host.state.stack if row.ref==intent.stack_ref),None)
     offer={'op':OFFER,'player':intent.actor,'owner':intent.owner,'stack':intent.stack_ref}
     pairs=cast_pairs(host,item=item,actor=intent.actor,effect=offer)
-    if discover_options_fingerprint(public for public,_,_ in pairs)!=intent.options_fingerprint:
-        raise GameRuleError('Sphinx cast options changed')
-    submitted=thaw_value(intent.response)
-    matches=[(option,card) for public,option,card in pairs
-             if submitted.get('cost_option') in (None,public['id']) and submitted.get('card',card.ref)==card.ref
-             and submitted.get('face') in (None,option['face']) and submitted.get('from') in (None,option['from'])]
-    if (len(matches)!=1 or submitted.get('cast_method') is not None
-            or 'x' in submitted and (type(submitted['x']) is not int or submitted['x']!=0)):
-        raise GameRuleError('Choose one captured card with X equal to zero')
-    option,card=matches[0];identity=card.logical_object_id;object_id=card.object_id
-    submitted.update(card=card.ref,cost_option=option['id'],auto_pay=True,**{'from':option['from']})
-    if option['face'] is not None:submitted['face']=option['face']
-    commit_resolving_cast(host,actor=intent.actor,response=submitted,origin=option['from'],
-        payment_id=f'{item.ref}:sphinx-mill:{identity}',replacement_selections=intent.replacement_selections)
-    card=host.state.cards[object_id]
-    if card.zone!='stack' or card.logical_object_id==identity or card.controller!=intent.actor:
-        raise GameRuleError('The selected milled card did not become its expected spell')
+    card=execute_free_cast(
+        host,
+        actor=intent.actor,
+        stack_ref=item.ref,
+        response=intent.response,
+        options_fingerprint=intent.options_fingerprint,
+        replacement_selections=intent.replacement_selections,
+        pairs=pairs,
+        payment_tag='sphinx-mill',
+        changed_error='Sphinx cast options changed',
+        choice_error='Choose one captured card with X equal to zero',
+        post_error='The selected milled card did not become its expected spell',
+    )
     if REMAINING in item.context:
         item.context[REMAINING] = [owner for owner in item.context[REMAINING] if owner != card.owner]
 

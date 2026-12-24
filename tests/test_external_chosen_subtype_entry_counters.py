@@ -1,4 +1,6 @@
 """An external fixed +1/+1 entry counter reads its source's retained type."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,18 +13,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.external_entry_counters import external_entry_counter_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.external_entry_counter_model import (
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_CAPABILITY as CAPABILITY,
     EXTERNAL_CHOSEN_SUBTYPE_ENTRY_COUNTER_HANDLER as HANDLER,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 MIMIC = "Metallic Mimic"
@@ -58,11 +58,7 @@ class ExternalChosenSubtypeEntryCounterTests(InheritedNativeFixture, unittest.Te
             parts.append(path)
         db_path = folder / "external-chosen-entry.sqlite3"
         build_fixture_database(parts, db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("External Chosen Counter", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db_path, deck_name="External Chosen Counter")
 
     def test_original_binds_self_addition_and_exact_external_counter_with_required_authority(self):
         card = self.db.lookup(MIMIC, fuzzy=False)
@@ -93,15 +89,13 @@ class ExternalChosenSubtypeEntryCounterTests(InheritedNativeFixture, unittest.Te
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _command(self, game, command):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _pay(self, game, card, payment):
         self.priority(game, "A")
@@ -197,7 +191,7 @@ class ExternalChosenSubtypeEntryCounterTests(InheritedNativeFixture, unittest.Te
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped external chosen subtype counter withdrawal"],

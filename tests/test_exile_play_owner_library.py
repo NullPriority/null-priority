@@ -1,38 +1,27 @@
 """Physical exile plays and departure shuffles through original card commands."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import PHYSICAL_EXILE_PLAY_TREASURE_TEMPLATE
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class ExilePlayOwnerLibraryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "exile-play-owner-library.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "exile-play-owner-library-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Exile play and owner library", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="exile-play-owner-library.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "exile-play-owner-library-cards.json",
+        ),
+        deck_name="Exile play and owner library",
+    )
 
     def test_exact_play_requirements_reject_omitted_origin_and_nonbattlefield_departure(self):
         name = "Prosper, Tome-Bound"
@@ -61,16 +50,13 @@ class ExilePlayOwnerLibraryTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(811260471)
         source = self.add(game.engine, "Lembas", seat="B")
         game.engine.change_control(source.object_id, "A", reason="Prepare borrowed artifact")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         players = game.state.players
         before = {seat: players[seat].stats.get("shuffle_count", 0) for seat in "AB"}
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
-        activation = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(activation.ok, activation.summary)
+        activation = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(2, len(game.state.stack))
         self.resolve_top(game)
@@ -97,16 +83,14 @@ class ExilePlayOwnerLibraryTests(InheritedNativeFixture, unittest.TestCase):
             library.append(card.object_id)
         for card in (source, enabler, proxy, bear):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "R": 1, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "R": 1, "G": 1, "U": 2})
         self.cast_for(game, "A", enabler)
         self.assertEqual(1, len(game.state.stack))
         self.resolve_top(game)
         for card in (forest, bear):
             self.assertEqual("exile", game.state.cards[card.object_id].zone)
         self.priority(game, "A")
-        land = game.act("pilot:A", {"action_id": "play-land:" + forest.ref})
-        self.assertTrue(land.ok, land.summary)
+        land = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + forest.ref})
         self.assertEqual(1, len(game.state.stack))
         self.resolve_top(game)
         self.cast_for(game, "A", bear)
@@ -120,9 +104,8 @@ class ExilePlayOwnerLibraryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         choice = game.packet("pilot:A", full=True)["decision"]
         option, = choice["ctx"]["cast_options"]
-        cast = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                     "cast": {"cost_option": option["id"], "targets": ["C"]}})
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual(1, len(game.state.stack))
         self.settle(game)
         treasures = [card for card in game.state.cards.values() if card.zone == "battlefield"

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { findArtworkPreset, normalizeRecipeSearch, selectableArtworkRecipes } from "../src/artworkCuratedRecipes";
 import type { TemplateSource } from "../src/artworkGalleryManagement";
-import { applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
+import { defaultTypography, applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
 
 const thalia = { oracle: "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee", name: "Thalia, Guardian of Thraben" };
 const vivi = { oracle: "0452be2a-e97a-4269-a9e3-b616265ecb2e", name: "Vivi Ornitier" };
@@ -259,6 +259,17 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
 });
 
+test("typography is part of recipe identity for every preset", () => {
+  for (const preset of selectableArtworkRecipes) {
+    const typography = { ...defaultTypography, title_size:80 };
+    const brief = combineArtworkBrief("", {...preset.recipe, typography});
+    expect(brief.length, preset.name).toBeLessThanOrEqual(4000);
+    expect(readArtworkRecipe(brief).typography).toEqual(typography);
+    expect(combineArtworkBrief("", readArtworkRecipe(brief))).toBe(brief);
+    expect(combineArtworkBrief("", {...preset.recipe, typography:defaultTypography})).not.toBe(brief);
+  }
+});
+
 test("built-in recipes round-trip at every creative distance", () => {
   const styles = selectableArtworkRecipes.map(template => template.recipe.deckStyle);
   expect(new Set(styles).size).toBe(styles.length);
@@ -315,7 +326,7 @@ test("mobile template administration dispatches every source and approves an upl
   type Job = { template: string; version: number; source: {card_name: string; oracle: string; face: number;
     printing: {scryfall_id: string}}; recipe: string };
   type Row = { template: string; settings: object; version: number; published: string; draft: string | null;
-    draft_version: number | null };
+    draft_version: number | null; typography_check?: {status:string; mode:string; warnings:string[]} };
   let row: Row = {template:first.id, settings:{}, version:0, published:approvedDigest, draft:null, draft_version:null};
   let secondRow: Row = {...row, template:second.id};
   let batchReady = false;
@@ -379,10 +390,10 @@ test("mobile template administration dispatches every source and approves an upl
       case admin: {
         if (batchReady) {
           batchReady = false;
-          row = {...row, draft:draftDigest, draft_version:0};
-          secondRow = {...secondRow, draft:draftDigest, draft_version:0};
-          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:selectableArtworkRecipes.length - 2},
-            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : "failed"}))};
+          row = {...row, draft:draftDigest, draft_version:0, typography_check:{mode:"strict", status:"review", warnings:["Check title height."]}};
+          secondRow = {...secondRow, draft:draftDigest, draft_version:0, typography_check:{mode:"balanced", status:"unverified", warnings:["Scan unavailable."]}};
+          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, interrupted:177, failed:1},
+            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : index === 2 ? "failed" : "interrupted"}))};
         }
         return route.fulfill({json:{templates:[row, secondRow], run, generation_available:true}});
       }
@@ -427,8 +438,13 @@ test("mobile template administration dispatches every source and approves an upl
   await expect(panel.getByText(/No drafts yet/)).toBeVisible();
   batchReady = true;
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
-  await panel.getByRole("button", {name:"Retry failed (178)", exact:true}).click();
-  await page.getByRole("dialog", {name:"Retry failed drafts?"}).getByRole("button", {name:"Retry drafts"}).click();
+  await expect(panel.getByText(/177 interrupted · 1 generation failed/)).toBeVisible();
+  await expect(panel.getByText(/Draft typography · 0 passed · 1 need review · 1 unverified/)).toBeVisible();
+  await expect(panel.getByText("Draft ready · Typography review needed")).toBeVisible();
+  await expect(panel.getByText("Draft ready · Typography unverified")).toBeVisible();
+  await panel.getByRole("button", {name:"Retry missing (178)", exact:true}).click();
+  await expect(page.getByText(/checks for a matching saved image/)).toBeVisible();
+  await page.getByRole("dialog", {name:"Retry missing drafts?"}).getByRole("button", {name:"Retry drafts"}).click();
   await expect.poll(() => submissions[2]?.failed_run).toBe("shared-run");
   expect(submissions[2].templates.map(job => job.template)).toEqual(selectableArtworkRecipes.slice(2).map(preset => preset.id));
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
@@ -503,13 +519,15 @@ test("deck rail keeps independent renders across navigation and applies the revi
   }));
   const cards = [
     { ...vivi, type_lines: ["Legendary Creature — Wizard"], boards: ["mainboard"], mana_value: 3 },
-    { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2 },
-    { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0 },
-    { ...extra[2], type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
+    { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2,
+      printing: { set_code: "unknown", collector_number: "999" } },
+    { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0,
+      printing: { set_code: "plist", collector_number: "12" } },
+    { ...extra[2], copy_count: 5, type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
     { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
     { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
   ].map(card => ({ ...card, faces: [card.name] }));
-  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
+  const submissions = new Map<string, { oracle: string; copy_number?: number; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
   const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
   const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
   const originalRevision = "b".repeat(32);
@@ -547,6 +565,9 @@ test("deck rail keeps independent renders across navigation and applies the revi
     const req = route.request();
     const endpoint = new URL(req.url()).pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    if (endpoint.startsWith("/api/v1/cards/" + extra[1].oracle + "/")) return reply({}, 404);
+    if (endpoint.startsWith("/api/v1/cards/") && new URL(req.url()).searchParams.get("edition") === "unknown")
+      return reply({ detail: "Printing missing" }, 404);
     if (endpoint.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
     switch (endpoint) {
       case "/api/v1/system": return reply({ card_data: { ready: true } });
@@ -570,7 +591,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
         full_card_generation_available: true, full_card_verification_available: true, parallel_artwork_limit: 5,
         full_card_printing_reference_available: true,
         cards, candidates: [earlierDraft, ...[...submissions].map(([id, work], index) => ({
-          id, oracle: work.oracle, face: 0, status: ready ? "ready" : "pending", approved: false,
+          id, oracle: work.oracle, copy_number: work.copy_number, face: 0, status: ready ? "ready" : "pending", approved: false,
           text_check_warning: ready && work.oracle === vivi.oracle,
           ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
             started_at: index < 2 ? 1700000100 + index : undefined }),
@@ -628,6 +649,15 @@ test("deck rail keeps independent renders across navigation and applies the revi
     if (endpoint.includes("/revisions/") && appliedOracle) return reply(image(appliedOracle, endpoint.includes(originalRevision)));
     return reply({},404);
   });
+  const savedTemplates: { name: string; brief: string; image_sha256: string; revision: string; public: boolean }[] = [];
+  await page.route("**" + artworkPath + "/templates", route => {
+    savedTemplates.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: { id: "1".repeat(32), public: false } });
+  });
+  await page.route("**/api/v1/public/artwork/templates?*", route => route.fulfill({ json: {
+    templates: [{ id: "1".repeat(32), name: "Porcelain", creator: "River", example: thalia.name,
+      brief: savedTemplates[0]?.brief, public: true, preview: artwork.original }], has_more: false,
+  } }));
   const url = "/#/decks/" + deckId + "/artwork";
   await page.clock.setFixedTime(new Date(1700000165000));
   await page.goto(url);
@@ -635,24 +665,56 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const rail = studio.getByRole("region", { name: "Deck cards" });
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
-  await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await expect(names).toHaveCount(6);
+  await expect(names.locator("strong")).toHaveText([thalia.name, vivi.name, "Counterspell", "Sol Ring", "Forest", "Swamp"]);
+  const fallback = rail.getByRole("button", { name: "Select Counterspell", exact: true });
+  await fallback.scrollIntoViewIfNeeded();
+  await expect(fallback.getByText("Default image · Printing unavailable")).toBeVisible();
+  await expect.poll(() => fallback.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(fallback.locator("img")).not.toHaveAttribute("src", /edition=/);
+  await expect(names.first()).toBeVisible();
   await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
   await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
   await expect(studio.getByRole("combobox", {name:"Composition ingredient"})).toHaveValue("procession");
   await expect(studio.getByRole("slider", {name:"Creative distance"})).toHaveAttribute("aria-valuetext","New scene");
   await expect(studio.getByRole("button", {name:"Remix recipe"}).locator("svg")).toBeVisible();
+  await studio.getByRole("button", { name: "Save template", exact: true }).click();
+  const saveTemplate = page.getByRole("dialog", { name: "Save template", exact: true });
+  await saveTemplate.getByLabel("Template name").fill("Porcelain");
+  await expect(saveTemplate.getByRole("checkbox")).toBeChecked();
+  await saveTemplate.getByRole("button", { name: "Use this sample" }).click();
+  await saveTemplate.getByRole("button", { name: "Save template" }).click();
+  const warning = page.getByRole("dialog", { name: "Who can see this template?" });
+  await expect(warning.getByRole("button", { name: "Save as public" })).toBeVisible();
+  expect(savedTemplates).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(saveTemplate.getByLabel("Template name")).toHaveValue("Porcelain");
+  await saveTemplate.getByRole("button", { name: "Save template" }).click();
+  await warning.getByRole("button", { name: "Save as private" }).click();
+  await expect(saveTemplate).toHaveCount(0);
+  expect(savedTemplates[0]).toMatchObject({ public: false, name: "Porcelain", revision: originalRevision, image_sha256: oldImageHash });
+  expect(savedTemplates[0].brief).toContain("Illustration [cel]");
+  await studio.getByRole("button", { name: "Browse gallery" }).click();
+  const communityPicker = page.getByRole("dialog", { name: "Choose a card template" });
+  await communityPicker.getByRole("button", { name: "Community", exact: true }).click();
+  await communityPicker.getByRole("button", { name: "View Porcelain" }).click();
+  await communityPicker.getByRole("button", { name: "Use this template" }).click();
+  await expect(studio.getByText(/Loaded Porcelain/)).toBeVisible();
+  await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
   await rail.getByRole("button", {name:"Select Forest"}).click();
-  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByText("Using the recipe from Porcelain", {exact:false})).toBeVisible();
   await expect(studio.getByRole("button", {name:"Test recipe"})).toBeEnabled();
   await rail.getByRole("button", {name:"Select " + thalia.name}).click();
   await rail.getByLabel("Show board").selectOption("sideboard");
   await expect(names).toHaveText(["Sol Ring"]);
   await rail.getByLabel("Show board").selectOption("");
   await rail.getByLabel("Filter by type").selectOption("Land");
-  await expect(names).toHaveText(["Forest", "Swamp"]);
+  await expect(names.locator("strong")).toHaveText(["Forest", "Swamp"]);
+  await expect(rail.getByText("Image unavailable · Forest")).toBeVisible();
   await rail.getByLabel("Filter by type").selectOption("");
   await rail.getByLabel("Order cards").selectOption("mana");
-  await expect(names).toHaveText(["Forest", "Swamp", "Sol Ring", "Counterspell", thalia.name, vivi.name]);
+  await expect(names.locator("strong")).toHaveText(["Forest", "Swamp", "Sol Ring", "Counterspell", thalia.name, vivi.name]);
   await rail.getByLabel("Order cards").selectOption("default");
   await expect(rail.getByRole("button", { name: "Review and apply Sol Ring" })).toBeVisible();
   const cardSize = rail.getByRole("slider", { name: "Card size" });
@@ -668,6 +730,14 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await pick.selectOption({ label: "Prismatic Ink Wash" });
   await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
+  await rail.getByRole("button", { name: "Split 5 copies" }).click();
+  const copies = rail.getByRole("button", { name: /^Select Swamp · Copy/ });
+  await expect(copies).toHaveCount(5);
+  await rail.getByRole("button", { name: "Choose base printing for Swamp · Copy 3" }).click();
+  await page.getByRole("dialog", { name: "Base printing for Swamp" })
+    .getByRole("button", { name: /Fixture alternate printing/ }).click();
+  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(rail.getByRole("article").filter({ has: copies.nth(1) }).getByText(/Input · PROOF/)).toHaveCount(0);
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
   await expect(pick).toHaveValue("optical-spell-diagram");
   await rail.getByRole("button", { name: "Select " + vivi.name }).click();
@@ -677,10 +747,10 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
   await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(printingDialog).not.toBeVisible();
-  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(2);
   await pick.selectOption({ label: "Thermal Photography" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
-  for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
+  for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name + (card.name === "Swamp" ? " · Copy 3" : "") }).click();
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
   await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
@@ -708,12 +778,20 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await page.goto(url);
   await expect(pick).toHaveValue("infrared-familiar");
   await expect(cardSize).toHaveValue("275");
-  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(2);
   await expect(elapsed(vivi.name)).toHaveText("1:09");
   ready = true;
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name })).toBeVisible();
   await expect(rail.getByRole("timer")).toHaveCount(0);
   await expect(studio.getByText("6 unapplied drafts saved here", { exact: false })).toBeVisible();
+  expect([...submissions.values()].find(task => task.oracle === extra[2].oracle))
+    .toMatchObject({ copy_number: 3, source_printing: printing });
+  await expect(copies).toHaveCount(5);
+  await rail.getByRole("button", { name: "Review and apply Swamp" }).click();
+  const swamp = page.getByRole("dialog", { name: "Apply artwork to Swamp" });
+  await expect(swamp.getByLabel("Copy number")).toHaveValue("3");
+  await swamp.getByRole("button", { name: "Keep as draft" }).click();
+  await expect(rail.getByRole("button", { name: "Review and apply Swamp · Copy 2" })).toHaveCount(0);
   await rail.getByRole("button", { name: "Review and apply " + thalia.name }).click();
   const dialog = page.getByRole("dialog", { name: "Apply artwork to " + thalia.name });
   const comparison = dialog.locator(".workbench-artwork-comparison");
@@ -770,9 +848,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await rail.getByRole("button", { name: "Review and apply " + vivi.name }).click();
   const warned = page.getByRole("dialog", { name: "Apply artwork to " + vivi.name });
   const approveWarned = warned.getByRole("button", { name: "Approve & apply to deck" });
-  await expect(warned.getByRole("checkbox")).toBeVisible();
-  await expect(approveWarned).toBeDisabled();
-  await warned.getByRole("checkbox").check();
+  await expect(warned.getByRole("checkbox")).toHaveCount(0);
   await expect(approveWarned).toBeEnabled();
   await warned.getByRole("button", { name: "Keep as draft" }).click();
   await rail.getByLabel("Filter by type").selectOption("Land");
@@ -780,7 +856,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await all.click();
   const batchReview = page.getByRole("dialog", { name: "Generate missing drafts?" });
   await expect(batchReview).toContainText("Only cards matching your filters");
-  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", "Swamp"]);
+  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", ...Array.from({length: 5}, (_, i) => "Swamp · Copy " + (i + 1))]);
   expect(bulkRecipe).toBeUndefined();
   await batchReview.getByRole("button", { name:"Cancel" }).click();
   await rail.getByLabel("Filter by type").selectOption("");
@@ -838,7 +914,6 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   const token = { oracle: "aaaa0000-0000-4000-8000-000000000000", name: "Practice Token",
     faces: ["Practice Token"], boards: ["tokens"], type_lines: ["Token Artifact"] };
   const existingRevision = "7".repeat(32);
-  const appliedRevision = "b".repeat(32);
   const overriddenRevision = "8".repeat(32);
   let selection = existingRevision;
   let applyRequests = 0;
@@ -895,18 +970,12 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
       case artworkPath + "/selection/ready-drafts":
         expect(request.method()).toBe("PUT");
         applyRequests++;
-        if (applyRequests === 1) {
-          expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: existingRevision,
-            candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
-          });
-          selection = appliedRevision;
-          return reply({ revision: selection, applied: [{ candidate, oracle: thalia.oracle, face: 0 }], manual_review: 1 });
-        }
-        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: appliedRevision, override_manual_review: true,
-          candidates: [{ candidate: revised, attempt: 3 }],
+        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: existingRevision, override_manual_review: true,
+          candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
         });
         selection = overriddenRevision;
-        return reply({ revision: selection, applied: [{ candidate: revised, oracle: split.oracle, face: 1 }],
+        return reply({ revision: selection, applied: [
+          { candidate, oracle: thalia.oracle, face: 0 }, { candidate: revised, oracle: split.oracle, face: 1 }],
           manual_review: 0, overridden_review: 1 });
       default: return reply({}, 404);
     }
@@ -943,24 +1012,17 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await page.keyboard.press("Escape");
   await expect(artworkHover).toHaveCount(0);
   await bulk.getByRole("button", { name: "Approve all", exact: true }).click();
-  await page.getByRole("dialog", { name: "Apply verified drafts?" }).getByRole("button", { name: "Apply verified drafts" }).click();
-  await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
-  await expect(sharedDraft).toBeVisible();
+  const approval = page.getByRole("dialog", { name: "Approve these drafts?" });
+  await expect(approval).toContainText(split.name);
+  await expect(approval.getByRole("checkbox")).toHaveCount(0);
+  await approval.getByRole("button", { name: "Approve and apply" }).click();
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name, exact: true })).toHaveCount(0);
-  await bulk.getByText("More draft actions").click();
-  await bulk.getByRole("button", { name: "Review override" }).click();
-  const override = page.getByRole("dialog", { name: "Override manual review?" });
-  await expect(override).toContainText(split.name);
-  const applyAnyway = override.getByRole("button", { name: "Override and apply" });
-  await expect(applyAnyway).toBeDisabled();
-  await override.getByRole("checkbox").check();
-  await applyAnyway.click();
   await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
   expect(unchangedImageRequests).toEqual(["488", "976"]);
-  expect(applyRequests).toBe(2);
+  expect(applyRequests).toBe(1);
   const board = rail.getByRole("combobox", { name: "Show board", exact: true });
   await board.selectOption("tokens");
   await expect(rail.getByRole("region", { name: "Tokens", exact: true })
@@ -1059,4 +1121,290 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   await confirm.getByRole("button", { name: "Delete draft", exact: true }).click();
   await expect.poll(() => discarded).toBe(true);
   await expect(discard).toHaveCount(0);
+});
+
+test("@browser-lifecycle approves seventeen separate land slots without loading every thumbnail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const cards = ["Swamp", "Mountain"].map((name, i) => ({
+    name, faces: [name], oracle: [thalia.oracle, vivi.oracle][i], copy_count: 8 + i,
+    boards: ["mainboard"], type_lines: ["Basic Land — " + name],
+  }));
+  const rows = cards.flatMap(card => Array.from({ length: card.copy_count }, (_, i) => ({
+    id: (card.oracle[0] + String(i + 1)).padEnd(32, "0"), oracle: card.oracle, face: 0, copy_number: i + 1,
+    status: "ready", approved: false, kind: "full_card", text_check_warning: true, attempt: 1,
+  })));
+  const earlier = cards.map((card, i) => ({ ...rows[i ? 8 : 0], id: (i ? "b" : "a").repeat(32) }));
+  const candidates = [...rows, ...earlier];
+  const requests = new Set<string>();
+  const images = new Set<string>();
+  let selected: string | null = null;
+  const expected = [earlier[0], ...rows.slice(1)];
+  await page.route("**/api/v1/**", route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const endpoint = url.pathname;
+    const reply = (json: object) => route.fulfill({ json });
+    if (endpoint.endsWith("/image")) {
+      if (endpoint.includes("/candidates/")) requests.add(endpoint);
+      if (endpoint.includes("/revisions/")) images.add(endpoint.split("/faces/")[1] + "/" + url.searchParams.get("copy_number"));
+      return reply({ png: ink, image_sha256: revision, card: {
+        name: "Land", index: 0, count: 1, artwork_kind: "full_card", mana_cost: "", type_line: "Land", oracle_text: "", colors: [],
+      } });
+    }
+    switch (endpoint) {
+      case "/api/v1/system": return reply({ card_data: { ready: true } });
+      case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Artist", expires_at: "2099-01-01" } });
+      case "/api/v1/me/table-preferences": return reply({ preferences: {} });
+      case "/api/v1/me/decks": return reply({ decks: [deckSummary] });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
+      case deckPath: return reply({ summary: deckSummary, deck: { name: deckSummary.name, commanders: [],
+        entries: cards.map(card => ({ name: card.name, quantity: card.copy_count, board: "mainboard" })) },
+        card_details: {}, primer: null });
+      case artworkPath: return reply({ deck_revision: revision, theme: "", reference: "", cards, candidates,
+        selected_revision: selected, revisions: selected ? [{ id: selected, name: "Land prints", faces: [], copy_faces: expected }] : [],
+        generation_available: false });
+      case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
+      case artworkPath + "/recipes/queue": return reply({ run: null });
+      case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
+      case artworkPath + "/selection/ready-drafts": {
+        const body = request.postDataJSON();
+        expect(body.override_manual_review).toBe(true);
+        expect(body.source).toBeNull();
+        expect(body.candidates).toHaveLength(17);
+        expect(body.candidates.map((row: {candidate: string}) => row.candidate).sort()).toEqual(expected.map(row => row.id).sort());
+        for (const row of expected) row.approved = true;
+        selected = "8".repeat(32);
+        return reply({ revision: selected, overridden_review: 17, manual_review: 0,
+          applied: expected.map(row => ({ ...row, candidate: row.id })) });
+      }
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto("/#/decks/" + deckId + "/artwork");
+  const rail = page.getByRole("region", { name: "Deck cards" });
+  await expect(rail.getByRole("button", { name: /^Select Swamp · Copy/ })).toHaveCount(8);
+  await expect(rail.getByRole("button", { name: /^Select Mountain · Copy/ })).toHaveCount(9);
+  await rail.getByLabel("Draft for Swamp · Copy 1", { exact: true }).selectOption(earlier[0].id);
+  await rail.getByRole("button", { name: "Approve all", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve these drafts?" });
+  await expect(dialog.getByRole("listitem")).toHaveCount(17);
+  expect(requests.size).toBeLessThan(17);
+  await dialog.getByRole("button", { name: "Approve and apply" }).click();
+  await expect(rail.getByText("Applied 17 drafts.", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(rail.getByRole("button", { name: /^Select Mountain · Copy/ })).toHaveCount(9);
+  await expect(rail.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
+  for (const card of cards) {
+    const last = rail.getByRole("button", { name: "Select " + card.name + " · Copy " + card.copy_count });
+    await last.scrollIntoViewIfNeeded();
+    await expect.poll(() => images.has(card.oracle + "/0/image/" + card.copy_count)).toBe(true);
+  }
+});
+
+test("@browser-lifecycle deck typography persists across views and holds strict warnings out of bulk approval", async ({ page }) => {
+  let profile = { mode: "auto", family: "serif", title_case: "canonical", title_size: 72,
+    type_size: 48, rules_size: 44, stats_size: 68, weight: 600, line_height: 1.12, max_reduction: 12 };
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
+    switch (path) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: deckId, display_name: "Artist", expires_at: "2099-01-01" } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: deckId, preferences: {}, colors: null } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [deckSummary] } });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
+      case deckPath: return route.fulfill({ json: { summary: deckSummary, deck: { name: deckSummary.name,
+        entries: [{ name: thalia.name, quantity: 1, board: "commander" }], commanders: [thalia.name] }, card_details: {}, primer: null } });
+      case artworkPath + "/typography/preview":
+        return route.fulfill({ json: { profile:req.postDataJSON().profile, reference_url:"data:image/png;base64," + ink } });
+      case artworkPath + "/typography":
+        if (req.method() === "PUT") {
+          expect(req.postDataJSON()).toEqual({ deck_revision: revision, profile: { ...profile, family: "mono", title_size: 80 } });
+          profile = req.postDataJSON().profile;
+        }
+        return route.fulfill({ json: { profile, reference_url: "data:image/png;base64," + ink } });
+      case artworkPath + "/batch": return route.fulfill({ json: { batch: null, can_plan: false, estimate: null } });
+      case artworkPath: return route.fulfill({ json: { deck_revision: revision, theme: "", reference: "", generation_available: true,
+        full_card_generation_available: true, cards: [source], candidates: [{ id: candidate, oracle: thalia.oracle, face: 0,
+          status: "ready", kind: "full_card", attempt: 1, approved: false, text_check_warning: true,
+          typography_check: { status: "review", mode: "strict", warnings: ["Check title height"], measurements: {} } }],
+        revisions: [], selected_revision: null, publication: { deck_public: false, shared_revision: null } } });
+      case artworkPath + "/candidates/" + candidate + "/image":
+        return route.fulfill({ json: { png: ink, image_sha256: revision, card: { index: 0, count: 1, name: thalia.name,
+          artwork_kind: "full_card", mana_cost: "{1}{W}", type_line: "Legendary Creature — Human Soldier",
+          oracle_text: "First strike", power: "2", toughness: "1", colors: ["W"] } } });
+      default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+    }
+  });
+  await page.goto("/#/decks/" + deckId + "/artwork");
+  const panel = page.locator(".artwork-ingredient-editor .deck-typography");
+  await panel.locator("summary").click();
+  await expect(panel.getByLabel("Consistency")).toHaveValue("auto");
+  await panel.getByLabel("Font family").selectOption("mono");
+  await panel.getByLabel("Title", { exact: true }).fill("80");
+  await panel.getByRole("button", { name: "Save deck typography" }).click();
+  await expect(panel.getByText(/Saved for future/)).toBeVisible();
+  await page.reload();
+  await panel.locator("summary").click();
+  await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("80");
+  await expect(page.getByText("1 held for individual typography review")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve all" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Review and apply Thalia/ }).click();
+  await expect(page.getByText("Check title height")).toBeVisible();
+  const approve = page.getByRole("button", { name: "Approve & apply to deck" });
+  await expect(approve).toBeDisabled();
+  await page.getByLabel(/I reviewed the lettering/).check();
+  await expect(approve).toBeEnabled();
+});
+
+test("@browser-lifecycle layered deck typography uses the saved face and refuses excess shrink", async ({ page }) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const path = "/src/cardLettering.ts";
+    const { studioLetteringPng } = await import(path);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1008;
+    canvas.height = 1408;
+    const backing = canvas.toDataURL();
+    const face = { name: "Swamp", type_line: "Basic Land", mana_cost: "", oracle_text: "Draw a card.", power: "2", toughness: "2" };
+    const typography = { mode: "strict", family: "mono", title_case: "upper", title_size: 80, type_size: 48,
+      rules_size: 44, stats_size: 68, weight: 700, line_height: 1.12, max_reduction: 0 };
+    const lines: [string, string][] = [];
+    const anchors: number[][] = [];
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, width) {
+      lines.push([text, this.font]);
+      if (text === "2/2") {
+        const m = this.measureText(text);
+        anchors.push([(x + m.actualBoundingBoxRight) / 1008,
+          (y + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2) / 1408]);
+      }
+      draw.call(this, text, x, y, width);
+    };
+    try {
+      await studioLetteringPng(backing, face, "humanist", { typography });
+      await studioLetteringPng(backing, face, "humanist");
+
+      try {
+        await studioLetteringPng(backing, { ...face, name: "Overflow ".repeat(10) }, "humanist", { typography });
+      } catch (error) {
+        return { lines, anchors, error: String(error) };
+      }
+      return { lines, anchors, error: "" };
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = draw;
+    }
+  });
+  expect(result.lines[0][0]).toBe("SWAMP");
+  expect(result.lines[0][1]).toMatch(/80px.*Courier New/);
+  expect(result.lines[1][1]).toContain("48px");
+  expect(result.lines.find(([text]) => text === "2/2")?.[1]).toContain("68px");
+  expect(result.anchors).toHaveLength(2);
+  for (const [right, center] of result.anchors) {
+    expect(right).toBeCloseTo(.942, 3);
+    expect(center).toBeCloseTo(.957, 3);
+  }
+  expect(result.error).toContain("maximum shrink");
+});
+
+test("creator gallery opens a deck and saves a new sample only after public consent", async ({ page }) => {
+  const brief = "Ink on cream\n\nTemplate recipe:\nIllustration [cel]: Painted cel.\nComposition [procession]: Street.";
+  const cards = [source, { ...vivi, faces: [vivi.name] }];
+  let render: { submission_id: string; oracle: string; art_direction: string } | undefined;
+  let published: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const endpoint = new URL(req.url()).pathname;
+    const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    if (endpoint.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
+    switch (endpoint) {
+      case "/api/v1/public/artwork/templates":
+      case "/api/v1/me/artwork/templates": return reply({ templates: [{ id: candidate, name: "Paper city", example: thalia.name,
+        public: true, brief, preview: ink, creator: "River" }], has_more: false });
+      case "/api/v1/system": return reply({ card_data: { ready: true } });
+      case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Viewer", expires_at: "2099-01-01" } });
+      case "/api/v1/me/table-preferences": return reply({ preferences: {} });
+      case "/api/v1/me/decks": return reply({ decks: [deckSummary] });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
+      case deckPath: return reply({ summary: deckSummary, deck: { name: deckSummary.name, commanders: [thalia.name],
+        entries: cards.map(card => ({ name: card.name, board: "mainboard", quantity: 1, tags: [] })) }, card_details: {}, primer: null });
+      case artworkPath: return reply({
+        deck_revision: revision, theme: "", reference: "", generation_available: true, full_card_generation_available: true,
+        generation_provider: "codex", full_card_verification_available: true, parallel_artwork_limit: 4, cards,
+        candidates: render ? [{ id: render.submission_id, oracle: vivi.oracle, face: 0, kind: "full_card", status: "ready", approved: false }] : [],
+        selected_revision: null, revisions: [], publication: { deck_public: false, shared_revision: null },
+      });
+      case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
+      case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
+      case artworkPath + "/recipes/queue": return reply({ run: null });
+      case artworkPath + "/candidates/generate":
+        render = req.postDataJSON();
+        return reply({ candidate: render!.submission_id, status: "ready" }, 202);
+      case artworkPath + "/candidates/" + render?.submission_id + "/image":
+        return reply({ image_sha256: revision, png: ink, card: { name: vivi.name, artwork_kind: "full_card" } });
+      case artworkPath + "/templates":
+        published = req.postDataJSON();
+        return reply({ id: revised, public: true }, 201);
+    }
+    return reply({}, 404);
+  });
+  await page.goto("/artwork/templates/");
+  await page.getByRole("button", { name: "Community", exact: true }).click();
+  await page.getByRole("button", { name: "View Paper city" }).click();
+  await page.getByLabel("Try on a deck").selectOption(deckId);
+  await page.getByRole("button", { name: "Use this template" }).click();
+  await expect(page.getByText(/Loaded Paper city/)).toBeVisible();
+  await page.getByRole("button", { name: "Save template", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Save template" });
+  await dialog.getByLabel("Template name").fill("My ink city");
+  await dialog.getByLabel("Example card").selectOption({ label: vivi.name });
+  await dialog.getByRole("button", { name: "Generate sample" }).click();
+  await dialog.getByRole("button", { name: "Use this sample" }).click();
+  expect(render).toMatchObject({ oracle: vivi.oracle, art_direction: brief });
+  await dialog.getByRole("button", { name: "Save template" }).click();
+  expect(published).toBeUndefined();
+  await page.getByRole("button", { name: "Save as public" }).click();
+  await expect(page.getByText(/Published to Community/)).toBeVisible();
+  expect(published).toMatchObject({ public: true, brief, name: "My ink city", oracle: vivi.oracle,
+    candidate: render!.submission_id, image_sha256: revision });
+});
+
+test("My templates keeps private samples out of Community until confirmed", async ({ page }) => {
+  let shared = false;
+  const template = { id: candidate, name: "Winter light", creator: "River", example: vivi.name, brief: "Cool hues", preview: ink };
+  await page.route("**/api/v1/*/artwork/templates*", async route => {
+    const mine = route.request().url().includes("/me/");
+    return route.fulfill({ json: { templates: mine || shared ? [{ ...template, public: shared }] : [], has_more: false } });
+  });
+  await page.route("**/api/v1/me/decks", route => route.fulfill({ json: { decks: [] } }));
+  await page.route("**/api/v1/me/artwork/templates/" + candidate, route => {
+    expect(route.request().method()).toBe("PUT");
+    shared = route.request().postDataJSON().public;
+    return route.fulfill({ json: { public: shared } });
+  });
+  await page.goto("/artwork/templates/");
+  const mine = page.getByRole("button", { name: "My templates", exact: true });
+  const community = page.getByRole("button", { name: "Community", exact: true });
+  const tile = page.getByRole("button", { name: "View Winter light" });
+  await community.click();
+  await expect(page.getByText("No public templates yet.")).toBeVisible();
+  await mine.click();
+  await tile.click();
+  await page.getByRole("button", { name: "Make public" }).click();
+  await expect(page.getByRole("dialog", { name: "Who can see this template?" })).toBeVisible();
+  expect(shared).toBe(false);
+  await page.getByRole("button", { name: "Save as public" }).click();
+  await expect(page.getByRole("dialog", { name: "Creator template" })).not.toBeVisible();
+  await community.click();
+  await expect(tile).toBeVisible();
+  await mine.click();
+  await tile.click();
+  await page.getByRole("button", { name: "Make private" }).click();
+  await expect(page.getByRole("dialog", { name: "Creator template" })).not.toBeVisible();
+  await community.click();
+  await expect(page.getByText("No public templates yet.")).toBeVisible();
 });

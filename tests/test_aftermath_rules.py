@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -14,6 +15,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AftermathCompilerTests(unittest.TestCase):
@@ -24,10 +26,7 @@ class AftermathCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/aftermath-cards.json'], path)
         cls.db = CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_selected_half_has_bare_lifecycle_and_other_face_remains_ordinary(self):
         # Explicit pinned Oracle identity avoids same-name synthetic aliases.
@@ -53,7 +52,7 @@ class AftermathCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',ir.status)
 
     def test_zone_cast_dependency_omission_blocks_aftermath_half(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(c for c in value['capabilities'] if c['id']=='casting.lifecycle.fixed_zone_cast');row['status']='blocked';row['blockers']=['omitted-zone-cast-owner']
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(self.db.by_oracle_id('16da9e4b-c6ee-4e70-8653-31ca147f3b01'),capability_registry=registry).status)
@@ -64,10 +63,8 @@ class AftermathRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'aftermath.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/aftermath-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Selected cast face',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Selected cast face')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -113,10 +110,12 @@ class AftermathRuntimeTests(unittest.TestCase):
 
     def test_omitting_selected_face_cost_mutant_is_killed(self):
         from quorune.engine import CommanderEngine
+        from quorune.rules.casting.model import CastProposalError
         original=CommanderEngine._compiled_printed_cost_options
         def first_cost(host,seat,card,**kwargs):return original(host,seat,replace(card,active_face=None),**kwargs)
         with patch.object(CommanderEngine,'_compiled_printed_cost_options',first_cost):
-            with self.assertRaises(AssertionError):self.test_both_split_faces_publish_and_accept_own_costs_with_rollback_and_replay()
+            with self.assertRaisesRegex(CastProposalError, 'selected cast face changed'):
+                self.test_both_split_faces_publish_and_accept_own_costs_with_rollback_and_replay()
 
     def test_actual_countered_aftermath_exiles_and_uncast_copy_has_no_replacement(self):
         s=self.session(320004);e=s.engine;source=self.add(e,'Claim // Fame',zone='graveyard');recipient=self.add(e,'Generic Bound Body');counter=self.add(e,'Counterspell',seat='B',zone='hand')

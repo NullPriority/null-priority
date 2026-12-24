@@ -1,5 +1,6 @@
 """Retain actual resolving discard provenance across native movement and replay."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -126,8 +127,7 @@ class DiscardEffectOriginTests(unittest.TestCase):
         spell = self.add(engine, "Wheel of Fortune", zone="hand")
         action = self.ready(game, spell, {"R": 1, "C": 2})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         item, = game.state.stack
         pending = self.resolve(game)
         self.assertEqual("replacement.order", pending.kind)
@@ -176,14 +176,12 @@ class DiscardEffectOriginTests(unittest.TestCase):
         source = self.add(game.engine, "Myojin of Night's Reach", zone="hand")
         action = self.ready(game, source, {"C": 5, "B": 3})
         self.checkpoint(game)
-        cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[source.object_id]
         (activate,) = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                        if row["id"].startswith(f"activate:{current.ref}:"))
-        accepted = game.act("pilot:A", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activate["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         (entry,) = self.discard_log(game)
         self.assertEqual(

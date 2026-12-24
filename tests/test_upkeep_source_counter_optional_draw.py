@@ -1,19 +1,15 @@
 """Ingenious Prodigy's exact upkeep predicate and optional fixed counter payment."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,16 +17,11 @@ ORIGINAL = "Ingenious Prodigy"
 
 
 class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "upkeep-source-counter-optional-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/upkeep-source-counter-optional-draw-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional upkeep counter payment", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="upkeep-source-counter-optional-draw.sqlite3",
+        sources=("upkeep-source-counter-optional-draw-cards.json",),
+        deck_name="Conditional upkeep counter payment",
+    )
 
     def programs(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -65,12 +56,9 @@ class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.Test
     def test_actual_announced_x_enters_with_two_counters_and_skulk(self):
         game = self.session(60340011)
         source = self.add(game.engine, ORIGINAL, zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "U": 1})
         offer = self.action(game, "A", source)
-        cast = game.act("pilot:A", {"action_id": offer["id"], "x": 2, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "x": 2, "pay": "auto"})
         game = self.replay(game, load=True)
         self.resolve_top(game)
         current = game.state.cards[source.object_id]
@@ -92,10 +80,9 @@ class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.Test
             actor, = game.state.pending_decision.actors
             principal = f"pilot:{actor}"
             choice = game.packet(principal, full=True)["decision"]["ctx"]
-            discarded = game.act(principal, {
+            discarded = scenario.accepted_action(self, game.act, principal, {
                 "action_id": "discard", "cards": [card["id"] for card in choice["hand"][:choice["count"]]],
             })
-            self.assertTrue(discarded.ok, discarded.summary)
         self.fail("The source controller did not reach the next upkeep")
 
     def test_actual_upkeep_counter_choice_draws_privately_and_the_empty_source_stays_live(self):
@@ -105,9 +92,7 @@ class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.Test
                 source = self.add(game.engine, ORIGINAL)
                 if mode != "empty":
                     source.counters["+1/+1"] = 2
-                self.assert_closed(game, source)
-                self.prepare(game, actor="D", active="D")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor="D", active="D")
                 self.upkeep(game)
                 self.assertEqual(int(mode != "empty"), self.trigger_count(game, source))
                 before = len(game.state.players["A"].zones["hand"])
@@ -119,8 +104,7 @@ class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.Test
                     unchanged = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:B", action).ok)
                     self.assertEqual(unchanged, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", action)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", action)
                 current = game.state.cards[source.object_id]
                 self.assertEqual("battlefield", current.zone)
                 self.assertEqual({"pay": 1, "decline": 2, "empty": 0}[mode], current.counters.get("+1/+1", 0))
@@ -135,10 +119,7 @@ class UpkeepSourceCounterOptionalDrawTests(InheritedNativeFixture, unittest.Test
         source = self.add(game.engine, ORIGINAL)
         source.counters["+1/+1"] = 1
         hexmage = self.add(game.engine, "Vampire Hexmage", seat="B")
-        self.assert_closed(game, source)
-        self.assert_closed(game, hexmage)
-        self.prepare(game, actor="D", active="D")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, hexmage, actor="D", active="D")
         self.upkeep(game)
         self.assertEqual(1, self.trigger_count(game, source))
         self.priority(game, "B")

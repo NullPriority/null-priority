@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-22-revival-experiment",
+      "card_name": "Revival Experiment",
+      "face_name": "Revival Experiment",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each permanent type, return up to one card of that type from your graveyard to the battlefield. You lose 3 life for each card returned this way. Exile Revival Experiment."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-22-revival-experiment-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_22_revival_experiment",
+              "p2_b4_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-22",
+            "cr-110-4a",
+            "cr-119-3",
+            "cr-608-2",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.revival_experiment.return_one_per_permanent_type_lose_life_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RevivalExperimentChoiceHandler and RevivalExperimentIntent: for each permanent type (artifact, battle, creature, enchantment, land, planeswalker), controller may choose up to one unchosen card of that type in their graveyard; all chosen cards enter the battlefield simultaneously under controller's control via ZoneTransitionOwner.move_cards_simultaneously, controller loses 3 life per card returned, and Revival Experiment is exiled."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-22-ruxa-patient-professor",
+      "card_name": "Ruxa, Patient Professor",
+      "face_name": "Ruxa, Patient Professor",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Ruxa enters or attacks, return target creature card with no abilities from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "event_condition": {
+            "event_subscriptions": [
+              {
+                "event": "permanent.enter",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              },
+              {
+                "event": "creature.attacks",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              }
+            ]
+          },
+          "template_id": "p2-b4-22-ruxa-etb-or-attack-return-v1",
+          "effects": [
+            {
+              "op": "p2_b4_22_ruxa_return_vanilla",
+              "p2_b4_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-22",
+            "cr-113-1",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.ruxa_patient_professor.etb_or_attack_return_vanilla_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RuxaReturnChoiceHandler and RuxaReturnIntent: whenever Ruxa enters or attacks, returns target creature card with no abilities from controller's graveyard to controller's hand."
+        },
+        {
+          "match": {
+            "exact_material": "Creatures you control with no abilities get +1/+1."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "characteristics.evaluate",
+          "template_id": "p2-b4-22-ruxa-vanilla-anthem-v1",
+          "effects": [
+            {
+              "op": "p2_b4_22_ruxa_vanilla_anthem",
+              "p2_b4_22_version": 1,
+              "layer": "7c",
+              "power_delta": 1,
+              "toughness_delta": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-22",
+            "cr-113-1",
+            "cr-604-1",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "static.ruxa_patient_professor.vanilla_creatures_plus_one"
+          ],
+          "lowerable": true,
+          "reason": "Layer 7c static anthem: creatures you control with no abilities get +1/+1, evaluated dynamically via ruxa_pt_bonus_for_creature without granting abilities to affected creatures."
+        },
+        {
+          "match": {
+            "exact_material": "For each creature you control with no abilities, you may have that creature assign its combat damage as though it weren't blocked."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "combat.damage.assign",
+          "template_id": "p2-b4-22-ruxa-vanilla-as-unblocked-v1",
+          "effects": [
+            {
+              "op": "p2_b4_22_ruxa_vanilla_as_unblocked",
+              "p2_b4_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-22",
+            "cr-113-1",
+            "cr-510-1",
+            "cr-604-1",
+            "cr-609-4"
+          ],
+          "capability_deps": [
+            "static.ruxa_patient_professor.vanilla_creatures_assign_as_unblocked",
+            "combat.damage.assignment.as_unblocked"
+          ],
+          "lowerable": true,
+          "reason": "Static combat damage assignment rule (does not grant an ability to creatures): for each creature you control with no abilities, controller may have that creature assign combat damage as though it weren't blocked."
+        }
+      ]
+    }
+  ]
+}

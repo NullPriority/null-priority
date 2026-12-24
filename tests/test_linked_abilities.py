@@ -6,6 +6,7 @@ from pathlib import Path
 
 from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
+from native_database_fixture import native_database_teardown
 
 
 def move_choosing_entry_name(test, engine, card, name):
@@ -27,9 +28,7 @@ class LinkedAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -136,6 +135,45 @@ class LinkedAbilityRuleTests(unittest.TestCase):
                 for ability in restored_hints["abilities"]
             )
         )
+
+    def test_linked_static_paragraph_scopes_trigger_discovery(self):
+        from quorune.semantics import SemanticProgram
+
+        engine = self.make_engine(60728)
+        source = self.card(engine, "A", "Sensei's Divining Top")
+        engine.move_card(source.object_id, "battlefield", controller="A", log=False)
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:607.2h",
+                label="CR 607.2h linked paragraph trigger",
+                oracle_id=source.oracle_id,
+                ability_id="test:607.2h",
+                active_zone="battlefield",
+                event="test.cr607-para",
+                effects=[],
+                provenance={"linked_static_paragraph": "p1"},
+            )
+        )
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:607.2h-bad",
+                label="CR 607.2h malformed paragraph",
+                oracle_id=source.oracle_id,
+                ability_id="test:607.2h-bad",
+                active_zone="battlefield",
+                event="test.cr607-para",
+                effects=[],
+                provenance={"linked_static_paragraph": ""},
+            )
+        )
+        self.assertEqual([], engine._dispatch_semantic_event("test.cr607-para", {}, sources=[source]))
+        self.assertEqual(
+            [], engine._dispatch_semantic_event("test.cr607-para", {"authorizing_paragraph": "p2"}, sources=[source]),
+        )
+        refs = engine._dispatch_semantic_event("test.cr607-para", {"authorizing_paragraph": "p1"}, sources=[source])
+        self.assertEqual(1, len(refs))
+        engine._grant_priority("A")
+        self.assertEqual("CR 607.2h linked paragraph trigger", engine.state.stack[-1].label)
 
 
 if __name__ == "__main__":

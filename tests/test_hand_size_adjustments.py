@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR402.2/514.1/613.11: current static adjustments govern private cleanup."""
 
@@ -10,13 +11,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_temporary_cast_restrictions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class HandSizeAdjustmentTests(unittest.TestCase):
@@ -39,11 +38,9 @@ class HandSizeAdjustmentTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'hand-size.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/hand-size-adjustment-cards.json',ROOT/'tests/fixtures/source-keyword-choice-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Hand-size adjustments',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Hand-size adjustments')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cleanup(self,session,seat):
         self.advance(session,lambda s:s.state.active_player==seat and s.state.pending_decision is not None and s.state.pending_decision.kind=='cleanup.discard')
@@ -217,7 +214,7 @@ class HandSizeAdjustmentTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        cap='hand.cleanup.fixed_adjustment';raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        cap='hand.cleanup.fixed_adjustment';raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn current hand-size adjustment owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -231,6 +228,6 @@ class HandSizeAdjustmentTests(unittest.TestCase):
     def test_full_original_compiler_and_current_adjustment_query_omissions_are_killed(self):
         method='test_actual_gnat_miser_changes_only_opponents_and_forces_exact_private_cleanup'
         for owner,omission in (('quorune.compiler.closed_static_nodes.no_maximum_hand_size_node',lambda **kwargs:None),
-                ('quorune.maximum_hand_size.current_hand_size_adjustments',lambda *a:())):
+                ('quorune.maximum_hand_size._current_hand_size_rules',lambda *a:())):
             with patch(owner,omission):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()

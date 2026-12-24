@@ -1,4 +1,6 @@
 """Actual Creeping Renaissance permanent-type choices and Flashback."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -69,8 +71,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([], game.state.stack[-1].targets)
         self.assertEqual(available_mana, sum(game.state.players["A"].mana_pool.values()))
         pending = self.resolve(game)
@@ -89,8 +90,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         for other in ("kindred", "instant", "sorcery"):
             self.assertFalse(game.act("pilot:A", {**command, "choice": other}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def test_versioned_option_has_all_six_typed_owner_hand_branches(self):
@@ -142,9 +142,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Forest", zone="graveyard")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="type-return-foreign")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="type-return-private")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 8, "G": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 8, "G": 4})
 
         self._cast_and_wait(game, spell, 7)
         game = self.replay(game, load=True)
@@ -169,8 +167,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, ORIGINAL, zone="graveyard")
         foreign = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard")
         own = self.add(game.engine, "Forest", zone="graveyard")
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2})
 
         self._cast_and_wait(game, spell, 0)
         self._choose(game, "battle")
@@ -196,7 +193,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

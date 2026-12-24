@@ -1,20 +1,16 @@
 """One optional owner return for each sealed controlled combat damage dealer."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.event_counter_reference import EVENT_COUNTER_CONTEXT
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.occurrence_object_results import occurrence_object_runtime_dependencies
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,22 +18,16 @@ ORIGINAL = "Gossip's Talent"
 
 
 class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-dealer-optional-owner-return.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "combat-dealer-optional-owner-return-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-            fixtures / "creature-power-at-most-controlled-islands-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat dealer owner return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="combat-dealer-optional-owner-return.sqlite3",
+        sources=(
+            "combat-dealer-optional-owner-return-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+            "creature-power-at-most-controlled-islands-cards.json",
+        ),
+        deck_name="Combat dealer owner return",
+    )
 
     def test_complete_original_registers_only_the_exact_optional_combat_owner_return(self):
         bound, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -86,8 +76,7 @@ class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.Test
             action_id = f"activate:{live.ref}:{ability.ability_id}"
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             self.assertIn(action_id, {action["id"] for action in actions})
-            result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
             self.assertIsNone(self.resolve(game))
             self.assertEqual(level, game.state.cards[source.object_id].class_level)
 
@@ -107,8 +96,7 @@ class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(before, authoritative_state_hash(game.state))
         if replay:
             game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def test_actual_damage_orders_two_choices_and_returns_a_borrowed_creature_to_its_owner(self):
@@ -120,8 +108,7 @@ class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.Test
         own.acquired_control_turn_count = -1
         for card in (source, theft):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 7, "U": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "U": 3, "R": 1})
 
         self.reach_level_three(game, source)
         self.cast_for(game, "A", theft, [borrowed.ref])
@@ -140,9 +127,8 @@ class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.Test
             {"reference": borrowed.ref, "logical_object_id": old_borrowed},
             dict(items[borrowed.ref].event_facts[EVENT_COUNTER_CONTEXT]),
         )
-        result = game.act("pilot:A", {"action_id": "order",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order",
                                      "triggers": [items[own.ref].ref, items[borrowed.ref].ref]})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(borrowed.ref, game.state.stack[-1].context["card"])
         game = self.choose_return(game, "apply", replay=True)
         returned = game.state.cards[borrowed.object_id]
@@ -164,8 +150,7 @@ class CombatDealerOptionalOwnerReturnTests(InheritedNativeFixture, unittest.Test
         self.add(game.engine, "Island", ref="combat-response-island")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 3})
 
         self.reach_level_three(game, source)
         self.attack_with_class(game, [(attacker, "B")])

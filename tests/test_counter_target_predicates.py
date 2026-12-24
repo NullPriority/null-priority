@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.compiler.counter_placement_templates import (
@@ -31,6 +34,8 @@ from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -56,10 +61,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, registry=None):
         return compile_oracle_card(
@@ -317,7 +319,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
         )
         exact = self.compile(text)
         self.assertEqual("exact", exact.status)
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in registry_value["capabilities"]
@@ -334,7 +336,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
             "Put a +1/+1 counter on target creature with a +1/+1 counter on it."
         )
         self.assertEqual("exact", self.compile(text).status)
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in registry_value["capabilities"]
@@ -395,10 +397,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -410,14 +409,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -794,25 +786,22 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [illegal.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         # Transaction rollback restores an isolated authoritative state tree;
         # discard pre-rollback object aliases before asserting later mutation.
         legal = engine.state.cards[legal.object_id]
         illegal = engine.state.cards[illegal.object_id]
         missing_counter = engine.state.cards[missing_counter.object_id]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [legal.ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         for seat in engine.seats:
-            passed = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(
             2,
             legal.counters.get("+1/+1", 0),
@@ -830,11 +819,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         self.assertNotIn("+1/+1", missing_counter.counters)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-target-predicate-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-target-predicate-replay")
         self.assertEqual(5, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

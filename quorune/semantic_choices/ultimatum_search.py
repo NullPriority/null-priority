@@ -9,6 +9,7 @@ from ..rules.ultimatum_search import (CAPABILITY,OPERATION,UltimatumSearchExileI
 from ..semantic_runtime.intents import ShuffleLibraryIntent,ZoneMoveIntent
 from .model import (AutoContinue,CastOrDeclineChoice,ObjectChoice,ScalarChoice,SemanticChoiceCompletion,
                     SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _stage(effect,stage,*,player=None,selected=None,opponent=None):
@@ -56,9 +57,11 @@ class UltimatumSearchChoice:
                 raise SemanticChoiceError('Ultimatum search lost its original controller')
             root={**effect,'controller':actor,'stack':context.stack_ref}
             if not context.query.library_search_allowed(actor):
-                return SemanticChoicePreparation(None,FrozenMap(effect),
-                    preparation_intents=(ShuffleLibraryIntent(actor,actor,context.stack_label),),
-                    auto_continue=AutoContinue('The prohibited search cannot find cards.'))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=ShuffleLibraryIntent(actor,actor,context.stack_label),
+                    reason='The prohibited search cannot find cards.',
+                )
             effect=_stage(root,'search')
         if (effect.get('controller')!=context.stack_controller or effect.get('stack')!=context.stack_ref
                 or effect.get('player')!=actor or effect.get('stage') not in {'search','opponent','exclude','cast'}):
@@ -73,15 +76,20 @@ class UltimatumSearchChoice:
                 if row is None or row.owner!=actor or not row.physical_card:raise SemanticChoiceError('Search window changed')
                 if len(row.colors)==1 and row.colors[0] in 'WUBRG':rows.append(row)
             eligible=tuple(row.ref for row in rows)
-            if not eligible:return SemanticChoicePreparation(None,FrozenMap(effect),
-                preparation_intents=(ShuffleLibraryIntent(actor,actor,context.stack_label),),
-                auto_continue=AutoContinue('No monocolored card was found.'))
-            return SemanticChoicePreparation(SemanticChoiceRequest('Search for up to three monocolored cards with different names.',
-                ObjectChoice(field_name='cards',legal_refs=eligible,zones=('library',),minimum=0,maximum=min(3,len(eligible)),
-                    optional=True,visibility='actor_private',owner_relation='you'),public_context=FrozenMap({
-                        'stack':context.stack_ref,'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]})),
-                FrozenMap({**effect,'_search_refs':list(eligible),'_search_identities':{row.ref:row.logical_object_id for row in rows},
-                           '_label':context.stack_label}))
+            if not eligible:return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=ShuffleLibraryIntent(actor,actor,context.stack_label),
+                reason='No monocolored card was found.',
+            )
+            return requested_preparation(
+                prompt='Search for up to three monocolored cards with different names.',
+                choice=ObjectChoice(field_name='cards',legal_refs=eligible,zones=('library',),minimum=0,maximum=min(3,len(eligible)),
+                    optional=True,visibility='actor_private',owner_relation='you'),
+                public_context=FrozenMap({
+                    'stack':context.stack_ref,'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]}),
+                continuation_effect=FrozenMap({**effect,'_search_refs':list(eligible),'_search_identities':{row.ref:row.logical_object_id for row in rows},
+                           '_label':context.stack_label}),
+            )
         selected_from_effect(effect)
         live=_live(context.query,effect)
         if stage=='opponent':
@@ -89,27 +97,48 @@ class UltimatumSearchChoice:
             opponents=tuple(seat for seat in context.query.active_seats if seat!=controller)
             if not live or not opponents:
                 cast=_stage(effect,'cast',selected=effect['selected'])
-                return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(ShuffleLibraryIntent(controller,controller,context.stack_label),),
-                    auto_continue=AutoContinue('No opponent exclusion is possible.',prepend_effects=(cast,)))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=ShuffleLibraryIntent(controller,controller,context.stack_label),
+                    reason='No opponent exclusion is possible.',
+                    prepend_effects=(cast,),
+                )
             if len(opponents)==1:
-                return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('The sole opponent chooses a card.',
-                    prepend_effects=(_stage(effect,'exclude',player=opponents[0],selected=effect['selected'],opponent=opponents[0]),)))
-            return SemanticChoicePreparation(SemanticChoiceRequest('Choose an opponent to exclude one exiled card.',
-                ScalarChoice('opponent',opponents),public_context=FrozenMap({'stack':context.stack_ref,'objects':_public(live)})),FrozenMap(effect))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason='The sole opponent chooses a card.',
+                    prepend_effects=(_stage(effect,'exclude',player=opponents[0],selected=effect['selected'],opponent=opponents[0]),),
+                )
+            return requested_preparation(
+                prompt='Choose an opponent to exclude one exiled card.',
+                choice=ScalarChoice('opponent',opponents),
+                public_context=FrozenMap({'stack':context.stack_ref,'objects':_public(live)}),
+                continuation_effect=FrozenMap(effect),
+            )
         if stage=='exclude':
             if actor!=effect.get('opponent') or actor==controller:raise SemanticChoiceError('The designated opponent must choose')
             if not live:
-                return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(ShuffleLibraryIntent(controller,controller,context.stack_label),),
-                    auto_continue=AutoContinue('No excluded card remains.',prepend_effects=(_stage(effect,'cast',selected=effect['selected']),)))
-            return SemanticChoicePreparation(SemanticChoiceRequest('Choose one exiled card to shuffle into its owner’s library.',
-                ObjectChoice('cards',tuple(row.ref for _,row in live),('exile',)),
-                public_context=FrozenMap({'stack':context.stack_ref,'objects':_public(live)})),FrozenMap({**effect,'_label':context.stack_label}))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    intent=ShuffleLibraryIntent(controller,controller,context.stack_label),
+                    reason='No excluded card remains.',
+                    prepend_effects=(_stage(effect,'cast',selected=effect['selected']),),
+                )
+            return requested_preparation(
+                prompt='Choose one exiled card to shuffle into its owner’s library.',
+                choice=ObjectChoice('cards',tuple(row.ref for _,row in live),('exile',)),
+                public_context=FrozenMap({'stack':context.stack_ref,'objects':_public(live)}),
+                continuation_effect=FrozenMap({**effect,'_label':context.stack_label}),
+            )
         if actor!=controller:raise SemanticChoiceError('The resolving controller makes free-cast choices')
         options=tuple(context.query.authorized_cast_options())
-        if not options:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No remaining card can be cast.'))
-        return SemanticChoicePreparation(SemanticChoiceRequest('Cast an exiled card without paying its mana cost, or finish.',
-            CastOrDeclineChoice(options),public_context=FrozenMap({'stack':context.stack_ref,'cast_options':options})),
-            FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options)}))
+        if not options:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No remaining card can be cast.')
+        return requested_preparation(
+            prompt='Cast an exiled card without paying its mana cost, or finish.',
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({'stack':context.stack_ref,'cast_options':options}),
+            continuation_effect=FrozenMap({**effect,'_options_fingerprint':discover_options_fingerprint(options)}),
+        )
     def complete(self,continuation,response,query):
         e=continuation.effect;stage=e.get('stage');controller=e.get('controller')
         if e.get('stack')!=continuation.stack_ref or controller!=continuation.semantic_frame.controller:
@@ -156,4 +185,4 @@ class UltimatumSearchChoice:
         chosen=matches[0];remaining=[row for row in e['selected'] if row['ref']!=chosen['card']]
         raw=FrozenMap({key:value for key,value in e.items() if key!='_options_fingerprint'})
         intent=UltimatumCastIntent(controller,continuation.stack_ref,raw,e['_options_fingerprint'],FrozenMap(submitted))
-        return SemanticChoiceCompletion(intents=(intent,),prepend_effects=(_stage(e,'cast',selected=remaining),) if remaining else ())
+        return intent_completion(intent=intent, prepend_effects=(_stage(e,'cast',selected=remaining),) if remaining else ())

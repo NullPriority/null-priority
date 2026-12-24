@@ -1,5 +1,6 @@
 """Resolution counts use only committed, current-turn departure facts."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -12,16 +13,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_public_history_queries as history_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnHistory, TurnHistoryEvent
 from quorune.public_history_query_model import (
     PERMANENT_DEATH_HISTORY_CAPABILITY, PublicHistoryQuerySpec, public_history_query_value,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PermanentDeathFactTests(unittest.TestCase):
@@ -66,13 +65,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         path = Path(cls.temporary.name) / "permanent-death-amounts.sqlite3"
         fixtures = ("bound-effect-program-cards", "activated-self-transform-cards", "permanent-death-amount-cards")
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Permanent death amounts",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="Permanent death amounts")
 
     def sacrifice(self, session, seat, altar, creature):
         self.priority(session, seat)
@@ -82,8 +75,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def test_actual_zuberas_count_later_foreign_token_death_and_exclude_exile(self):
         session = self.session(70046081)
@@ -125,8 +117,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar = self.add(engine, "Ashnod's Altar")
         for card in (gadrak, zubera):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 1})
         self.sacrifice(session, "A", altar, zubera)
         self.assertIsNone(self.resolve(session))
         spirit, = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.is_token]
@@ -148,9 +139,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         ember = self.add(engine, "Ember-Fist Zubera")
         dream = self.add(engine, "Floating-Dream Zubera")
         altar = self.add(engine, "Ashnod's Altar")
-        self.assert_closed(session, ember)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, ember)
         life = session.state.players["B"].life
         self.sacrifice(session, "A", altar, ember)
         self.target(session, "A", ["B"])
@@ -171,8 +160,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar_b = self.add(engine, "Ashnod's Altar", seat="B", ref="foreign-altar")
         for card in (bearer, theft):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 2, "R": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "R": 1, "B": 1})
         self.cast(session, "A", theft, [stolen.ref])
         self.assertIsNone(self.resolve(session))
         self.sacrifice(session, "A", altar_a, stolen)
@@ -210,8 +198,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         altar = self.add(engine, "Ashnod's Altar")
         session.state.turn_history.permanent_death_history_version = None
         session.state.turn_history.death_name_history_version = None
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.sacrifice(session, "A", altar, body)
         session = self.replay(session, load=True)
         history = session.state.turn_history.to_dict()

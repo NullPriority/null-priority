@@ -23,10 +23,10 @@ def death_toughness_return_node(*, node_id, line, material_line, span, card_name
         result = lesser_mana_value_death_return
         gate = explicit_capabilities_gate(result.DEPENDENCIES,
             capability_registry=capability_registry, capability_profile=capability_profile)
-        blockers = (append_residual(
-            residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
+        blockers = gate.blocked_residuals(
+            residuals, text=line, span=span,
             reason="The target needs the original creature death and mana value.",
-        ),) if gate.blockers else ()
+        )
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, event=result.EVENT, active_zone="battlefield",
@@ -47,10 +47,10 @@ def death_toughness_return_node(*, node_id, line, material_line, span, card_name
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blockers = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span, blockers=gate.blockers,
+    blockers = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The target needs the original death's last-known toughness and incarnation.",
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,

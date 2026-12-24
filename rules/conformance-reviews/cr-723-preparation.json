@@ -1,0 +1,381 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 723 \u2014 Preparation cards and linked copies",
+  "cases": [
+    {
+      "rule_id": "723",
+      "rule_text_sha256": "bd1fe888489439d6836218eb55efb6c7550ae242cdd2c3cf67e1eff197e7ac9e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_preparation_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The pinned heading checks all five direct children without granting child behavior."
+      ]
+    },
+    {
+      "rule_id": "723.1",
+      "rule_text_sha256": "c43b12c8ba265b92429ef60e6c883272925267840981dc70cbe82f5979cd9198",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation_model.PrepareSpellSpec",
+        "quorune.compiler.preparation_nodes.preparation_spell"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationModelCompilerTests.test_prepared_entry_pins_the_inset_spell_and_complete_source_contract",
+        "tests.test_preparation.PreparationRuntimeTests.test_all_fourteen_originals_have_complete_bindings_for_both_characteristic_sets"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The printed two-part layout maps to one record with normal and alternative faces. This covers the structural declaration only."
+      ]
+    },
+    {
+      "rule_id": "723.2",
+      "rule_text_sha256": "85dfa2fdddd0af7ed449b3a9d164149a61122bfeb38a0a6591bf8db3722fc91d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.preparation_nodes.preparation_spell",
+        "quorune.preparation.preparation_cast_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationModelCompilerTests.test_prepared_entry_pins_the_inset_spell_and_complete_source_contract",
+        "tests.test_preparation.PreparationRuntimeTests.test_physical_card_cannot_cast_inset_and_failed_copy_cast_keeps_preparation",
+        "tests.test_preparation.PreparationRuntimeTests.test_preparation_faces_keep_the_normal_printed_values_across_zones",
+        "tests.test_preparation.PreparationRuntimeTests.test_actual_entry_creates_public_persistent_inset_copy_and_native_cast_unprepares_once",
+        "tests.test_preparation.PreparationRuntimeTests.test_prepare_spell_uses_its_own_mana_draw_and_token_results"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The compiler preserves both characteristic sets. A physical cast uses the normal face and only the linked spell uses alternative values."
+      ]
+    },
+    {
+      "rule_id": "723.2a",
+      "rule_text_sha256": "eeacf5b3000c9596aba870b1fd6680356f70039b7ba5f5df47605a6b1ace64e1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.compiled_prepare_spell",
+        "quorune.preparation.become_prepared"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_2a_has_prepare_spell_checks_copiable_values_independently_of_designation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2: has_prepare_spell evaluates copiable prepare-spell alternatives independently of the prepared designation, returning False for face-down cards and inset copies (verified live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "723.2b",
+      "rule_text_sha256": "4703dcbf48b4e36eedc936b783c4e55f1c5182cb23d0ad27d624020b134d8528",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.compiled_prepare_spell",
+        "quorune.carddb_characteristics.copiable_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_copied_creature_entry_and_token_exceptions_retain_only_alternative_spell_values",
+        "tests.test_preparation.PreparationRuntimeTests.test_actual_aviator_token_attack_prepares_its_inset_and_casts",
+        "tests.test_preparation.PreparationRuntimeTests.test_phase_in_uses_current_inset_without_replacing_an_existing_copy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Card and token copy paths preserve the alternative while applying separate copy exceptions to the normal body."
+      ]
+    },
+    {
+      "rule_id": "723.2c",
+      "rule_text_sha256": "203a4e44fe5f3b01bb1d0cc60568352e4a24eacfc2d05c6cd4cc85731f130e41",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation._create_prepare_spell_copy",
+        "quorune.engine.CommanderEngine.draw",
+        "quorune.engine.CommanderEngine._complete_cleanup_discard"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_preparation_faces_keep_the_normal_printed_values_across_zones",
+        "tests.test_preparation.PreparationRuntimeTests.test_one_draw_one_cleanup_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A draw and a cleanup discard each account for exactly one physical card despite the two sets of characteristics."
+      ]
+    },
+    {
+      "rule_id": "723.3",
+      "rule_text_sha256": "c72b82c34f45ef87af64bfc9133381cf3f0285ecda3b82afa7b3871bc605e4f9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.preparation_cast_face",
+        "quorune.preparation.preparation_cast_permission"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_physical_card_cannot_cast_inset_and_failed_copy_cast_keeps_preparation",
+        "tests.test_preparation.PreparationRuntimeTests.test_actual_entry_creates_public_persistent_inset_copy_and_native_cast_unprepares_once",
+        "tests.test_preparation.PreparationRuntimeTests.test_linked_inset_copy_refuses_normal_face_with_full_mana"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A physical card cannot use the inset. A linked copy refuses its normal face even with sufficient mana, then accepts the legal cast and replays."
+      ]
+    },
+    {
+      "rule_id": "723.3b",
+      "rule_text_sha256": "6343aef291a11b86daa36df033cc9aaf8ece919d5609576ce74bbda5be11807c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.consume_prepared_cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_3b_clear_prepared_removes_designation_and_ignores_stale_or_phased"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2: clear_prepared removes the prepared designation from the exact present battlefield incarnation, logs permanent.unprepared, and no-ops on stale, phased-out, or already-unprepared sources (verified live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "723.3c",
+      "rule_text_sha256": "1fbfb87e098a7e2e02ed9866e08d45c6441a3021e0f767c0d7325acc66b232a1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.synchronize_preparation_copies",
+        "quorune.preparation._create_prepare_spell_copy",
+        "quorune.preparation.prepare_copy_link",
+        "quorune.phasing._commit_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_phase_in_precedes_sba_and_rejected_cast",
+        "tests.test_preparation.PreparationRuntimeTests.test_phase_in_uses_current_inset_without_replacing_an_existing_copy",
+        "tests.test_preparation.PreparationRuntimeTests.test_controller_change_then_phase_cycle",
+        "tests.test_preparation.PreparationRuntimeTests.test_source_departure_and_phase_boundary_end_old_copy_without_copying_prepared_status",
+        "tests.test_preparation.PreparationRuntimeTests.test_prepared_phase_in_turn_replay",
+        "tests.test_preparation.PreparationRuntimeTests.test_pending_inset_mana_replacement_keeps_prepared_until_cast_succeeds",
+        "tests.test_preparation.PreparationRuntimeTests.test_current_controller_owns_the_copy_permission_after_control_and_ability_loss",
+        "tests.test_preparation.PreparationRuntimeTests.test_linked_copy_rejects_malformed_or_changed_source_identity",
+        "tests.test_preparation.PreparationRuntimeTests.test_preparation_producer_dependency_copy_lifetime_and_consumption_mutants_are_killed",
+        "tests.test_preparation.PreparationRuntimeTests.test_actual_entry_creates_public_persistent_inset_copy_and_native_cast_unprepares_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Control transfer, source departure, failed payment, copy lifetime and casting use the same linked identity. Current phasing uses the returning alternative. Earlier phasing versions replay their saved alternative."
+      ]
+    },
+    {
+      "rule_id": "723.3d",
+      "rule_text_sha256": "3b37e2c2e1875520b9d2c99729d2eed59b35f538ef8d64ea1c958f36183990e9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation._create_prepare_spell_copy",
+        "quorune.preparation.is_prepare_spell",
+        "quorune.engine.CommanderEngine._copy_stack_item"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b12w3_isolated.B12w3PrepareSpellCopyTests.test_b12w3_723_3d_copied_prepare_spell_recognized_by_downstream_query",
+        "tests.test_preparation.PreparationRuntimeTests.test_stack_copy_keeps_prepare_spell_status_and_source_is_consumed_only_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w3: added quorune.preparation.is_prepare_spell(host, subject) and proved via Twincast that both the original prepare spell and its stack copy (and copied CardInstance) are recognized as prepare spells for downstream queries, while physical front faces, non-prepare spells, and face-down objects return False; source is unprepared once and replay matches."
+      ]
+    },
+    {
+      "rule_id": "723.4",
+      "rule_text_sha256": "c0f73c96fcc3f52f8e799a83d5e2d40153772070589a9accf9bf0cedbdba536d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics.base_card_characteristics",
+        "quorune.preparation.preparation_cast_face"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_preparation_faces_keep_the_normal_printed_values_across_zones",
+        "tests.test_preparation.PreparationRuntimeTests.test_physical_card_cannot_cast_inset_and_failed_copy_cast_keeps_preparation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Seven zone snapshots and conflicting active-face controls retain normal physical characteristics. Linked copies are tested separately."
+      ]
+    },
+    {
+      "rule_id": "723.5",
+      "rule_text_sha256": "c4c17ab9317ed16199986c4331ae08c7100488bf100664ce2bc1aa812ca313c3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.preparation.canonical_preparation_name",
+        "quorune.semantic_choices.engine_coordination.SemanticChoiceCoordinationMixin._semantic_choice_canonical_names"
+      ],
+      "executable_test_ids": [
+        "tests.test_preparation.PreparationRuntimeTests.test_inset_names_and_normal_card_names_remain_individually_nameable",
+        "tests.test_preparation.PreparationRuntimeTests.test_inset_name_choice_rejects_combined_name_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Name choice accepts each individual name, rejects the joined name and unauthorized selection without state change, and replays both choices."
+      ]
+    }
+  ]
+}

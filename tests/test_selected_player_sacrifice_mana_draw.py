@@ -1,23 +1,19 @@
 """Paid selected-player life loss and APNAP sacrifice before controller mana and draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.any_number_target_shapes import selected_player_result_node_capabilities
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_cardinality import SELECTED_PLAYER_RESULT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,17 +22,11 @@ PROFILE = "commander_review"
 
 
 class SelectedPlayerSacrificeManaDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "selected-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/selected-player-sacrifice-mana-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Paid sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="selected-sacrifice.sqlite3",
+        sources=("selected-player-sacrifice-mana-draw-cards.json",),
+        deck_name="Paid sacrifice",
+    )
 
     def setup_ability(self, seed):
         game = self.session(seed)
@@ -48,9 +38,7 @@ class SelectedPlayerSacrificeManaDrawTests(InheritedNativeFixture, unittest.Test
 
     def ready(self, game, source):
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 0})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 0})
 
     def offered(self, game, source):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -62,8 +50,7 @@ class SelectedPlayerSacrificeManaDrawTests(InheritedNativeFixture, unittest.Test
                 "targets": list(targets), "pay": "auto"}
 
     def act(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)

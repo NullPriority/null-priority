@@ -1,4 +1,6 @@
 """Real Tainted Pact commands exercise ordered exile, private choice and replay."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -33,9 +35,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         outcomes.MatchOutcomeRulesTests.use_database.__func__(cls, path)
 
     def offer(self, game, pact):
-        self.assert_closed(game, pact)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, pact, mana={"C": 1, "B": 1})
         self.cast_for(game, "A", pact)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind != "priority")
@@ -58,8 +58,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.settle(game)
         self.assertEqual("exile", game.state.cards[first.object_id].zone)
         self.assertEqual("exile", game.state.cards[duplicate.object_id].zone)
@@ -75,8 +74,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         self.offer(game, pact)
         self.assertEqual("exile", game.state.cards[first.object_id].zone)
 
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [first.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [first.ref]})
         self.settle(game)
         self.assertEqual("hand", game.state.cards[first.object_id].zone)
         self.assertEqual("library", game.state.cards[later.object_id].zone)
@@ -92,8 +90,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         swamp = self.add(game.engine, "Swamp", zone="library", ref="pact-combo-swamp")
         for card in (oracle, pact):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'U': 2, 'B': 1, 'C': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'U': 2, 'B': 1, 'C': 1})
         self.cast_for(game, 'A', oracle, reserve={'B': 1, 'C': 1})
         self.resolve_top(game)
         self.assertEqual(oracle.object_id, game.state.stack[-1].source_object_id)
@@ -106,8 +103,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual([ref], [row['id'] for row in decision['ctx']['objects']])
             field, = decision['legal_actions'][0]['form']['fields']
             self.assertEqual(('objects', 'refs', 0, 1), (field['name'], field['control'], field['minimum'], field['maximum']))
-            result = game.act('pilot:A', {'action_id': 'choose', 'objects': []})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'objects': []})
         self.assertEqual([], game.state.players['A'].zones['library'])
         self.resolve_top(game)
         self.assertEqual('A', game.state.winner)
@@ -117,7 +113,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         source = self.db.lookup("Tainted Pact", fuzzy=False)
         arguments = {"capability_profile": "commander_review"}
         self.assertEqual("exact", compile_oracle_card(source, capability_registry=self.registry, **arguments).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == EXILE_UNTIL_SAME_NAME_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold the repeated library exile authority"])
         registry = CapabilityRegistry(raw)

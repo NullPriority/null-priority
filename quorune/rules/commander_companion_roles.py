@@ -35,6 +35,40 @@ def commander_companion_is_banned(oracle_id):
     return oracle_id in companion_ban_oracle_ids()
 
 
+def companion_starting_name_issue(record, starting_records):
+    """Check CR 903.11a before commanders leave the starting deck."""
+    from ..carddb_characteristics import library_card_rules_names
+
+    names = frozenset(library_card_rules_names(record))
+    if any(names.intersection(library_card_rules_names(card)) for card in starting_records):
+        return f"Companion {record.name} shares a name with a starting deck card"
+    return None
+
+
+def companion_available_by_name(host, seat, companion):
+    """Check current owner and rules names without publishing hidden card names."""
+    from ..carddb_characteristics import (
+        library_card_rules_names, public_object_rules_names, public_stack_rules_names,
+    )
+
+    names = frozenset(library_card_rules_names(host.card_record(companion)))
+    for card in host.state.cards.values():
+        if (card.owner != seat or card.zone == "outside" or not card.is_card_object or card.is_token
+                or card.phased_out or card.face_down):
+            continue
+        record = host.card_record(card)
+        if card.zone in {"battlefield", "graveyard"}:
+            current = public_object_rules_names(card, host._effective_card_data(card), record)
+        elif card.zone == "stack":
+            current = public_stack_rules_names(card, host._effective_card_data(card), record)
+        elif record is not None:
+            current = library_card_rules_names(record)
+        else:
+            return False
+        if names.intersection(current):
+            return False
+    return True
+
 def validate_commander_companion_roles(card_db, deck):
     for entry in deck.entries:
         if entry.board == "companion":

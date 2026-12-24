@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -51,6 +53,8 @@ from quorune.semantic_choices.intent_replacement import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,10 +80,7 @@ class FixedCounterBatchCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -346,7 +347,7 @@ class FixedCounterBatchCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -376,10 +377,7 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -662,8 +660,7 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual({}, target.counters)
         projector = StateProjector(self.db, engine.state)
@@ -682,14 +679,13 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
             )
             self.assertIsNotNone(projected)
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             replacement_choices += 1
             if (
                 engine.state.pending_decision is not None
@@ -701,11 +697,7 @@ class FixedCounterBatchRuntimeTests(unittest.TestCase):
         self.assertIn("+1/+1", target.counters)
         self.assertIn("lifelink", target.counters)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-batch-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-batch-replay")
         self.assertEqual(len(session.commands), replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

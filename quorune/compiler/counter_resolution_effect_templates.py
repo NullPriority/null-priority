@@ -49,11 +49,20 @@ def chosen_counter_placement_activation_result(ability, text):
 
 
 def counter_resolution_effect_template(text, *, card_name, source_is_permanent, source_attachment_relation):
-    paired = native.paired_planeswalker_loyalty_version(" ".join(text.casefold().split())) if source_is_permanent else None
-    if paired is not None:
+    paired_spec = None
+    if source_is_permanent:
+        folded = " ".join(text.casefold().split())
+        spec_fn = getattr(native, "paired_planeswalker_loyalty_spec", None)
+        if spec_fn is not None:
+            paired_spec = spec_fn(folded)
+        else:
+            ver = native.paired_planeswalker_loyalty_version(folded)
+            paired_spec = (ver, 1) if ver is not None else None
+    if paired_spec is not None:
+        paired, amount = paired_spec
         effect = {"op": "place_counters_on_set", "source": "$source",
                   "set": controlled_counter_subjects("creature").to_dict(),
-                  "counter": "+1/+1", "amount": 1, PAIRED_PLANESWALKER_LOYALTY_FIELD: paired}
+                  "counter": "+1/+1", "amount": amount, PAIRED_PLANESWALKER_LOYALTY_FIELD: paired}
         return f"fixed-paired-creature-planeswalker-counter-placement-v{paired}", (effect,), None, ("cr-122-counters",)
 
     from .all_kind_counter_doubling import all_kind_counter_doubling_template

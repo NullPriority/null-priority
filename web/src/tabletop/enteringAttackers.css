@@ -1,0 +1,35 @@
+/* Keep the normal creature footprint and card face. Only the drag cue
+   and selection ring distinguish a pending attack assignment. */
+[data-lane] button[data-entering-attacker] {
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  outline: 2px solid #8de4cb;
+  outline-offset: 1px;
+  overflow: visible;
+}
+[data-lane] button[data-entering-attacker][aria-pressed=true] { outline-color: #f2cc86; }
+[data-lane] button[data-entering-attacker]:focus-visible { outline: 3px solid white; }
+[data-entering-attacker] .attacker-card {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #203943;
+  pointer-events: none;
+}
+[data-entering-attacker] .attacker-card * { pointer-events: none; }
+[data-entering-attacker]:has(.attacker-card[style*="translate3d"]) {
+  cursor: grabbing;
+  z-index: 12;
+}
+[data-entering-attacker] .attacker-card[style*="translate3d"] {
+  box-shadow: 0 9px 18px #000a;
+  opacity: .9;
+}
+.entering-alternatives:popover-open {
+  display: grid; gap: .4rem; max-height: 55dvh;
+  width: min(19rem, 92vw); padding: .75rem;
+  border: 1px solid #657f7b; border-radius: .7rem;
+  color: #f5e6c8; background: #0b2029;
+  overflow: auto; overscroll-behavior: contain;
+}

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,13 +8,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.stack_spell_copy_model import EXILE_CAST_COPY_CAPABILITY, PERMANENT_SPELL_COPY_FIELD, PermanentSpellCopySpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
@@ -27,11 +26,7 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
             "global-alternative-cost-cards", "activation-view-equivalence-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exile spell copy grant", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Exile spell copy grant")
 
     def scene(self, seed, first, second):
         game = self.session(seed)
@@ -49,8 +44,7 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, impulse, exiled, hidden
 
     def exile_by_cast(self, game, source, impulse, cards):
-        self.prepare(game, mana={"C": 7, "R": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "R": 3, "G": 2})
         self.cast(game, "A", impulse)
         self.assertEqual(0, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -69,8 +63,7 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bad.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        choice = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         copied, = [item for item in game.state.stack if item.kind == "spell_copy"]
         self.assertEqual(["C"], copied.targets)
         self.assertFalse(any(obj.object_id == copied.card_object_id for effect in game.state.continuous_effects
@@ -101,8 +94,13 @@ class ExileSpellCopyGrantTests(InheritedNativeFixture, unittest.TestCase):
         token = game.state.cards[spell.object_id]
         self.assertEqual(("battlefield", True), (token.zone, token.is_token))
         carried, = [entry for entry in game.state.continuous_effects if entry.effect_id == effect.effect_id]
+        from dataclasses import replace as dc_replace
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
         self.assertEqual(effect.timestamp, carried.timestamp)
-        self.assertEqual(effect, carried)
+        self.assertEqual(
+            dc_replace(effect, locked_objects=(ContinuousObjectIdentity(token.object_id, token.logical_object_id),)),
+            carried,
+        )
         self.assertEqual(("battlefield", "stack"), carried.applies.zones)
         self.assertEqual(token.logical_object_id, carried.locked_objects[0].logical_object_id)
         self.assertIn("haste", game.engine._combat_keywords(token))

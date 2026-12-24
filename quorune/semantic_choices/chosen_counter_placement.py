@@ -10,9 +10,9 @@ from ..rules.chosen_counter_placement import (
 )
 from ..semantic_runtime.intents import PlaceCountersIntent, PlacePlayerCountersIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _FIELDS = CHOSEN_COUNTER_PLACEMENT_FIELDS | {"subject_identity", "offered_counter_kinds"}
@@ -63,12 +63,14 @@ class ChosenCounterPlacementHandler:
             raise SemanticChoiceError("The original effect controller must choose the counter kind")
         identity, kinds = _counter_choice_subject(context.query, ref)
         if not kinds:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original target has no counter to choose"))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(prompt="Choose a counter kind to add.",
-                choice=ScalarChoice(field_name="counter_kind", legal_values=kinds),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "target": ref})),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original target has no counter to choose",
+            )
+        return requested_preparation(
+            prompt="Choose a counter kind to add.",
+            choice=ScalarChoice(field_name="counter_kind", legal_values=kinds),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation, "target": ref}),
             continuation_effect=FrozenMap({**dict(effect), "subject_identity": identity, "offered_counter_kinds": kinds}),
         )
 
@@ -93,4 +95,4 @@ class ChosenCounterPlacementHandler:
         details = dict(actor=actor, counter_name=kind, amount=1, reason="Give the target another counter", source_ref=source)
         intent = (PlacePlayerCountersIntent(player_ids=(ref,), **details) if "player" in identity
                   else PlaceCountersIntent(object_refs=(ref,), **details))
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

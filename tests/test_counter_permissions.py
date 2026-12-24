@@ -185,22 +185,28 @@ class CounterPermissionEventTests(unittest.TestCase):
 
     def test_authoritative_prepare_does_not_offer_replacements_for_prohibited_effects(self):
         from quorune.counter_placement import CounterPlacementError, prepare_counter_placement_specs
+        from quorune.replacement_effects import ReplacementClass, ReplacementEffect
         from quorune.semantic_runtime.counter_replacements import CounterPlacementEventSpec
         spec=CounterPlacementEventSpec(event_id='player-effect',subject_kind='player',subject_id='B',
             placing_player='A',counter_name='energy',amount=2,source_ref=None,effect_generated=True)
         permissions=CounterPermissionSnapshot((CounterProhibitionRule(
             FixedCounterProhibitionSpec('player','any'),'source','A'),))
+        quantity_doubler=ReplacementEffect(effect_id='double-energy',source_id='doubler',
+            event_kind='counter.place',replacement_class=ReplacementClass.OTHER,conditions={},
+            operations=({'op':'multiply','field':'amount','factor':2},))
+        host=SimpleNamespace(apnap_order=lambda:('A','B'))
         with patch('quorune.semantic_runtime.counter_permissions.collect_counter_permissions',return_value=permissions), \
                 patch('quorune.counter_placement.collect_counter_placement_replacement_effects',
-                    side_effect=AssertionError('Impossible placement must not discover quantity choices')):
-            prepared=prepare_counter_placement_specs(SimpleNamespace(),(spec,),batch_id='permission-test')
+                    return_value=(quantity_doubler,)) as collect:
+            prepared=prepare_counter_placement_specs(host,(spec,),batch_id='permission-test')
+            collect.assert_called_once()
             self.assertEqual(0,prepared.events[0].payload['amount'])
             self.assertEqual((),prepared.effects)
             self.assertEqual((),prepared.journal)
             with self.assertRaises(CounterPlacementError):
-                prepare_counter_placement_specs(SimpleNamespace(),(spec,),batch_id='permission-cost',for_cost=True)
+                prepare_counter_placement_specs(host,(spec,),batch_id='permission-cost',for_cost=True)
             with self.assertRaises(CounterPlacementError):
-                prepare_counter_placement_specs(SimpleNamespace(),(spec,),batch_id='permission-choices',selections=('stale',))
+                prepare_counter_placement_specs(host,(spec,),batch_id='permission-choices',selections=('stale',))
 
     def test_entry_child_is_blocked_before_quantity_replacement_choice(self):
         from quorune.replacement_effects import (

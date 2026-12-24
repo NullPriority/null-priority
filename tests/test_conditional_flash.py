@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -9,8 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_runtime.context import SemanticNodeError
@@ -31,6 +32,8 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT='As long as you control a green or blue permanent, you may cast this spell as though it had flash.'
@@ -91,7 +94,7 @@ class ConditionalFlashCompilerTests(unittest.TestCase):
                 (TEXT,'continuous.characteristics.fixed_public_state'),
                 ('If you control a creature with power 4 or greater, you may cast this spell as though it had flash.',
                  'condition.creature.fixed_numeric_exists')):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row=next(row for row in raw['capabilities'] if row['id']==missing)
             row.update(status='blocked',blockers=['Conditional timing dependency omission witness'])
             with self.subTest(missing=missing):
@@ -117,15 +120,9 @@ class ConditionalFlashRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'conditional-flash.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/conditional-flash-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional Flash', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional Flash')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_yeti_off_turn_cast_uses_current_green_permanent(self):
         session=self.session(60131001)
@@ -383,17 +380,11 @@ if __name__=='__main__':
 class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Teferi, Mage of Zhalfir"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "owned-off-battlefield-flash.sqlite3"
-        fixture = ROOT / "tests/fixtures/owned-off-battlefield-flash-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Actual owner-relative Flash", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="owned-off-battlefield-flash.sqlite3",
+        sources=("owned-off-battlefield-flash-cards.json",),
+        deck_name="Actual owner-relative Flash",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -468,8 +459,7 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({own_library.ref, intrinsic.ref}, self.library_flash(game, "A"))
         self.assertEqual(set(), self.library_flash(game, "B"))
         self.assertEqual(set(), self.library_flash(game, "C"))
-        self.prepare(game, mana={"C":2,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":2,"U":1})
         from quorune.rules.casting.proposal import build_cast_offer
 
         self.assertIsNone(build_cast_offer(game.engine, "C", c_spell).offer)
@@ -507,8 +497,7 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine,"Forest")
         self.add(game.engine,"Wastes")
         self.add(game.engine,"Wastes",ref="reserve-combat-mana")
-        self.prepare(game,mana={"C":1,"R":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":1,"R":1})
         self.cast_for(game,"A",impulse,[])
         self.resolve_top(game)
         self.assertEqual("exile",game.state.cards[exile.object_id].zone)
@@ -529,15 +518,13 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
         grip = self.add(game.engine,"Krosan Grip",seat="B",zone="hand")
         relic = self.add(game.engine,"Sol Ring")
         self.add(game.engine,"Forest")
-        self.prepare(game,active="B",actor="B",mana={"C":2,"G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C":2,"G":1})
         self.cast_for(game,"B",grip,[relic.ref])
         self.assertIsNone(self.offer_for(game,"A",baloth,"suspend"))
         self.resolve_top(game)
         action = self.offer_for(game,"A",baloth,"suspend")
         self.assertIsNotNone(action)
-        result=game.act("pilot:A",{"action_id":action["id"],"pay":"auto"})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":action["id"],"pay":"auto"})
         suspended=game.state.cards[baloth.object_id]
         self.assertEqual(("exile",5),(suspended.zone,suspended.counters["time"]))
         self.assertTrue(self.keyword(game,baloth))
@@ -554,8 +541,7 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
                 cavern = self.add(game.engine, "Zoetic Cavern", zone="hand")
                 adventure = self.add(game.engine, "Beanstalk Giant // Fertile Footsteps", zone="hand")
                 modal = self.add(game.engine, "Tangled Florahedron // Tangled Vale", zone="hand")
-                self.prepare(game, active="B", actor="A", mana={"C":9,"G":1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C":9,"G":1})
                 self.assertFalse(self.keyword(game, cavern))
                 creature = prospective_cast_card(game.engine, adventure, "Beanstalk Giant")
                 sorcery = prospective_cast_card(game.engine, adventure, "Fertile Footsteps")
@@ -584,24 +570,17 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "commander-target-timing.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-            fixtures / "source-combat-damage-or-death-proliferate-cards.json",
-            fixtures / "crime-cards.json",
-            fixtures / "commander-target-timing-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Commander-target timing", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="commander-target-timing.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "scryfall-exact-lists.json",
+            "source-combat-damage-or-death-proliferate-cards.json",
+            "crime-cards.json",
+            "commander-target-timing-cards.json",
+        ),
+        deck_name="Commander-target timing",
+    )
 
     @staticmethod
     def timely_offer(game, source):
@@ -623,19 +602,16 @@ class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase
         game.state.players["B"].mana_pool.update({"C": 1, "B": 1})
         self.assert_closed(game, aura)
         self.assertEqual((True, False), conditional_flash_authorship(game.engine, aura))
-        self.prepare(game, actor="A", active="B", mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"C": 2, "W": 1})
         offered = self.timely_offer(game, aura)
         self.assertIsNotNone(offered)
         self.assertEqual([commander.ref], offered["target_schema"]["legal_refs"])
         command = {"action_id": offered["id"], "targets": [commander.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
         for principal, bad in (("pilot:C", command), ("pilot:A", {**command, "targets": [same_name.ref]})):
-            result = game.act(principal, bad)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, principal, bad)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         # Instantly timed casting still creates the ordinary Enchant creature stack target.
         current = game.state.stack[-1]
         targets = current.context.get("target_schema") or {}
@@ -658,8 +634,7 @@ class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase
         late = self.session(7028011)
         aura = self.add(late.engine, "Timely Ward", zone="hand")
         candidate = self.add(late.engine, "Generic Bound Commander", seat="B", ref="merely-legendary")
-        self.prepare(late, actor="A", active="B", mana={"C": 2, "W": 1})
-        self.checkpoint(late)
+        scenario.prepare_checkpoint(self, late, actor="A", active="B", mana={"C": 2, "W": 1})
         self.assertIsNone(self.timely_offer(late, aura))
         before = authoritative_state_hash(late.state)
         result = late.act("pilot:A", {"action_id": "cast:" + aura.ref, "targets": [candidate.ref], "pay": "auto"})
@@ -670,8 +645,7 @@ class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase
         own = self.session(7028012)
         aura = self.add(own.engine, "Timely Ward", zone="hand")
         other = self.add(own.engine, "Generic Bound Body", seat="C", ref="ordinary-aura-target")
-        self.prepare(own, mana={"C": 2, "W": 1})
-        self.checkpoint(own)
+        scenario.prepare_checkpoint(self, own, mana={"C": 2, "W": 1})
         self.assertIn(other.ref, self.timely_offer(own, aura)["target_schema"]["legal_refs"])
         self.cast(own, "A", aura, [other.ref])
         self.assertIsNone(self.resolve(own))
@@ -689,8 +663,7 @@ class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase
         game.state.players["B"].mana_pool.update({"U": 2})
         for card in (aura, redirect):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="B", mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"C": 2, "W": 1})
         self.cast(game, "A", aura, [commander.ref])
         self.cast(game, "B", redirect, [game.state.stack[-1].ref])
         pending = self.resolve(game)

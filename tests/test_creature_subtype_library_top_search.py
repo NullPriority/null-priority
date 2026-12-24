@@ -1,23 +1,19 @@
 """Search by creature subtype, reveal the results, and order them privately on top."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
 from random import Random
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_partition import commit_ordered_library_partition
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,16 +22,11 @@ DWARVEN_RECRUITER = "Dwarven Recruiter"
 
 
 class CreatureSubtypeLibraryTopSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "subtype-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/creature-subtype-library-top-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ordered subtype search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="subtype-search.sqlite3",
+        sources=("creature-subtype-library-top-search-cards.json",),
+        deck_name="Ordered subtype search",
+    )
 
     def test_original_entry_triggers_register_a_mandatory_subtype_search_and_private_top_order(self):
         for name, subtype in ((GOBLIN_RECRUITER, "goblin"), (DWARVEN_RECRUITER, "dwarf")):
@@ -101,9 +92,7 @@ class CreatureSubtypeLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
         if restriction:
             control = self.add(engine, restriction, seat="B")
             self.assert_closed(game, control)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
         self.cast_for(game, "A", source, [])
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)

@@ -1,4 +1,6 @@
 """CR 601.2h/602.2b: automatic mana never omits its source-counter cost."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -23,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 import test_fixed_mana_abilities as mana_actions
 import quorune.mana_mode_effects as mode_effects
 import quorune.rules.activation.commit as activation_commit
+from native_database_fixture import native_database_teardown
 
 
 class ManaSourceCounterModelTests(unittest.TestCase):
@@ -65,8 +68,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         cls.deck=DeckDefinition('Mana source counter costs',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,count,*,vivid=False,legacy=False):
         s=self.session(831100+count+10*vivid+100*legacy)
@@ -114,8 +116,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
             with self.subTest(name=name):
                 s, land, action, private, _, _ = self.storage_scene(name)
                 command = {"action_id": action, "pay": "auto", "x": 3, "mana_output": {a: 2, b: 1}}
-                accepted = s.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, "pilot:A", command)
                 self.assertEqual({"charge": 1}, s.state.cards[land.object_id].counters)
                 self.assertEqual({a: 2, b: 1}, {k: n for k, n in s.state.players["A"].mana_pool.items() if n})
                 self.finish(s, private)
@@ -178,7 +179,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.storage_mana import CAPABILITY
 
-        data = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        data = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in data["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["withdraw storage split"])
         registry = CapabilityRegistry(data)
@@ -228,8 +229,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         named=next(ability.ability_id for ability in s.engine._activated_abilities(land) if ability.source_counter_removal_cost is not None)
         rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         colored=next(row for row in rows if row.get('source')==land.ref and row.get('ability')==named)
-        accepted=s.act('pilot:A',{'action_id':colored['id'],'mana_output':{'G':1}})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':colored['id'],'mana_output':{'G':1}})
         self.assertEqual(0,s.state.cards[land.object_id].counters.get('charge',0))
         self.assertEqual(1,s.state.players['A'].mana_pool['G'])
         self.assertFalse(any(row['id']=='undo_mana' for row in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']))

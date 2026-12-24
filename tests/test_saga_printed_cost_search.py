@@ -5,6 +5,7 @@ import json
 import unittest
 
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.compiler.library_search_templates import (
     FIXED_LIBRARY_SEARCH_CAPABILITY_ID,
     FIXED_LIBRARY_SEARCH_MECHANIC_ID,
@@ -42,26 +43,15 @@ def _record(
     layout: str = "normal",
     faces: tuple[dict[str, str], ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:printed-cost-search",
         name="Printed Cost Search Fixture",
         mana_cost=mana_cost,
         mana_value=1.0,
         type_line="Artifact",
         oracle_text="",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
         layout=layout,
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=faces,
-        raw={},
     )
 
 

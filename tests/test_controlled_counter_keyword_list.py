@@ -1,22 +1,16 @@
 """One original controlled target for the ordered counter and temporary keyword list."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 CARD = "Gaea's Gift"
 PROFILE = "commander_review"
@@ -28,21 +22,17 @@ CAPABILITIES = ("counter.producer.fixed_effect", "continuous.resolution.fixed_ch
 
 
 class ControlledCounterKeywordListTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "controlled-counter-keyword-list.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "target-counter-temporary-keywords-cards.json",
-            "cast-target-copy-cards.json", "state-qualified-zone-cards.json", "counter-prohibition-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Counter and keywords", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='controlled-counter-keyword-list.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'target-counter-temporary-keywords-cards.json',
+            'cast-target-copy-cards.json',
+            'state-qualified-zone-cards.json',
+            'counter-prohibition-cards.json',
+        ),
+        deck_name='Counter and keywords',
+    )
 
     def test_compiler_keeps_one_controlled_target_and_four_distinct_temporary_keywords(self):
         record = replace(query_record(ORACLE), type_line="Instant", mana_cost="{1}{G}")

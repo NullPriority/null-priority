@@ -1,17 +1,12 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 from quorune.compiler.cast_trigger_life_payment_templates import cast_trigger_life_payment_body
@@ -56,16 +51,11 @@ ORIGINALS = ("Dash Hopes", "Temporal Extortion")
 class CastTriggerLifePaymentNativeTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-trigger-life-payment.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/cast-trigger-life-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast trigger payment", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="cast-trigger-life-payment.sqlite3",
+        sources=("cast-trigger-life-payment-cards.json",),
+        deck_name="Cast trigger payment",
+    )
 
     def test_complete_originals_keep_the_cast_trigger_and_their_other_spell_body(self):
         for name in ORIGINALS:

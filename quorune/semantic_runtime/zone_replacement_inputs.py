@@ -83,28 +83,38 @@ def zone_change_subject_characteristics(host, card, destination, entry_character
     controller = prospective_destination_controller(card, destination_controllers)
     if destination == 'battlefield':
         from .fixed_characteristic_settings import prospective_creature_type_characteristics
-        characteristics = prospective_creature_type_characteristics(host, card, characteristics,
-            destination_controller=controller)
-    card_types, subtypes, supertypes = host._type_parts(str(characteristics.get('type_line') or ''))
-    if destination == "battlefield" and "saga" in subtypes and current_saga_intrinsic_abilities(host.state):
-        from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
         from ..card_program_faces import prospective_face_view
 
         entrant = prospective_face_view(host.card_record(card), card, characteristics.get("name"))
-        from ..ability_fragment_primitives import current_saga_read_ahead_grants
-        from ..continuous_effects import Layer
-        from ..keyword_abilities import normalized_characteristic_keywords
-        from ..read_ahead import GRANTED_READ_AHEAD_ENTRY
-
-        _, prospective = _entry_layer_characteristics(host, entrant, controller, maximum_layer=Layer.ABILITY)
-        if prospective.get(INTRINSIC_ABILITIES_REMOVED) is True:
-            characteristics[INTRINSIC_ABILITIES_REMOVED] = True
-        if (current_saga_read_ahead_grants(host.state)
-                and "read ahead" not in normalized_characteristic_keywords(characteristics)
-                and "read ahead" in normalized_characteristic_keywords(prospective)):
-            characteristics[GRANTED_READ_AHEAD_ENTRY] = True
-            characteristics["keywords"] = (*characteristics.get("keywords", ()), "Read Ahead")
+        characteristics = prospective_creature_type_characteristics(host, entrant, characteristics,
+            destination_controller=controller)
+    card_types, subtypes, supertypes = host._type_parts(str(characteristics.get('type_line') or ''))
+    if destination == "battlefield" and "saga" in subtypes and current_saga_intrinsic_abilities(host.state):
+        characteristics = prospective_saga_entry(host, entrant, controller, characteristics)
     return characteristics, controller, card_types, subtypes, supertypes
+
+
+def prospective_saga_entry(host, entrant, controller, characteristics, *, copy_values=None):
+    """Evaluate layer six on the entering object without changing copiable values."""
+    characteristics = dict(characteristics)
+    from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
+    from ..ability_fragment_primitives import current_saga_read_ahead_grants
+    from ..continuous_effects import Layer
+    from ..keyword_abilities import normalized_characteristic_keywords
+    from ..read_ahead import GRANTED_READ_AHEAD_ENTRY
+
+    _, prospective = _entry_layer_characteristics(
+        host, entrant, controller, maximum_layer=Layer.ABILITY,
+        copy_values=copy_values, entry_face=getattr(entrant, "active_face", None),
+    )
+    if prospective.get(INTRINSIC_ABILITIES_REMOVED) is True:
+        characteristics[INTRINSIC_ABILITIES_REMOVED] = True
+    if (current_saga_read_ahead_grants(host.state)
+            and "read ahead" not in normalized_characteristic_keywords(characteristics)
+            and "read ahead" in normalized_characteristic_keywords(prospective)):
+        characteristics[GRANTED_READ_AHEAD_ENTRY] = True
+        characteristics["keywords"] = (*characteristics.get("keywords", ()), "Read Ahead")
+    return characteristics
 
 
 def _entry_layer_characteristics(host, card, controller, *, maximum_layer, copy_values=None, entry_face=None):
@@ -127,24 +137,6 @@ def _entry_layer_characteristics(host, card, controller, *, maximum_layer, copy_
     return preview, host._effective_card_data(preview, maximum_layer=maximum_layer)
 
 
-def prospective_entry_loses_intrinsic_abilities(host, card, controller, *, copy_values=None):
-    from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
-    from ..continuous_effects import Layer
-
-    _, data = _entry_layer_characteristics(
-        host, card, controller, maximum_layer=Layer.ABILITY, copy_values=copy_values,
-    )
-    if copy_values is not None:
-        from ..ability_fragment_primitives import current_saga_read_ahead_grants
-        from ..keyword_abilities import normalized_characteristic_keywords
-
-        if (current_saga_read_ahead_grants(host.state)
-                and "read ahead" in normalized_characteristic_keywords(data)
-                and "read ahead" not in normalized_characteristic_keywords(copy_values)):
-            raise SemanticNodeError("Granted Read Ahead on a Saga entry copy requires a represented copy plan")
-    return data.get(INTRINSIC_ABILITIES_REMOVED) is True
-
-
 def conditional_counter_entry_types(host, card, controller, *, copy_values=None, entry_face=None):
     """Read the entrant's type layer without adding it to the battlefield."""
     from ..continuous_effects import Layer
@@ -163,13 +155,23 @@ def subject_entry_counter_fields(host, card, destination, controller, characteri
     """Capture type facts used by entry-counter instructions and their replacements."""
     from .impending import prospective_impending_entry_types
 
-    tags = (
-        conditional_counter_entry_types(host, card, controller)
-        if any(counter.required_entry_type is not None for counter in counters)
-        else tuple(sorted(set().union(*type_parts)))
+    tags = tuple(sorted(set().union(*type_parts)))
+    if any(counter.required_entry_type is not None for counter in counters):
+        from ..card_program_faces import prospective_face_view
+
+        entrant = prospective_face_view(host.card_record(card), card, characteristics.get("name"))
+        tags = conditional_counter_entry_types(
+            host, entrant, controller, entry_face=getattr(entrant, "active_face", None),
+        )
+    raw_colors = characteristics.get("colors") if isinstance(characteristics, Mapping) else None
+    object_colors = (
+        tuple(sorted({str(c).upper() for c in raw_colors if str(c).upper() in {"W", "U", "B", "R", "G"}}))
+        if isinstance(raw_colors, (list, tuple, set, frozenset))
+        else None
     )
     return {
         "object_types": tags,
+        "object_colors": object_colors,
         "entry_time_counter_types": prospective_impending_entry_types(
             host, card, destination, controller, characteristics, tags, counters,
         ),
@@ -214,6 +216,10 @@ def validated_zone_change_snapshot_inputs(
     if len(object_ids) != len(set(object_ids)):
         raise error_type("Zone replacement snapshots cannot repeat one object")
 
+    for supplied_map in (destination_controllers, entry_characteristics, effect_entry_counters,
+                         mana_colors_spent, requested_tapped, entry_pay_life, transition_kinds):
+        if supplied_map is not None and not isinstance(supplied_map, Mapping):
+            raise error_type("Zone replacement inputs require object-keyed mappings")
     controllers = destination_controllers or {}
     characteristics = entry_characteristics or {}
     effect_counters = effect_entry_counters or {}
@@ -241,7 +247,7 @@ def validated_zone_change_snapshot_inputs(
         )
     if any(
         not isinstance(values, (list, tuple))
-        or any(type(value) is not str or value not in "WUBRG" for value in values)
+        or any(type(value) is not str or len(value) != 1 or value not in "WUBRG" for value in values)
         or len(values) != len(set(values))
         for values in cast_colors.values()
     ):
@@ -311,6 +317,9 @@ def zone_change_snapshot_event(
     has_linked_graveyard_exile = any(
         effect.effect_id.startswith(REPLACEMENT_HANDLER + ":") for effect in snapshot.effects
     )
+    has_object_colors = any(
+        "object_colors" in effect.conditions for effect in snapshot.effects
+    )
     return ReplaceableEvent(
         event_id=_zone_change_snapshot_event_id(snapshot, subject),
         kind="zone.change",
@@ -340,6 +349,8 @@ def zone_change_snapshot_event(
             "object_kind": "card" if subject.is_card_object else "noncard",
             "object_ref": subject.object_ref,
             "object_types": list(subject.object_types),
+            **({"object_colors": list(subject.object_colors)}
+               if has_object_colors and subject.object_colors is not None else {}),
             **({BATTLEFIELD_ENTRY_COUNTER_SCOPE: True}
                if any(counter.additional for counter in subject.effect_entry_counters) else {}),
             **({ENTRY_TIME_COUNTER_TYPES_FIELD: subject.entry_time_counter_types.to_dict()}
@@ -381,11 +392,12 @@ def snapshot_entry_scope(snapshot: ZoneChangeReplacementSnapshot) -> EntryReplac
 def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tuple[ReplaceableEvent, ...]:
     from dataclasses import replace
     from ..replacement.amplify import AmplifyEntryOperation
-    from .entry_cost_preparation import has_entry_land_discard
+    from .entry_cost_preparation import has_entry_land_discard, has_entry_land_sacrifice
 
     events = tuple(zone_change_snapshot_event(snapshot, subject) for subject in snapshot.subjects)
-    if not has_entry_land_discard(snapshot) and not any(isinstance(operation, AmplifyEntryOperation)
-        for effect in snapshot.effects for operation in effect.operations):
+    from ..replacement.operations import CreateNestedEvent
+    if not has_entry_land_discard(snapshot) and not has_entry_land_sacrifice(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
+        for effect in snapshot.effects for operation in (*effect.operations, *effect.decline_operations)):
         return events
     scope = snapshot_entry_scope(snapshot)
     return tuple(replace(event, entry_scope=scope) for event in events)
@@ -415,6 +427,33 @@ def source_zone_replacement_context(host, source, descriptor):
     return None
 
 
+def _destination_allows_source_local_inspection(host, card, subject) -> bool:
+    """CR 400.6: inspect a moving object's own replacements only when viewable in its destination."""
+    from ..zone_object_state import face_down_exile_viewers
+    from ..zone_transition_model import PUBLIC_ZONES
+
+    destination = subject.destination
+    if destination not in PUBLIC_ZONES:
+        return False
+    if not getattr(card, "face_down", False):
+        return True
+    owner = subject.owner
+    if destination == "battlefield":
+        # CR 400.6 / CR 708.5: on the battlefield a face-down permanent is
+        # viewable by its destination controller, not by a non-controlling owner.
+        return subject.destination_controller == owner
+    if destination == "exile":
+        # CR 400.6 / CR 406.3: face-down exile requires an explicit live owner look grant.
+        if host is None or getattr(host, "state", None) is None:
+            return False
+        return owner in face_down_exile_viewers(host.state, card)
+    # Ordinary moves from the battlefield to another public non-exile zone turn
+    # the card face-up in that destination zone so its owner can look at it.
+    if subject.origin == "battlefield" and destination != subject.origin:
+        return True
+    return False
+
+
 def source_local_zone_replacement_effects(host, registry, record, card, subject, programs):
     """Collect only the current affected card's independently owned replacements."""
     from ..card_program_faces import program_matches_face
@@ -423,11 +462,21 @@ def source_local_zone_replacement_effects(host, registry, record, card, subject,
     from .self_entry_counters import program_static_component_is_applicable
     from .self_graveyard_exile import SELF_GRAVEYARD_REPLACEMENT_HANDLERS
 
+    if not _destination_allows_source_local_inspection(host, card, subject):
+        return ()
     accepted = {*SELF_GRAVEYARD_REPLACEMENT_HANDLERS, MADNESS_REPLACEMENT_HANDLER_ID, OPPONENT_DISCARD_ENTRY_HANDLER}
+    prospective_kwargs = (
+        {
+            "prospective_zone": "battlefield",
+            "prospective_controller": subject.destination_controller,
+        }
+        if subject.destination == "battlefield" and not getattr(card, "face_down", False)
+        else {}
+    )
     effects = []
     for program in programs:
         if (not program_matches_face(record, program, card)
-                or not program_static_component_is_applicable(host, program, card)):
+                or not program_static_component_is_applicable(host, program, card, **prospective_kwargs)):
             continue
         for index, descriptor in enumerate(program.handlers):
             if descriptor.get("handler_id") in accepted:
@@ -446,6 +495,15 @@ def intrinsic_subject_replacement_effects(
     from .linked_graveyard_entry import LinkedGraveyardEntryHandler
     from .entry_state import EntryRadChoiceHandler
     from .self_entry_counters import EntryCounterTransferHandler
+
+    from .entry_choices import ReadAheadEntryChoiceHandler
+
+    # The grant already emitted one replacement for this subject. A printed
+    # instance is redundant only if its validated chapters agree (702.155c).
+    if isinstance(handler, ReadAheadEntryChoiceHandler) and subject.granted_read_ahead_chapters:
+        if handler.validate(descriptor).chapter_numbers != subject.granted_read_ahead_chapters:
+            raise SemanticNodeError("Printed and granted Read Ahead chapters disagree")
+        return ()
 
     if isinstance(handler, (CountedCreatureTypeEntryDesignationHandler, EntryOpponentDesignationHandler,
                             LinkedGraveyardEntryHandler, EntryCounterTransferHandler, DayNightEntryHandler,

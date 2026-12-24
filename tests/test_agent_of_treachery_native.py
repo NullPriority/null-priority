@@ -1,26 +1,22 @@
 """Native control and intervening end-step condition for Agent of Treachery."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import CharacteristicQuantityScope
 from quorune.continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FixedPublicStateConditionKind,
     FixedPublicStateConditionSpec,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import NONOWNER_CONTROL_QUERY_CAPABILITY, ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_bounded_hand_casts as hand_cast
 from test_controller_creature_keyword_absence import register_card
 
@@ -32,24 +28,16 @@ PROFILE = "commander_review"
 class AgentOfTreacheryNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "agent-of-treachery.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "agent-of-treachery-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "same-turn-graveyard-return-sets-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Agent of Treachery control",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="agent-of-treachery.sqlite3",
+        sources=(
+            "agent-of-treachery-cards.json",
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "same-turn-graveyard-return-sets-cards.json",
+        ),
+        deck_name="Agent of Treachery control",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -75,8 +63,7 @@ class AgentOfTreacheryNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
 
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 8, "U": 2, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "U": 2, "R": 3})
         self.cast_for(game, "A", agent, reserve={"C": 3, "R": 3})
         self.target(game, "A", [artifact.ref])
         self.assertIsNone(self.resolve(game))

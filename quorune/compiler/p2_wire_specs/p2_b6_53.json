@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-53-spark-of-creativity",
+      "card_name": "Spark of Creativity",
+      "face_name": "Spark of Creativity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature. Exile the top card of your library. You may have Spark of Creativity deal damage to that creature equal to the exiled card's mana value. If you don't, you may play that card until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-53-spark-of-creativity-v1",
+          "effects": [
+            {
+              "op": "p2_b6_53_spark_of_creativity",
+              "p2_b6_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-53",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-202-3",
+            "cr-400-7",
+            "cr-406-1",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.spark_of_creativity.exile_top_damage_or_play"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SparkOfCreativityChoiceHandler and SparkOfCreativityDecisionChoiceHandler: chooses target creature, exiles top card of controller's library on resolution, then lets controller either deal damage equal to the exiled card's mana value to that creature or play that card until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-53-tragic-lesson",
+      "card_name": "Tragic Lesson",
+      "face_name": "Tragic Lesson",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw two cards. Then discard a card unless you return a land you control to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-53-tragic-lesson-v1",
+          "effects": [
+            {
+              "op": "p2_b6_53_tragic_lesson_draw",
+              "p2_b6_53_version": 1,
+              "player": "$controller"
+            },
+            {
+              "op": "p2_b6_53_tragic_lesson_choose",
+              "p2_b6_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-53",
+            "cr-121-1",
+            "cr-400-3",
+            "cr-608-2",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "spell.tragic_lesson.draw_two_bounce_land_or_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TragicLessonDrawChoiceHandler, TragicLessonChooseHandler, TragicLessonReturnLandChoiceHandler, and TragicLessonDiscardChoiceHandler: draws two cards, then discards a card unless controller returns a land they control to its owner's hand."
+        }
+      ]
+    }
+  ]
+}

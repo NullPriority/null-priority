@@ -59,7 +59,8 @@ def decode_target_characteristics(effect,*,allow_zero_result=False):
         raise ValueError('Target characteristic set fields are malformed')
     if effect['op']!=OPERATION or type(effect['schema_version']) is not int or effect['schema_version']!=6:
         raise ValueError('Target characteristic set version is unsupported')
-    if type(effect['maximum_targets']) is not int or not (effect['maximum_targets']>=0 if variable else 1<=effect['maximum_targets']<=6):
+    maximum = effect['maximum_targets']
+    if type(maximum) is not int or not (maximum >= 0 if variable else 1 <= maximum <= 7):
         raise ValueError('Target characteristic set bound is invalid')
     if type(effect['power']) is not int or type(effect['toughness']) is not int:
         raise ValueError('Target characteristic set modifier is fixed integral')
@@ -68,6 +69,8 @@ def decode_target_characteristics(effect,*,allow_zero_result=False):
             or len(set(keywords))!=len(keywords)):
         raise ValueError('Target characteristic keywords are unsupported')
     if not allow_zero_result and not (effect['power'] or effect['toughness'] or keywords):raise ValueError('Target characteristic set is empty')
+    if not variable and maximum == 7 and (tuple(keywords) != ("Flying",) or effect["power"] or effect["toughness"]):
+        raise ValueError("Seven targets require an unmodified Flying grant")
     return tuple(keywords)
 
 
@@ -94,15 +97,27 @@ def target_characteristic_set_capabilities(*,effects:Sequence[Mapping[str,Any]],
             return ()
         singular = target_schema
     else:
-        parsed = _singular_schema(target_schema)
-        bounds = _target_bounds(target_schema)
+        seven_attackers = target_schema == {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "combat_state": "attacking", "up_to": 7,
+        }
+        limit = 7 if seven_attackers else 6
+        parsed = _singular_schema(target_schema, optional_limit=limit)
+        bounds = _target_bounds(target_schema, optional_limit=limit)
         if parsed is None or bounds is None or parsed[1] or bounds[1] != effect['maximum_targets']:
             return ()
         singular = parsed[0]
     requires_creature = singular.get('types_any') == ['creature'] or (
         SOURCE_TAP_EFFECT_FIELD in effect and 'creature' in singular.get('types_all', ())
     )
-    if not (requires_creature or _controlled_permanent_keyword_grant(effect, singular, keywords)
+    subtype_grant = (
+        singular == {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                     "controller_relation": "you", "subtypes_any": ["klingon", "warrior"]}
+        and target_schema.get("min") == 1 and target_schema.get("max") == 2
+        and tuple(keywords) == ("Flying",) and effect["power"] == effect["toughness"] == 0
+        and NEXT_TURN_EFFECT_FIELD not in effect and SOURCE_TAP_EFFECT_FIELD not in effect
+    )
+    if not (requires_creature or subtype_grant or _controlled_permanent_keyword_grant(effect, singular, keywords)
             or exact_optional_creature_vehicle_keyword_grant(effect, target_schema)):
         return ()
     if not direct_permanent_target_schema_is_closed(singular):

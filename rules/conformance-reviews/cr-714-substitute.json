@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 714 — Substitute Cards",
+  "cases": [
+    {
+      "rule_id": "714",
+      "rule_text_sha256": "978858171e750c87e15f4c30793eae2aa6072435b663ac4d791454a86b5c5290",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 714 Substitute Cards."
+      ]
+    },
+    {
+      "rule_id": "714.1",
+      "rule_text_sha256": "2b961a31b65c8edab28e8408d0d9d72b742e43edcc915388b8d8a7ff03a0625b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical game-supplement definition for substitute cards representing DFCs or meld cards."
+      ]
+    },
+    {
+      "rule_id": "714.2",
+      "rule_text_sha256": "77d86042adfe0139b4ae775514910a0e477e57f8033ba5a8bb6dac1c2c2b75fa",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical labeling guideline for substitute cards."
+      ]
+    },
+    {
+      "rule_id": "714.2a",
+      "rule_text_sha256": "5056575ab470911edd5605764f9564bd76cb8b6e4ee69d970aba1ade73822272",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical product description for 2011-2018 checklist substitute cards."
+      ]
+    },
+    {
+      "rule_id": "714.2b",
+      "rule_text_sha256": "4b63972c77ee964cd3d9aa811b7c8b9755ed0c40a17db5f42cdcc6d27b3fa90b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical product description for Core Set 2019 Nicol Bolas substitute card."
+      ]
+    },
+    {
+      "rule_id": "714.2c",
+      "rule_text_sha256": "1e5f4cac8c587557daafee0b325b3dfe5aa5ad6c2fd4158cb3a5f4a383b9f193",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_conversion_and_double_faced_card_headings"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Product description for Zendikar Rising-era blank substitute cards."
+      ]
+    },
+    {
+      "rule_id": "714.3",
+      "rule_text_sha256": "6cc54b82a375f9c8a63f5a0fa45e89291a7193c13419954196cc997c47c04aca",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "Physical tabletop substitute-card deck-proxy substitution is not modeled; the digital engine represents DFC/meld cards directly with hidden-zone projection."
+      ],
+      "notes": [
+        "Outside digital tabletop scope until explicit proxy-token deck substitution is ever required."
+      ]
+    },
+    {
+      "rule_id": "714.4",
+      "rule_text_sha256": "0b23c86ef27c2d151d1697bddfb0eab9b0b2314a22d29e77e0458c6e4933742b",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "Physical tabletop substitute-card identity indirection is not modeled; the engine uses the represented card identity directly."
+      ],
+      "notes": [
+        "No separate substitute-card runtime proxy exists."
+      ]
+    },
+    {
+      "rule_id": "714.5",
+      "rule_text_sha256": "33b52b3edb9a2a5e7031f721ee659c89be7711488ea803b2956a0c98e35e9e9e",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "Physical swap from face-up substitute card to real card in public zones is tabletop-only and not modeled."
+      ],
+      "notes": [
+        "Digital projection directly displays public DFC/meld cards."
+      ]
+    }
+  ]
+}

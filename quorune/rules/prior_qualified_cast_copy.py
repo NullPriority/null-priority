@@ -2,7 +2,8 @@
 
 from collections.abc import Mapping
 
-from ..event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_COPY_CONTEXT, EventSpellCopySource
+from ..event_spell_copy_model import EVENT_SPELL_COPY_CAPABILITY, EVENT_SPELL_COPY_CONTEXT
+from .event_spell_copy_source import EventSpellCopySource
 from ..public_history_query_model import PublicHistoryQuerySpec
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects

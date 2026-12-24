@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-13-elven-farsight",
+      "card_name": "Elven Farsight",
+      "face_name": "Elven Farsight",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Scry 3, then you may reveal the top card of your library. If a creature card is revealed this way, draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-13-elven-farsight-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_13_elven_farsight_resolve",
+              "p2_b3_13_version": 1,
+              "player": "$controller",
+              "scry_count": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b3-13",
+            "cr-701-18",
+            "cr-701-16",
+            "cr-121-1"
+          ],
+          "capability_deps": [
+            "spell.elven_farsight.scry_3_optional_reveal_top_creature_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ElvenFarsightResolveHandler prepending the trusted scry 3 choice followed by ElvenFarsightRevealDrawHandler (optional top-card reveal; draws a card if a creature card is revealed this way)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-13-erestor-of-the-council",
+      "card_name": "Erestor of the Council",
+      "face_name": "Erestor of the Council",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever players finish voting, each opponent who voted for a choice you voted for creates a Treasure token. You scry X, where X is the number of opponents who voted for a choice you didn't vote for. Draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "voting_finished",
+          "template_id": "p2-b3-13-erestor-voting-finished-v1",
+          "effects": [
+            {
+              "op": "p2_b3_13_erestor_voting_finished",
+              "p2_b3_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-13",
+            "cr-603-2",
+            "cr-701-13",
+            "cr-701-18",
+            "cr-111-10a",
+            "cr-121-1"
+          ],
+          "capability_deps": [
+            "trigger.erestor_of_the_council.voting_finished_treasure_scry_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ErestorVotingFinishedHandler, detect_erestor_voting_finished_triggers, ErestorCreateTreasuresIntent, optional prepend scry X (skipped when X=0), and ErestorDrawCardIntent."
+        }
+      ]
+    }
+  ]
+}

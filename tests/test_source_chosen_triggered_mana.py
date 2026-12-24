@@ -1,5 +1,7 @@
 """A source's linked entry color funds immediate mana for the actual land controller."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -26,25 +28,17 @@ PROFILE = "commander_review"
 
 
 class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-chosen-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-chosen-tap-mana-cards.json",
-                                ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source-chosen tap mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-chosen-mana.sqlite3',
+        sources=('source-chosen-tap-mana-cards.json', 'precons-finish-cards.json'),
+        deck_name='Source-chosen tap mana',
+    )
 
     def start(self, game, *cards, mana):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def choose_color(self, game, color):
         decision = self.resolve(game)
@@ -55,8 +49,7 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
         initial = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(initial, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def mana_action(self, game, card, seat="B"):
@@ -67,8 +60,7 @@ class SourceChosenTriggeredManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def activate_land(self, game, card, bundle):
         command = {**self.mana_action(game, card), "mana_output": bundle}
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertFalse(game.state.stack)
         self.assertFalse(game.state.pending_trigger_batches)
 
@@ -265,12 +257,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(filtered)
         path = folder / "turn-land-mana.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Turn land mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Turn land mana')
 
     def land_action(self, game, seat, card, *, ability=None):
         self.priority(game, seat)
@@ -281,8 +268,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
     def tap_for_mana(self, game, seat, card, bundle, *, ability=None):
         action = self.land_action(game, seat, card, ability=ability)
         command = {"action_id": action["id"], "mana_output": bundle}
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_high_tide_accumulates_with_replacement_and_expires_after_cleanup(self):
         from quorune.all_player_turn_rule_model import ResolvedTurnLandManaTrigger
@@ -301,8 +287,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="turn-tide-private")
         for card in (first, reflection, sea):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.cast_for(game, "A", first)
         self.assertFalse(any(isinstance(effect, ResolvedTurnLandManaTrigger)
                              for effect in game.state.continuous_effects))
@@ -321,8 +306,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
         self.tap_for_mana(game, "A", snow, {"U": 1})
         self.assertEqual(4, game.state.players["A"].mana_pool["U"])
         self.assertEqual(2, game.engine._snow_mana_pool("A", None)["U"])
-        play = game.act("pilot:A", {"action_id": "play-land:" + late.ref})
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + late.ref})
         self.tap_for_mana(game, "A", late, {"U": 1})
         self.assertEqual(8, game.state.players["A"].mana_pool["U"])
         self.tap_for_mana(game, "A", ring, {"C": 2})
@@ -362,8 +346,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[island.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["U"])
         triggered, = (event for event in game.state.events if event.code == "mana.triggered")
@@ -378,9 +361,7 @@ class TurnLandManaTriggerTests(InheritedNativeFixture, unittest.TestCase):
         muck = self.add(game.engine, "Bubbling Muck", zone="hand")
         swamp = self.add(game.engine, "Swamp", seat="B")
         island = self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, muck)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, muck, mana={"B": 1})
         self.cast_for(game, "A", muck)
         self.assertIsNone(self.resolve(game))
         self.tap_for_mana(game, "B", swamp, {"B": 1})

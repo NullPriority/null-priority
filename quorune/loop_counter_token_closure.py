@@ -3,6 +3,21 @@
 from .entry_copy import copiable_oracle_id
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
 from .permissions import current_turn_controller
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD, CastCostProvenance, ObjectContinuationError
+
+
+def _valid_cast_cost_provenance(card, value) -> bool:
+    if card.zone != "battlefield":
+        return False
+    try:
+        provenance = CastCostProvenance.from_dict(value)
+    except ObjectContinuationError:
+        return False
+    return provenance.binding.matches_current(
+        object_id=card.object_id,
+        zone=card.zone,
+        logical_object_id=card.logical_object_id,
+    )
 
 
 def certify_counter_token_cycle(host, seat, object_id, witness) -> bool:
@@ -44,7 +59,10 @@ def certify_counter_token_cycle(host, seat, object_id, witness) -> bool:
             if (card.controller != seat or card.zone != "battlefield" or card.counters or card.annotations != token.annotations
                     or card.object_kind != "token"):
                 return False
-        elif card.annotations or card.object_kind != "card":
+        elif card.object_kind != "card" or any(
+            key != CAST_COST_PROVENANCE_FIELD or not _valid_cast_cost_provenance(card, value)
+            for key, value in card.annotations.items()
+        ):
             return False
         for program in host.semantics.programs_for_oracle(copiable_oracle_id(card)):
             if program.active_zone not in {card.zone, "all"} or program.event in {"resolve", "activate", "cast.permission"}:

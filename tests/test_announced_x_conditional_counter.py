@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -125,8 +127,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.act("pilot:C", cast).ok)
         self.assertFalse(game.act("pilot:A", {**cast, "targets": ["D"]}).ok)
         self.assertEqual(initial, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", cast)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", cast)
         self.assertEqual(x, self._spell(game, source).x_value)
         self.assertEqual(0, self._spell(game, source).context["mana_spent_total"])
         self.assertEqual("exile", game.state.cards[payment.object_id].zone)
@@ -140,8 +141,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
                 target = self.add(game.engine, "Sol Ring" if matched else "Revitalize", seat="B", zone="hand")
                 for card in (source, payment, target):
                     self.assert_closed(game, card)
-                self.prepare(game, active="B", actor="B", mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 1, "W": 1})
                 self.cast(game, "B", target)
                 ref = self._spell(game, target).ref
                 self._pitch(game, source, payment, ref, 1)
@@ -160,8 +160,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
         hidden = self.add(game.engine, "Scornful Egotist", seat="B", zone="hand")
         for card in (source, payment, hidden):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 3})
         cast = game.act("pilot:B", {"action_id": "cast-morph:" + hidden.ref, "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.assertNotIn("Scornful Egotist", json.dumps(game.packet("pilot:A", full=True)))
@@ -212,7 +211,7 @@ class AnnouncedXConditionalCounterTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (DECLARED_AMOUNT_CAPABILITY, COUNTER):

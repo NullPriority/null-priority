@@ -6,6 +6,7 @@ from ..rules.florian_top_selection import CAPABILITY,DESTINATION,OPERATION
 from ..rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
 from ..semantic_runtime.intents import LibrarySelectionIntent
 from .model import AutoContinue,ObjectChoice,SemanticChoiceCompletion,SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -31,13 +32,15 @@ class FlorianTopSelectionHandler:
         rows=tuple(context.query.object(ref,zones=('library',)) for ref in refs)
         if any(row is None or row.owner!=context.actor or not row.physical_card for row in rows):
             raise SemanticChoiceError('Life-loss look needs the current owned library prefix')
-        if not rows:return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('No cards to look at.'))
+        if not rows:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No cards to look at.')
         looked=[{'object_id':row.object_id,'logical_object_id':row.logical_object_id,'ref':row.ref} for row in rows]
-        return SemanticChoicePreparation(request=SemanticChoiceRequest('Choose one looked-at card to exile and play this turn.',
-            ObjectChoice(field_name='cards',legal_refs=refs,zones=('library',),visibility='actor_private'),
+        return requested_preparation(
+            prompt='Choose one looked-at card to exile and play this turn.',
+            choice=ObjectChoice(field_name='cards',legal_refs=refs,zones=('library',),visibility='actor_private'),
             public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,
-                'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]})),
-            continuation_effect=FrozenMap({**effect,'_stack_ref':context.stack_ref,'_looked':looked,'_label':context.stack_label}))
+                'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]}),
+            continuation_effect=FrozenMap({**effect,'_stack_ref':context.stack_ref,'_looked':looked,'_label':context.stack_label}),
+        )
     def complete(self,continuation,response,query):
         e=continuation.effect;actor=e['player']
         if (set(e)!={'op','schema_version','player','count','_stack_ref','_looked','_label'}
@@ -58,5 +61,7 @@ class FlorianTopSelectionHandler:
         arrangement=LibrarySelectionArrangement(looked=looked,selected_refs=(selected[0],),
             remainder_refs=tuple(ref for ref in refs if ref!=selected[0]),selected_destination=DESTINATION,
             remainder_destination='library_bottom',remainder_order='random')
-        return SemanticChoiceCompletion(intents=(LibrarySelectionIntent(actor,actor,arrangement,e['_label'],
-            continuation.stack_ref,False,True),))
+        return intent_completion(
+            intent=LibrarySelectionIntent(actor,actor,arrangement,e['_label'],
+                continuation.stack_ref,False,True),
+        )

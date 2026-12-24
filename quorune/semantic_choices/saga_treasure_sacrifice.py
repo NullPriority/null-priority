@@ -4,6 +4,7 @@ from _quorune_rules_native import c10_treasure_saga_choice_valid
 from ..replacement.immutable import FrozenMap
 from ..rules.saga_treasure_sacrifice import CAPABILITY,OPERATION,SagaTreasureSacrificeIntent
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class SagaTreasureSacrificeChoice:
@@ -22,6 +23,10 @@ class SagaTreasureSacrificeChoice:
         if not c10_treasure_saga_choice_valid(effect, context, OPERATION):
             raise SemanticChoiceError('Saga threshold lost its original chapter source')
         intent=SagaTreasureSacrificeIntent(context.actor,context.stack_ref,effect['source_object_id'],effect['source_identity'])
-        return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(intent,),
-            auto_continue=AutoContinue('Finish the actual Saga sacrifice result.',committed_effects_from_result=0))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason='Finish the actual Saga sacrifice result.',
+            committed_effects_from_result=0,
+        )
     def complete(self,continuation,response,query):raise SemanticChoiceError('The mandatory Saga result has no extra choice')

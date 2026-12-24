@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -8,11 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_permission import COUNTER_PROHIBITION_CAPABILITY as CAP
 from quorune.counter_state import player_counter_snapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 import test_life_gain_prohibitions as controls
 import test_counter_permissions as models
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ("Melira's Keepers", 'Tatterkite', 'Melira, Sylvok Outcast', 'Blightbeetle', 'Solemnity', 'Blossombind')
@@ -52,16 +53,9 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'counter-prohibitions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-prohibition-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counter placement permissions',[
-            DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter placement permissions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_originals_bind_whole_sources_with_required_current_permission_authority(self):
         for i,name in enumerate(NAMES):
@@ -84,7 +78,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
             self.assertFalse(self.binding(s,self.add(s.engine,name,zone='hand'))['strict_capability_ready'])
 
     def test_verified_counter_permission_withdrawal_is_a_specific_rules_block(self):
-        value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id'] == CAP).update(status='blocked',
             blockers=['withdrawn counter-placement permission'],dependency_fail_closed_status='not_run')
         registry = CapabilityRegistry(value)
@@ -114,8 +108,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
                 forest = self.add(s.engine,'Forest')
                 humble = self.add(s.engine,'Humble',zone='hand')
                 private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-                self.prepare(s,mana={'C':6,'G':3,'W':1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'C':6,'G':3,'W':1})
                 self.cast(s,source,payment=payment)
                 self.assertIsNone(self.settle(s))
                 self.cast(s,growths[0],[source.ref],payment={'G':1})
@@ -143,8 +136,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         refiner = self.add(s.engine,'Rogue Refiner',zone='hand')
         jace = self.add(s.engine,'Jace Beleren',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':5,'W':1,'G':1,'U':3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':5,'W':1,'G':1,'U':3})
         self.cast(s,source,payment={'C':2,'W':1})
         self.assertIsNone(self.settle(s))
         self.cast(s,worker,payment={'C':1})
@@ -176,8 +168,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         humble = self.add(s.engine,'Humble',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool.update({'C':1,'U':1})
-        self.prepare(s,mana={'C':4,'G':1,'B':1,'W':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':4,'G':1,'B':1,'W':1})
         self.cast(s,source,payment={'C':1,'G':1})
         self.assertIsNone(self.settle(s))
         self.assertNotIn('infect',s.engine._combat_keywords(s.state.cards[infect.object_id]))
@@ -203,8 +194,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         candidates = row['cost_options'][0]['choice_schema']['counter_cost_card']['legal_refs']
         self.assertIn(price.ref,candidates)
         self.reject(s,command,seat='D')
-        result = s.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',command)
         self.assertEqual('graveyard',s.state.cards[price.object_id].zone)
         self.assertIsNone(self.settle(s))
         self.assertEqual('graveyard',s.state.cards[victim.object_id].zone)
@@ -216,8 +206,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         graft = self.add(s.engine,'Simic Initiate',zone='hand')
         recipient = self.add(s.engine,'Tatterkite',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':3,'G':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':3,'G':1})
         self.cast(s,graft,payment={'G':1})
         self.assertIsNone(self.settle(s))
         self.assertEqual(1,s.state.cards[graft.object_id].counters['+1/+1'])
@@ -238,8 +227,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
                     self.add(s.engine,'Solemnity')
                     collar = self.add(s.engine,'Basilisk Collar')
                 private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-                self.prepare(s,mana={'C':2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'C':2})
                 if not wither:
                     self.activate(s,collar,targets=[source.ref])
                     self.assertIsNone(self.settle(s))
@@ -247,14 +235,12 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
                 self.advance(s,lambda current:getattr(current.state.pending_decision,'kind',None) == 'combat.attackers')
                 command = {'action_id':'attack','atk':{source.ref:'B'}}
                 self.reject(s,command,seat='D')
-                result = s.act('pilot:A',command)
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, s.act, 'pilot:A',command)
                 if wither:
                     self.advance(s,lambda current:getattr(current.state.pending_decision,'kind',None) == 'combat.blockers')
                     command = {'action_id':'block','blocks':{blocker.ref:source.ref}}
                     self.reject(s,command,seat='D')
-                    result = s.act('pilot:B',command)
-                    self.assertTrue(result.ok,result.summary)
+                    result = scenario.accepted_action(self, s.act, 'pilot:B',command)
                 self.advance(s,lambda current:current.state.phase == 'postcombat_main')
                 self.assertEqual(40,s.state.players['B'].life)
                 self.assertEqual(0,player_counter_snapshot(s.state.players['B']).get('poison',0))
@@ -271,15 +257,13 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         source = self.add(s.engine,'Solemnity',zone='hand')
         lotus = self.add(s.engine,'Lotus Bloom',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':2,'W':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':2,'W':1})
         self.cast(s,source,payment={'C':2,'W':1})
         self.assertIsNone(self.settle(s))
         row = next(row for row in self.actions(s) if row.get('action') == 'suspend' and row.get('card') == lotus.ref)
         command = {'action_id':row['id'],'pay':'auto'}
         self.reject(s,command,seat='D')
-        result = s.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',command)
         self.assertEqual('exile',s.state.cards[lotus.object_id].zone)
         self.assertEqual(3,s.state.cards[lotus.object_id].counters['time'])
         self.private_replay(s,private)
@@ -290,8 +274,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         target = self.add(s.engine,'Tatterkite',zone='hand')
         clones = [self.add(s.engine,'Clone',zone='hand',ref='counter-clone-'+str(i)) for i in range(2)]
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':9,'U':2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':9,'U':2})
         self.cast(s,target,payment={'C':3})
         self.assertIsNone(self.settle(s))
         self.assertFalse(s.state.cards[target.object_id].counters)
@@ -306,8 +289,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
                 else target.ref in row['id'] and not row['id'].startswith('decline:')))
             command = {'action_id':'choose','replacement':option['id']}
             self.reject(s,command,seat='D')
-            result = s.act('pilot:A',command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:A',command)
             self.assertIsNone(self.settle(s))
             self.assertEqual(i,s.state.cards[clone.object_id].counters.get('+1/+1',0))
             self.assertEqual('battlefield',s.state.cards[clone.object_id].zone)
@@ -326,8 +308,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         self.add(s.engine,'Vedalken Orrery',seat='B')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool.update({'C':2,'U':2})
-        self.prepare(s,mana={'C':1,'B':1,'G':4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':1,'B':1,'G':4})
         self.cast(s,source,payment={'C':1,'B':1})
         self.assertIsNone(self.settle(s))
         self.assertIn('protection',s.engine._combat_keywords(s.state.cards[source.object_id]))

@@ -3,11 +3,10 @@
 from collections.abc import Mapping
 
 from ..defined_token_faces import single_face_copy_values
-from ..entry_results import record_temporary_copy
+from ..entry_results import record_temporary_copy, temporary_copy_timestamp
 from ..errors import GameRuleError
 from ..library_search_model import DRAGON_GRAVEYARD_COPY_SEARCH_VERSION
 from ..replacement.immutable import FrozenMap, thaw_value
-from ..replacement.face_status_copy import COPY_HISTORY_FIELD
 from .library_selection import LibrarySelectionObjectIdentity
 
 
@@ -157,7 +156,7 @@ def copy_public_dragon_search_result(host, context, moved):
             or source.logical_object_id != item.context.get("source_logical_object_id")):
         return
     values = single_face_copy_values(host._copyable_characteristics(model))
-    timestamp = host._next_zone_timestamp() if COPY_HISTORY_FIELD in source.annotations else 0
+    timestamp = temporary_copy_timestamp(host, (source,))
     record_temporary_copy(source, values, timestamp=timestamp)
     host._log(context.seat, "permanent.copy", f"{source.ref} became a copy of {model.ref} until end of turn.",
               {"source": source.ref, "target": model.ref, "duration": "until_end_of_turn", "reason": item.label},

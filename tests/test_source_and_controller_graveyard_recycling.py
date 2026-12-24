@@ -1,21 +1,16 @@
 """Exercise one source and its resolving controller's complete graveyard."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_recycling_model import NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,19 +19,14 @@ RECYCLING = "recycle_graveyards_into_libraries"
 
 
 class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "artifact-and-graveyard-recycling.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/source-and-controller-graveyard-recycling-cards.json",
-            ROOT / "tests/fixtures/elixir-nonland-recycling-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Elixir recycling witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="artifact-and-graveyard-recycling.sqlite3",
+        sources=(
+            "source-and-controller-graveyard-recycling-cards.json",
+            "elixir-nonland-recycling-cards.json",
+        ),
+        deck_name="Elixir recycling witness",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -110,8 +100,7 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
         self.priority(game, seat)
         rows = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]
-        outcome = game.act("pilot:" + seat, {"action_id": action, "pay": "auto"})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action, "pay": "auto"})
         self.assertEqual(("battlefield", True), (game.state.cards[source.object_id].zone,
                                                  game.state.cards[source.object_id].tapped))
 
@@ -167,8 +156,7 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
         self.cast_for(game, "A", twiddle, [source.ref])
         decision = self.resolve(game)
         self.assertEqual("semantic.choice", decision.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "untap"})
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.activate(game, source, "A")
         game = self.replay(game, load=True)
@@ -195,17 +183,14 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
             for name, player in (("Boon Reflection", "A"), ("Tainted Remedy", "B")):
                 self.assert_closed(game, self.add(game.engine, name, seat=player))
         twiddle = self.add(game.engine, "Twiddle", zone="hand", ref="elixir-untap") if cast else None
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 12, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 12, "U": 1})
         if cast:
             self.cast_for(game, "A", source, reserve={"C": 8, "U": 1})
             self.resolve_top(game)
             self.assertTrue(game.state.cards[source.object_id].tapped)
             self.cast_for(game, "A", twiddle, [source.ref])
             self.assertEqual("semantic.choice", self.resolve(game).kind)
-            result = game.act("pilot:A", {"action_id": "choose", "choice": "untap"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "untap"})
             self.assertFalse(game.state.cards[source.object_id].tapped)
         return game, source, land, foreign, card
 
@@ -214,8 +199,7 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]
         before = sum(game.state.players["A"].mana_pool.values())
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual(before - 5, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
 
@@ -254,10 +238,8 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
         game.engine.permissions.invalidate_current()
         game.state.pending_decision = None
         self.assertTrue(game.engine._stabilize())
-        remained = game.act("pilot:A", {"a": "choose", "choice": "remain"})
-        self.assertTrue(remained.ok, remained.summary)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        remained = scenario.accepted_action(self, game.act, "pilot:A", {"a": "choose", "choice": "remain"})
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         before = game.state.players["A"].life
         counts = self.shuffle_counts(game)
         self.activate_nonland(game, source)

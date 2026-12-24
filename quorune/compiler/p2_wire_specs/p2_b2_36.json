@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-36-gallifrey-stands",
+      "card_name": "Gallifrey Stands",
+      "face_name": "Gallifrey Stands",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, you may put a Doctor creature card from your hand onto the battlefield. Then if you control thirteen or more Doctors, you win the game."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b2-36-gallifrey-stands-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b2_36_gallifrey_upkeep_put",
+              "p2_b2_36_version": 1
+            },
+            {
+              "op": "p2_b2_36_gallifrey_win_check",
+              "p2_b2_36_version": 1,
+              "threshold": 13
+            }
+          ],
+          "mechanics": [
+            "p2-b2-36",
+            "cr-104-2b-alternate-win",
+            "cr-503-1-upkeep",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.gallifrey_stands_doctor_put_and_win",
+            "effect.player.game_win",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GallifreyUpkeepPutChoiceHandler and GallifreyWinCheckHandler; awaiting trust promotion of trigger.upkeep.gallifrey_stands_doctor_put_and_win."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-36-the-eighth-doctor",
+      "card_name": "The Eighth Doctor",
+      "face_name": "The Eighth Doctor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Once during each of your turns, you may play a historic land or cast a historic permanent spell from your graveyard. If you do, it gains \"If this permanent would leave the battlefield, exile it instead of putting it anywhere else.\""
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-36-the-eighth-doctor-historic-graveyard-v1",
+          "effects": [
+            {
+              "op": "p2_b2_36_eighth_doctor_historic_graveyard",
+              "p2_b2_36_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-36",
+            "cr-305-1-land-play",
+            "cr-400-7-zone-change-object",
+            "cr-614-replacement-effects",
+            "cr-700-6-historic"
+          ],
+          "capability_deps": [
+            "static.graveyard.eighth_doctor_historic_play_cast_ltb_exile",
+            "casting.permission.source_once_per_turn",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via eighth_doctor_* graveyard permission/commit hooks and LTB exile replacement; awaiting trust promotion of static.graveyard.eighth_doctor_historic_play_cast_ltb_exile."
+        }
+      ]
+    }
+  ]
+}

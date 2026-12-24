@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 305.6/613.1d/f: intrinsic mana is present before ability removal."""
 
 from pathlib import Path
@@ -12,16 +13,14 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.continuous_effects import CharacteristicState,ContinuousEffect,ContinuousOperation,Layer,evaluate_continuous_effects
 from quorune.ability_fragments import GrantedActivatedAbilitySpec,ability_fragment_to_dict
 from quorune.rules.activation.query import activated_abilities
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE=ROOT/'tests/fixtures/intrinsic-mana-ability-loss-cards.json'
@@ -35,7 +34,8 @@ class IntrinsicManaLayerBoundaryTests(unittest.TestCase):
         return ContinuousEffect(identity,'source',layer,str(int(layer)),timestamp,tuple(operations))
 
     def query(self,values):
-        host=SimpleNamespace(_effective_card_data=lambda _card:{'type_line':'Land Creature — Forest Island',
+        host=SimpleNamespace(state=SimpleNamespace(cards={},players={}),
+            _effective_card_data=lambda _card:{'type_line':'Land Creature — Forest Island',
             'activated_abilities':values['activated_abilities'],'ability_fragments':values['ability_fragments']})
         return activated_abilities(host,SimpleNamespace(annotations={},zone='battlefield',phased_out=False))
 
@@ -133,12 +133,9 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'intrinsic-loss.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Intrinsic loss',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Intrinsic loss')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_humble_removes_dryad_intrinsic_mana_and_rejects_activation(self):
         session=self.session(30506101);engine=session.engine
@@ -146,8 +143,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         spell=self.add(engine,'Humble',zone='hand')
         growth=self.add(engine,'Generic Bound Growth',zone='hand',ref='intrinsic-unpayable-growth')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='intrinsic-private')
-        self.assert_closed(session,arbor);self.assert_closed(session,spell)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, spell, mana={'C':1,'W':1})
         offered=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         action=next(a for a in offered if a['id'].startswith('activate:'+arbor.ref+':') and 'intrinsic_forest' in a['id'])
         before=authoritative_state_hash(session.state)
@@ -161,8 +157,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         offered=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(a['id'].startswith('activate:'+arbor.ref+':') and 'intrinsic_forest' in a['id'] for a in offered))
         before=authoritative_state_hash(session.state)
-        result=session.act('pilot:A',{'action_id':action['id']})
-        self.assertFalse(result.ok,result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(before,authoritative_state_hash(session.state))
         result=session.act('pilot:A',{'action_id':'cast:'+growth.ref,'targets':[arbor.ref],'pay':'auto'})
         self.assertFalse(result.ok,result.summary)
@@ -177,8 +172,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         arbor=self.add(engine,'Dryad Arbor')
         urborg=self.add(engine,'Urborg, Tomb of Yawgmoth')
         spell=self.add(engine,'Humble',zone='hand')
-        self.assert_closed(session,arbor);self.assert_closed(session,urborg)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, urborg, mana={'C':1,'W':1})
         self.cast(session,'A',spell,[arbor.ref]);self.resolve(session)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         self.assertFalse(any(a['id'].startswith('activate:'+arbor.ref+':') for a in actions))
@@ -193,8 +187,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
             elif kind=='cleanup.discard':command={'action_id':'discard',
                 'cards':[row['id'] for row in decision['ctx']['hand'][:decision['ctx']['count']]]}
             else:self.fail('Unexpected turn decision: '+kind)
-            result=session.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,command)
         else:self.fail('Ordinary cleanup did not return the next A priority window')
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         own=[a for a in actions if a['id'].startswith('activate:'+arbor.ref+':')]
@@ -227,8 +220,7 @@ class IntrinsicManaAbilityLossRuntimeTests(unittest.TestCase):
         arbor=self.add(engine,'Dryad Arbor')
         spell=self.add(engine,'Humble',zone='hand')
         clone=self.add(engine,'Clone',zone='hand')
-        self.assert_closed(session,arbor);self.assert_closed(session,clone)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, arbor, clone, mana={'C':1,'W':1})
         self.cast(session,'A',spell,[arbor.ref]);self.resolve(session)
         self.assertFalse(any(a.ability_id=='intrinsic_forest' for a in engine._activated_abilities(arbor)))
         self.replay(session,load=True)

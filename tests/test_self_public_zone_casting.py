@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.6f/117.1a/601.3: extra source zones retain ordinary casting rules."""
 
@@ -24,6 +26,7 @@ from quorune.compiler.casting_activation_metadata_templates import static_self_z
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfPublicZoneCompilerTests(unittest.TestCase):
@@ -78,7 +81,7 @@ class SelfPublicZoneCompilerTests(unittest.TestCase):
                 capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)
             self.assertTrue(ir.material_residuals)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == SELF_PUBLIC_ZONE_CAST_PERMISSION_CAPABILITY).update(
             status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record('You may cast this card from exile.', 'Creature — Human'),
@@ -100,13 +103,9 @@ class SelfPublicZoneRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name).resolve() / 'public-zone-casting.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/self-public-zone-cards.json', ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public-zone permission witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public-zone permission witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, session, *, actor='A', active='A', mana=None):
         engine = session.engine
@@ -148,8 +147,7 @@ class SelfPublicZoneRuntimeTests(unittest.TestCase):
         exile = self.add(engine, 'Generic Public Zone Exile', zone='hand', ref='squee-exile')
         private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='squee-private')
         lands = [self.add(engine, 'Mountain', ref='squee-red-source-' + str(i)) for i in range(6)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'R': 3}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'R': 3})
         self.cast(session, 'A', source); self.resolve(session)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
         self.cast(session, 'D', control, [source.ref]); self.resolve(session)

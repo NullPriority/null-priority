@@ -1,23 +1,19 @@
 """Actual commands and exact replay for a land entry's independent exile and draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.land_entry_library_exile_model import LAND_ENTRY_TOP_EXILE_CAPABILITY, is_land_entry_top_exile
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.impulse_access_handlers import FixedImpulseAccessHandler
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,17 +22,11 @@ SIRE = "Sire of Stagnation"
 
 
 class LandEntryLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "land-entry-library-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/land-entry-library-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opposing land entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="land-entry-library-exile.sqlite3",
+        sources=("land-entry-library-exile-cards.json",),
+        deck_name="Opposing land entry",
+    )
 
     def prepared_game(self, seed, *, count=None, theft=False, counter=False, second_observer=False, active="A"):
         game = self.session(seed)
@@ -73,8 +63,7 @@ class LandEntryLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.assertEqual("priority", game.state.pending_decision.kind)
 
@@ -175,8 +164,7 @@ class LandEntryLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Reanimate", zone="hand")
         for card in (source, land, spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         before = self.libraries(game)
         self.cast(game, "A", spell, [land.ref])
         self.resolve_top(game)

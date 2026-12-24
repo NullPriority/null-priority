@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -103,8 +105,7 @@ class AttackDefenderPublicExileTests(InheritedNativeFixture, unittest.TestCase):
         return source
 
     def attack_choice(self, game, source, receiver, defender="B"):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, receiver)])
         trigger, = game.state.stack
         self.assertEqual((source.object_id, defender, []),
@@ -138,13 +139,11 @@ class AttackDefenderPublicExileTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         for viewer, attempted in (("A", command), ("B", {**command, "cards": [walker.ref, foreign.ref]}),
                                    ("B", {**command, "cards": [walker.ref]})):
-            result = game.act("pilot:" + viewer, attempted)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + viewer, attempted)
             self.assertEqual(before, authoritative_state_hash(game.state))
         with patch.object(game.engine, "move_objects_simultaneously_intent",
                           wraps=game.engine.move_objects_simultaneously_intent) as committed:
-            result = game.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", command)
         move, = [call.args[0] for call in committed.call_args_list if call.args[0].destination == "exile"]
         self.assertEqual({walker.ref, controlled.ref}, set(move.object_refs))
         self.assertEqual(("battlefield",), move.expected_zones)
@@ -155,8 +154,7 @@ class AttackDefenderPublicExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(source.object_id, game.state.combat.attackers)
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
         self.assertEqual(["B"], game.state.pending_decision.actors)
-        result = game.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self.until(game, lambda s: s.state.phase == "postcombat_main")
         self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])
         for viewer in "ABC":
@@ -175,8 +173,7 @@ class AttackDefenderPublicExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("hand", game.state.cards[source.object_id].zone)
         ctx = self.pending_choice(game, "B")
         self.assertEqual((1, [land.ref]), (ctx["count"], ctx["options"]))
-        accepted = game.act("pilot:B", {"action_id": "choose", "cards": [land.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [land.ref]})
         self.assertEqual("exile", game.state.cards[land.object_id].zone)
         self.replay(game, load=True)
 
@@ -213,7 +210,7 @@ class AttackDefenderPublicExileTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (ATTACK, REPLACEMENT):

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR101.2/701.23: library search restrictions preserve choices, shuffles and privacy."""
 
@@ -16,6 +18,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Mindlock Orb','Shadow of Doubt','Aven Mindcensor')
 STATIC_CAP='library.search.restriction.static'
@@ -40,11 +43,9 @@ class LibrarySearchRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'library-search-rules.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/library-search-rules-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Library search rules',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Library search rules')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_library_search_rule_originals_have_normal_admission(self):
         for i,name in enumerate(NAMES):
@@ -60,8 +61,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.assertEqual(1,len(rows),card.printed_name)
         command={'action_id':rows[0]['id'],'pay':'manual','payment':payment,'targets':list(targets),**choices}
         self.reject(session,command,principal='pilot:D')
-        result=session.act('pilot:'+seat,command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat,command)
 
     def reject(self,session,command,*,principal='pilot:A'):
         before=authoritative_state_hash(session.state)
@@ -82,8 +82,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
         actions=session.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']
         rows=[r for r in actions if r['id'].startswith('activate:'+card.ref+':')]
         self.assertEqual(1,len(rows),rows)
-        result=session.act('pilot:'+seat,{'action_id':rows[0]['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat,{'action_id':rows[0]['id'],'pay':'auto'})
 
     def test_actual_mindlock_prevents_tutor_choice_but_keeps_mandatory_shuffle(self):
         session=self.session(761030)
@@ -240,8 +239,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
         self.add(session.engine, "Plains", seat="B", ref="fabled-opposing-land")
         if prohibited:
             self.add(session.engine, "Mindlock Orb")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         return session, source, found, nonbasic, existing[0]
 
     def test_fabled_passage_uses_post_entry_land_count_and_only_untaps_its_result(self):
@@ -371,8 +369,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
         session = self.session(761042)
         source = self.add(session.engine, "Evolving Wilds")
         result = self.add(session.engine, "Forest", zone="library", ref="fetch-tapped-result")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         self.activate(session, source)
         self.assertEqual("fetch_land", session.state.stack[-1].context["builtin"])
@@ -423,8 +420,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
         source = self.add(session.engine, "Evolving Wilds")
         found = self.add(session.engine, "Forest", zone="library", ref="fabled-legacy-fetch-result")
         session.state.fetch_entry_placement_version = None
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertNotIn("fetch_entry_placement_version", session.state.to_dict())
         self.activate(session, source)
         self.assertEqual("fetch_land", session.state.stack[-1].context.get("builtin"))
@@ -502,7 +498,7 @@ class LibrarySearchRuleTests(unittest.TestCase):
             stripped=replace(program,capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict() if deps else None)
             bound=bind_semantic_program_runtime(stripped,capability_registry=self.registry,profile='commander_review')
             self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+cap,bound['blockers'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==STATIC_CAP).update(status='blocked',blockers=['withdrawn library search permission owner'])
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))

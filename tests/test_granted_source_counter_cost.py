@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -184,8 +186,7 @@ class GrantedSourceCounterCostTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": empty_action, "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-        paid = game.act("pilot:A", {"action_id": granted_id, "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": granted_id, "pay": "auto"})
         self.assertEqual((1, 2, 2), tuple(game.state.cards[card.object_id].counters.get("spore")
             for card in (holder, donor, foreign)))
         ability, = game.state.stack
@@ -222,8 +223,7 @@ class GrantedSourceCounterCostTests(InheritedNativeFixture, unittest.TestCase):
         empty = self.add(game.engine, "Grizzly Bears")
         self.assert_closed(game, donor)
         with patch("quorune.rules.activation.query._typed_granted_abilities", unpriced):
-            self.prepare(game)
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game)
             with self.assertRaisesRegex(AssertionError, "A zero-spore creature has the grant but cannot offer it"):
                 self.assert_empty_grant_unavailable(game, donor, empty)
 
@@ -233,7 +233,7 @@ class GrantedSourceCounterCostTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

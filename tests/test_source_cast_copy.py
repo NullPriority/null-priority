@@ -1,33 +1,23 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario_fixture
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT
 from quorune.record import authoritative_state_hash
 from quorune.rules import cast_source_spell_copy
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.selection import copy_targets
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-cast-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-cast-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Fixed spell receiver", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="source-cast-copy.sqlite3",
+        sources=("source-cast-copy-cards.json",),
+        deck_name="Fixed spell receiver",
+    )
 
     def board(self, seed, spell_name):
         game = self.session(seed)
@@ -39,8 +29,7 @@ class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, bearer, spell
 
     def start(self, game, spell, targets, mana):
-        self.prepare(game, actor="B", active="B", mana=mana)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, actor="B", active="B", mana=mana)
         self.cast_for(game, "B", spell, targets)
 
     def copy_choice(self, game):
@@ -83,6 +72,34 @@ class SourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual((5, 5), tuple(game.engine._numeric_stat(bearer.object_id, key) for key in ("power", "toughness")))
         self.replay(game, load=True)
+
+    def test_fixed_receiver_must_be_legal_in_both_announced_groups(self):
+        game, source, bearer, spell = self.board(707100511, "Martial Glory")
+        self.start(game, spell, [bearer.ref, bearer.ref], {"R": 1, "W": 1})
+        original, = (item for item in game.state.stack if item.kind == "spell")
+        group_ids = tuple(original.context["target_groups"])
+        self.assertEqual(2, len(group_ids))
+        # Isolate the fixed receiver policy with an opposing-controller restriction
+        # in just one slot. The original receiver remains legal for both.
+        before = authoritative_state_hash(game.state)
+        for restricted in (None, 0, 1):
+            groups = [{"id": name, "zones": ["battlefield"], "categories": ["permanent"],
+                       "types_any": ["creature"], "count": 1} for name in group_ids]
+            if restricted is not None:
+                groups[restricted]["controller_relation"] = "opponent"
+
+            def bind(receiver):
+                return cast_source_spell_copy.fixed_cast_copy_assignment(
+                    game.engine, original, {"groups": groups}, receiver.ref, actor="A", acting_source=None,
+                )
+
+            self.assertEqual((bearer.ref, bearer.ref), bind(bearer).targets)
+            prepared = bind(source)
+            if restricted is None:
+                self.assertEqual((source.ref, source.ref), prepared.targets)
+            else:
+                self.assertIsNone(prepared)
+            self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_ivy_can_copy_the_retained_spell_after_the_original_is_countered(self):
         game, source, bearer, spell = self.board(707100502, "Giant Growth")

@@ -1,24 +1,20 @@
 """The original domain abilities privately keep at most one current top card."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import (
     CONTROLLER_BASIC_LAND_TYPES, FIVE_BASIC_LAND_TYPES_CONDITION,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.variable_library_selection_model import (
     DOMAIN_TOP_SELECTION_VERSION, validate_variable_library_selection,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -28,17 +24,11 @@ NAEL = "Nael, Avizoa Aeronaut"
 
 
 class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "domain-private-top-selection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/domain-private-top-selection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Count types, then look", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="domain-private-top-selection.sqlite3",
+        sources=("domain-private-top-selection-cards.json",),
+        deck_name="Count types, then look",
+    )
 
     def test_complete_originals_share_the_domain_partition_and_keep_each_sibling(self):
         for name, event, ordered in (
@@ -92,8 +82,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
         return objects
 
     def choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "cards": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": list(refs)})
         self.assertIsNone(self.resolve(game))
 
     def test_actual_voda_keeps_one_current_card_and_randomizes_only_its_private_remainder(self):
@@ -102,9 +91,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
         self.add_lands(game, ("Forest", "Tropical Island", "Mountain"))
         self.add(game.engine, "Swamp", seat="B")
         self.add_private_top(game)
-        self.assert_closed(game, voda)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, voda, mana={"C": 2, "U": 1})
         self.cast_for(game, "A", voda)
         chosen_refs = self.inspection(game, 3)
         before = authoritative_state_hash(game.state)
@@ -115,8 +102,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
             ("pilot:A", {"top": keep, "bottom": [chosen_refs[2], chosen_refs[0]]}),
             ("pilot:A", ["domain-look-0"]),
         ):
-            result = game.act(principal, {"action_id": "choose", "cards": cards})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, principal, {"action_id": "choose", "cards": cards})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         old = list(game.state.players["A"].zones["library"])
@@ -137,9 +123,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
         voda = self.add(game.engine, VODA, zone="hand", ref="cast-voda")
         self.add(game.engine, "Tropical Island", seat="B")
         self.add_private_top(game)
-        self.assert_closed(game, voda)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, voda, mana={"C": 2, "U": 1})
         library = list(game.state.players["A"].zones["library"])
         self.cast_for(game, "A", voda)
         self.assertIsNone(self.resolve(game))
@@ -153,9 +137,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
         self.add_private_top(game)
         found = tuple(self.add(game.engine, name, zone="library", ref=f"domain-find-{index}")
                       for index, name in enumerate(("Tropical Island", "Swamp")))
-        self.assert_closed(game, survey)
-        self.prepare(game, mana={"C": 4, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, survey, mana={"C": 4, "G": 1})
         self.cast_for(game, "A", survey)
         search = self.resolve(game)
         self.assertEqual(("semantic.search", ["A"]), (search.kind, search.actors))
@@ -185,9 +167,7 @@ class DomainPrivateTopSelectionTests(InheritedNativeFixture, unittest.TestCase):
                 self.add_lands(game, ("Tropical Island", "Mountain", "Plains") + (("Swamp",) if full else ()))
                 self.add(game.engine, "Swamp", seat="B")
                 self.add_private_top(game)
-                self.assert_closed(game, nael)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, nael)
                 life = game.state.players["B"].life
                 self.attack(game, [(nael, "B")])
                 self.until(game, lambda current: self.trigger_count(current, nael) == 1)

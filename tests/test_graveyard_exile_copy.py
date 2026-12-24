@@ -1,4 +1,5 @@
 """Native evidence for paid exile followed by the retained self-copy."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -165,7 +166,7 @@ class GraveyardExileCopyTests(InheritedNativeFixture, unittest.TestCase):
                        card.oracle_text.replace("a graveyard", "your graveyard"),
                        card.oracle_text + " Draw a card."):
             self.assertNotEqual("exact", compile_card(replace(card, oracle_text=oracle), self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == GRAVEYARD_EXILE_COPY_CAPABILITY)
         row.update(status="blocked", blockers=["Graveyard exile copy authority withdrawn."])
         removed = CapabilityRegistry(raw)

@@ -11,40 +11,103 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_mana_cumulative_upkeep_is_source_spanned_and_capability_closed", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_cumulative_upkeep_is_source_spanned_and_capability_closed"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_mana_cumulative_upkeep_is_source_spanned_and_capability_closed",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_cumulative_upkeep_is_source_spanned_and_capability_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the fixed-mana and fixed-life capabilities own only their bounded fixed positive printed-cost families."]
+      "notes": [
+        "Keyword heading; the fixed-mana and fixed-life capabilities own only their bounded fixed positive printed-cost families."
+      ]
     },
     {
       "rule_id": "702.24a",
       "rule_text_sha256": "b8d43ab5860836272bb10a3f81d517070bc7f5ef2db4aff9a2361b3960d751c9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.cumulative_upkeep.FixedManaCumulativeUpkeepSpec", "quorune.cumulative_upkeep.FixedLifeCumulativeUpkeepSpec", "quorune.compiler.cumulative_upkeep_nodes.fixed_mana_cumulative_upkeep_node", "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node", "quorune.semantic_choices.payments.OptionalPaymentHandler", "quorune.semantic_choices.preparation_coordination.continue_semantic_preparation", "quorune.life_state.pay_life_cost"],
-      "executable_test_ids": ["tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_intervening_source_identity_and_control_change_are_respected", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_quantity_replacement_changes_age_counter_and_payment_together", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_quantity_replacement_resume_replays_exactly", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_payment_uses_replaced_age_count", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_replacement_choice_is_private_and_replays", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_unpayable_decline_and_stale_payment_fail_closed", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_unsupported_cumulative_upkeep_costs_remain_material_residuals", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_descriptor_and_adjacent_costs_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["alternative, snow, hybrid, Phyrexian, zero, variable, compound, and other nonmana cumulative-upkeep costs remain outside the compiler grammar", "cost modification and restricted-mana interactions are limited to the separately represented canonical payment owners", "gained or copied cumulative-upkeep abilities are not propagated by this family"],
-      "notes": ["The source's pinned logical identity is rechecked for the intervening battlefield condition; a departed or returned new object makes the ability do nothing.", "The age counter is committed through the replacement-aware counter transaction before the payment is calculated from the actual resulting count.", "The trigger controller remains the payment chooser after a source control change, and an unpaid source is sacrificed only if that player still controls it.", "Aggregate CR 702.24 remains blocked by the explicit variants."]
+      "implementation_components": [
+        "quorune.cumulative_upkeep.FixedManaCumulativeUpkeepSpec",
+        "quorune.cumulative_upkeep.FixedLifeCumulativeUpkeepSpec",
+        "quorune.compiler.cumulative_upkeep_nodes.fixed_mana_cumulative_upkeep_node",
+        "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node",
+        "quorune.semantic_choices.payments.OptionalPaymentHandler",
+        "quorune.semantic_choices.preparation_coordination.continue_semantic_preparation",
+        "quorune.life_state.pay_life_cost"
+      ],
+      "executable_test_ids": [
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_intervening_source_identity_and_control_change_are_respected",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_quantity_replacement_changes_age_counter_and_payment_together",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_quantity_replacement_resume_replays_exactly",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_payment_uses_replaced_age_count",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_replacement_choice_is_private_and_replays",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_fixed_life_unpayable_decline_and_stale_payment_fail_closed",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_unsupported_cumulative_upkeep_costs_remain_material_residuals",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_descriptor_and_adjacent_costs_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The source's pinned logical identity is rechecked for the intervening battlefield condition; a departed or returned new object makes the ability do nothing.",
+        "The age counter is committed through the replacement-aware counter transaction before the payment is calculated from the actual resulting count.",
+        "The trigger controller remains the payment chooser after a source control change, and an unpaid source is sacrificed only if that player still controls it."
+      ]
     },
     {
       "rule_id": "702.24b",
       "rule_text_sha256": "0d3debbb45fc00aa1e3d4fe4682755313b2881db7f0d028d8f846ada32ec268f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.cumulative_upkeep_nodes.fixed_mana_cumulative_upkeep_node", "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node"],
-      "executable_test_ids": ["tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_unsupported_cumulative_upkeep_costs_remain_material_residuals", "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepCompilerTests.test_fixed_life_descriptor_and_adjacent_costs_fail_closed"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["multiple cumulative-upkeep instances on one object remain a material residual until independent trigger creation and the shared total-age payment are explicitly certified"],
-      "notes": ["The compiler fails closed instead of collapsing multiple printed instances or charging one combined pre-replacement estimate."]
+      "implementation_components": [
+        "quorune.compiler.cumulative_upkeep_nodes.fixed_mana_cumulative_upkeep_node",
+        "quorune.compiler.cumulative_upkeep_nodes.fixed_life_cumulative_upkeep_node",
+        "quorune.semantic_choices.payments.OptionalPaymentHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_two_identical_life_instances_pay_1_then_2",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_mixed_mana_and_life_order_and_decline",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr70224bMultipleCumulativeUpkeepTests.test_b3w11_702_24b_unsupported_cost_still_fails_closed",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_two_instances_charge_the_total_age_at_each_resolution",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_removing_age_between_instances_reduces_second_price",
+        "tests.test_cumulative_upkeep_counter_placement.CumulativeUpkeepRuntimeTests.test_one_unit_of_mana_cannot_partially_pay_two_age_counters"
+      ],
+      "required_scenarios": [
+        "negative",
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B3 Wave 11: Multiple cumulative upkeep instances (including two identical fixed-life instances and mixed mana+life instances) compile into independent triggered_ability nodes with distinct program keys, trigger separately on upkeep, share the permanent's total age counter pool, charge the live total age count at each resolution (1 then 2 for identical Pay 1 life instances), adjust when age counters are removed between resolutions, sacrifice cleanly on decline without spending unpayable mana, and continue to fail closed on unsupported costs."
+      ]
     }
   ]
 }

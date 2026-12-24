@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
@@ -17,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
 
 
 def _keyword_card(
@@ -24,7 +26,7 @@ def _keyword_card(
     oracle_text: str,
     suffix: int,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Generic {keyword.title()} Fixture",
         mana_cost="{2}{W}",
@@ -33,17 +35,9 @@ def _keyword_card(
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=(keyword.title(),),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -53,9 +47,7 @@ class BlockKeywordCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_keyword_lowering_preserves_instances_and_values(self):
         lowering = lower_ability_keyword_fragments(

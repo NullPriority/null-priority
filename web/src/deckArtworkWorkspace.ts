@@ -11,6 +11,7 @@ export type ArtworkCard = {
   copy_count?: number;
 };
 export type Candidate = Face & ArtworkGenerationStatus & {
+  copy_number?: number;
   id: string; origin: "import" | "generation" | "batch" | "feedback" | "adjustment";
   attempt: number; approved: boolean | number; kind?: ArtworkKind; display_name?: string | null;
   layered?: boolean;

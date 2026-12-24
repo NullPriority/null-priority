@@ -1,4 +1,6 @@
 """Native witnesses for event-bound, untargeted graveyard Aura entry."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -44,8 +46,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def test_all_five_auras_attach_to_the_original_shrouded_entrant(self):
         game = self.session(3034001)
@@ -58,8 +59,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         triggers = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
         self.assertEqual(5, len(triggers))
-        ordered = game.act("pilot:B", {"action_id": "order", "triggers": triggers})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": triggers})
         for item in game.state.stack:
             self.assertFalse(item.targets)
             self.assertIsNone(game.engine.semantics.get(item.semantic_key).target_schema)
@@ -72,8 +72,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         for index in range(len(auras)):
-            accepted = game.act("pilot:B", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
             if index + 1 < len(auras):
                 self.assertTrue(self.resolve(game))
         self.assertIsNone(self.resolve(game))
@@ -102,8 +101,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, self.trigger_count(game, aura))
         self.assertTrue(self.resolve(game))
         self.assertEqual(["pilot:B"], game.pending_principals())
-        declined = game.act("pilot:B", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
         self.assertEqual([existing.ref], [item.ref for item in game.state.stack])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
@@ -124,7 +122,7 @@ class GraveyardAuraEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_withdrawal_and_changed_source_scope_leave_the_aura_residual(self):
         card = self.db.lookup(AURAS[0], fuzzy=False)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == GRAVEYARD_AURA_ENTRY_CAPABILITY).update(
             status="blocked", blockers=["Withhold the graveyard attachment owner"],
         )

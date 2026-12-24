@@ -1,22 +1,22 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Exact pinned entry trigger and actor-private creature keyword top search."""
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 from random import Random
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_library_search_model import (
     CREATURE_KEYWORD_TOP_SEARCH_CAPABILITY,
@@ -28,7 +28,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.current_face_keywords import library_card_keyword_abilities
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -48,22 +47,15 @@ VIEWERS = ("pilot:B", "pilot:C", "pilot:D", "spectator")
 
 
 class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "keyword-top.sqlite3"
-        build_fixture_database([
-            FIXTURE,
-            ROOT / "tests/fixtures/qualified-library-search-cards.json",
-            ROOT / "tests/fixtures/typed-land-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Single found top card",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='keyword-top.sqlite3',
+        sources=(
+            'creature-keyword-library-top-search-cards.json',
+            'qualified-library-search-cards.json',
+            'typed-land-entry-cards.json',
+        ),
+        deck_name='Single found top card',
+    )
 
     def compile_tracker(self, registry, *, record=None):
         return compile_oracle_card(
@@ -143,7 +135,7 @@ class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
             self.assertNotEqual("exact", changed.status)
 
     def test_regenerated_owner_withdrawal_leaves_existing_defender_transport(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         withdrawn = deepcopy(raw)
         row = next(entry for entry in withdrawn["capabilities"] if entry["id"] == CREATURE_KEYWORD_TOP_SEARCH_CAPABILITY)
         row.update(status="blocked", blockers=["Test withdraws creature-keyword top search authority"])
@@ -184,9 +176,7 @@ class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
         for card in (*options, *exclusions, foreign):
             card.known_to.clear()
             card.revealed_to.clear()
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "G": 2})
         self.cast_for(game, "A", source, [])
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -313,17 +303,11 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
     assert_private_offer = CreatureKeywordLibraryTopSearchTests.assert_private_offer
     choose = CreatureKeywordLibraryTopSearchTests.choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "instant-or-flash-search.sqlite3"
-        fixture = ROOT / "tests/fixtures/instant-or-flash-search-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current instant or Flash search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="instant-or-flash-search.sqlite3",
+        sources=("instant-or-flash-search-cards.json",),
+        deck_name="Current instant or Flash search",
+    )
 
     def add_hidden(self, game, name, ref, *, seat="A"):
         row = self.add(game.engine, name, seat=seat, zone="library", ref=ref)
@@ -391,8 +375,7 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
         printed = self.add_hidden(game, "Ambush Viper", "flash-search-intrinsic")
         front = self.add_hidden(game, "Waterlogged Teachings // Inundated Archive", "flash-search-instant-front")
         foreign = self.add_hidden(game, "Shock", "flash-search-foreign-instant", seat="B")
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         self.cast_for(game, "A", spell, [])
         self.assertEqual("Waterlogged Teachings", game.state.stack[-1].chosen_face)
         self.open_search(game)
@@ -450,8 +433,7 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
                 split = self.add_hidden(game, "Discovery // Dispersal", "flash-search-combined-split-instant")
                 printed = self.add_hidden(game, "Ambush Viper", "mystical-intrinsic-flash")
                 instant = self.add_hidden(game, "Shock", "mystical-instant")
-                self.prepare(game, mana={"C": 5, "B": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 1, "U": 1})
                 offer = self.action(game, "A", source)
                 choices, = (row for row in offer["cost_options"] if row["id"] == FLASHBACK_CAST_OPTION_ID)
                 self.assertEqual({"B": 1, "GENERIC": 5},
@@ -482,13 +464,10 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_inundated_archive_enters_tapped_and_later_produces_mana(self):
         game = self.session(70123003)
         archive = self.add(game.engine, "Waterlogged Teachings // Inundated Archive", zone="hand")
-        self.assert_closed(game, archive)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, archive)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["action"] == "play_land" and row["card"] == archive.ref)
-        result = game.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
         current = game.state.cards[archive.object_id]
         self.assertEqual(("battlefield", "Inundated Archive", True), (current.zone, current.active_face, current.tapped))
         from optional_result_followup_fixture import OptionalResultFollowupFixture

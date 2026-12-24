@@ -1,5 +1,6 @@
 """Normal initiative and upkeep witnesses for a bounded non-targeted untap."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -54,14 +55,11 @@ class WhitePlumeAdventurerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(612923)
         source = self.add(game.engine, ADVENTURER, zone="hand", ref="plume-spell")
         lands = [self.add(game.engine, "Plains", ref=f"plume-payment-{i}") for i in range(3)]
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         for land in lands:
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             mana, = (row for row in actions if row.get("mana_ability") and land.ref in row["id"])
-            result = game.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         trigger, = tuple(game.state.stack)

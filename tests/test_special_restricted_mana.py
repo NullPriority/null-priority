@@ -1,42 +1,31 @@
 """CR 106.6, 116.2, 702.6. Check actual payment, including the post-load path."""
 
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.activation_mana_restriction_text import _mana_spend_restriction
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_restrictions import (
     ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SpecialRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "restricted.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/special-restricted-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Restricted", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="restricted.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "special-restricted-mana-cards.json",
+        ),
+        deck_name="Restricted",
+    )
 
     def play(self, game, action, **fields):
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, **fields})
 
     def produce(self, game, source, **fields):
         card = game.state.cards[source.object_id]
@@ -63,9 +52,7 @@ class SpecialRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
         zealot.acquired_control_turn_count = -1
         morph = self.add(game.engine, "Lumithread Field", zone="hand")
         spell = self.add(game.engine, "Generic Bound Body", zone="hand")
-        self.assert_closed(game, zealot)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, zealot, mana={"C": 3})
         self.play(game, "cast-morph:" + morph.ref)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[morph.object_id].face_down)
@@ -87,9 +74,7 @@ class SpecialRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Freya Crescent")
                 source.acquired_control_turn_count = -1
                 weapon = self.add(game.engine, "Bonesplitter", zone="hand" if cast else "battlefield")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={})
                 self.produce(game, source)
                 game = self.replay(game, load=True)
                 if cast:

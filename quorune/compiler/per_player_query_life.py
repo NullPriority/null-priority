@@ -69,6 +69,24 @@ def source_tap_opponent_poison_threshold_life_result(binding, body):
             (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
 
 
+def corrupted_opponent_poison_threshold_life_template(text):
+    stripped = re.sub(r'^Corrupted\s+[—-]\s+', '', text.strip(), flags=re.IGNORECASE)
+    match = _OPPONENT_POISON_THRESHOLD.fullmatch(stripped)
+    if match is None:
+        return None
+    minimum = fixed_number(match['minimum'])
+    loss = fixed_number(match['life'])
+    if minimum <= 0 or loss <= 0:
+        return None
+    spec = PerPlayerQueryLifeLossSpec(
+        PoisonCounterThresholdLifeLoss(minimum, loss), PlayerLifeLossRelation.OPPONENTS,
+        schema_version=OPPONENT_POISON_THRESHOLD_LIFE_VERSION,
+    )
+    effect = {'op': 'lose_life_each_opponent', 'amount': spec.to_dict()}
+    return ('per-opponent-poison-threshold-life-loss-v1', (effect,), None,
+            (PER_PLAYER_QUERY_LIFE_MECHANIC, 'cr-119-life', 'cr-101-the-magic-golden-rules'))
+
+
 _OPPONENT_ACTUAL_TURN_LOSS = re.compile(
     r"Each opponent loses life equal to the life (?:they|that player) lost this turn\."
     r"(?: \(Damage causes loss of life\.\))?", re.I,

@@ -6,7 +6,9 @@ from .attached_transformation_templates import attached_transformation_modifier 
 from typing import Any, Mapping
 
 from ..conditional_recipient_model import (
-    ATTACHED_CREATURE_CONDITION_SUBJECT, attached_creature_no_other_creatures_condition,
+    ATTACHED_CREATURE_CONDITION_SUBJECT,
+    attached_creature_another_creature_condition,
+    attached_creature_no_other_creatures_condition,
 )
 from ..object_predicate import ObjectQuerySpec
 from ..ability_fragments import (
@@ -24,7 +26,7 @@ from ..keyword_abilities import (
     FIXED_CHARACTERISTIC_KEYWORDS,
     triggered_keyword_grant,
 )
-from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
+from ..creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .fixed_resolution_characteristic_queries import (
     fixed_resolution_characteristic_query_is_closed,
 )
@@ -278,14 +280,15 @@ def fixed_query_keyword_grant_handler(
 
     The grammar represents fixed battlefield sets through one canonical
     ``ObjectQuerySpec`` shared with layer-7c modifiers.  Dynamic counts,
-    combat-state, ability-presence, chosen, hidden-zone, and conditional sets
-    remain residual.  Every accepted keyword declares its exact trusted combat,
+    chosen and hidden-zone sets remain residual. Keyword qualifiers are
+    evaluated against current abilities. Each grant declares its trusted combat,
     damage, destruction, or targeting consumer capability.
     """
 
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()
     match = re.fullmatch(
-        r"(?P<subject>.+?) ha(?:ve|s) (?P<abilities>.+?)\.?",
+        # Relative 'that has/have' belongs to the subject (CR 702.1d).
+        r"(?P<subject>.+?)(?<!\bthat) ha(?:ve|s) (?P<abilities>.+?)\.?",
         text,
         flags=re.IGNORECASE,
     )
@@ -881,6 +884,21 @@ def attached_fixed_characteristics_handler(
         re.I,
     ):
         return _equipped_creature_type_modifier()
+    if re.fullmatch(
+        r"Equipped creature gets \+X/\+X, where X is the greatest mana value among your commanders\.?",
+        text, re.I,
+    ):
+        from ..characteristic_fragments import (
+            CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,
+        )
+
+        quantity = CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.OWNED_COMMANDERS, schema_version=4,
+            reduction=CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
+        )
+        modifier = _attached_modifier()
+        modifier.update(quantity=quantity.to_dict(), quantity_power=1, quantity_toughness=1)
+        return _attached_characteristics_descriptor(["creature"], modifier)
     match = _ATTACHED_FIXED_CHARACTERISTICS.fullmatch(text)
     object_keyword = _ATTACHED_OBJECT_KEYWORD_GRANT.fullmatch(text) if match is None else None
     if object_keyword is not None:match=object_keyword
@@ -1369,12 +1387,18 @@ def fixed_public_state_characteristics_handler(
 
     material = " ".join(oracle_line.casefold().replace("\u2019", "'").split())
     attached_creature = re.fullmatch(
-        r"enchanted creature has intimidate as long as its controller controls no other creatures\.?"
-        r"(?: \(it can't be blocked except by artifact creatures and/or creatures that share a color with it\.\))?",
+        r"enchanted creature has (?P<kw>intimidate) as long as its controller controls no other creatures\.?"
+        r"(?: \(it can't be blocked except by artifact creatures and/or creatures that share a color with it\.\))?"
+        r"|enchanted creature has (?P<shroud>shroud) as long as its controller controls another creature\.?"
+        r"(?: \(it can't be the target of spells or abilities\.\))?",
         material,
     )
     parsed = (
-        (attached_creature_no_other_creatures_condition(), "Enchanted creature has intimidate.")
+        (
+            (attached_creature_another_creature_condition(), "Enchanted creature has shroud.")
+            if attached_creature["shroud"]
+            else (attached_creature_no_other_creatures_condition(), "Enchanted creature has intimidate.")
+        )
         if attached_creature
         else fixed_public_state_parts(oracle_line, source_name=source_name)
     )

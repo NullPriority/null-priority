@@ -21,6 +21,16 @@ _DECLINE_COPY = re.compile(
 def _unpaid_cast_result(material):
     if match := _DECLINE_COPY.fullmatch(material):
         return int(match["price"]), optional_cast_copy_result(), (EVENT_SPELL_COPY_MECHANIC,)
+    match = re.fullmatch(
+        r"That player loses (?P<amount>[1-9]|10) life unless they pay \{(?P<price>[1-9]|10)\}\.",
+        material, re.I,
+    )
+    if match is not None:
+        return (
+            int(match["price"]),
+            {"op": "lose_life", "player": "$context.controller", "amount": int(match["amount"])},
+            ("cr-119-life",),
+        )
     match = re.fullmatch(r"You may draw a card unless that player pays \{(?P<price>[1-9]|10)\}\.", material, re.I)
     if match is None:
         return None

@@ -91,9 +91,11 @@ class CodexCliArenaRunnerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def _record(self, root: Path, *, seed: int) -> Path:
@@ -104,6 +106,7 @@ class CodexCliArenaRunnerTests(unittest.TestCase):
             self.zimone,
             seed=seed,
             auto_pass_empty=True,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         session.state.config.semantic_policy = "trusted_only"
         session.initial_checkpoint = {}

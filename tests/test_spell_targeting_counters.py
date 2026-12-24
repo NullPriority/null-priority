@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -164,8 +166,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _hand(self, game, seat):
@@ -239,8 +240,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": offer["id"], "targets": [inner_refs[1]], "pay": "auto"}
                 self._reject(game, "B", command)
                 self._reject(game, "A", {**command, "targets": [inner_refs[0]]})
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(0, self._spell(game, counter).context["mana_spent_total"])
                 game = self.replay(game, load=True)
                 counter_ref = self._spell(game, counter).ref
@@ -285,8 +285,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "targets": [allowed], "pay": "auto"}
         self._reject(game, "A", {**command, "targets": [denied]})
         self._reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[siren.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["U"])
         game = self.replay(game, load=True)
@@ -370,9 +369,8 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         target = self._spell(game, shock).ref
         self.priority(game, "A")
         offered = self.action(game, "A", confound)
-        paid = game.act("pilot:A", {"action_id": offered["id"], "targets": [target],
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "targets": [target],
                                     "pay": "manual", "payment": {"C": 1, "U": 1}})
-        self.assertTrue(paid.ok, paid.summary)
         self.cast(game, "A", veil, [body.ref])
         before = self._hand(game, "A")
         self.resolve_top(game)
@@ -488,8 +486,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         right = self.add(game.engine, "Shock", seat="B", zone="hand", ref="controller-shock")
         for card in (drake, wrong, right):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"R": 2})
         self.cast(game, "B", wrong, ["C"])
         first = self._spell(game, wrong).ref
         self.assertFalse(any(row["id"].startswith("activate:" + drake.ref + ":")
@@ -502,8 +499,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         self._reject(game, "C", command)
         self._reject(game, "A", {**command, "targets": [first]})
         self.assertEqual("battlefield", game.state.cards[drake.object_id].zone)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[drake.object_id].zone)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -558,8 +554,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (decision.kind, decision.actors))
         game = self.replay(game, load=True)
-        result = game.act("pilot:C", {"action_id": "choose", "targets": ["D"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["D"]})
         self.assertEqual(["D"], self._spell(game, shock).targets)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self._countered(game, spell))
@@ -613,7 +608,7 @@ class SpellTargetingCounterTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (COUNTER, REVALIDATE, DRAW):

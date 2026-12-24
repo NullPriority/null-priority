@@ -1,15 +1,11 @@
 """Reiver Demon's exact cast origin and compound creature-set destruction."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -17,16 +13,11 @@ ORIGINAL = "Reiver Demon"
 
 
 class NonartifactNonblackMassDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "nonartifact-nonblack-mass-destruction.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/nonartifact-nonblack-mass-destruction-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast-origin mass destruction", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="nonartifact-nonblack-mass-destruction.sqlite3",
+        sources=("nonartifact-nonblack-mass-destruction-cards.json",),
+        deck_name="Cast-origin mass destruction",
+    )
 
     def program(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -60,8 +51,7 @@ class NonartifactNonblackMassDestructionTests(InheritedNativeFixture, unittest.T
         self.add(game.engine, "Forest", seat="B")
         for card in (source, doomed, converted, artifact, black, coating, mending):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "B": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 4})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))
@@ -90,8 +80,7 @@ class NonartifactNonblackMassDestructionTests(InheritedNativeFixture, unittest.T
         other = self.add(game.engine, "Grizzly Bears", seat="B", ref="reiver-reanimate-foreign")
         for card in (source, reanimate, same, other):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         self.cast_for(game, "A", reanimate, [source.ref])
         game = self.replay(game, load=True)
         self.resolve_top(game)

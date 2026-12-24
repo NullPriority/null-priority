@@ -1,4 +1,6 @@
 """Native checks for type-directed copy-entry counter placement."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -70,11 +72,9 @@ class TypeDirectedCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
     def _choose(self, game, choice):
         command = {"action_id":"choose", "replacement":choice["id"]}
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:D", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:D", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def _copy(self, options, target):
@@ -119,6 +119,7 @@ class TypeDirectedCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(707_824)
         source = self.add(game.engine, self.copier, zone="hand")
         walker = self.add(game.engine, self.walker)
+        walker.counters["loyalty"] = self.initial_loyalty
         doubler = self.add(game.engine, self.doubler)
         self.assert_closed(game, doubler)
         self.assert_closed(game, walker)
@@ -156,7 +157,7 @@ class TypeDirectedCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         def compile(card, registry):
             return compile_oracle_card(card,capability_registry=registry,capability_profile="commander_review")
         self.assertEqual("exact", compile(rec,self.registry).status)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"]==TYPE_DIRECTED_COPY_COUNTER_CAPABILITY)
         cap.update(status="blocked", blockers=["Type-directed copy counters withdrawn."])
         withdrawn=CapabilityRegistry(raw)

@@ -18,6 +18,97 @@ class GraveyardReturnScope(str, Enum):
     PUBLIC = "public"
 
 
+_PERMANENT_CARD_TYPES = (
+    "artifact",
+    "battle",
+    "creature",
+    "enchantment",
+    "land",
+    "planeswalker",
+)
+_NONLAND_PERMANENT_CARD_TYPES = (
+    "artifact",
+    "battle",
+    "creature",
+    "enchantment",
+    "planeswalker",
+)
+_ALLOWED_CARD_TYPES = frozenset({*_PERMANENT_CARD_TYPES, "instant", "kindred", "sorcery"})
+_ALLOWED_SUPERTYPES = frozenset({"basic", "legendary", "snow"})
+_ALLOWED_COLORS = frozenset({"W", "U", "B", "R", "G"})
+_ALLOWED_EXTRA_SUBTYPES = frozenset({"arcane", "aura", "equipment", "vehicle"})
+_VALID_PUBLIC_OWNER_RELATIONS = frozenset({"any", "you", "opponent"})
+_TARGET_SCHEMA_HEADER_FIELDS = frozenset({"zones", "categories", "owner_relation", "count"})
+_SIMPLE_TARGET_SCHEMA_FIELDS = _TARGET_SCHEMA_HEADER_FIELDS | {"types_any", "types_none"}
+_OWN_SPEC_TERM_FIELDS = (
+    "types_any",
+    "types_all",
+    "types_none",
+    "subtypes_any",
+    "supertypes_any",
+    "supertypes_none",
+)
+_OWN_SPEC_COLOR_FIELDS = ("colors_any", "colors_none")
+_OWN_SPEC_LIST_FIELDS = (
+    "types_any",
+    "types_all",
+    "subtypes_any",
+    "supertypes_any",
+    "supertypes_none",
+    "colors_any",
+    "colors_none",
+)
+_OWN_SPEC_INT_FIELDS = ("color_count_min", "color_count_equal")
+_OWN_SPEC_SCHEMA_FIELDS = _SIMPLE_TARGET_SCHEMA_FIELDS | {
+    "types_all",
+    "subtypes_any",
+    "supertypes_any",
+    "supertypes_none",
+    "colors_any",
+    "colors_none",
+    "color_count_min",
+    "color_count_equal",
+    "mana_value_max",
+}
+
+
+def _base_target_schema(owner_relation: str) -> dict[str, Any]:
+    return {
+        "zones": ["graveyard"],
+        "categories": ["card"],
+        "owner_relation": owner_relation,
+        "count": 1,
+    }
+
+
+def _parse_target_schema_header(
+    value: Mapping[str, Any],
+    *,
+    allowed: frozenset[str],
+    prefix: str,
+    owner_relations: frozenset[str],
+) -> dict[str, Any]:
+    if not isinstance(value, Mapping):
+        raise GraveyardCardTargetError(f"{prefix} must be an object")
+    schema = dict(value)
+    if set(schema) - allowed:
+        raise GraveyardCardTargetError(f"{prefix} has unknown fields")
+    if (
+        schema.get("zones") != ["graveyard"]
+        or schema.get("categories") != ["card"]
+        or type(schema.get("owner_relation")) is not str
+        or schema.get("owner_relation") not in owner_relations
+        or type(schema.get("count")) is not int
+        or schema.get("count") != 1
+    ):
+        raise GraveyardCardTargetError(f"{prefix} header is unsupported")
+    return schema
+
+
+def _kind_slug(kind: Enum) -> str:
+    return kind.value.replace(" or ", "-or-").replace(" ", "-")
+
+
 class GraveyardCardTargetKind(str, Enum):
     CARD = "card"
     ARTIFACT_CARD = "artifact card"
@@ -33,44 +124,26 @@ class GraveyardCardTargetKind(str, Enum):
 
     @property
     def types_any(self) -> tuple[str, ...]:
-        return {
-            GraveyardCardTargetKind.CARD: (),
-            GraveyardCardTargetKind.ARTIFACT_CARD: ("artifact",),
-            GraveyardCardTargetKind.CREATURE_CARD: ("creature",),
-            GraveyardCardTargetKind.ENCHANTMENT_CARD: ("enchantment",),
-            GraveyardCardTargetKind.INSTANT_CARD: ("instant",),
-            GraveyardCardTargetKind.LAND_CARD: ("land",),
-            GraveyardCardTargetKind.PERMANENT_CARD: (
-                "artifact",
-                "battle",
-                "creature",
-                "enchantment",
-                "land",
-                "planeswalker",
-            ),
-            GraveyardCardTargetKind.SORCERY_CARD: ("sorcery",),
-            GraveyardCardTargetKind.ARTIFACT_OR_ENCHANTMENT_CARD: (
-                "artifact",
-                "enchantment",
-            ),
-            GraveyardCardTargetKind.INSTANT_OR_SORCERY_CARD: (
-                "instant",
-                "sorcery",
-            ),
-            GraveyardCardTargetKind.NONLAND_PERMANENT_CARD: (
-                "artifact",
-                "battle",
-                "creature",
-                "enchantment",
-                "planeswalker",
-            ),
-        }[self]
+        return _GRAVEYARD_CARD_KIND_TYPES_ANY[self]
 
     @property
     def types_none(self) -> tuple[str, ...]:
-        if self is GraveyardCardTargetKind.NONLAND_PERMANENT_CARD:
-            return ("land",)
-        return ()
+        return ("land",) if self is GraveyardCardTargetKind.NONLAND_PERMANENT_CARD else ()
+
+
+_GRAVEYARD_CARD_KIND_TYPES_ANY: dict[GraveyardCardTargetKind, tuple[str, ...]] = {
+    GraveyardCardTargetKind.CARD: (),
+    GraveyardCardTargetKind.ARTIFACT_CARD: ("artifact",),
+    GraveyardCardTargetKind.CREATURE_CARD: ("creature",),
+    GraveyardCardTargetKind.ENCHANTMENT_CARD: ("enchantment",),
+    GraveyardCardTargetKind.INSTANT_CARD: ("instant",),
+    GraveyardCardTargetKind.LAND_CARD: ("land",),
+    GraveyardCardTargetKind.PERMANENT_CARD: _PERMANENT_CARD_TYPES,
+    GraveyardCardTargetKind.SORCERY_CARD: ("sorcery",),
+    GraveyardCardTargetKind.ARTIFACT_OR_ENCHANTMENT_CARD: ("artifact", "enchantment"),
+    GraveyardCardTargetKind.INSTANT_OR_SORCERY_CARD: ("instant", "sorcery"),
+    GraveyardCardTargetKind.NONLAND_PERMANENT_CARD: _NONLAND_PERMANENT_CARD_TYPES,
+}
 
 
 class PublicGraveyardCardTargetKind(str, Enum):
@@ -91,40 +164,31 @@ class PublicGraveyardCardTargetKind(str, Enum):
 
     @property
     def types_any(self) -> tuple[str, ...]:
-        return {
-            PublicGraveyardCardTargetKind.CARD: (),
-            PublicGraveyardCardTargetKind.ARTIFACT_CARD: ("artifact",),
-            PublicGraveyardCardTargetKind.CREATURE_CARD: ("creature",),
-            PublicGraveyardCardTargetKind.INSTANT_CARD: ("instant",),
-            PublicGraveyardCardTargetKind.LAND_CARD: ("land",),
-            PublicGraveyardCardTargetKind.PERMANENT_CARD: (
-                "artifact",
-                "battle",
-                "creature",
-                "enchantment",
-                "land",
-                "planeswalker",
-            ),
-            PublicGraveyardCardTargetKind.SORCERY_CARD: ("sorcery",),
-            PublicGraveyardCardTargetKind.ARTIFACT_OR_ENCHANTMENT_CARD: (
-                "artifact",
-                "enchantment",
-            ),
-            PublicGraveyardCardTargetKind.CREATURE_OR_LAND_CARD: ("creature", "land"),
-            PublicGraveyardCardTargetKind.INSTANT_OR_SORCERY_CARD: (
-                "instant",
-                "sorcery",
-            ),
-            PublicGraveyardCardTargetKind.NONCREATURE_CARD: (),
-            PublicGraveyardCardTargetKind.NONLAND_CARD: (),
-        }[self]
+        return _PUBLIC_GRAVEYARD_CARD_KIND_TYPES_ANY[self]
 
     @property
     def types_none(self) -> tuple[str, ...]:
-        return {
-            PublicGraveyardCardTargetKind.NONCREATURE_CARD: ("creature",),
-            PublicGraveyardCardTargetKind.NONLAND_CARD: ("land",),
-        }.get(self, ())
+        return _PUBLIC_GRAVEYARD_CARD_KIND_TYPES_NONE.get(self, ())
+
+
+_PUBLIC_GRAVEYARD_CARD_KIND_TYPES_ANY: dict[PublicGraveyardCardTargetKind, tuple[str, ...]] = {
+    PublicGraveyardCardTargetKind.CARD: (),
+    PublicGraveyardCardTargetKind.ARTIFACT_CARD: ("artifact",),
+    PublicGraveyardCardTargetKind.CREATURE_CARD: ("creature",),
+    PublicGraveyardCardTargetKind.INSTANT_CARD: ("instant",),
+    PublicGraveyardCardTargetKind.LAND_CARD: ("land",),
+    PublicGraveyardCardTargetKind.PERMANENT_CARD: _PERMANENT_CARD_TYPES,
+    PublicGraveyardCardTargetKind.SORCERY_CARD: ("sorcery",),
+    PublicGraveyardCardTargetKind.ARTIFACT_OR_ENCHANTMENT_CARD: ("artifact", "enchantment"),
+    PublicGraveyardCardTargetKind.CREATURE_OR_LAND_CARD: ("creature", "land"),
+    PublicGraveyardCardTargetKind.INSTANT_OR_SORCERY_CARD: ("instant", "sorcery"),
+    PublicGraveyardCardTargetKind.NONCREATURE_CARD: (),
+    PublicGraveyardCardTargetKind.NONLAND_CARD: (),
+}
+_PUBLIC_GRAVEYARD_CARD_KIND_TYPES_NONE: dict[PublicGraveyardCardTargetKind, tuple[str, ...]] = {
+    PublicGraveyardCardTargetKind.NONCREATURE_CARD: ("creature",),
+    PublicGraveyardCardTargetKind.NONLAND_CARD: ("land",),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,20 +203,15 @@ class PublicGraveyardCardTargetSpec:
             raise GraveyardCardTargetError(
                 "Public graveyard target kind must be a supported typed value"
             )
-        if type(self.owner_relation) is not str or self.owner_relation not in {"any", "you", "opponent"}:
+        if type(self.owner_relation) is not str or self.owner_relation not in _VALID_PUBLIC_OWNER_RELATIONS:
             raise GraveyardCardTargetError("Public graveyard target owner relation is unsupported")
 
     @property
     def slug(self) -> str:
-        return self.kind.value.replace(" or ", "-or-").replace(" ", "-")
+        return _kind_slug(self.kind)
 
     def to_target_schema(self) -> dict[str, Any]:
-        schema: dict[str, Any] = {
-            "zones": ["graveyard"],
-            "categories": ["card"],
-            "owner_relation": self.owner_relation,
-            "count": 1,
-        }
+        schema = _base_target_schema(self.owner_relation)
         if self.kind.types_any:
             schema["types_any"] = list(self.kind.types_any)
         if self.kind.types_none:
@@ -164,40 +223,14 @@ class PublicGraveyardCardTargetSpec:
         cls,
         value: Mapping[str, Any],
     ) -> "PublicGraveyardCardTargetSpec":
-        if not isinstance(value, Mapping):
-            raise GraveyardCardTargetError(
-                "Public graveyard target schema must be an object"
-            )
-        schema = dict(value)
-        allowed = {
-            "zones",
-            "categories",
-            "owner_relation",
-            "count",
-            "types_any",
-            "types_none",
-        }
-        if set(schema) - allowed:
-            raise GraveyardCardTargetError(
-                "Public graveyard target schema has unknown fields"
-            )
-        if (
-            schema.get("zones") != ["graveyard"]
-            or schema.get("categories") != ["card"]
-            or type(schema.get("owner_relation")) is not str
-            or schema.get("owner_relation") not in {"any", "you", "opponent"}
-            or type(schema.get("count")) is not int
-            or schema.get("count") != 1
-        ):
-            raise GraveyardCardTargetError(
-                "Public graveyard target schema header is unsupported"
-            )
-        types_any = _canonical_types(
-            schema.get("types_any", ()), field="types_any"
+        schema = _parse_target_schema_header(
+            value,
+            allowed=_SIMPLE_TARGET_SCHEMA_FIELDS,
+            prefix="Public graveyard target schema",
+            owner_relations=_VALID_PUBLIC_OWNER_RELATIONS,
         )
-        types_none = _canonical_types(
-            schema.get("types_none", ()), field="types_none"
-        )
+        types_any = _canonical_types(schema.get("types_any", ()), field="types_any")
+        types_none = _canonical_types(schema.get("types_none", ()), field="types_none")
         matches = tuple(
             kind
             for kind in PublicGraveyardCardTargetKind
@@ -248,21 +281,13 @@ class OwnGraveyardCardTargetSpec:
     mana_value_max: int | None = None
 
     def __post_init__(self) -> None:
-        term_fields = (
-            "types_any",
-            "types_all",
-            "types_none",
-            "subtypes_any",
-            "supertypes_any",
-            "supertypes_none",
-        )
-        for field in term_fields:
+        for field in _OWN_SPEC_TERM_FIELDS:
             object.__setattr__(
                 self,
                 field,
                 _canonical_types(getattr(self, field), field=field),
             )
-        for field in ("colors_any", "colors_none"):
+        for field in _OWN_SPEC_COLOR_FIELDS:
             values = getattr(self, field)
             if not isinstance(values, (list, tuple)):
                 raise GraveyardCardTargetError(
@@ -272,7 +297,7 @@ class OwnGraveyardCardTargetSpec:
             if (
                 any(type(value) is not str or not value for value in values)
                 or len(normalized) != len(set(normalized))
-                or not set(normalized).issubset({"W", "U", "B", "R", "G"})
+                or not set(normalized).issubset(_ALLOWED_COLORS)
             ):
                 raise GraveyardCardTargetError(
                     f"Graveyard target {field} values are unsupported"
@@ -280,7 +305,7 @@ class OwnGraveyardCardTargetSpec:
             object.__setattr__(self, field, normalized)
 
         predicate_values = (
-            *(getattr(self, field) for field in term_fields),
+            *(getattr(self, field) for field in _OWN_SPEC_TERM_FIELDS),
             self.colors_any,
             self.colors_none,
             self.color_count_min,
@@ -311,24 +336,13 @@ class OwnGraveyardCardTargetSpec:
             raise GraveyardCardTargetError(
                 "Graveyard target requires a supported typed value or predicate"
             )
-        allowed_types = {
-            "artifact",
-            "battle",
-            "creature",
-            "enchantment",
-            "instant",
-            "kindred",
-            "land",
-            "planeswalker",
-            "sorcery",
-        }
         if (
             (self.types_any and self.types_all)
             or len(self.types_any) > 4
             or len(self.types_all) > 2
             or len(self.types_none) > 2
             or not set((*self.types_any, *self.types_all, *self.types_none))
-            <= allowed_types
+            <= _ALLOWED_CARD_TYPES
             or set((*self.types_any, *self.types_all)).intersection(
                 self.types_none
             )
@@ -338,7 +352,7 @@ class OwnGraveyardCardTargetSpec:
             )
         if len(self.subtypes_any) > 8 or any(
             canonical_creature_subtype(value) is None
-            and value not in {"arcane", "aura", "equipment", "vehicle"}
+            and value not in _ALLOWED_EXTRA_SUBTYPES
             for value in self.subtypes_any
         ):
             raise GraveyardCardTargetError(
@@ -348,7 +362,7 @@ class OwnGraveyardCardTargetSpec:
             len(self.supertypes_any) > 1
             or len(self.supertypes_none) > 1
             or not set((*self.supertypes_any, *self.supertypes_none))
-            <= {"basic", "legendary", "snow"}
+            <= _ALLOWED_SUPERTYPES
             or set(self.supertypes_any).intersection(self.supertypes_none)
         ):
             raise GraveyardCardTargetError(
@@ -386,11 +400,7 @@ class OwnGraveyardCardTargetSpec:
 
     @property
     def slug(self) -> str:
-        parts: list[str] = (
-            [self.kind.value.replace(" or ", "-or-").replace(" ", "-")]
-            if self.kind is not None
-            else []
-        )
+        parts: list[str] = [_kind_slug(self.kind)] if self.kind is not None else []
         for prefix, values, separator in (
             ("any-", self.types_any, "-or-"),
             ("all-", self.types_all, "-and-"),
@@ -418,12 +428,7 @@ class OwnGraveyardCardTargetSpec:
         return "-".join(parts) + ("" if self.kind is not None else "-card")
 
     def to_target_schema(self) -> dict[str, Any]:
-        schema: dict[str, Any] = {
-            "zones": ["graveyard"],
-            "categories": ["card"],
-            "owner_relation": "you",
-            "count": 1,
-        }
+        schema = _base_target_schema("you")
         kind_types_any = self.kind.types_any if self.kind is not None else ()
         kind_types_none = self.kind.types_none if self.kind is not None else ()
         if kind_types_any:
@@ -433,19 +438,11 @@ class OwnGraveyardCardTargetSpec:
         )
         if combined_types_none:
             schema["types_none"] = list(combined_types_none)
-        for field in (
-            "types_any",
-            "types_all",
-            "subtypes_any",
-            "supertypes_any",
-            "supertypes_none",
-            "colors_any",
-            "colors_none",
-        ):
+        for field in _OWN_SPEC_LIST_FIELDS:
             value = getattr(self, field)
             if value:
                 schema[field] = list(value)
-        for field in ("color_count_min", "color_count_equal"):
+        for field in _OWN_SPEC_INT_FIELDS:
             value = getattr(self, field)
             if value is not None:
                 schema[field] = value
@@ -461,94 +458,46 @@ class OwnGraveyardCardTargetSpec:
         if isinstance(value,Mapping) and 'characteristic_forms_any' in value:
             from ..graveyard_target_unions import mixed_graveyard_target_from_schema
             return mixed_graveyard_target_from_schema(value)
-        if not isinstance(value, Mapping):
-            raise GraveyardCardTargetError(
-                "Graveyard target schema must be an object"
-            )
-        schema = dict(value)
-        allowed = {
-            "zones",
-            "categories",
-            "owner_relation",
-            "count",
-            "types_any",
-            "types_all",
-            "types_none",
-            "subtypes_any",
-            "supertypes_any",
-            "supertypes_none",
-            "colors_any",
-            "colors_none",
-            "color_count_min",
-            "color_count_equal",
-            "mana_value_max",
-        }
-        if set(schema) - allowed:
-            raise GraveyardCardTargetError(
-                "Graveyard target schema has unknown fields"
-            )
-        if (
-            schema.get("zones") != ["graveyard"]
-            or schema.get("categories") != ["card"]
-            or schema.get("owner_relation") != "you"
-            or type(schema.get("count")) is not int
-            or schema.get("count") != 1
-        ):
-            raise GraveyardCardTargetError(
-                "Graveyard target schema header is unsupported"
-            )
-        types_any = _canonical_types(schema.get("types_any", ()), field="types_any")
-        types_none = _canonical_types(
-            schema.get("types_none", ()), field="types_none"
+        schema = _parse_target_schema_header(
+            value,
+            allowed=_OWN_SPEC_SCHEMA_FIELDS,
+            prefix="Graveyard target schema",
+            owner_relations=frozenset({"you"}),
         )
+        types_any = _canonical_types(schema.get("types_any", ()), field="types_any")
+        types_none = _canonical_types(schema.get("types_none", ()), field="types_none")
         matches = tuple(
             kind
             for kind in GraveyardCardTargetKind
             if kind.types_any == types_any and kind.types_none == types_none
         )
-        simple_kind = len(matches) == 1 and set(schema) <= {
-            "zones",
-            "categories",
-            "owner_relation",
-            "count",
-            "types_any",
-            "types_none",
-        }
-        permanent_domain = (
-            types_any == GraveyardCardTargetKind.PERMANENT_CARD.types_any
-            and not schema.get("types_all")
-        )
-        spec = (
-            cls(matches[0])
-            if simple_kind
-            else cls(
-                GraveyardCardTargetKind.PERMANENT_CARD,
-                types_none=types_none,
-                subtypes_any=tuple(schema.get("subtypes_any", ())),
-                supertypes_any=tuple(schema.get("supertypes_any", ())),
-                supertypes_none=tuple(schema.get("supertypes_none", ())),
-                colors_any=tuple(schema.get("colors_any", ())),
-                colors_none=tuple(schema.get("colors_none", ())),
-                color_count_min=schema.get("color_count_min"),
-                color_count_equal=schema.get("color_count_equal"),
-                mana_value_max=schema.get("mana_value_max"),
+        if len(matches) == 1 and set(schema) <= _SIMPLE_TARGET_SCHEMA_FIELDS:
+            spec = cls(matches[0])
+        else:
+            common_kwargs: dict[str, Any] = {
+                "types_none": types_none,
+                "subtypes_any": tuple(schema.get("subtypes_any", ())),
+                "supertypes_any": tuple(schema.get("supertypes_any", ())),
+                "supertypes_none": tuple(schema.get("supertypes_none", ())),
+                "colors_any": tuple(schema.get("colors_any", ())),
+                "colors_none": tuple(schema.get("colors_none", ())),
+                "color_count_min": schema.get("color_count_min"),
+                "color_count_equal": schema.get("color_count_equal"),
+                "mana_value_max": schema.get("mana_value_max"),
+            }
+            permanent_domain = (
+                types_any == GraveyardCardTargetKind.PERMANENT_CARD.types_any
+                and not schema.get("types_all")
             )
-            if permanent_domain
-            else cls(
-                None,
-                types_any=types_any,
-                types_all=tuple(schema.get("types_all", ())),
-                types_none=types_none,
-                subtypes_any=tuple(schema.get("subtypes_any", ())),
-                supertypes_any=tuple(schema.get("supertypes_any", ())),
-                supertypes_none=tuple(schema.get("supertypes_none", ())),
-                colors_any=tuple(schema.get("colors_any", ())),
-                colors_none=tuple(schema.get("colors_none", ())),
-                color_count_min=schema.get("color_count_min"),
-                color_count_equal=schema.get("color_count_equal"),
-                mana_value_max=schema.get("mana_value_max"),
-            )
-        )
+            if permanent_domain:
+                spec = cls(GraveyardCardTargetKind.PERMANENT_CARD, **common_kwargs)
+            else:
+                spec = cls(
+                    None,
+                    types_any=types_any,
+                    types_all=tuple(schema.get("types_all", ())),
+                    **common_kwargs,
+                )
         if spec.to_target_schema() != schema:
             raise GraveyardCardTargetError(
                 "Graveyard target schema is not canonical"
@@ -692,6 +641,16 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
             return subtype_play_node_dependencies(effects, target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
+    from ..targeted_graveyard_cast_model import PAID_ATTACK_CAST
+
+    if len(effects) == 1 and PAID_ATTACK_CAST in effects[0] and target_schema is None:
+        from .bilbo_thief_in_the_night import DEPENDENCIES
+
+        try:
+            validate_graveyard_cast_effect(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return DEPENDENCIES
     if effects and is_bounded_graveyard_cast(effects[-1]):
         try:
             validate_graveyard_cast_effect(effects[-1])
@@ -746,6 +705,16 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
     )
 
 
+def _is_unmodified_entry_trigger(program, *, require_no_limit: bool = False) -> bool:
+    return (
+        (program.event, program.active_zone) == ("permanent.enter.self", "battlefield")
+        and program.event_condition is None
+        and program.cost_schema is None
+        and not program.handlers
+        and (not require_no_limit or program.trigger_limit is None)
+    )
+
+
 def targeted_graveyard_cast_runtime_dependencies(program):
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, FIRST_PAID_GRAVEYARD_CAST_FIELD,
@@ -756,43 +725,38 @@ def targeted_graveyard_cast_runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
     from .subtype_graveyard_play import subtype_play_program_dependencies
 
+    from ..targeted_graveyard_cast_model import PAID_ATTACK_CAST
+
+    if contains_nested_key((program.effects, getattr(program, "handlers", ())), PAID_ATTACK_CAST):
+        from .bilbo_thief_in_the_night import bilbo_runtime_dependencies
+
+        return bilbo_runtime_dependencies(program)
     if subtype_play := subtype_play_program_dependencies(program):
         return subtype_play
 
     effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_CAST_OPERATION)
+    single_cast = len(program.effects) == 1 and len(effects) == 1
+    nested = (program.effects, getattr(program, "handlers", ()))
+    deps = getattr(program, "capability_dependencies", ())
     from ..targeted_graveyard_cast_model import OPPONENT_CAST_CAPABILITY
 
-    if (OPPONENT_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
-            or contains_nested_key((program.effects, getattr(program, "handlers", ())), "per_opponent_cast")):
-        if (len(program.effects) != 1 or len(effects) != 1 or "per_opponent_cast" not in effects[0]
-                or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-                or program.event_condition is not None or program.cost_schema is not None
-                or program.handlers or program.trigger_limit is not None):
+    if OPPONENT_CAST_CAPABILITY in deps or contains_nested_key(nested, "per_opponent_cast"):
+        if not (single_cast and "per_opponent_cast" in effects[0] and _is_unmodified_entry_trigger(program, require_no_limit=True)):
             raise GraveyardCardTargetError("Opponent graveyard casts require an unmodified entry trigger")
-    marked_paid = (FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
-                   or contains_nested_key((program.effects, getattr(program, "handlers", ())), FIRST_PAID_GRAVEYARD_CAST_FIELD))
+    marked_paid = FIRST_PAID_GRAVEYARD_CAST_CAPABILITY in deps or contains_nested_key(nested, FIRST_PAID_GRAVEYARD_CAST_FIELD)
     if marked_paid and (len(effects) != 1 or not first_paid_graveyard_cast(effects[0])):
         raise GraveyardCardTargetError("First paid graveyard casting requires its complete resolving instruction")
-    marked_any_type = (
-        ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
-        or contains_nested_key((program.effects, getattr(program, "handlers", ())), ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD)
-    )
-    if marked_any_type and (
-            len(program.effects) != 1 or len(effects) != 1 or not any_type_paid_graveyard_cast(effects[0])
-            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-            or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+    marked_any_type = ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY in deps or contains_nested_key(nested, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD)
+    if marked_any_type and not (single_cast and any_type_paid_graveyard_cast(effects[0]) and _is_unmodified_entry_trigger(program)):
         raise GraveyardCardTargetError("Any-type paid graveyard casting requires its complete original entry trigger")
     from ..targeted_graveyard_cast_model import OWNED_TRIGGER_CAST_FIELD, owned_cast_occurrence
-    if contains_nested_key((program.effects, getattr(program, "handlers", ())), OWNED_TRIGGER_CAST_FIELD) and (
-            len(program.effects) != 1 or len(effects) != 1 or OWNED_TRIGGER_CAST_FIELD not in effects[0]
-            or program.active_zone != "battlefield" or not owned_cast_occurrence(program.event, program.event_condition)
-            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+    if contains_nested_key(nested, OWNED_TRIGGER_CAST_FIELD) and not (
+            single_cast and OWNED_TRIGGER_CAST_FIELD in effects[0]
+            and program.active_zone == "battlefield" and owned_cast_occurrence(program.event, program.event_condition)
+            and program.cost_schema is None and not program.handlers and program.trigger_limit is None):
         raise GraveyardCardTargetError("Owned graveyard casting requires its complete battlefield trigger")
-    marked_instant = contains_nested_key((program.effects, getattr(program, "handlers", ())), OWNED_ENTRY_INSTANT_CAST_FIELD)
-    if marked_instant and (
-            len(program.effects) != 1 or len(effects) != 1 or OWNED_ENTRY_INSTANT_CAST_FIELD not in effects[0]
-            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
-            or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+    marked_instant = contains_nested_key(nested, OWNED_ENTRY_INSTANT_CAST_FIELD)
+    if marked_instant and not (single_cast and OWNED_ENTRY_INSTANT_CAST_FIELD in effects[0] and _is_unmodified_entry_trigger(program)):
         raise GraveyardCardTargetError("Owned instant casting requires its complete original battlefield entry trigger")
     if not effects:
         return ()
@@ -1004,6 +968,36 @@ def same_turn_own_permanent_return_schema():
             "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True}
 
 
+def same_turn_own_permanent_up_to_one_return_schema():
+    return {
+        **{k: v for k, v in same_turn_own_permanent_return_schema().items() if k != "count"},
+        "up_to": 1,
+    }
+
+
+def _same_turn_return_capabilities(
+    target_schema: Mapping[str, Any],
+    effect: Mapping[str, Any],
+    expected_schema: Mapping[str, Any],
+    count_key: str,
+) -> tuple[str, ...]:
+    if not (
+        target_schema == expected_schema
+        and target_schema["graveyard_from_battlefield_this_turn"] is True
+        and target_schema["token"] is False
+        and type(target_schema[count_key]) is int
+        and effect == {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}
+    ):
+        return ()
+    from ..public_zone_moves import PublicZoneSeatRelation, same_turn_graveyard_return_history_query
+
+    return (
+        "card.return.own_graveyard_to_owner_hand",
+        "target.revalidate_resolution",
+        *same_turn_graveyard_return_history_query(PublicZoneSeatRelation.ACTOR).capability_dependencies,
+    )
+
+
 def targeted_own_graveyard_return_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -1016,22 +1010,35 @@ def targeted_own_graveyard_return_node_capabilities(
         if target_schema is None and EVENT_CARD_RETURN_MECHANIC in mechanic_ids and dict(effects[0]) == event_card_return_effect():
             return (EVENT_CARD_RETURN_CAPABILITY, 'card.return.own_graveyard_to_owner_hand', 'zone.change.destination_replacement')
         return ()
+    from .graveyard_return_subtype_draw import FIELD as SUBTYPE_DRAW_FIELD, graveyard_return_subtype_draw_node_capabilities
+    if any(isinstance(e, Mapping) and SUBTYPE_DRAW_FIELD in e for e in effects):
+        return graveyard_return_subtype_draw_node_capabilities(effects, target_schema, mechanic_ids)
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)
-        or len(effects) != 1
         or not isinstance(target_schema, Mapping)
     ):
         return ()
-    effect = effects[0]
-    if (target_schema == same_turn_own_permanent_return_schema()
-            and target_schema["graveyard_from_battlefield_this_turn"] is True
-            and target_schema["token"] is False and type(target_schema["count"]) is int
-            and effect == {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}):
-        from ..public_zone_moves import PublicZoneSeatRelation, same_turn_graveyard_return_history_query
+    if len(effects) == 2:
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
 
-        return ("card.return.own_graveyard_to_owner_hand", "target.revalidate_resolution",
-                *same_turn_graveyard_return_history_query(PublicZoneSeatRelation.ACTOR).capability_dependencies)
+        if (
+            RING_MECHANIC in mechanics
+            and effects[1] == {"op": RING_TEMPTATION_OPERATION, "player": "$controller"}
+        ):
+            base = _same_turn_return_capabilities(
+                target_schema, effects[0], same_turn_own_permanent_up_to_one_return_schema(), "up_to"
+            )
+            if base:
+                return (*base, RING_TEMPTATION_CAPABILITY)
+        return ()
+    if len(effects) != 1:
+        return ()
+    effect = effects[0]
+    if base := _same_turn_return_capabilities(
+        target_schema, effect, same_turn_own_permanent_return_schema(), "count"
+    ):
+        return base
     try:
         OwnGraveyardCardTargetSpec.from_target_schema(target_schema)
     except (GraveyardCardTargetError, TypeError):

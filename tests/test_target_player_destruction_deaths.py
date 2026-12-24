@@ -1,23 +1,19 @@
 """Actual destruction receipts for the original player's token result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DestructionFollowup
 from quorune.rules.target_player_destruction_death_tokens import TARGET_PLAYER_DEATH_TOKEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,26 +21,18 @@ PROFILE = "commander_review"
 
 
 class TargetPlayerDestructionDeathTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-player-destruction-deaths.sqlite3"
-        fixture = ROOT / "tests/fixtures/target-player-destruction-deaths-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Target player creature deaths", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="target-player-destruction-deaths.sqlite3",
+        sources=("target-player-destruction-deaths-cards.json",),
+        deck_name="Target player creature deaths",
+    )
 
     def ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 3, "W": 1, "G": 1, "U": 1})
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
 
     def tokens(self, game, name):
         return [card for card in game.state.cards.values()
@@ -62,8 +50,7 @@ class TargetPlayerDestructionDeathTokenTests(InheritedNativeFixture, unittest.Te
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row["id"].startswith(f"activate:{troll.ref}:"))
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[troll.object_id].regeneration_shields)
 
@@ -130,8 +117,7 @@ class TargetPlayerDestructionDeathTokenTests(InheritedNativeFixture, unittest.Te
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:B", {**command, "replacement": "unoffered"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

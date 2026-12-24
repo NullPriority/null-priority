@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -123,8 +125,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
                 and item.source_object_id == source.object_id]
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _activate(self, game, actor, source, target):
         self.priority(game, actor)
@@ -148,8 +149,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
         self._add_islands(game, "B", 3)
         for card in (rug, seal, spell_a, spell_b, twincast):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
 
         self.cast(game, "A", spell_a, [targets["B"].ref])
         original = next(item for item in game.state.stack if item.card_object_id == spell_a.object_id)
@@ -226,9 +226,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         target = self.add(game.engine, "Grizzly Bears")
         self._add_islands(game, "B", 1)
-        self.assert_closed(game, rug)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, rug)
         self.cast(game, "B", spell, [target.ref])
         self.priority(game, "B")
         self._accept(game, "B", {"action_id": "concede", "choices": {"confirm_concede": True}})
@@ -253,7 +251,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (*SPELL_CAST_COUNT_HISTORY.capability_dependencies, LIFE_CHANGE):

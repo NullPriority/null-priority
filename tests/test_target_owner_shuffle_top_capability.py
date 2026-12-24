@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from functools import partial
 import json
@@ -44,7 +45,7 @@ def owns_compiler_result(result):
 
 
 def withdraw(authority, declarations, discovered_test_ids):
-    value = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+    value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
     entry = next(row for row in value["capabilities"] if row["id"] == authority)
     entry.update(status="blocked", blockers=["Test withdraws Warp authority"])
     registry = CapabilityRegistry(value)

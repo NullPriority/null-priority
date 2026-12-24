@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.14/602.2: exact fixed energy costs use the activation payer."""
 
@@ -20,12 +22,13 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class EnergyActivationCompilerTests(unittest.TestCase):
     def test_withdrawn_energy_activation_capability_prevents_exact_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='activation.energy.fixed_payment').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Pay {E}: Draw a card.','Artifact'),
@@ -136,12 +139,9 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/fixed-tap-payment-cards.json',
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/energy-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Energy activation witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Energy activation witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def energy_action(self,session,source,amount,*,actor='A',required=True):
         rows=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']
@@ -174,8 +174,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
         missing = replace(activation, coverage=[value for value in activation.coverage if value != 'exalted'])
         self.assertFalse(_is_closed_fixed_counter_placement_program(missing))
 
-        self.prepare(session, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1, 'U': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.players['A'].energy)
@@ -260,8 +259,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
                 attacker=self.add(engine,'Generic Bound Body',ref='energy-phase-attacker');attacker.acquired_control_turn_count=-1
                 stifle=self.add(engine,'Stifle',seat='B',zone='hand',ref='energy-turret-counter')
                 self.add(engine,'Island',seat='B',ref='energy-turret-counter-mana')
-                self.assert_closed(session,source);self.assert_closed(session,stifle)
-                self.prepare(session,mana={'C':4});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, stifle, mana={'C':4})
                 self.cast(session,'A',source);self.resolve(session)
                 for count,untap in enumerate(untaps,1):
                     self.activate(session,self.energy_action(session,source,0));self.resolve(session)
@@ -378,8 +376,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
         self.assertEqual([True], attempted_return)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act("pilot:A", valid)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", valid)
         self.assertEqual((1, 9), tuple(session.state.players[seat].energy for seat in "AB"))
         self.assertIn(source.object_id, session.state.players["A"].zones["hand"])
         self.assertIn(creature.object_id, session.state.players["A"].zones["graveyard"])

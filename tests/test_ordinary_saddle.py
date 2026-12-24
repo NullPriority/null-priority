@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -33,6 +35,7 @@ from quorune.saddle import (
 from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 ATTACK = "Whenever this creature attacks while saddled, it gets +1/+2 and gains flying until end of turn."
@@ -95,7 +98,7 @@ class SaddleCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == SADDLE_CAPABILITY)
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -147,7 +150,7 @@ class SaddleCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.normalized_zone_change")
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -186,15 +189,9 @@ class SaddleNativeTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/crew-power-bonus-cards.json",
             ROOT / "tests/fixtures/ordinary-saddle-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saddle", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Saddle")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offers(self, session, source):
         return [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -210,15 +207,162 @@ class SaddleNativeTests(unittest.TestCase):
         self.assert_closed(session, mount)
         return session, mount, helpers
 
+    def test_saddle_is_unavailable_on_an_opponents_main_phase(self):
+        session, mount, helpers = self.fixture(70217141)
+        scenario.prepare_checkpoint(self, session, active="B")
+        self.assertEqual("A", session.state.priority_player)
+        self.assertFalse(self.offers(session, mount))
+        self.assertFalse(any(card.tapped for card in helpers))
+        self.assertFalse(is_saddled(mount))
+
+    def test_saddle_copy_values_exclude_the_resolved_designation(self):
+        session, mount, helpers = self.fixture(70217142)
+        scenario.prepare_checkpoint(self, session)
+        original = session.engine._copyable_characteristics(mount)
+        action, = self.offers(session, mount)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]],
+        })
+        self.assertIsNone(self.resolve(session))
+        current = session.state.cards[mount.object_id]
+        self.assertTrue(is_saddled(current))
+        self.assertEqual(original, session.engine._copyable_characteristics(current))
+        restored = self.replay(session, load=True)
+        restored_mount = restored.state.cards[mount.object_id]
+        self.assertTrue(is_saddled(restored_mount))
+        self.assertEqual(original, restored.engine._copyable_characteristics(restored_mount))
+
+    def test_saddle_payment_facts_survive_stifle_without_marking_the_mount(self):
+        from quorune.saddle import SaddlePayment
+
+        session, mount, helpers = self.fixture(70217143)
+        counter = self.add(session.engine, "Stifle", seat="B", zone="hand")
+        private = self.add(session.engine, "Generic Bound Body", seat="C",
+                           zone="hand", ref="private-saddle-canary")
+        opponent = self.add(session.engine, "Generic Bound Body", seat="D",
+                            ref="foreign-saddle-helper")
+        helpers[-1].tapped = True
+        self.prepare(session)
+        session.state.players["B"].mana_pool.update({"U": 1})
+        self.checkpoint(session)
+        action, = self.offers(session, mount)
+        chosen = [card.ref for card in helpers[:2]]
+
+        def payments(game):
+            return tuple(fact for event in game.state.events
+                         for fact in SaddlePayment.from_event(event))
+
+        before = authoritative_state_hash(session.state)
+        for extra in (helpers[-1], mount, private, opponent):
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
+                "action_id": action["id"], "cost_cards": [*chosen, extra.ref],
+            })
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            self.assertEqual((), payments(session))
+        accepted = session.act("pilot:A", {"action_id": action["id"], "cost_cards": chosen})
+        self.assertTrue(accepted.ok, accepted.summary)
+        facts = payments(session)
+        self.assertEqual([("A", mount.ref, ref) for ref in chosen],
+                         [(fact.actor, fact.source_ref, fact.payer_ref) for fact in facts])
+        self.assertEqual(facts[0].event_id, facts[1].event_id)
+        self.assertFalse(is_saddled(session.state.cards[mount.object_id]))
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
+        self.cast(session, "B", counter, (session.state.stack[-1].ref,))
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(session.state.stack)
+        self.assertFalse(is_saddled(session.state.cards[mount.object_id]))
+        self.assertTrue(all(session.state.cards[card.object_id].tapped for card in helpers[:2]))
+        self.assertEqual(facts, payments(session))
+        restored = self.replay(session, load=True)
+        self.assertEqual(facts, payments(restored))
+        for seat in "ABD":
+            for card in helpers[:2]:
+                shown = restored.projector._obj(restored.state.cards[card.object_id], f"pilot:{seat}")
+                self.assertEqual(1, shown["saddle_payments_this_turn"])
+                self.assertNotIn(card.logical_object_id, json.dumps(shown))
+
+    def test_saddle_cost_event_is_the_only_source_of_saddling_occurrences(self):
+        from quorune.errors import GameRuleError
+        from quorune.model import Event
+        from quorune.saddle import SaddlePayment
+
+        cost = Event(event_id=5, revision=1, turn_sequence=1, active_player="A",
+                     phase="precombat_main", step="main", actor="A", code="cost.saddle",
+                     summary="", details={"source": "mount", "objects": ["z", "a"],
+                                          "threshold": 3, "total_power": 3},
+                     changed_objects=["one", "two"])
+        self.assertEqual((SaddlePayment(5, "A", "mount", "z"), SaddlePayment(5, "A", "mount", "a")),
+                         SaddlePayment.from_event(cost))
+        from quorune.card_inspection_projection import CardInspectionProjection
+        reader = CardInspectionProjection()
+        reader.state = SimpleNamespace(turn_sequence=1, events=[cost], players={"A": None})
+        payer = SimpleNamespace(object_id="one", ref="z")
+        reader._event_visible = lambda event, principal: False
+        self.assertEqual(0, reader._public_saddle_payments(payer))
+        reader._event_visible = lambda event, principal: principal == "spectator"
+        self.assertEqual(1, reader._public_saddle_payments(payer))
+        reader.state.events.append(replace(cost, event_id=6))
+        self.assertEqual(2, reader._public_saddle_payments(payer))
+        reader.state.events.append(replace(cost, event_id=7, code="zone.move"))
+        self.assertEqual(0, reader._public_saddle_payments(payer))
+        for code in ("cost.crew", "permanent.tap", "permanent.saddled", "stack.counter"):
+            with self.subTest(code=code):
+                self.assertEqual((), SaddlePayment.from_event(replace(cost, code=code)))
+        for invalid in ({"objects": ["z", "z"]}, {"objects": ["mount", "a"]},
+                        {"objects": ["z"]}, {"total_power": 2}, {"threshold": True}):
+            with self.subTest(invalid=invalid), self.assertRaises(GameRuleError):
+                SaddlePayment.from_event(replace(cost, details={**cost.details, **invalid}))
+
+    def test_saddle_stale_late_payer_rejects_the_whole_plan(self):
+        from quorune.crew import CrewAbilityError, commit_crew_cost, prepare_crew_cost
+
+        session, mount, helpers = self.fixture(70217144)
+        self.prepare(session)
+        plan = prepare_crew_cost(session.engine, seat="A", source=mount, threshold=3,
+                                 response={"cost_cards": [card.ref for card in helpers[:2]]},
+                                 kind="saddle")
+        helpers[1].zone_change_counter += 1
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(CrewAbilityError):
+            commit_crew_cost(session.engine, plan)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(helpers[0].tapped)
+        self.assertFalse(any(event.code == "cost.saddle" for event in session.state.events))
+
+    def test_saddle_payment_display_ends_on_payer_departure(self):
+        session, mount, helpers = self.fixture(70217145)
+        blink = self.add(session.engine, "Cloudshift", zone="hand")
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
+        action, = self.offers(session, mount)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]],
+        })
+        self.assertIsNone(self.resolve(session))
+        self.assertTrue(is_saddled(session.state.cards[mount.object_id]))
+
+        def counts():
+            return [session.projector._obj(session.state.cards[card.object_id], "pilot:D")
+                    .get("saddle_payments_this_turn") for card in helpers]
+
+        self.assertEqual([1, 1, None, None], counts())
+        original = session.state.cards[helpers[0].object_id].logical_object_id
+        self.cast(session, "A", blink, [helpers[0].ref])
+        self.assertIsNone(self.resolve(session))
+        self.assertNotEqual(original, session.state.cards[helpers[0].object_id].logical_object_id)
+        self.assertTrue(is_saddled(session.state.cards[mount.object_id]))
+        self.assertEqual([None, 1, None, None], counts())
+        self.until(session, lambda game: game.state.active_player == "B" and game.state.step == "upkeep")
+        self.assertNotIn("saddle_payments_this_turn", json.dumps(session.packet("pilot:D", full=True)))
+        self.replay(session, load=True)
+
     def test_actual_saddle_pays_signed_power_and_seals_attack_before_cleanup(self):
         session, mount, helpers = self.fixture(70217101)
         engine = session.engine
         unsaddled = self.add(engine, "Dracosaur Auxiliary")
         unsaddled.acquired_control_turn_count = -1
         negative = crew_actions.OrdinaryCrewRuntimeTests.creature(engine, "A", "Negative saddle helper", -2)
-        self.assert_closed(session, unsaddled)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, unsaddled)
         action, = self.offers(session, mount)
         self.assertEqual({"k": "saddle", "z": "battlefield", "minimum": 1, "minimum_total_power": 3,
             "legal_refs": [card.ref for card in (*helpers, unsaddled, negative)]}, action["cost_summary"]["choose_cost"][0])
@@ -261,9 +405,7 @@ class SaddleNativeTests(unittest.TestCase):
     def test_saddle_result_leaves_the_returned_incarnation_unsaddled(self):
         session, mount, helpers = self.fixture(70217102)
         blink = self.add(session.engine, "Cloudshift", zone="hand")
-        self.assert_closed(session, blink)
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, blink, mana={"W": 1})
         action, = self.offers(session, mount)
         result = session.act("pilot:A", {"action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]]})
         self.assertTrue(result.ok, result.summary)
@@ -281,8 +423,7 @@ class SaddleNativeTests(unittest.TestCase):
         session, mount, helpers = self.fixture(70217103, name="Dracosaur Auxiliary")
         blink = self.add(session.engine, "Cloudshift", zone="hand")
         self.add(session.engine, "Generic Bound Plains", ref="combat-blink-mana")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action, = self.offers(session, mount)
         result = session.act("pilot:A", {"action_id": action["id"], "cost_cards": [card.ref for card in helpers[:2]]})
         self.assertTrue(result.ok, result.summary)
@@ -292,8 +433,7 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         self.assertIsNone(session.packet("pilot:D", full=True)["decision"])
-        result = session.act("pilot:A", {"action_id": "choose", "targets": ["D"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["D"]})
         original = mount.logical_object_id
         life = session.state.players["D"].life
         self.cast(session, "A", blink, [mount.ref])
@@ -329,8 +469,7 @@ class SaddleNativeTests(unittest.TestCase):
             del source.annotations["copy_overrides"]
         self.assertEqual(2, contributions(mount, "saddle")[crew_only.ref])
         self.assertEqual(4, contributions(vehicle, "crew")[crew_only.ref])
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
 
         def power_action(source, kind):
             return next(row for row in self.offers(session, source)
@@ -345,8 +484,7 @@ class SaddleNativeTests(unittest.TestCase):
 
         maker = next(ability for ability in engine._activated_abilities(roads) if ability.sacrifice_source)
         offered = next(row for row in self.offers(session, roads) if row["id"] == f"activate:{roads.ref}:{maker.ability_id}")
-        result = session.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[roads.object_id].zone)
         self.assertIsNone(self.resolve(session))
         token, = [card for card in session.state.cards.values() if card.is_token and card.controller == "A"
@@ -390,8 +528,7 @@ class SaddleNativeTests(unittest.TestCase):
                 self.assertNotIn(foreign.ref, candidates)
                 if kind == "saddle":
                     self.assertEqual(0, candidates[other.ref])
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 action = next(row for row in self.offers(session, source)
                               if any(item["k"] == kind for item in row.get("cost_summary", {}).get("choose_cost", ())))
                 response = {"action_id": action["id"], "cost_cards": [payer.ref]}
@@ -399,8 +536,7 @@ class SaddleNativeTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", response).ok)
                 self.assertFalse(session.act("pilot:A", {**response, "cost_cards": [foreign.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act("pilot:A", response)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
                 paid, = [item for item in session.state.stack
                          if item.kind == "activated_ability" and item.source_object_id == source.object_id]
                 self.assertEqual(toughness, paid.context[kind]["total_power"])
@@ -421,8 +557,7 @@ class SaddleNativeTests(unittest.TestCase):
                 creature = self.add(engine, "Hotshot Mechanic")
                 for card in (source, vehicle, creature):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 3, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 1})
                 action = next(row for row in self.offers(session, source) if row.get("target_schema"))
                 request = {"action_id": action["id"], "targets": [vehicle.ref], "pay": "auto"}
                 before = authoritative_state_hash(session.state)
@@ -430,8 +565,7 @@ class SaddleNativeTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:A", {**request, "targets": [creature.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertNotIn("creature", engine._type_parts(engine._effective_card_data(vehicle)["type_line"])[0])
-                accepted = session.act("pilot:A", request)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", request)
                 self.assertIsNone(self.resolve(session))
                 kinds, subtypes, _ = engine._type_parts(engine._effective_card_data(vehicle)["type_line"])
                 self.assertEqual({"artifact", "creature"}, kinds)
@@ -484,8 +618,7 @@ class SaddleNativeTests(unittest.TestCase):
         recipient = self.add(engine, "Cultivator's Caravan")
         for card in (mech, animation, pilot, recipient):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3})
         animate = next(row for row in self.offers(session, animation) if row.get("target_schema"))
         result = session.act("pilot:A", {"action_id": animate["id"], "targets": [mech.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -506,8 +639,7 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [mech.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        outcome = session.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         engine = session.engine
         self.assertIn("creature", engine._type_parts(engine._effective_card_data(recipient)["type_line"])[0])
@@ -528,8 +660,7 @@ class SaddleNativeTests(unittest.TestCase):
         for value, expected in ((0, ProtectionVerdict.BLOCKED), (3, ProtectionVerdict.BLOCKED),
                                 (4, ProtectionVerdict.ALLOWED), (None, ProtectionVerdict.UNRESOLVED)):
             self.assertEqual(expected, protection_verdict(target, ProtectionSource(mana_value=value)))
-        self.prepare(session, actor="B", active="B", mana={"C": 5, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C": 5, "R": 1, "W": 1})
         rows = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in rows if row["id"] == f"cast:{cheap.ref}")
         before = authoritative_state_hash(session.state)
@@ -555,9 +686,7 @@ class SaddleNativeTests(unittest.TestCase):
                 commander = session.state.cards[commander.object_id]
                 commander.acquired_control_turn_count = -1
                 source.acquired_control_turn_count = -1
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
                 attackers = {commander.ref: "B"}
                 if not alone:
@@ -589,8 +718,7 @@ class SaddleNativeTests(unittest.TestCase):
         excluded = self.add(engine, "Phyrexian Walker", seat="B", zone="library", ref="arcum-search-excluded")
         for card in (source, target, wanted, excluded):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer, = self.offers(session, source)
         accepted = session.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -622,8 +750,7 @@ class SaddleNativeTests(unittest.TestCase):
         payer = self.add(engine, "Giant Ox", ref="swift-payer")
         for card in (aura, receiver, payer):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
         self.cast(session, "A", aura, [receiver.ref])
         self.assertIsNone(self.resolve(session))
         before_types, before_subtypes, _ = engine._type_parts(engine._effective_card_data(receiver)["type_line"])
@@ -637,8 +764,7 @@ class SaddleNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", exact).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", exact)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", exact)
         self.assertIsNone(self.resolve(session))
         self.assertIn("creature", engine._type_parts(engine._effective_card_data(receiver)["type_line"])[0])
         self.assertEqual(2, engine._numeric_stat(receiver.object_id, "power"))
@@ -657,11 +783,9 @@ class SaddleNativeTests(unittest.TestCase):
             self.assert_closed(session, card)
         for card in (allied, foreign, artifact):
             card.tapped = True
-        self.prepare(session, mana={"C": 3, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 1})
         action, = self.offers(session, source)
-        outcome = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         zeppelin, = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual("Zeppelin", zeppelin.printed_name)
@@ -697,13 +821,11 @@ class SaddleNativeTests(unittest.TestCase):
         }, reason="Nautiloid combat fixture")
         for card in (ship, crew, haste):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4})
         self.cast(session, "A", ship)
         decision = self.resolve(session)
         self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
-        result = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[c.object_id].zone == "exile" for c in (linked, land, unlinked)))
         ship = session.state.cards[ship.object_id]
@@ -715,8 +837,7 @@ class SaddleNativeTests(unittest.TestCase):
         result = session.act("pilot:A", {"action_id": "attack", "attackers": {ship.ref: "B"}})
         self.assertTrue(result.ok, result.summary)
         self.until(session, lambda game: game.state.pending_decision.kind == "combat.blockers")
-        result = session.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self.until(session, lambda game: game.state.pending_decision.kind == "semantic.choice")
         decision = session.state.pending_decision
         self.assertEqual(["A"], decision.actors)
@@ -727,8 +848,7 @@ class SaddleNativeTests(unittest.TestCase):
             self.assertFalse(session.act(f"pilot:{principal}", invalid).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(session))
         live = session.state.cards[linked.object_id]
         self.assertEqual(("battlefield", "A", "B"), (live.zone, live.controller, live.owner))
@@ -748,15 +868,13 @@ class SaddleNativeTests(unittest.TestCase):
                 self.add(engine, "Phyrexian Walker", seat="B", ref="mighty-defender")
                 for card in (source, strong, hotshot, spare):
                     self.assert_closed(session, card)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
 
                 def crew(*payers):
                     offer = next(row for row in self.offers(session, source)
                                  if any(option["k"] == "crew" for option in row.get("cost_summary", {}).get("choose_cost", ())))
-                    result = session.act("pilot:A", {"action_id": offer["id"],
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"],
                                                       "cost_cards": [card.ref for card in payers]})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertIsNone(self.resolve(session))
 
                 if qualifying_first:
@@ -770,8 +888,7 @@ class SaddleNativeTests(unittest.TestCase):
                 result = session.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
                 self.assertTrue(result.ok, result.summary)
                 self.until(session, lambda game: game.state.pending_decision.kind == "combat.blockers")
-                result = session.act("pilot:B", {"action_id": "block", "blocks": {}})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block", "blocks": {}})
                 hand = len(session.state.players["A"].zones["hand"])
                 self.until(session, lambda game: game.state.players["B"].life < 40)
                 session = self.replay(session, load=True)
@@ -836,8 +953,7 @@ class SaddleNativeTests(unittest.TestCase):
                 remove = self.add(engine, "Tormod's Crypt", seat="B")
                 for card in (justice, grave, vehicle, own_creature, foreign_creature, remove):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"W": 4, "C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"W": 4, "C": 1})
                 self.cast(session, "A", justice, (
                     {"group": "clause_0", "ref": grave.ref},
                     {"group": "clause_1", "ref": "A"},
@@ -863,9 +979,8 @@ class SaddleNativeTests(unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
                 other_ref = own_creature.ref if stale_graveyard_target else grave.ref
-                placed = session.act("pilot:A", {"action_id": "choose",
+                placed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose",
                                                   "counter_allocation": {vehicle.ref: 3, other_ref: 1}})
-                self.assertTrue(placed.ok, placed.summary)
                 self.assertEqual(3, session.state.cards[vehicle.object_id].counters["+1/+1"])
                 target = own_creature if stale_graveyard_target else grave
                 self.assertEqual(1, session.state.cards[target.object_id].counters["+1/+1"])
@@ -904,8 +1019,7 @@ class SaddleNativeTests(unittest.TestCase):
             result = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": invalid})
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": refs})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "cost_cards": refs})
         self.assertEqual(["exile"] * 5, [session.state.cards[card.object_id].zone for card in (core, *components)])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -934,24 +1048,20 @@ class SaddleNativeTests(unittest.TestCase):
             self.assert_closed(session, card)
         previous = session.state.turn_order[session.state.turn_order.index("A") - 1]
         session.state.last_normal_turn_player = previous
-        self.prepare(session, actor=previous, active=previous)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor=previous, active=previous)
 
         self.until(session, lambda game: game.state.active_player == "A" and game.state.step == "upkeep")
         decision = self.resolve(session)
         self.assertEqual(["A"], decision.actors)
-        departure = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(departure.ok, departure.summary)
+        departure = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertEqual("exile", session.state.cards[god.object_id].zone)
         original_exile = session.state.cards[god.object_id].logical_object_id
         self.until(session, lambda game: game.state.phase == "precombat_main" and game.state.priority_player == "A")
-        played = session.act("pilot:A", {"action_id": f"play-land:{wilds.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{wilds.ref}"})
         decision = self.resolve(session)
         self.assertEqual(["A"], decision.actors)
         session = self.replay(session, load=True)
-        counter = session.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(counter.ok, counter.summary)
+        counter = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         current = session.state.cards[god.object_id]
         self.assertEqual((original_exile, 1), (current.logical_object_id, current.counters["voyage"]))
 
@@ -970,8 +1080,7 @@ class SaddleNativeTests(unittest.TestCase):
         decision = self.resolve(session)
         self.assertEqual(["A"], decision.actors)
         hand = len(session.state.players["A"].zones["hand"])
-        returned = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(returned.ok, returned.summary)
+        returned = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         current = session.state.cards[god.object_id]
         self.assertNotEqual(original_exile, current.logical_object_id)
         self.assertEqual(("battlefield", "Cosima, God of the Voyage", 1, 0),
@@ -995,8 +1104,7 @@ class SaddleNativeTests(unittest.TestCase):
         untouched = session.state.players["B"].zones["library"][-4]
         for card in (ship, pilot, unrelated, *top):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1})
         offer, = self.offers(session, ship)
         paid = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
         self.assertTrue(paid.ok, paid.summary)
@@ -1017,8 +1125,7 @@ class SaddleNativeTests(unittest.TestCase):
         legal = {row["id"] for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
         self.assertIn(f"play-land:{top[0].ref}", legal)
         self.assertNotIn(f"cast:{top[1].ref}", legal)
-        played = session.act("pilot:A", {"action_id": f"play-land:{top[0].ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{top[0].ref}"})
         current = session.state.cards[top[0].object_id]
         self.assertEqual(("battlefield", "A", "B"), (current.zone, current.controller, current.owner))
         self.assertIsNone(current_opponent_library_exile_play_permission(session.state, "A", current))
@@ -1035,9 +1142,7 @@ class SaddleNativeTests(unittest.TestCase):
                 multicolored = self.add(engine, "Judge's Familiar", seat="B")
                 other = self.add(engine, "Phyrexian Walker", seat="C")
                 land = self.add(engine, "Plains", seat="D")
-                self.assert_closed(session, wipe)
-                self.prepare(session, mana={"W": 2, "C": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, wipe, mana={"W": 2, "C": 2})
                 self.cast(session, "A", wipe)
                 hands = {seat: len(player.zones["hand"]) for seat, player in session.state.players.items()}
                 session = self.replay(session, load=True)
@@ -1062,12 +1167,10 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertEqual([], self.offers(session, source))
         previous = session.state.turn_order[session.state.turn_order.index("A") - 1]
         session.state.last_normal_turn_player = previous
-        self.prepare(session, actor=previous, active=previous)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor=previous, active=previous)
         self.until(session, lambda game: game.state.active_player == "A" and game.state.step == "upkeep")
         offer, = self.offers(session, source)
-        activation = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(activation.ok, activation.summary)
+        activation = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -1083,9 +1186,7 @@ class SaddleNativeTests(unittest.TestCase):
         plow.acquired_control_turn_count = -1
         ox = self.add(engine, "Giant Ox")
         plains = self.add(engine, "Plains")
-        self.assert_closed(session, plow)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, plow)
         crew, = self.offers(session, plow)
         paid = session.act("pilot:A", {"action_id": crew["id"], "cost_cards": [ox.ref]})
         self.assertTrue(paid.ok, paid.summary)
@@ -1119,9 +1220,7 @@ class SaddleNativeTests(unittest.TestCase):
                 fetch = self.add(engine, "Evolving Wilds", seat="B")
                 self.add(engine, "Plains", seat="C", ref="surveyor-foreign-1")
                 self.add(engine, "Plains", seat="C", ref="surveyor-foreign-2")
-                self.assert_closed(session, surveyor)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, surveyor)
                 offer, = self.offers(session, surveyor)
                 crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
                 self.assertTrue(crewed.ok, crewed.summary)
@@ -1206,8 +1305,7 @@ class SaddleNativeTests(unittest.TestCase):
         stock = {"type_line": "Token Creature — Hamster", "colors": ["R"], "power": "1", "toughness": "1"}
         engine.create_token("A", name="Hamster Token", characteristics=stock, reason="existing controlled Hamster")
         engine.create_token("C", name="Hamster Token", characteristics=stock, reason="uncontrolled Hamster")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer, = self.offers(session, sphere)
         crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
         self.assertTrue(crewed.ok, crewed.summary)
@@ -1221,8 +1319,7 @@ class SaddleNativeTests(unittest.TestCase):
         denied = session.act("pilot:C", {"action_id": "choose", "targets": ["B"]})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.assertEqual(40, session.state.players["B"].life)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -1245,8 +1342,7 @@ class SaddleNativeTests(unittest.TestCase):
                     engine.create_token("A", name="Thopter Token", characteristics=stock, reason="other controlled Thopter")
                 previous = session.state.turn_order[session.state.turn_order.index("A") - 1]
                 session.state.last_normal_turn_player = previous
-                self.prepare(session, actor=previous, active=previous)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, actor=previous, active=previous)
                 self.until(session, lambda game: game.state.active_player == "A" and game.state.step == "upkeep")
                 self.assertEqual(not other_controlled, bool(session.state.stack))
                 session = self.replay(session, load=True)
@@ -1276,15 +1372,15 @@ class SaddleNativeTests(unittest.TestCase):
             bird = next(card for card in session.state.cards.values() if card.ref == reference)
             bird.acquired_control_turn_count = -1
         flying_refs = [row.ref for row in session.state.cards.values() if row.zone == "battlefield" and row.is_token]
-        self.assert_closed(session, rider)
-        self.prepare(session, mana={"U": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, rider, mana={"U": 8})
         self.cast(session, "A", rider)
         self.assertIsNone(self.resolve(session))
         vehicle, = [row for row in session.state.cards.values() if row.is_token and row.zone == "battlefield"
                     and row.ref not in flying_refs]
         effective = session.engine._effective_card_data(vehicle)
-        self.assertEqual(("3", "2"), (effective["power"], effective["toughness"]))
+        copied = session.engine._copyable_characteristics(vehicle)
+        self.assertEqual((None, None), (effective["power"], effective["toughness"]))
+        self.assertEqual(("3", "2"), (copied["power"], copied["toughness"]))
         self.assertIn("vehicle", session.engine._type_parts(effective["type_line"])[1])
         self.assertIn("flying", session.engine._combat_keywords(vehicle))
         self.assertTrue(any(ability.crew_threshold == 1 for ability in session.engine._activated_abilities(vehicle)))
@@ -1313,9 +1409,7 @@ class SaddleNativeTests(unittest.TestCase):
                 pilot = self.add(engine, "Giant Ox")
                 other = self.add(engine, "Generic Bound Body", ref="kitsune-non-vehicle")
                 other.acquired_control_turn_count = -1
-                self.assert_closed(session, ace)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, ace)
                 offer = next(row for row in self.offers(session, vehicle)
                              if any(option["k"] == "crew" for option in row.get("cost_summary", {}).get("choose_cost", ())))
                 crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
@@ -1345,9 +1439,7 @@ class SaddleNativeTests(unittest.TestCase):
         vehicle = self.add(engine, "Cultivator's Caravan")
         plain = self.add(engine, "Tormod's Crypt")
         opposing = self.add(engine, "Tormod's Crypt", seat="B", ref="katsumasa-opposing-artifact")
-        self.assert_closed(session, katsumasa)
-        self.prepare(session, mana={"U": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, katsumasa, mana={"U": 6})
         for target, expected in ((plain, (1, 1)), (vehicle, (5, 5))):
             with self.subTest(target=target.printed_name):
                 self.until(session, lambda game: game.state.priority_player == "A")
@@ -1374,9 +1466,7 @@ class SaddleNativeTests(unittest.TestCase):
                 engine = session.engine
                 elders = self.add(engine, "Workshop Elders")
                 artifact = self.add(engine, "Tormod's Crypt")
-                self.assert_closed(session, elders)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, elders)
                 self.until(session, lambda game: game.state.pending_decision.kind != "priority")
                 decision = self.resolve(session)
                 self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
@@ -1414,9 +1504,7 @@ class SaddleNativeTests(unittest.TestCase):
                 dwarf = None
                 if has_dwarf:
                     (dwarf,) = engine.create_token("A", name="Dwarf Token", characteristics=stock, reason="controlled Dwarf")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 1, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, "W": 1})
                 self.cast(session, "A", spell)
                 decision = self.resolve(session)
                 current = session.state.cards[vehicle.object_id]
@@ -1462,8 +1550,7 @@ class SaddleNativeTests(unittest.TestCase):
         wrong_type = self.add(engine, "Unsummon", zone="hand")
         for card in (lady, draw, artifact, too_expensive, wrong_type):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"U": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 5})
         self.cast(session, "A", draw)
         order = self.resolve(session)
         if order is not None:
@@ -1478,8 +1565,7 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.until(session, lambda game: game.state.priority_player == "A")
         activation, = self.offers(session, lady)
-        paid = session.act("pilot:A", {"action_id": activation["id"]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activation["id"]})
         self.assertTrue(session.state.cards[lady.object_id].tapped)
         choice = self.resolve(session)
         self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
@@ -1490,9 +1576,8 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertTrue({too_expensive.ref, wrong_type.ref}.isdisjoint(row["card"] for row in options))
         self.assertEqual(0, sum(option["requirements"].values()))
         session = self.replay(session, load=True)
-        cast = session.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                        "cast": {"card": artifact.ref, "cost_option": option["id"]}})
-        self.assertTrue(cast.ok, cast.summary)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("battlefield", session.state.cards[artifact.object_id].zone)
         self.replay(session, load=True)
@@ -1545,14 +1630,11 @@ class SaddleNativeTests(unittest.TestCase):
                 bankbuster = self.add(engine, "Reckoner Bankbuster")
                 bankbuster.counters["charge"] = initial
                 vehicle = self.add(engine, "Cultivator's Caravan")
-                self.assert_closed(session, bankbuster)
-                self.prepare(session, mana={"C": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, bankbuster, mana={"C": 2})
                 offer = next(row for row in self.offers(session, bankbuster)
                              if "Draw a card" in row["label"])
                 hand = len(session.state.players["A"].zones["hand"])
-                acted = session.act("pilot:A", {"action_id": offer["id"]})
-                self.assertTrue(acted.ok, acted.summary)
+                acted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
                 current = session.state.cards[bankbuster.object_id]
                 self.assertTrue(current.tapped)
                 self.assertEqual(initial - 1, current.counters.get("charge", 0))
@@ -1591,12 +1673,9 @@ class SaddleNativeTests(unittest.TestCase):
                 chosen = self.add(engine, "Cultivator's Caravan" if lower else "Lightning Greaves", zone="library")
                 back_vehicle = self.add(engine, "Cosima, God of the Voyage // The Omenkeel", zone="library")
                 illegal = self.add(engine, "Phyrexian Walker", zone="library")
-                self.assert_closed(session, anchor)
-                self.prepare(session, mana={"U": 2, "C": 2})
-                self.checkpoint(session)
-                cast = session.act("pilot:A", {"action_id": f"cast:{anchor.ref}",
+                scenario.prepare_checkpoint(self, session, anchor, mana={"U": 2, "C": 2})
+                cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{anchor.ref}",
                                                "sacrifice_cards": [cost.ref], "pay": "auto"})
-                self.assertTrue(cast.ok, cast.summary)
                 self.assertEqual("graveyard", session.state.cards[cost.object_id].zone)
                 decision = self.resolve(session)
                 self.assertEqual(["A"], decision.actors)
@@ -1620,9 +1699,8 @@ class SaddleNativeTests(unittest.TestCase):
                     schema = context["legal_actions"][0]["choice_schema"]
                     self.assertEqual("ordered_partition", schema["shape"])
                     self.assertEqual(2, len(schema["legal_refs"]))
-                    scrubbed = session.act("pilot:A", {"action_id": "choose",
+                    scrubbed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose",
                         "cards": {"top": list(schema["legal_refs"]), "bottom": []}})
-                    self.assertTrue(scrubbed.ok, scrubbed.summary)
                 else:
                     self.assertIsNone(decision)
                 self.replay(session, load=True)
@@ -1637,9 +1715,7 @@ class SaddleNativeTests(unittest.TestCase):
         second = self.add(engine, "Generic Bound Body", seat="B", ref="second-limousine-rider")
         bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
         self.add(engine, "Island", seat="B")
-        self.assert_closed(session, vehicle)
-        self.prepare(session, mana={"W": 2, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, vehicle, mana={"W": 2, "C": 3})
 
         self.cast(session, "A", vehicle)
         decision = self.resolve(session)
@@ -1686,8 +1762,7 @@ class SaddleNativeTests(unittest.TestCase):
         self.assert_closed(session, vanish)
         previous = session.state.turn_order[-1]
         session.state.last_normal_turn_player = previous
-        self.prepare(session, actor="A", active=previous, mana={"W": 1, "U": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="A", active=previous, mana={"W": 1, "U": 1, "C": 2})
         hand = session.state.players["A"].zones["hand"]
         before = len(hand)
 
@@ -1728,9 +1803,7 @@ class SaddleNativeTests(unittest.TestCase):
                 land = self.add(engine, "Generic Bound Plains", seat="B", zone="graveyard")
                 model = self.add(engine, "Generic Bound Body", seat="B",
                                  zone="graveyard" if has_target else "hand", ref="dermotaxi-foreign-model")
-                self.assert_closed(session, vehicle)
-                self.prepare(session, mana={"C": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, vehicle, mana={"C": 2})
                 self.cast(session, "A", vehicle)
                 decision = self.resolve(session)
                 if has_target:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
@@ -22,6 +22,7 @@ from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import LifeChangeIntent, default_continuous_effect_component_registry
 from quorune.turn_history import record_creature_attack_history
 from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
+from common import assert_saved_fixture_replay
 
 
 class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
@@ -104,8 +105,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear(); session.decisions.clear()
-        accepted = session.act('pilot:A', {'action_id':'attack', 'attackers':{}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'attack', 'attackers':{}})
         self.assertIsNone(session.state.cards[source.object_id].attacking)
         with tempfile.TemporaryDirectory() as directory:
             session.save(directory)
@@ -444,7 +444,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -453,12 +453,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
                 "reason": "Verify typed public-state queries from checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "public-state-query-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-state-query-replay")
 
     def test_opponent_graveyard_threshold_revalidates_by_seat_relation(self):
         session = self.session(118_220_010)
@@ -642,7 +637,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -651,12 +646,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
                 "reason": "Verify public condition facts from checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "public-condition-query-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-condition-query-replay")
 
     def test_public_fact_thresholds_use_canonical_producers_and_consumers(self):
         session = self.session(118_220_021)
@@ -1074,7 +1064,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -1083,12 +1073,7 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
                 "reason": "Verify sealed public facts from checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "public-fact-condition-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-fact-condition-replay")
 
     def test_unrelated_fixed_conditions_do_not_scan_turn_history(self):
         session = self.session(118_220_008)
@@ -1571,10 +1556,5 @@ class FixedPublicStateCharacteristicRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "public-state-characteristic-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+            result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
+        replay = assert_saved_fixture_replay(self, session, "public-state-characteristic-replay")

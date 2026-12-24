@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w01-ruthless-radrat",
+      "card_name": "Ruthless Radrat",
+      "face_name": "Ruthless Radrat",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Squad—Exile four cards from your graveyard."
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "p2-b1-w01-ruthless-radrat-squad-v1",
+          "effects": [],
+          "preserve_fields": [
+            "handlers",
+            "runtime_coverage"
+          ],
+          "mechanics": [
+            "p2-b1-w01-ruthless-radrat",
+            "squad",
+            "paid-entry-copy-squad-exile-gy",
+            "cr-702-157-squad",
+            "cr-601-2h-paying-additional-costs"
+          ],
+          "capability_deps": [
+            "casting.additional.squad_exile_graveyard_cards",
+            "casting.additional.paid_entry_copy"
+          ],
+          "lowerable": true,
+          "reason": "Ruthless Radrat uses the canonical paid_entry_copy cost handler (schema_version=2, exile_graveyard_per_payment=4) wired to the paid-entry copy ETB trigger."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w01-vexing-radgull",
+      "card_name": "Vexing Radgull",
+      "face_name": "Vexing Radgull",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature deals combat damage to a player, that player gets two rad counters if they don't have any rad counters. Otherwise, proliferate."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "event_condition": {
+            "all": [
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              }
+            ]
+          },
+          "template_id": "p2-b1-w01-vexing-radgull-rad-or-proliferate-v1",
+          "effects": [
+            {
+              "op": "rad_two_or_proliferate",
+              "player": "$context.player",
+              "amount": 2,
+              "rad_or_proliferate_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w01-vexing-radgull",
+            "cr-510-combat-damage-step",
+            "cr-701-27-proliferate",
+            "cr-725-rad-counters"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage.player_rad_two_or_proliferate",
+            "counter.producer.fixed_player_effect",
+            "counter.producer.proliferate",
+            "variant.rad.inherent_resolution",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Vexing Radgull dispatches through RadTwoOrProliferateHandler checking the damaged player's live rad counters at resolution to delegate to place_player_counters (rad) or proliferate."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w01-young-deathclaws",
+      "card_name": "Young Deathclaws",
+      "face_name": "Young Deathclaws",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each creature card in your graveyard has scavenge. The scavenge cost is equal to its mana cost."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w01-young-deathclaws-grant-scavenge-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w01_grant_graveyard_scavenge",
+              "cost_mode": "mana_cost",
+              "scope": "own_graveyard_creature_cards",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w01-young-deathclaws",
+            "scavenge",
+            "cr-702-97-scavenge",
+            "cr-613-1f-layer-6-abilities"
+          ],
+          "capability_deps": [
+            "static.graveyard.grant_scavenge_mana_cost",
+            "activation.counter_keyword.fixed"
+          ],
+          "lowerable": false,
+          "reason": "Young Deathclaws grants scavenge (with cost equal to mana cost, X=0, last-known GY power) to creature cards in your graveyard, outside fixed printed scavenge."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w01-erdwal-illuminator",
+      "card_name": "Erdwal Illuminator",
+      "face_name": "Erdwal Illuminator",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you investigate for the first time each turn, investigate an additional time."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "keyword_action.investigate",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "first_time_this_turn",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          },
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
+          },
+          "template_id": "p2-b1-w01-erdwal-illuminator-investigate-v1",
+          "effects": [
+            {
+              "op": "create_token",
+              "controller": "$controller",
+              "name": "Clue Token",
+              "quantity": 1,
+              "characteristics": {
+                "type_line": "Token Artifact — Clue",
+                "display_text": "{2}, Sacrifice this token: Draw a card.",
+                "activated_ability_profile": "two_sac_draw_card_v1",
+                "literal_token_name_version": 1
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w01-erdwal-illuminator",
+            "investigate",
+            "cr-701-35-investigate",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.investigate.first_time_each_turn_additional",
+            "keyword_action.investigate.fixed",
+            "trigger.usage.once_per_turn",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Erdwal Illuminator listens to keyword_action.investigate with first_time_this_turn and TriggerLimitSpec(once_per_turn), producing a canonical Clue token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w01-eye-of-duskmantle",
+      "card_name": "Eye of Duskmantle",
+      "face_name": "Eye of Duskmantle",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may play lands and cast spells from among cards in your graveyard you've surveilled this turn. If you cast a spell this way, you pay life equal to its mana value rather than paying its mana cost."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w01-eye-of-duskmantle-surveil-gy-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w01_play_and_cast_surveilled_gy",
+              "alternative_cost": "pay_life_equal_to_mv",
+              "x_forced_zero": true,
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w01-eye-of-duskmantle",
+            "surveil",
+            "cr-701-25-surveil",
+            "cr-118-9-alternative-costs"
+          ],
+          "capability_deps": [
+            "static.graveyard.play_cast_surveilled_this_turn_pay_life",
+            "library.surveil.fixed_controller"
+          ],
+          "lowerable": true,
+          "reason": "Eye of Duskmantle requires per-turn tracking of cards put into your graveyard while surveilling, plus alternative life-equal-to-MV casting (X=0) and normal land-play limits."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w01-feather-radiant-arbiter",
+      "card_name": "Feather, Radiant Arbiter",
+      "face_name": "Feather, Radiant Arbiter",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a noncreature spell that targets only Feather, you may choose any number of other creatures that spell could target and pay {2} for each of those creatures. If you do, for each of those creatures, copy that spell. The copy targets that creature."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "all": [
+              {
+                "field": "caster",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "is_creature_spell",
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "targets_only_source",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b1-w01-feather-radiant-arbiter-copy-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w01_feather_pay_two_copy_spell",
+              "generic_cost_per_target": 2,
+              "permanent_copies_become_tokens": true,
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w01-feather-radiant-arbiter",
+            "cr-707-10-copying-spells",
+            "cr-608-3f-copy-permanent-spell-becomes-token",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.cast.noncreature_only_self_pay_two_copy_per_creature",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Feather, Radiant Arbiter requires casting-trigger filtering for noncreature spells targeting only Feather with optional {2}-per-creature spell copying onto the stack (permanent copies become tokens, not created)."
+        }
+      ]
+    }
+  ]
+}

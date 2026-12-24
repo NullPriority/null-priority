@@ -1,27 +1,11 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 
-FIXED_COUNT_PATTERN = (
-    r"a|one|two|three|four|five|six|seven|eight|nine|ten|\d+"
-)
-
-_NUMBER_WORDS = {
-    "a": 1,
-    "an": 1,
-    "one": 1,
-    "two": 2,
-    "three": 3,
-    "four": 4,
-    "five": 5,
-    "six": 6,
-    "seven": 7,
-    "eight": 8,
-    "nine": 9,
-    "ten": 10,
-    "thirteen": 13,
-    "twenty": 20,
-    "thirty": 30,
-}
+_SPEC = json.loads((Path(__file__).with_name("specs") / "cdata_3.json").read_text(encoding="utf-8"))["fixed_numbers"]
+FIXED_COUNT_PATTERN: str = _SPEC["pattern"]
+_NUMBER_WORDS: dict[str, int] = _SPEC["words"]
 
 
 def fixed_number(value: str) -> int:

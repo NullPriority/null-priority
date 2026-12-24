@@ -4,7 +4,10 @@ from . import regex_working_set as re
 
 from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..rules.all_player_turn_rules import (
-    ALL_PLAYER_TURN_RULE_MECHANIC, all_player_turn_rule_instruction, turn_land_mana_trigger_instruction,
+    ALL_PLAYER_TURN_RULE_MECHANIC,
+    all_player_turn_rule_instruction,
+    controller_turn_hexproof_instruction,
+    turn_land_mana_trigger_instruction,
 )
 from ..all_player_turn_rule_model import TurnLandManaTriggerSpec
 
@@ -34,6 +37,13 @@ def all_player_turn_rules_template(text):
         spec = TurnLandManaTriggerSpec(match["subtype"], match["color"].upper())
         return ("turn-land-mana-trigger-v1", (turn_land_mana_trigger_instruction(spec),),
                 None, (ALL_PLAYER_TURN_RULE_MECHANIC,))
+    if clause == "you gain hexproof until end of turn":
+        return (
+            "controller-turn-hexproof-v1",
+            (controller_turn_hexproof_instruction(),),
+            None,
+            (ALL_PLAYER_TURN_RULE_MECHANIC,),
+        )
     rules = _ALL_PLAYER_TURN_CLAUSES.get(clause)
     if rules is None:
         return None

@@ -1,4 +1,6 @@
 """Clue sacrifice and the original source's independent optional target."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -56,8 +58,7 @@ class SourceOptionalCreatureUnblockableTests(InheritedNativeFixture, unittest.Te
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 4, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         clue, = [card for card in game.state.cards.values()
@@ -66,16 +67,14 @@ class SourceOptionalCreatureUnblockableTests(InheritedNativeFixture, unittest.Te
         self.priority(game, "A")
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith(f"activate:{clue.ref}:"))
-        paid = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertNotEqual("battlefield", game.state.cards[clue.object_id].zone)
         pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
         return game, source, selected, unaffected, blocker, bounce
 
     def choose_targets(self, game, refs):
-        accepted = game.act("pilot:A", {"action_id": "choose", "targets": list(refs)})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": list(refs)})
 
     def unaffected_by_blocking(self, game):
         return {r.source.ref for r in current_declaration_restrictions(game.engine)
@@ -143,7 +142,7 @@ class SourceOptionalCreatureUnblockableTests(InheritedNativeFixture, unittest.Te
         trigger, = (n for n in ir.faces[0].nodes if n.event == "permanent.sacrificed")
         self.assertEqual(1, trigger.target_schema["up_to"])
         self.assertIn(SOURCE_OPTIONAL_UNBLOCKABLE_CAPABILITY, trigger.capability_dependencies)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(r for r in value["capabilities"] if r["id"] == SOURCE_OPTIONAL_UNBLOCKABLE_CAPABILITY)
         cap.update(status="blocked", blockers=["Source and optional creature declaration authority withdrawn."])
         registry = CapabilityRegistry(value)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
 import json
@@ -9,6 +10,7 @@ from typing import Mapping
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
@@ -92,6 +94,7 @@ from quorune.semantic_runtime import LifeChangeIntent
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.turn_history import record_creature_attack_history
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -157,16 +160,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -322,7 +316,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             decision = session.state.pending_decision
             if decision is None or decision.kind != "replacement.order":
                 return
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "choose",
@@ -334,7 +328,6 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
                     },
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Fixed counter event-trigger replacement did not converge")
 
     def assert_player_result_trigger(
@@ -811,11 +804,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertIn(source.counters.get("+1/+1"), {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "death-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "death-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_scheduled_counter_trigger_suspends_for_quantity_replacement(self):
@@ -951,11 +940,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             len(engine.state.players["A"].zones["hand"]),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-intervening-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-intervening-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_entry_threshold_replays_actions_and_full_draw(self):
@@ -1013,18 +998,16 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        cast_setup = session.act(
+        cast_setup = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{setup.ref}"},
         )
-        self.assertTrue(cast_setup.ok, cast_setup.summary)
         pass_until(lambda: setup.zone == "battlefield", "setup entry")
         self.assertIn(f"cast:{source.ref}", action_ids())
-        cast_source = session.act(
+        cast_source = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"cast:{source.ref}"},
         )
-        self.assertTrue(cast_source.ok, cast_source.summary)
         pass_until(
             lambda: source.zone == "battlefield"
             and not engine.state.stack
@@ -1043,11 +1026,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             ),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-entry-threshold-actions"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-entry-threshold-actions")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_simultaneous_entry_history_is_complete_before_discovery_in_both_orders(self):
@@ -1179,14 +1158,13 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         engine._stabilize()
         if engine.state.pending_decision is not None:
             self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "order",
                     "triggers": [item.ref for item in pending],
                 },
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         for _ in range(2):
             self.resolve_top(engine)
         self.assertEqual(
@@ -1415,7 +1393,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1423,19 +1401,17 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
                 "payment": {"C": 2, "W": 2},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         for _ in range(48):
             decision = engine.state.pending_decision
             if decision is not None and decision.kind == "trigger.order":
                 pending = engine.state.pending_trigger_batches[0].items
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "order",
                         "triggers": [item.ref for item in pending],
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if (
                 not engine.state.stack
@@ -1460,11 +1436,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             any(item.semantic_key == program.key for item in engine.state.stack)
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "simultaneous-death-history-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "simultaneous-death-history-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_death_threshold_counts_causing_event_before_trigger(self):
@@ -1699,11 +1671,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             )
 
         begin_choice()
-        declined = session.act(
+        declined = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "choice": "decline"},
         )
-        self.assertTrue(declined.ok, declined.summary)
         self.assertFalse(source.counters)
 
         begin_choice()
@@ -1717,11 +1688,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "choice": "put"},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(
             "replacement.order",
             engine.state.pending_decision.kind,
@@ -1731,11 +1701,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIn(source.counters.get("charge"), {5, 6})
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "optional-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "optional-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_scheduled_counter_triggers_use_one_apnap_batch(self):
@@ -1831,11 +1797,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertIn(source.counters.get("charge"), {5, 6})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_stale_counter_target_rolls_back_trigger_resolution(self):
@@ -1863,11 +1825,10 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         target = engine.state.cards[target.object_id]
         engine.move_card(target.object_id, "graveyard", log=False)
         counter_snapshot = {
@@ -1926,25 +1887,19 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         for seat in ("C", "D", "A", "B"):
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
 
         self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-typed-event-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-typed-event-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_creature_subtype_dispatches_death_and_graveyard_wordings(self):
@@ -1997,14 +1952,13 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
                 "triggers": [item.ref for item in pending],
             },
         )
-        self.assertTrue(ordered.ok, ordered.summary)
 
         items = [
             item
@@ -2291,11 +2245,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "subtype-graveyard-apnap-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "subtype-graveyard-apnap-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_typed_event_effect_triggers_share_four_player_apnap_batch(
@@ -2403,11 +2353,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-source-graveyard-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-source-graveyard-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_damage_bindings_use_committed_damage_events(self):
@@ -2495,11 +2441,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             len(engine.state.players["A"].zones["hand"]),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-source-damage-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-source-damage-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         opponent_session = self.session(121010, players=4)

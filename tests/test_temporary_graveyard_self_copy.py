@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -8,13 +9,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_self_copy import TEMPORARY_GRAVEYARD_COPY_CAPABILITY, temporary_graveyard_copy_effect
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -27,11 +26,7 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
             "modal-event-composition-cards", "target-land-controller-choice-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard copy", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Graveyard copy")
 
     def copy_offer(self, game, woodland):
         self.priority(game, "A")
@@ -45,11 +40,9 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
         command = {"action_id": offer["id"], "targets": [target.ref], "pay": "manual", "payment": {"C": 2, "G": 2}}
         before = authoritative_state_hash(game.state)
         for candidate in reject:
-            failure = game.act("pilot:A", {**command, "targets": [candidate.ref]})
-            self.assertFalse(failure.ok, failure.summary)
+            failure = scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets": [candidate.ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
 
     def make_game(self, seed):
@@ -107,8 +100,7 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Idol of Oblivion", zone="graveyard")
         response = self.add(game.engine, "Public Grave Exile", seat="B", zone="hand")
         game.state.players["B"].mana_pool["B"] = 1
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2})
         self.pay_copy(game, woodland, target)
         self.cast(game, "B", response, [target.ref])
         self.resolve_top(game)
@@ -126,8 +118,7 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
         tap = self.add(game.engine, "Twiddle", zone="hand")
         returner = self.add(game.engine, "Scaretiller")
         game.state.players["B"].mana_pool.update({"C": 1, "G": 1})
-        self.prepare(game, mana={"C": 2, "G": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2, "U": 1})
         original = woodland.logical_object_id
         self.pay_copy(game, woodland, target)
         self.cast(game, "B", response, [woodland.ref])
@@ -136,8 +127,7 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("graveyard", departed.zone)
         self.cast(game, "A", tap, [returner.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.target")
         result = game.act("pilot:A", {"action_id": "choose", "modes": ["mode_2"], "targets": [departed.ref]})
         self.assertTrue(result.ok, result.summary)

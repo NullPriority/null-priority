@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 
 
 WORKFLOW_PATH = ".github/workflows/generated-artifacts.yml"
+CALLER_WORKFLOW_PATHS = frozenset({".github/workflows/ci.yml"})
 
 
 class ReusableWorkflowArtifactError(RuntimeError):
@@ -22,6 +23,29 @@ def _mapping(value: object, *, field: str) -> Mapping[str, Any]:
             f"GitHub artifact response has invalid {field}"
         )
     return value
+
+
+def _allowed_workflow_provenance(run: Mapping[str, Any], repository: str) -> bool:
+    path = run.get("path")
+    if path == WORKFLOW_PATH:
+        return True
+    if path not in CALLER_WORKFLOW_PATHS:
+        return False
+    referenced = run.get("referenced_workflows")
+    if not isinstance(referenced, list):
+        return False
+    expected_prefix = f"{repository}/{WORKFLOW_PATH}@"
+    return any(
+        isinstance(entry, Mapping)
+        and (
+            entry.get("path") == WORKFLOW_PATH
+            or (
+                isinstance(entry.get("path"), str)
+                and entry["path"].startswith(expected_prefix)
+            )
+        )
+        for entry in referenced
+    )
 
 
 def find_reusable_run(
@@ -62,7 +86,7 @@ def find_reusable_run(
         if (
             run.get("status") == "completed"
             and run.get("conclusion") in {"success", "failure", "cancelled"}
-            and run.get("path") == WORKFLOW_PATH
+            and _allowed_workflow_provenance(run, repository)
             and head_repository.get("full_name") == repository
         ):
             return run_id

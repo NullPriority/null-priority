@@ -22,6 +22,17 @@ class SelfCounterKeywordAction(str, Enum):
     MONSTROSITY = "monstrosity"
 
 
+def _self_counter_effect(
+    action: SelfCounterKeywordAction, amount: int | str
+) -> Mapping[str, Any]:
+    return {
+        "op": "fixed_self_counter_keyword_action",
+        "action": action.value,
+        "amount": amount,
+        "source": "$source",
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class FixedSelfCounterKeywordActionTemplate:
     action: SelfCounterKeywordAction
@@ -41,14 +52,7 @@ class FixedSelfCounterKeywordActionTemplate:
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
-        return (
-            {
-                "op": "fixed_self_counter_keyword_action",
-                "action": self.action.value,
-                "amount": self.amount,
-                "source": "$source",
-            },
-        )
+        return (_self_counter_effect(self.action, self.amount),)
 
     @property
     def mechanics(self) -> tuple[str, ...]:
@@ -82,6 +86,117 @@ def fixed_self_counter_keyword_action_template(
     )
 
 
+def zero_monstrosity_effect_template(
+    text: str,
+) -> tuple[str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]] | None:
+    """Lower exact 'Monstrosity 0.' without widening fixed positive templates."""
+
+    if not re.fullmatch(r"Monstrosity\s+(?:0|zero)\.?", text.strip(), re.IGNORECASE):
+        return None
+    return (
+        "keyword-action-monstrosity-zero-v1",
+        (_self_counter_effect(SelfCounterKeywordAction.MONSTROSITY, 0),),
+        None,
+        (SelfCounterKeywordAction.MONSTROSITY.value, "cr-122-counters"),
+    )
+
+
+def zero_adapt_effect_template(
+    text: str,
+) -> tuple[str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]] | None:
+    """Lower exact 'Adapt 0.' without widening fixed positive templates."""
+
+    if not re.fullmatch(r"Adapt\s+(?:0|zero)\.?", text.strip(), re.IGNORECASE):
+        return None
+    return (
+        "keyword-action-adapt-zero-v1",
+        (_self_counter_effect(SelfCounterKeywordAction.ADAPT, 0),),
+        None,
+        (SelfCounterKeywordAction.ADAPT.value, "cr-122-counters"),
+    )
+
+
+_VARIABLE_ACTION = re.compile(
+    r"(?P<action>adapt|monstrosity)\s+X\.?",
+    re.IGNORECASE,
+)
+
+_COMPOUND_DRAW_ACTION = re.compile(
+    rf"(?P<action>adapt|monstrosity)\s+"
+    rf"(?P<amount>X|{FIXED_COUNT_PATTERN})"
+    rf",\s+then\s+draw\s+(?P<draw>a|an|{FIXED_COUNT_PATTERN})\s+cards?\.?",
+    re.IGNORECASE,
+)
+
+
+def _parse_self_counter_amount(raw: str, *, resolved_x: int | None) -> int | str | None:
+    if raw.casefold() == "x":
+        if resolved_x is None:
+            return "$x"
+        if type(resolved_x) is not int or resolved_x < 0:
+            raise ValueError("Resolved X for self-counter keyword action must be a nonnegative int")
+        return resolved_x
+    amount = fixed_number(raw)
+    if amount < 0:
+        return None
+    return amount
+
+
+def variable_self_counter_keyword_action_template(
+    text: str,
+    *,
+    resolved_x: int | None = None,
+) -> tuple[str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]] | None:
+    """Lower exact 'Adapt X.' or 'Monstrosity X.' without widening fixed templates."""
+
+    match = _VARIABLE_ACTION.fullmatch(text.strip())
+    if match is None:
+        return None
+    action = SelfCounterKeywordAction(match.group("action").casefold())
+    amount = _parse_self_counter_amount("X", resolved_x=resolved_x)
+    if amount is None:
+        return None
+    return (
+        f"keyword-action-{action.value}-variable-v1",
+        (_self_counter_effect(action, amount),),
+        None,
+        (action.value, "cr-122-counters"),
+    )
+
+
+def compound_self_counter_keyword_action_template(
+    text: str,
+    *,
+    resolved_x: int | None = None,
+) -> tuple[str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]] | None:
+    """Lower '<Adapt|Monstrosity> <N|0|X>, then draw <a|N> card(s).' into a sequence."""
+
+    match = _COMPOUND_DRAW_ACTION.fullmatch(text.strip())
+    if match is None:
+        return None
+    action = SelfCounterKeywordAction(match.group("action").casefold())
+    amount = _parse_self_counter_amount(match.group("amount"), resolved_x=resolved_x)
+    if amount is None:
+        return None
+    raw_draw = match.group("draw")
+    draw_amount = 1 if raw_draw.casefold() in {"a", "an"} else fixed_number(raw_draw)
+    if draw_amount <= 0:
+        return None
+    return (
+        f"keyword-action-{action.value}-compound-draw-v1",
+        (
+            _self_counter_effect(action, amount),
+            {
+                "op": "draw",
+                "player": "$controller",
+                "amount": draw_amount,
+            },
+        ),
+        None,
+        (action.value, "cr-122-counters", "draw"),
+    )
+
+
 def controlled_counter_monstrosity_activation(ability, text, *, public_timing):
     """Lower the exact live counter-total definition on a nonmana activation."""
     if (not re.fullmatch(r"Monstrosity X, where X is the number of counters among creatures you control\.?",
@@ -104,5 +219,9 @@ def controlled_counter_monstrosity_activation(ability, text, *, public_timing):
 __all__ = [
     "FixedSelfCounterKeywordActionTemplate",
     "SelfCounterKeywordAction",
+    "compound_self_counter_keyword_action_template",
     "fixed_self_counter_keyword_action_template",
+    "variable_self_counter_keyword_action_template",
+    "zero_adapt_effect_template",
+    "zero_monstrosity_effect_template",
 ]

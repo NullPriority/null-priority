@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from .counter_names import CounterStateError, normalized_counter_name
 from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -46,6 +46,7 @@ class CharacteristicQuantityScope(str, Enum):
     CONTROLLER_OPPONENT_COUNT = "controller_opponent_count"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
     CONTROLLER_GREEN_MANA = "controller_green_mana"
+    CONTROLLER_UNSPENT_MANA = "controller_unspent_mana"
     CONTROLLER_TURN_LIFE_LOSS = "controller_turn_life_loss"
     DEFINING_LIFE_TOTAL = "defining_life_total"
     DEFINING_HALF_MAXIMUM_OPPONENT_LIFE = "defining_half_maximum_opponent_life"
@@ -54,6 +55,7 @@ class CharacteristicQuantityScope(str, Enum):
     OPPONENT_POISON_COUNTERS = "opponent_poison_counters"
     OPPONENTS_BELOW_HALF_STARTING_LIFE = "opponents_below_half_starting_life"
     PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE = "players_at_or_below_half_starting_life"
+    OWNED_COMMANDERS = "owned_commanders"
     ATTACHED_OBJECT = "attached_object"
     CONTROLLER_COMMANDER_CAST_COUNT = "controller_commander_cast_count"
     ATTACKING_DEFENDER_ZONE = "attacking_defender_zone"
@@ -212,6 +214,8 @@ class CharacteristicQuantitySpec:
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
                 CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
+                CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA,
+                CharacteristicQuantityScope.OWNED_COMMANDERS,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS, CharacteristicQuantityScope.ATTACHED_OBJECT,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -318,10 +322,12 @@ class CharacteristicQuantitySpec:
         if type(self.multiplier) is not int or self.multiplier < 1 or type(self.offset) is not int or self.offset < 0:
             raise CharacteristicFragmentError("Characteristic reduction arithmetic requires positive multiplier and nonnegative fixed offset")
         if self.reduction in {CharacteristicQuantityReduction.COLORED_MANA_SYMBOLS, CharacteristicQuantityReduction.DEVOTION}:
-            if (len(self.mana_colors) not in ({1,2} if self.reduction is CharacteristicQuantityReduction.DEVOTION else {1})
-                    or any(color not in {'W','U','B','R','G'} for color in self.mana_colors)
-                    or tuple(sorted(set(self.mana_colors))) != tuple(self.mana_colors)):
-                raise CharacteristicFragmentError("Colored symbol reductions require one canonical mana color")
+            from .mana_symbol_counts import valid_symbol_references
+
+            if not valid_symbol_references(
+                self.mana_colors, devotion=self.reduction is CharacteristicQuantityReduction.DEVOTION
+            ):
+                raise CharacteristicFragmentError("Expected one symbol reference or canonical devotion colors")
             object.__setattr__(self, "mana_colors", tuple(self.mana_colors))
         elif self.mana_colors:
             raise CharacteristicFragmentError("Only colored symbol reductions carry mana colors")
@@ -358,6 +364,7 @@ class CharacteristicQuantitySpec:
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
                 CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
+                CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -367,6 +374,9 @@ class CharacteristicQuantitySpec:
                             CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
             if self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT:
                 raise CharacteristicFragmentError("A current battlefield count requires an unscaled object count")
+        elif self.scope is CharacteristicQuantityScope.OWNED_COMMANDERS:
+            if self.reduction is not CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE:
+                raise CharacteristicFragmentError("Owned commanders require their greatest mana value")
         elif self.scope is CharacteristicQuantityScope.ATTACHED_OBJECT:
             if self.reduction not in {CharacteristicQuantityReduction.DISTINCT_COLORS,
                                       CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
@@ -442,6 +452,15 @@ class CharacteristicQuantitySpec:
                 zones=("battlefield",), types_all=("creature",), excluded_types=("artifact",),
                 colors_none=query.colors_none,
             )
+        )
+
+    def _is_commander_mana_maximum(self, query: ObjectQuerySpec) -> bool:
+        return (
+            self.schema_version == 2 and self.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
+            and self.reduction is CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE
+            and query == ObjectQuerySpec(zones=("battlefield",), commander=True)
+            and not self.exclude_source and not self.exclude_attached_object
+            and self.multiplier == 1 and self.offset == 0
         )
 
     def _validate_object_query(self) -> None:
@@ -520,7 +539,7 @@ class CharacteristicQuantitySpec:
             len(query.zones) != 1
             or query.zones[0] not in {"battlefield", "graveyard", "hand"}
             or query.owner is not None
-            or query.commander is not None
+            or (query.commander is not None and not self._is_commander_mana_maximum(query))
             or query.controller is not None
             or query.exclude_ref is not None
             or query.known_to_actor is not None
@@ -753,6 +772,21 @@ class QueryCharacteristicModifierSpec:
             or self.minimum_count or abilities or self.controller_turn_only
         ):
             raise CharacteristicFragmentError("Unspent green mana supplies exactly one additive power and toughness")
+        if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA and not (
+            (
+                self.calculation is PowerToughnessCalculation.PER_MATCHING_OBJECT
+                and (self.power, self.toughness) == (1, 1)
+                and not self.minimum_count and not abilities and not self.controller_turn_only
+            )
+            or (
+                self.calculation is PowerToughnessCalculation.FIXED_IF_THRESHOLD
+                and (self.power, self.toughness) == (0, 0)
+                and self.minimum_count > 0 and bool(abilities) and not self.controller_turn_only
+            )
+        ):
+            raise CharacteristicFragmentError(
+                "Unspent mana supplies +1/+1 per mana or a threshold-gated fixed keyword grant"
+            )
         if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS and (
             self.calculation is not PowerToughnessCalculation.PER_MATCHING_OBJECT
             or (self.power, self.toughness) != (1, 0)
@@ -993,15 +1027,10 @@ class ColorlessCharacteristicDefinitionSpec:
     def from_dict(
         cls, value: Mapping[str, Any]
     ) -> "ColorlessCharacteristicDefinitionSpec":
-        if cls is ColorlessCharacteristicDefinitionSpec:
-            native = _generated_decode("decode_colorless_characteristic_definition_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
-            raise CharacteristicFragmentError(
-                "Colorless characteristic definitions have a closed schema"
-            )
-        return cls(schema_version=value["schema_version"])
+        fields = _native_codecs.decode_colorless_characteristic_definition_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('Colorless characteristic definitions have a closed schema')
+        return cls(**fields)
 
 
 FIXED_CREATURE_SUBTYPES_CAPABILITY = "continuous.characteristics.fixed_creature_subtypes_definition"
@@ -1056,15 +1085,10 @@ class AllCreatureTypesCharacteristicDefinitionSpec:
         cls,
         value: Mapping[str, Any],
     ) -> "AllCreatureTypesCharacteristicDefinitionSpec":
-        if cls is AllCreatureTypesCharacteristicDefinitionSpec:
-            native = _generated_decode("decode_all_creature_types_characteristic_definition_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
-            raise CharacteristicFragmentError(
-                "All-creature-types definitions have a closed schema"
-            )
-        return cls(schema_version=value["schema_version"])
+        fields = _native_codecs.decode_all_creature_types_characteristic_definition_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('All-creature-types definitions have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1101,20 +1125,10 @@ class ConditionalKeywordSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ConditionalKeywordSpec":
-        if cls is ConditionalKeywordSpec:
-            native = _generated_decode("decode_conditional_keyword_spec", value)
-            if native is not None:
-                return cls(**native)
-        expected = {
-            "schema_version",
-            "keyword",
-            "opponent_life_at_most",
-        }
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise CharacteristicFragmentError(
-                "Conditional-keyword fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_conditional_keyword_spec(value)
+        if fields is None:
+            raise CharacteristicFragmentError('Conditional-keyword fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1224,6 +1238,35 @@ def nonowner_control_quantity_capabilities(value: Any) -> tuple[str, ...]:
     return object_query_capabilities(value.query)
 
 
+OWNED_COMMANDER_AMOUNT_CAPABILITY = "quantity_expression.owned_commander_mana_value"
+
+
+def _player_quantity_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
+    own: tuple[str, ...] = ()
+    if value.get("scope") == "controller_opponent_count":
+        own = (*own, "quantity_expression.public_player_count")
+    if type(value.get("scope")) is str and value["scope"] in DEFINING_LIFE_SCOPES:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, "quantity_expression.current_player_value")
+    if value.get("scope") == CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT.value:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, DEFINING_EXPERIENCE_COUNT_CAPABILITY)
+    if value.get("kind") == "unique_player_maximum" or value.get("fact") == "unique_player_maximum":
+        own = (*own, "condition.player.unique_maximum")
+    if value.get("fact") == "opponent_has_greater_metric":
+        own = (*own, "condition.player.opponent_greater_metric")
+    if value.get("fact") == "controller_unlocked_room_doors":
+        from .continuous_conditions import FixedPublicStateConditionSpec
+        from .shared_type_doors import ROOM_UNLOCKED_COUNT_CAPABILITY
+
+        FixedPublicStateConditionSpec.from_dict(value)
+        own = (*own, ROOM_UNLOCKED_COUNT_CAPABILITY)
+    if value.get("scope") == CharacteristicQuantityScope.OWNED_COMMANDERS.value:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, OWNED_COMMANDER_AMOUNT_CAPABILITY)
+    return own
+
+
 def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
     """Derive producer authority from nested typed quantity descriptors."""
     if isinstance(value, CharacteristicQuantitySpec):
@@ -1302,22 +1345,7 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
             from .query_effect_amount_model import source_relative_count_capabilities
 
             own = (*own, *source_relative_count_capabilities(value))
-        if value.get('scope')=='controller_opponent_count':own=(*own,'quantity_expression.public_player_count')
-        if type(value.get("scope")) is str and value["scope"] in DEFINING_LIFE_SCOPES:
-            CharacteristicQuantitySpec.from_dict(value)
-            own = (*own, "quantity_expression.current_player_value")
-        if value.get("scope") == CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT.value:
-            CharacteristicQuantitySpec.from_dict(value)
-            own = (*own, DEFINING_EXPERIENCE_COUNT_CAPABILITY)
-        if value.get('kind')=='unique_player_maximum' or value.get('fact')=='unique_player_maximum':
-            own=(*own,'condition.player.unique_maximum')
-        if value.get('fact')=='opponent_has_greater_metric':own=(*own,'condition.player.opponent_greater_metric')
-        if value.get("fact") == "controller_unlocked_room_doors":
-            from .continuous_conditions import FixedPublicStateConditionSpec
-            from .shared_type_doors import ROOM_UNLOCKED_COUNT_CAPABILITY
-
-            FixedPublicStateConditionSpec.from_dict(value)
-            own=(*own,ROOM_UNLOCKED_COUNT_CAPABILITY)
+        own = (*own, *_player_quantity_capabilities(value))
         if (value.get('schema_version')==4 and {'scope','query','counter_name','exclude_source'}<=set(value)
                 and type(value['scope']) is str
                 and value['scope'] in {'controller_life_total','opponent_poison_counters','attached_object'}):
@@ -1335,7 +1363,10 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)
             own = (*own, CONTROLLED_CREATURE_AURAS_CAPABILITY)
-        if scope == CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value and {
+        if type(scope) is str and scope in {
+            CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value,
+            CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA.value,
+        } and {
             "query", "counter_name", "exclude_source",
         } <= set(value):
             CharacteristicQuantitySpec.from_dict(value)

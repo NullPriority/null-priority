@@ -1,26 +1,19 @@
 """Real complete-card compositions sharing existing ordered and leaf owners."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'composition-followup.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', ROOT / 'tests/fixtures/ordered-composition-followup-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordered composition followup', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='composition-followup.sqlite3',
+        sources=('bound-effect-program-cards.json', 'ordered-composition-followup-cards.json'),
+        deck_name='Ordered composition followup',
+        land='Generic Bound Plains',
+    )
 
     def tokens(self, s, subtype):
         return [c for c in s.state.cards.values() if c.is_token and c.zone == 'battlefield' and (c.controller == 'A') and (subtype.casefold() in str(s.engine._effective_card_data(c).get('type_line', '')).casefold().split())]
@@ -41,15 +34,13 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
             self.assertFalse(s.act(principal, {'action_id': 'choose', 'cards': list(selected)}).ok)
             self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        r = s.act('pilot:A', {'action_id': 'choose', 'cards': list(refs)})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'cards': list(refs)})
         return s
 
     def activate(self, s, source):
         self.priority(s, 'A')
         offered = next((a for a in s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions'] if a['id'].startswith('activate:' + source.ref + ':')))
-        r = s.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
 
     def offered_ids(self, s, source):
         self.priority(s, 'A')
@@ -59,9 +50,7 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         s = self.session(613653101)
         source = self.add(s.engine, 'Rapturous Moment', zone='hand')
         self.add(s.engine, 'Divination', zone='hand', ref='private-composition-hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 4, 'U': 1, 'R': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 4, 'U': 1, 'R': 1})
         self.cast(s, 'A', source)
         before = set(s.state.players['A'].zones['hand'])
         self.assertEqual('choice.apnap', self.resolve(s).kind)
@@ -84,9 +73,7 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         creature = self.add(s.engine, 'Grizzly Bears', zone='hand')
         self.add(s.engine, 'Divination', zone='hand', ref='private-composition-hand')
         self.add(s.engine, 'Island')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 2, 'U': 1, 'G': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 2, 'U': 1, 'G': 1})
         self.cast_for(s, 'A', source, reserve={'G': 1})
         before = set(s.state.players['A'].zones['hand'])
         self.assertEqual('choice.apnap', self.resolve(s).kind)
@@ -103,8 +90,7 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         self.assertFalse(self.offered_ids(s, powerstone))
         self.cast_for(s, 'A', untap, [powerstone.ref], reserve={'G': 1})
         self.assertEqual('semantic.choice', self.resolve(s).kind)
-        r = s.act('pilot:A', {'action_id': 'choose', 'choice': 'untap'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'untap'})
         self.settle(s)
         powerstone = s.state.cards[powerstone.object_id]
         self.activate(s, powerstone)
@@ -129,17 +115,13 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         untaps = [self.add(s.engine, 'Twiddle', zone='hand', ref='madblind-untap-' + str(i)) for i in range(2)]
         counter = self.add(s.engine, 'Stifle', seat='B', zone='hand')
         self.add(s.engine, 'Island', seat='B')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'R': 3, 'U': 2})
-        self.checkpoint(s)
-        r = s.act('pilot:A', {'action_id': 'play-land:' + source.ref})
-        self.assertTrue(r.ok, r.summary)
+        scenario.prepare_checkpoint(self, s, source, mana={'R': 3, 'U': 2})
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'play-land:' + source.ref})
         self.assertTrue(s.state.cards[source.object_id].tapped)
         self.assertFalse(s.engine._effective_card_data(s.state.cards[source.object_id]).get('colors'))
         self.cast(s, 'A', untaps[0], [source.ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
-        r = s.act('pilot:A', {'action_id': 'choose', 'choice': 'untap'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'untap'})
         self.settle(s)
         before = self.offered_ids(s, source)
         self.assertEqual(1, len(before))
@@ -150,8 +132,7 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         shuffle = next(iter(after - before))
         original = tuple(s.state.players['A'].zones['library'])
         events = sum((e.code == 'library.shuffle' for e in s.state.events))
-        r = s.act('pilot:A', {'action_id': shuffle, 'pay': 'auto'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': shuffle, 'pay': 'auto'})
         self.assertTrue(s.state.cards[source.object_id].tapped)
         target = s.state.stack[-1].ref
         self.cast(s, 'B', counter, [target])
@@ -162,13 +143,11 @@ class OrderedCompositionFollowupTests(actions.InheritedNativeFixture, unittest.T
         s = self.replay(s, load=True)
         self.cast(s, 'A', untaps[1], [source.ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
-        r = s.act('pilot:A', {'action_id': 'choose', 'choice': 'untap'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'untap'})
         self.settle(s)
         self.priority(s, 'A')
         self.assertIn(shuffle, self.offered_ids(s, source))
-        r = s.act('pilot:A', {'action_id': shuffle, 'pay': 'auto'})
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': shuffle, 'pay': 'auto'})
         self.assertEqual(0, sum(s.state.players['A'].mana_pool.values()))
         self.settle(s)
         self.assertEqual(events + 1, sum((e.code == 'library.shuffle' for e in s.state.events)))

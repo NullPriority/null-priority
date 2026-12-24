@@ -1,28 +1,24 @@
 """Exercise the original card through native decisions and exact four-seat replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.crime import crime_count_this_turn
 from quorune.rules.defending_artifact_damage import CAPABILITY as ATTACK, FIELD as ATTACK_FIELD
 from quorune.rules.token_creation_reflexive import (
     UPKEEP_TREASURE_REFLEXIVE_CAPABILITY as UPKEEP, optional_treasure_reflexive_parts,
 )
 from quorune.reflexive_trigger_model import TOKEN_CREATION_REFLEXIVE_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -31,17 +27,12 @@ PROFILE = "commander_review"
 
 
 class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "generous-plunderer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "generous-plunderer-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generous Plunderer native Commander", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="generous-plunderer.sqlite3",
+        sources=("generous-plunderer-cards.json",),
+        deck_name="Generous Plunderer native Commander",
+        commander="Sliver Hivelord",
+    )
 
     def assert_rejected(self, session, seat, command):
         before = authoritative_state_hash(session.state)
@@ -96,8 +87,7 @@ class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
     def accept(self, game):
         command = {"action_id": "choose", "choice": "apply"}
         self.assert_rejected(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         return game.state.stack[-1]
 
@@ -177,9 +167,7 @@ class GenerousPlundererTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Island", "Plains", "Plains")):
             self.add(game.engine, name, seat="C", ref="plunderer-response-land-" + str(index))
         hidden = self.add(game.engine, "Humble", seat="D", zone="hand", ref="plunderer-attack-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         source = game.state.cards[source.object_id]

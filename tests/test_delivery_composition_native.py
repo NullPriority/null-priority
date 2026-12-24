@@ -17,6 +17,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.preparation_model import PREPARED_FIELD
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 NAMES=('Plague Wind',"Burning Sun's Avatar",'Roadside Reliquary','Linvala, the Preserver','Githzerai Monk',
     'Reckless Rage','Bloomvine Regent // Claim Territory','Emeritus of Truce // Swords to Plowshares',
@@ -42,8 +43,7 @@ class DeliveryCompositionNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Additional composed originals',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,name,before=None,*,zone='hand'):
         s=self.session(2021039+len(name));source=self.add(s.engine,name,zone=zone)

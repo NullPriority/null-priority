@@ -14,8 +14,14 @@ from pydantic import Field, StringConstraints
 
 from quorune.card_printing import CardPrinting
 
-from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief
+from . import artwork_type_policy as typography
+from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
 from .request_auth import StrictModel, _csrf
+
+def _public_face(item: str, **fields) -> dict:
+    oracle, number = recipe_destination(item)
+    return {"oracle": oracle, **({"copy_number": number} if number is not None else {}), **fields}
+
 
 RECIPE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS art_recipe_ingredients (
@@ -26,6 +32,11 @@ CREATE TABLE IF NOT EXISTS art_saved_recipes (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, brief TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS art_saved_recipe_owner ON art_saved_recipes(owner);
+CREATE TABLE IF NOT EXISTS art_creator_templates (
+  recipe TEXT PRIMARY KEY REFERENCES art_saved_recipes(id) ON DELETE CASCADE,
+  creator TEXT NOT NULL, example TEXT NOT NULL, public INTEGER NOT NULL CHECK(public IN (0,1)), preview BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS art_creator_public ON art_creator_templates(public);
 CREATE TABLE IF NOT EXISTS art_deck_recipe_assignments (
   owner TEXT NOT NULL, deck TEXT NOT NULL, digest TEXT NOT NULL, scope TEXT NOT NULL,
   name TEXT NOT NULL, brief TEXT NOT NULL, sample TEXT,
@@ -153,7 +164,8 @@ class ArtworkRecipeLibrary:
             counts = {row["state"]: row["amount"] for row in db.execute(
                 "SELECT state, COUNT(*) AS amount FROM art_recipe_run_faces WHERE run=? GROUP BY state", (run["id"],),
             )}
-            faces = [dict(row) for row in db.execute(
+            faces = [_public_face(row["oracle"], face=row["face"], state=row["state"], candidate=row["candidate"])
+                     for row in db.execute(
                 "SELECT oracle, face, state, candidate FROM art_recipe_run_faces WHERE run=? ORDER BY rowid", (run["id"],),
             )]
             leased = bool(run["lease"] and run["lease_until"] > time())
@@ -165,8 +177,8 @@ class ArtworkRecipeLibrary:
         """Use the queue planner without acquiring a lease or dispatching a render."""
         with self.store.connection() as db:
             rows = self._plan(db, deck, faces, brief, sources, shared, "", brief)
-        return {"faces": [{"oracle": oracle, "face": face, "state": state,
-                           **({"candidate": candidate} if candidate else {})}
+        return {"faces": [_public_face(oracle, face=face, state=state,
+                                       **({"candidate": candidate} if candidate else {}))
                           for _, oracle, face, candidate, state in rows]}
 
     def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe):
@@ -175,14 +187,30 @@ class ArtworkRecipeLibrary:
         shared = shared_prints or set()
         if selected_recipe is not None:
             drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
+            matches = typography.cache_filter(db, deck, brief)
             matching = self.store.matching_recipe_faces(db, deck, brief) - changed
+            for row in db.execute("""
+                SELECT f.oracle, f.face, f.copy_number, f.asset
+                FROM art_profiles p JOIN art_revision_copy_faces f ON f.revision=p.selected
+                WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND f.recipe_brief=?
+            """, (*deck.key, brief)):
+                if not matches(row["asset"]):
+                    continue
+                key = (recipe_item(row["oracle"], row["copy_number"]), row["face"])
+                printing = (source_printings or {}).get(key)
+                if not printing or db.execute("""
+                    SELECT 1 FROM art_candidates c JOIN art_candidate_source_printings s ON s.candidate=c.id
+                    WHERE (c.owner,c.deck,c.digest,c.oracle,c.face,c.asset)=(?,?,?,?,?,?) AND s.specification=?
+                """, (*deck.key, row["oracle"], row["face"], row["asset"], json.dumps(printing.to_dict()))).fetchone():
+                    matching.add(key)
             changed_prints = {oracle for oracle, _ in changed if oracle in shared}
             matching = {key for key in matching if key[0] not in changed_prints}
         applied_prints = {oracle for oracle, _ in matching if oracle in shared}
         alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
-        pending = {(row["oracle"], row["face"]) for row in db.execute("""
-            SELECT oracle, face FROM art_candidates
-            WHERE (owner,deck,digest)=(?,?,?) AND status='pending'
+        pending = {(recipe_item(row["oracle"], row["copy_number"]), row["face"]) for row in db.execute("""
+            SELECT c.oracle, c.face, t.copy_number FROM art_candidates c
+            LEFT JOIN art_candidate_copy_targets t ON t.candidate=c.id
+            WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='pending'
         """, deck.key)} if selected_recipe else set()
         busy_shared = {oracle for oracle, _ in pending if oracle in shared}
         planned = []
@@ -215,7 +243,10 @@ class ArtworkRecipeLibrary:
                 raise ArtworkConflict("Save a recipe for this deck group first.")
             brief = selected_recipe if selected_recipe is not None else assignment["brief"]
             lease = uuid4().hex
-            if selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief:
+            profile = typography.recipe_profile(brief, typography.current(db, deck)).model_dump_json()
+            if (selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief
+                    and db.execute("SELECT 1 FROM art_run_typography WHERE run=? AND profile=?",
+                                   (existing["id"], profile)).fetchone()):
                 prior = db.execute(
                     "SELECT 1 FROM art_recipe_run_faces WHERE run=? AND state IN ('waiting','failed','working')",
                     (existing["id"],),
@@ -235,6 +266,7 @@ class ArtworkRecipeLibrary:
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",
                        (run, *deck.key, scope, brief, lease, time() + 600 if lease else None))
+            db.execute("INSERT INTO art_run_typography VALUES(?,?)", (run, profile))
             db.executemany("INSERT INTO art_recipe_run_faces(run,oracle,face,candidate,state) VALUES (?,?,?,?,?)", planned)
             if source_printings:
                 db.executemany("INSERT INTO art_recipe_run_printings VALUES (?,?,?,?)", [
@@ -257,7 +289,7 @@ class ArtworkRecipeLibrary:
         else:
             run = current["id"]
             if not leased:
-                db.execute("UPDATE art_recipe_run_faces SET state='failed' WHERE run=? AND state='working'", (run,))
+                db.execute("UPDATE art_recipe_run_faces SET state='interrupted' WHERE run=? AND state='working'", (run,))
                 db.execute("UPDATE art_recipe_run_faces SET state='cancelled' WHERE run=? AND state='waiting'", (run,))
         for item, inputs in items.items():
             cursor = db.execute(
@@ -316,7 +348,8 @@ class ArtworkRecipeLibrary:
     def next_face(self, deck: ArtworkDeck, run: str, lease: str) -> tuple[str, str, int] | None:
         with self.store.connection(write=True) as db:
             current = self.current_run(db, deck)
-            if not current or (current["id"], current["lease"], current["stopped"]) != (run, lease, 0):
+            if (not current or (current["id"], current["lease"], current["stopped"]) != (run, lease, 0)
+                    or not current["lease_until"] or current["lease_until"] <= time()):
                 return None
             row = db.execute("SELECT oracle,face FROM art_recipe_run_faces WHERE run=? AND state='waiting' "
                              "ORDER BY rowid LIMIT 1", (run,)).fetchone()
@@ -344,7 +377,8 @@ class ArtworkRecipeLibrary:
     def renew(self, run: str, lease: str) -> bool:
         with self.store.connection(write=True) as db:
             return bool(db.execute(
-                "UPDATE art_recipe_runs SET lease_until=? WHERE id=? AND lease=?", (time() + 600, run, lease),
+                "UPDATE art_recipe_runs SET lease_until=? WHERE id=? AND lease=? AND lease_until>?",
+                (time() + 600, run, lease, time()),
             ).rowcount)
 
     def release(self, run: str, lease: str) -> None:

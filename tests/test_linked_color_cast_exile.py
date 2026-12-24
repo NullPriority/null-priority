@@ -1,10 +1,11 @@
 """Native and compiler witnesses for linked color-cast library exiles."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -13,7 +14,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import linked_color_cast_exile as compiler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -28,7 +28,6 @@ from quorune.rules.linked_color_cast_exile import (
     exile_name_cast_binding,
     validate_linked_color_cast_card_group,
 )
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -86,7 +85,7 @@ class LinkedColorCastExileCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(unexpected, registry).status)
 
     def test_withdrawn_authority_blocks_linked_group_but_keeps_independent_cast_rules(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (TOP_EXILE_CAPABILITY, EXILE_NAME_CAST_CAPABILITY):
@@ -110,16 +109,11 @@ class LinkedColorCastExileCompilerTests(unittest.TestCase):
 
 
 class LinkedColorCastExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixture_dir = ROOT / "tests" / "fixtures"
-        path = Path(cls.temporary.name) / "linked-exile.sqlite3"
-        build_fixture_database([fixture_dir / "bound-effect-program-cards.json", fixture_dir / FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Archive", [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='linked-exile.sqlite3',
+        sources=('bound-effect-program-cards.json', 'linked-color-cast-exile-cards.json'),
+        deck_name='Archive',
+    )
 
     def begin(self, game, source, *, mana):
         self.assert_closed(game, source)
@@ -135,17 +129,14 @@ class LinkedColorCastExileNativeTests(InheritedNativeFixture, unittest.TestCase)
             with self.assertRaises(ValueError):
                 validate_linked_color_cast_card_group(program.abilities[:index] + program.abilities[index + 1:])
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def cast_offers(self, game, seat, card):

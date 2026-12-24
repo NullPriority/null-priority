@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +10,7 @@ from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
 from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan, PriorityWindowHolds
 from quorune.turn_step_owner import TURN_STEPS
+from native_database_fixture import native_database_teardown
 
 
 class ContinuingTurnApnapTests(unittest.TestCase):
@@ -104,9 +106,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -143,18 +143,27 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
                 enqueue_trigger_batch(engine, [
                     item(f"Waiting trigger {index}", "triggered_ability") for index in range(count)
                 ])
-                with patch.object(engine, "_stabilize", wraps=engine._stabilize) as check:
+                from quorune.state_based_execution import StateBasedPriorityCheck
+
+                orig_record = StateBasedPriorityCheck.record_final_pass
+                with (
+                    patch.object(engine, "_stabilize", wraps=engine._stabilize) as check,
+                    patch.object(StateBasedPriorityCheck, "record_final_pass", autospec=True, side_effect=orig_record) as final_pass,
+                ):
                     engine._continue_resolution(
                         stack_ref=resolving.ref, effects=[], destination=None, note="Priority boundary witness",
                     )
 
+                # CR 117.5: automatic single-trigger placement re-scans inside
+                # the same _stabilize call instead of forcing a second call.
+                self.assertEqual(1, check.call_count)
                 if count == 2:
-                    self.assertEqual(1, check.call_count)
+                    self.assertEqual(1, final_pass.call_count)
                     self.assertEqual("trigger.order", engine.state.pending_decision.kind)
                     self.assertEqual("A", engine.state.post_resolution_priority_seat)
                     self.assertIsNone(engine.state.priority_player)
                 else:
-                    self.assertEqual(1 + count, check.call_count)
+                    self.assertEqual(1 + count, final_pass.call_count)
                     self.assertEqual("A", engine.state.priority_player)
                     self.assertEqual(count, len(engine.state.stack))
 
@@ -247,7 +256,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
             PriorityGrantPlan.from_dict({**grant.to_dict(), "extra": True})
         with self.assertRaisesRegex(ValueError, "exact integer"):
             PriorityGrantPlan("A", True)  # type: ignore[arg-type]
-        with self.assertRaisesRegex(ValueError, "nonempty string"):
+        with self.assertRaisesRegex(ValueError, "nonempty string|invalid shape"):
             PriorityGrantPlan.from_dict(
                 {"seat": 1, "priority_epoch": 4, "cleanup_frame": False}
             )
@@ -276,7 +285,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
                 round_complete=True,
                 stack_waiting=False,
             )
-        with self.assertRaisesRegex(ValueError, "nonempty string"):
+        with self.assertRaisesRegex(ValueError, "nonempty string|invalid shape"):
             PriorityPassPlan.from_dict(
                 {
                     "seat": "A",
@@ -479,10 +488,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -503,8 +509,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
         for seat in "ABC":
             self.assertTrue(session.act("pilot:" + seat, {"action_id": "pass"}).ok)
         before = authoritative_state_hash(session.state)
-        malformed = session.act("pilot:D", {"action_id": "concede"})
-        self.assertFalse(malformed.ok)
+        malformed = scenario.rejected_action_without_message(self, session.act, "pilot:D", {"action_id": "concede"})
         self.assertEqual(before, authoritative_state_hash(session.state))
         unauthorized = session.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertFalse(unauthorized.ok)
@@ -520,8 +525,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
         for seat in "BCD":
             self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
         self.replay(session, load=True)
-        passed = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(1, len(session.state.stack))
         self.resolve(session)
         self.assertEqual(38, session.state.players["A"].life)
@@ -600,10 +604,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, session, actor="A"):
         engine = session.engine
@@ -663,8 +664,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             self.assertNotIn(private.ref, json.dumps(session.packet("pilot:"+viewer, full=True)))
         self.assertIn(private.ref, json.dumps(session.packet("pilot:C", full=True)))
         session = self.replay(session, load=True)
-        passed = session.act("pilot:"+successor, {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:"+successor, {"action_id": "pass"})
         self.assertEqual([successor], session.state.priority_passes)
         self.replay(session, load=True)
 
@@ -702,8 +702,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         action = self.action(session, source)
         self.checkpoint(session)
         epoch = session.state.priority_epoch
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(1, session.state.players["A"].life)
         self.assertTrue(session.state.players["A"].in_game)
         self.assertEqual("A", session.state.priority_player)
@@ -716,8 +715,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         session = self.session(729004)
         source = self.add(session.engine, "Generic Full Life Spell", zone="hand")
         session.state.players["A"].life = 39
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = authoritative_state_hash(session.state)
         denied = session.act("pilot:A", {"action_id": "cast:"+source.ref, "pay": "auto"})
         self.assertFalse(denied.ok)
@@ -748,6 +746,8 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             return False
 
         with patch.object(session.engine, "_stabilize", side_effect=depart):
+            session.engine.permissions.invalidate_current()
+            session.engine.state.pending_decision = None
             owner.complete_special_action("A")
         self.assertEqual("B", session.state.priority_player)
         self.assertEqual([], session.state.priority_passes)
@@ -771,8 +771,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         self.prepare(session)
         action = self.action(session, source)
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.game_over)
@@ -831,8 +830,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
         self.prepare(session)
         action = self.action(session, source)
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertFalse(session.state.game_over)

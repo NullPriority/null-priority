@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR614.12: existing sources modify prospective entry before counters/events."""
 
@@ -12,6 +14,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_classic_flash_casts as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ExternalEntryCounterTests(unittest.TestCase):
@@ -37,11 +40,9 @@ class ExternalEntryCounterTests(unittest.TestCase):
             ROOT/'tests/fixtures/precons-wave4-cards.json',
             ROOT/'tests/fixtures/external-entry-counter-cards.json',ROOT/'tests/fixtures/counter-replacement-cards.json',
             ROOT/'tests/fixtures/entry-copy-cards.json',ROOT/'tests/fixtures/classic-flash-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('External entry counters',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='External entry counters')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def finish_entry(self,session):
         decision=self.resolve(session)
@@ -70,8 +71,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
             source = self.add(session.engine, "Dearly Departed", seat=seat, zone=zone, ref=ref)
             self.assertTrue(self.binding(session, source)["strict_capability_ready"])
         entrant = self.add(session.engine, name, zone="hand", ref="entrant")
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         self.offered_cast(session, entrant, mana)
         session = self.finish_entry(session)
         permanent = session.state.cards[entrant.object_id]
@@ -89,8 +89,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
         other.phased_out = True
         entrant = self.add(session.engine, "Serra Angel", zone="hand", ref="giada-entrant")
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 3, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 2})
         self.offered_cast(session, entrant, {"C": 3, "W": 2})
         session = self.finish_entry(session)
         return session, entrant
@@ -204,8 +203,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
         bear = self.add(session.engine, 'Grizzly Bears', zone='hand')
         report = self.binding(session, globe)
         self.assertTrue(report['strict_capability_ready'], report['blockers'])
-        self.prepare(session, mana={'C': 5, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'R': 2, 'G': 1})
         self.offered_cast(session, dragon, {'C': 4, 'R': 2})
         session = self.finish_entry(session)
         self.assertEqual(('battlefield', 1), (session.state.cards[dragon.object_id].zone,
@@ -505,7 +503,7 @@ class ExternalEntryCounterTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('counter.producer.external_additional_entry','counter.placement.quantity_replacement'):

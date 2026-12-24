@@ -12,6 +12,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=("Constellation — Whenever Calix or another enchantment you control enters, put a +1/+1 counter on target creature.\n"
       "Whenever Calix or an enchanted creature you control deals combat damage to a player, you may create a token that's "
@@ -33,9 +34,7 @@ class CombatEnchantmentCopyTests(InheritedNativeFixture,unittest.TestCase):
                       row(3,'Combat Copy Aura','Enchantment — Aura','Enchant creature.')))
         fixture=folder/'combat-copy.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'combat-copy.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Combat copy',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Combat copy')
 
     def test_original_source_and_native_mutation(self):
         source=self.db.lookup('Calix, Guided by Fate',fuzzy=False)

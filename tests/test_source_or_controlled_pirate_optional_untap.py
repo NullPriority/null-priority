@@ -1,38 +1,28 @@
 """The original source-or-controlled-Pirate occurrence owns one optional restraint."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_tap_effect import OPTIONAL_SOURCE_CONTROL_UNTAP_VERSION, SOURCE_CONTROL_UNTAP_FIELD
 from quorune.source_untap_rule_model import ResolvedSourceUntapRestraint
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class SourceOrControlledPirateOptionalUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-or-controlled-pirate-optional-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-or-controlled-pirate-optional-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original or controlled Pirate entry", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-or-controlled-pirate-optional-untap.sqlite3",
+        sources=("source-or-controlled-pirate-optional-untap-cards.json",),
+        deck_name="Original or controlled Pirate entry",
+    )
 
     def test_complete_merchant_raiders_binds_one_original_or_controlled_pirate_event(self):
         report, semantics = register_card(self.db, self.registry, "Merchant Raiders")

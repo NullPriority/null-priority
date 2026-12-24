@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import time
 from typing import Any, Iterable, Mapping, Sequence
+from urllib.parse import quote
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,9 +24,11 @@ if str(ROOT) not in sys.path:
 from scripts.generated_artifacts import (
     GeneratorSpec,
     all_outputs,
+    artifact_outputs,
     check_command,
     load_input_groups,
     load_manifest,
+    tracked_outputs,
     write_command,
 )
 from scripts.generated_finalization_receipt import write_finalization_receipt
@@ -251,6 +258,53 @@ def _install_shared_frontier(owner: str, outputs: Sequence[str]) -> bool:
     return True
 
 
+_RECEIPT_RELATIVE_ROOT = Path("local") / "cloud-receipts"
+_SINGLE_PASS_WRITE_AND_VERIFY = frozenset(
+    {"compact-ci-card-dependencies", "architecture-audit"}
+)
+_FAST_METADATA_VERIFY = frozenset(
+    {"compact-ci-card-dependencies", "architecture-audit"}
+)
+
+
+def _fast_check_command(spec: GeneratorSpec) -> tuple[str, ...]:
+    base = check_command(spec)
+    if spec.id in _FAST_METADATA_VERIFY:
+        return tuple(
+            "--verify-metadata" if item == "--check" else item for item in base
+        )
+    return base
+
+
+def _write_and_verify_command(
+    spec: GeneratorSpec, command: tuple[str, ...]
+) -> tuple[str, ...]:
+    if spec.id in _SINGLE_PASS_WRITE_AND_VERIFY:
+        return tuple(
+            "--write-and-verify" if item == "--write" else item for item in command
+        )
+    return command
+
+
+def _copy_available_outputs(
+    outputs: Iterable[str], stage: Path, *, required: bool = True
+) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for relative in outputs:
+        source = ROOT / relative
+        if not source.is_file():
+            if required:
+                raise CloudGeneratedArtifactError(
+                    f"Generated output is missing: {relative}"
+                )
+            continue
+        destination = stage / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        result[relative] = _sha256(destination)
+    return result
+
+
 def run_owner(
     owner: str,
     stage_dir: str,
@@ -308,13 +362,20 @@ def run_owner(
                     raise CloudGeneratedArtifactError(
                         "Affected-owner plan must be a JSON string list"
                     )
-                inherited = owner not in affected
+                inherited = owner not in affected and (
+                    selected.storage == "tracked"
+                    or all((ROOT / relative).is_file() for relative in selected.outputs)
+                )
             if force_reason is not None:
                 inherited = False
             if not inherited:
                 if force_reason is not None or not _install_shared_frontier(owner, selected.outputs):
-                    _run(owner, command)
-                _run(f"check:{owner}", check_command(selected))
+                    verify_cmd = _write_and_verify_command(selected, command)
+                    _run(owner, verify_cmd)
+                    if verify_cmd == command:
+                        _run(f"check:{owner}", check_command(selected))
+                else:
+                    _run(f"check:{owner}", check_command(selected))
             else:
                 try:
                     _run(f"check:{owner}", check_command(selected))
@@ -325,8 +386,10 @@ def run_owner(
                         flush=True,
                     )
                     inherited = False
-                    _run(owner, command)
-                    _run(f"check:{owner}", check_command(selected))
+                    verify_cmd = _write_and_verify_command(selected, command)
+                    _run(owner, verify_cmd)
+                    if verify_cmd == command:
+                        _run(f"check:{owner}", check_command(selected))
             if artifact_dir.exists():
                 cached = read_owner_receipt(artifact_dir / "_owner_receipt.json")
                 regenerated = build_owner_receipt(selected, identity, root=ROOT)
@@ -347,7 +410,7 @@ def run_owner(
         _run(f"check:{owner}", check_command(selected))
 
     if cache_hit:
-        _run(f"check:{owner}", check_command(selected))
+        _run(f"check:{owner}", _fast_check_command(selected))
 
     stage = _safe_stage_directory(stage_dir)
     _reset_stage_directory(stage)
@@ -356,6 +419,7 @@ def run_owner(
         "schema_version": SCHEMA_VERSION,
         "kind": "generated_owner",
         "owner": owner,
+        "storage": selected.storage,
         "cache_hit": cache_hit,
         "execution": (
             "forced"
@@ -375,7 +439,7 @@ def run_owner(
         ),
         **_snapshot_metadata(),
     }
-    _write_json(stage / "_cloud" / "owners" / f"{owner}.json", receipt)
+    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "owners" / f"{owner}.json", receipt)
     return receipt
 
 
@@ -420,7 +484,7 @@ def _owner_receipt_inventory(
     required: bool,
 ) -> dict[str, str]:
     inventory: dict[str, str] = {}
-    receipt_root = ROOT / "_cloud" / "owners"
+    receipt_root = ROOT / _RECEIPT_RELATIVE_ROOT / "owners"
     source_commit = _source_commit()
     for spec in specs:
         if spec.reuse_policy != "safe":
@@ -487,6 +551,8 @@ def stage_bundle(
     stage = _safe_stage_directory(stage_dir)
     _reset_stage_directory(stage)
     hashes = _copy_outputs(all_outputs(specs), stage)
+    tracked_list = sorted(tracked_outputs(specs))
+    artifact_list = sorted(artifact_outputs(specs))
     receipt = {
         "schema_version": SCHEMA_VERSION,
         "kind": "generated_bundle",
@@ -494,12 +560,145 @@ def stage_bundle(
         "source_tree_fingerprint": tracked_worktree_source_fingerprint(ROOT),
         "generator_count": len(specs),
         "output_count": len(hashes),
+        "tracked_outputs": tracked_list,
+        "artifact_outputs": artifact_list,
         "owner_input_fingerprints": owner_fingerprints,
         "outputs": hashes,
         **_snapshot_metadata(),
     }
-    _write_json(stage / "_cloud" / "bundle.json", receipt)
+    _write_json(stage / _RECEIPT_RELATIVE_ROOT / "bundle.json", receipt)
     return receipt
+
+
+def select_generated_bundle_artifact(
+    value: Any,
+    *,
+    expected_commit: str,
+) -> Mapping[str, Any] | None:
+    """Select the newest live generated-reports bundle bound to one exact commit."""
+    if not isinstance(value, Mapping) or not isinstance(value.get("artifacts"), list):
+        raise CloudGeneratedArtifactError("GitHub artifact response is malformed")
+    expected_name = f"generated-reports-{expected_commit}"
+    candidates = [
+        row
+        for row in value["artifacts"]
+        if isinstance(row, Mapping)
+        and row.get("name") == expected_name
+        and row.get("expired") is False
+        and isinstance(row.get("archive_download_url"), str)
+        and isinstance(row.get("id"), int)
+        and isinstance(row.get("workflow_run"), Mapping)
+        and row["workflow_run"].get("head_sha") == expected_commit
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda row: row["id"])
+
+
+def _extract_bundle_archive(raw: bytes, destination: Path) -> None:
+    """Safely extract a downloaded generated-reports ZIP below destination."""
+    resolved = destination.resolve()
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            for info in archive.infolist():
+                member = info.filename
+                if (
+                    not member
+                    or "\\" in member
+                    or member.startswith("/")
+                    or PureWindowsPath(member).drive
+                    or ".." in Path(member).parts
+                ):
+                    raise CloudGeneratedArtifactError(
+                        f"Unsafe path in generated-reports archive: {member!r}"
+                    )
+                mode = info.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    raise CloudGeneratedArtifactError(
+                        f"Symlink not allowed in generated-reports archive: {member!r}"
+                    )
+                target = (resolved / member).resolve()
+                try:
+                    target.relative_to(resolved)
+                except ValueError as exc:
+                    raise CloudGeneratedArtifactError(
+                        f"Path escapes bundle directory: {member!r}"
+                    ) from exc
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(info, "r") as source, target.open("wb") as out:
+                        shutil.copyfileobj(source, out)
+    except zipfile.BadZipFile as exc:
+        raise CloudGeneratedArtifactError(
+            "Downloaded generated-reports archive is corrupt"
+        ) from exc
+
+
+def download_bundle(
+    *,
+    repository: str,
+    expected_commit: str,
+    bundle_dir: str,
+    token: str | None = None,
+    write_receipt: bool = True,
+    wait_seconds: int = 0,
+    poll_interval_seconds: int = 15,
+) -> dict[str, Any]:
+    """Download, verify, and install the exact-commit generated-reports bundle."""
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_commit):
+        raise CloudGeneratedArtifactError(
+            f"Expected commit must be a 40-character lowercase SHA: {expected_commit!r}"
+        )
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise CloudGeneratedArtifactError(
+            f"Repository must be owner/name: {repository!r}"
+        )
+    auth_token = (
+        token
+        or os.environ.get("GH_TOKEN")
+        or os.environ.get("GITHUB_TOKEN")
+        or ""
+    ).strip()
+    if not auth_token:
+        raise CloudGeneratedArtifactError(
+            "Downloading generated-reports bundle requires GH_TOKEN or GITHUB_TOKEN"
+        )
+    from scripts.certification_receipt import _github_json, _github_request
+
+    bundle = _safe_stage_directory(bundle_dir)
+    expected_name = f"generated-reports-{expected_commit}"
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    query_url = (
+        f"{api}/repos/{repository}/actions/artifacts"
+        f"?name={quote(expected_name, safe='')}&per_page=100"
+    )
+    deadline = time.monotonic() + max(0, wait_seconds)
+    selected: Mapping[str, Any] | None = None
+    while True:
+        payload = _github_json(query_url, auth_token)
+        selected = select_generated_bundle_artifact(
+            payload, expected_commit=expected_commit
+        )
+        if selected is not None or time.monotonic() >= deadline:
+            break
+        time.sleep(max(1, poll_interval_seconds))
+    if selected is None:
+        raise CloudGeneratedArtifactError(
+            f"No live generated-reports bundle found for exact commit {expected_commit}"
+        )
+    raw = _github_request(str(selected["archive_download_url"]), auth_token)
+    _reset_stage_directory(bundle)
+    _extract_bundle_archive(raw, bundle)
+    result = install_bundle(
+        str(bundle),
+        expected_commit,
+        write_receipt=write_receipt,
+    )
+    result["artifact_id"] = selected["id"]
+    result["artifact_name"] = expected_name
+    return result
 
 
 def install_bundle(
@@ -509,7 +708,9 @@ def install_bundle(
     write_receipt: bool = True,
 ) -> dict[str, Any]:
     bundle = Path(bundle_dir).resolve()
-    receipt_path = bundle / "_cloud" / "bundle.json"
+    receipt_path = bundle / _RECEIPT_RELATIVE_ROOT / "bundle.json"
+    if not receipt_path.is_file():
+        receipt_path = bundle / "_cloud" / "bundle.json"
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -619,6 +820,13 @@ def main() -> int:
     install.add_argument("--bundle-dir", required=True)
     install.add_argument("--expected-commit", required=True)
 
+    download = subparsers.add_parser("download-bundle")
+    download.add_argument("--repository", required=True)
+    download.add_argument("--expected-commit", required=True)
+    download.add_argument("--bundle-dir", required=True)
+    download.add_argument("--no-receipt", action="store_true")
+    download.add_argument("--wait-seconds", type=int, default=0)
+
     args = parser.parse_args()
     try:
         if args.command == "run-owner":
@@ -644,6 +852,14 @@ def main() -> int:
             result = stage_bundle(
                 args.stage_dir,
                 require_owner_receipts=args.require_owner_receipts,
+            )
+        elif args.command == "download-bundle":
+            result = download_bundle(
+                repository=args.repository,
+                expected_commit=args.expected_commit,
+                bundle_dir=args.bundle_dir,
+                write_receipt=not args.no_receipt,
+                wait_seconds=args.wait_seconds,
             )
         else:
             result = install_bundle(args.bundle_dir, args.expected_commit)

@@ -8,9 +8,9 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RetargetStackItemIntent
 from ..rules.source_directed_redirect_model import source_directed_redirect_from_effect
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _spec(effect, *, continuation=False):
@@ -25,9 +25,9 @@ def prepare_source_directed_redirect(effect, context):
     target = context.query.stack_object(effect["stack"], exclude_ref=context.stack_ref)
     bundle = context.query.stack_target_schema(target.ref, actor=target.controller) if target is not None else None
     if bundle is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("No target can be changed to the original source."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No target can be changed to the original source.",
         )
     schema = bundle.get("authoritative")
     slots = tuple(bundle.get("redirect_slots") or ())
@@ -38,15 +38,13 @@ def prepare_source_directed_redirect(effect, context):
         **dict(effect), "_target_stack_ref": target.ref, "_target_schema": dict(schema),
         "_choice_actor": context.actor, "_validation_actor": target.controller, "_redirect_slots": slots,
     })
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose one target to change to the original source.",
-            choice=ScalarChoice(field_name="choice", legal_values=choices),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"], "target_stack": target.ref,
-                "recipient": effect["recipient"], "redirect_slots": slots,
-            }),
-        ),
+    return requested_preparation(
+        prompt="Choose one target to change to the original source.",
+        choice=ScalarChoice(field_name="choice", legal_values=choices),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"], "target_stack": target.ref,
+            "recipient": effect["recipient"], "redirect_slots": slots,
+        }),
         continuation_effect=stored,
     )
 
@@ -78,7 +76,9 @@ def complete_source_directed_redirect(continuation, response, query):
         snapshots = query.copied_target_snapshots(target.ref, actor=target.controller)
     except ValueError as exc:
         raise SemanticChoiceError("The selected source redirect is no longer legal") from exc
-    return SemanticChoiceCompletion(intents=(RetargetStackItemIntent(
-        actor=actor, target_stack_ref=target.ref, targets=targets, target_groups=FrozenMap(groups),
-        target_snapshots=FrozenMap(snapshots), source_stack_ref=continuation.stack_ref,
-    ),))
+    return intent_completion(
+        intent=RetargetStackItemIntent(
+            actor=actor, target_stack_ref=target.ref, targets=targets, target_groups=FrozenMap(groups),
+            target_snapshots=FrozenMap(snapshots), source_stack_ref=continuation.stack_ref,
+        ),
+    )

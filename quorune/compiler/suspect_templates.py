@@ -106,10 +106,10 @@ def _infinity_trigger_node(*, node_id, line, span, capability_registry, capabili
 
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Infinity requires its trusted designation, trigger, and result owners", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Infinity requires its trusted designation, trigger, and result owners",
+    )
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="step.begin", lowerable=True, exact=not gate.blockers,
@@ -117,7 +117,5 @@ def _infinity_trigger_node(*, node_id, line, span, capability_registry, capabili
         target_schema=target_schema, event_condition=condition,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=mechanics, residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )

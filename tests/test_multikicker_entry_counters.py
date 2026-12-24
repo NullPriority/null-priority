@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2/702.33c-e/400.7d: repeated fees and linked prospective counters."""
 
@@ -15,7 +17,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.multikicker_model import (
     FixedManaMultikickerSpec, MultikickerEntrySpec, MULTIKICKER_FIELD,
@@ -33,6 +34,7 @@ from quorune.zone_object_state import mark_multikicker_paid, reset_card_after_zo
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_paid_entry_copy as paid_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/multikicker-entry-counter-cards.json'
@@ -128,9 +130,7 @@ class MultikickerCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_originals_close_with_source_spans_and_linked_counter_instances(self):
         for name in NAMES:
@@ -167,7 +167,7 @@ class MultikickerCompilerTests(unittest.TestCase):
     def test_dependency_and_compiler_omissions_fail_closed(self):
         from quorune.compiler import multikicker_nodes
         card = self.db.lookup('Gnarlid Pack')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (MULTIKICKER_CAPABILITY, MULTIKICKER_ENTRY_CAPABILITY, 'counter.placement.quantity_replacement'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted'])
@@ -195,13 +195,9 @@ class MultikickerRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'multikicker-runtime.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/paid-entry-copy-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Multikicker witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Multikicker witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_repeated(self, session, card, count):
         self.assert_closed(session, card)
@@ -212,8 +208,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return command, option
 
     def test_actual_chalice_zero_one_two_and_six_payments_mana_privacy_and_replay(self):
@@ -244,9 +239,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
         card = self.add(session.engine, 'Gnarlid Pack', zone='hand', ref='multi-gnarlid')
         reduction = self.add(session.engine, 'Generic Paid Entry Reduction')
         doubler = self.add(session.engine, 'Branching Evolution')
-        self.assert_closed(session, reduction); self.assert_closed(session, doubler)
-        self.prepare(session, mana={'C': 3, 'G': 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, reduction, doubler, mana={'C': 3, 'G': 7})
         row = next(a for a in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if a.get('card') == card.ref and a['id'].startswith('cast:'))
         paid = next(o for o in row['cost_options'] if '+multikicker:' in o['id'])
@@ -305,8 +298,7 @@ class MultikickerRuntimeTests(unittest.TestCase):
                 bounce = self.add(session.engine, 'Unsummon', zone='hand', ref='multi-bounce')
                 # Auto-payment may legally spend blue on the six generic mana.
                 # Reserve enough blue for the later response under any such plan.
-                self.prepare(session, mana={'C': 6, 'G': 5, 'R': 2, 'U': 8})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 6, 'G': 5, 'R': 2, 'U': 8})
                 self.cast_repeated(session, warcaller, 2); self.resolve(session)
                 self.assertEqual(3, session.engine._numeric_stat(elf.object_id, 'power'))
                 self.cast(session, 'A', grow_elf, [warcaller.ref]); self.resolve(session)

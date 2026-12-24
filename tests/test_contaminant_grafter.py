@@ -1,34 +1,24 @@
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
 from quorune.rules import aggregated_arrival_counters
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.one_or_more_combat_proliferate import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "contaminant-grafter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "contaminant-grafter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Contaminant Grafter", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="contaminant-grafter.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "contaminant-grafter-cards.json",
+        ),
+        deck_name="Contaminant Grafter",
+    )
 
     def test_grafter_proliferates_once_for_the_entire_combat_damage_step(self):
         for combat in (False, True):
@@ -41,9 +31,7 @@ class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
                     attacker.acquired_control_turn_count = -1
                 for seat in "BC":
                     game.state.players[seat].poison = 1
-                self.assert_closed(game, grafter)
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, grafter, mana={"R": 1})
                 if combat:
                     self.attack(game, list(zip(attackers, "BC", strict=True)))
                     self.until(game, lambda s: s.state.players["B"].life == s.state.players["C"].life == 38)
@@ -59,8 +47,7 @@ class ContaminantGrafterTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual([2, 2] if combat else [1, 1], [game.state.players[seat].poison for seat in "BC"])
                 self.replay(game, load=True)
 

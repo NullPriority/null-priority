@@ -1,25 +1,21 @@
 """Native proof for an optional counter move and the countered combat result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import OPTIONAL_COMBAT_COUNTER_MOVEMENT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_event_state_model import (
     COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, any_counter_combat_damage_condition,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.trigger_limits import OPTIONAL_RESULT_USED_HISTORY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -28,30 +24,23 @@ PROFILE = "commander_review"
 
 
 class ControlledCounterCombatResultsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-counter-combat.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-counter-combat-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Counter combat", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-counter-combat.sqlite3",
+        sources=("controlled-counter-combat-results-cards.json",),
+        deck_name="Counter combat",
+        land="Forest",
+    )
 
     def ready(self, game, source, *companions):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *companions):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 1, "U": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

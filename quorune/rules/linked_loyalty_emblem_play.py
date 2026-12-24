@@ -30,28 +30,49 @@ class LinkedLoyaltyExileReceipt:
         return cls(ContinuousObjectIdentity.from_dict(value["source"]), ContinuousObjectIdentity.from_dict(value["arrival"]))
 
 
+@dataclass(frozen=True, slots=True)
+class LinkedEmblemOrigin:
+    source: ContinuousObjectIdentity
+    holder: str
+
+    def __post_init__(self):
+        if (not isinstance(self.source, ContinuousObjectIdentity)
+                or type(self.holder) is not str or not self.holder or self.holder != self.holder.strip()):
+            raise ValueError("Linked exile emblems require the original source and holder")
+
+    def to_dict(self):
+        return {"schema_version": 1, "source": self.source.to_dict(), "controller": self.holder}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or set(value) != {"schema_version", "source", "controller"}
+                or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+            raise ValueError("A linked emblem requires its exact version, source and holder")
+        return cls(ContinuousObjectIdentity.from_dict(value["source"]), value["controller"])
+
+
 def emblem_source_fields(source, holder):
-    if not isinstance(source, ContinuousObjectIdentity) or type(holder) is not str or not holder:
-        raise ValueError("Linked exile emblems require the original source and holder")
-    return {"schema_version": 1, "source": source.to_dict(), "controller": holder}
+    return LinkedEmblemOrigin(source, holder).to_dict()
 
 
 def _current_emblem_sources(state, seat, command):
-    for object_id in command:
+    from collections import Counter
+
+    for object_id, count in Counter(command).items():
+        if count != 1:
+            continue
         emblem = state.cards.get(object_id)
-        if (emblem is None or emblem.object_kind != "emblem" or emblem.zone != "command"
+        if (emblem is None or emblem.object_id != object_id
+                or emblem.object_kind != "emblem" or emblem.zone != "command"
                 or emblem.owner != seat or emblem.controller != seat):
             continue
         marker = emblem.annotations.get(EMBLEM_FIELD)
-        if (not isinstance(marker, Mapping) or set(marker) != {"schema_version", "source", "controller"}
-                or type(marker["schema_version"]) is not int or marker["schema_version"] != 1
-                or marker["controller"] != seat):
-            continue
         try:
-            source = ContinuousObjectIdentity.from_dict(marker["source"])
+            origin = LinkedEmblemOrigin.from_dict(marker)
         except ValueError:
             continue
-        yield source.object_id, source.logical_object_id, seat
+        if origin.holder == seat:
+            yield origin.source.object_id, origin.source.logical_object_id, seat
 
 
 def current_linked_emblem_play_source(state, seat, card):

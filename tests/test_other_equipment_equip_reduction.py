@@ -1,4 +1,6 @@
 """Native evidence for the distinct Equipment relation on a fixed equip reduction."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -78,13 +80,11 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     @staticmethod
     def _payment(offer, creature, **mana):
@@ -174,8 +174,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         second = self.add(game.engine, WHIP, ref="distinct-whip-two")
         blades = self.add(game.engine, "Lizard Blades")
         ally = self.add(game.engine, BEAR)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "W": 1})
         self.assertEqual(first.oracle_id, second.oracle_id)
         self.assertIsNone(game.state.cards[second.object_id].attached_to)
         quote = self._activation_offer(game, first)
@@ -198,8 +197,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         self.add(game.engine, WHIP)
         axe = self.add(game.engine, AXE, seat="B")
         ally = self.add(game.engine, BEAR, seat="B")
-        self.prepare(game, actor="B", active="B", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1})
         offer = self._activation_offer(game, axe, "B")
         self._reject(game, "B", self._payment(offer, ally))
         self._submit(game, "B", self._payment(offer, ally, C=1))
@@ -232,7 +230,7 @@ class OtherEquipmentEquipReductionTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         value = deepcopy(raw)

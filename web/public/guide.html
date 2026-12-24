@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>How to play Commander online with friends | Null Priority</title>
+  <meta name="description" content="Learn how to check a Commander deck, host a game, invite friends, pass priority and resume a game in Null Priority.">
+  <link rel="canonical" href="https://nullpriority.com/guide.html">
+  <link rel="icon" href="/assets/null-priority-icon.svg">
+  <style>
+    * { box-sizing: border-box }
+    body { margin: auto; max-width: 48rem; padding: clamp(1.4rem, 6vw, 4rem); background: #0c1b20; color: #e6f0ef; font: 1.06rem/1.65 system-ui, sans-serif }
+    header a { display: inline-flex; align-items: center; gap: .75rem; text-decoration: none; font-weight: bold }
+    h1,h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.12; text-wrap: balance }
+    h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); margin: 1.2em 0 .4em }
+    h2 { margin: 1.5em 0 .3em; color: #a2e3d6 }
+    a { color: #f4d094; text-underline-offset: .22em }
+    a:focus-visible { outline: 3px solid #fff; outline-offset: 5px }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.3rem; font-size: .95rem }
+    .play { display: inline-block; background: #f4d094; color: #0c1b20; padding: .7rem 1.3rem; border-radius: .5rem; margin-top: 1.4rem; font-weight: bold; text-decoration: none }
+    footer { margin-top: 3rem; border-top: 1px solid #416062; padding-top: 1rem; color: #b8cccb; font-size: .9rem }
+  </style>
+</head>
+<body>
+  <header><a href="/"><img src="/assets/null-priority-icon.svg" width="36" height="36" alt="">Null Priority</a></header>
+  <main>
+    <h1>Play Commander online with friends</h1>
+    <p>Null Priority is an experimental browser game for Magic: The Gathering Commander. Bring four players for a free-for-all, or try a duel with one friend. The duel format supports a narrower set of rules.</p>
+    <nav aria-label="On this page"><a href="#table">Start a table</a><a href="#deck">Check a deck</a><a href="#priority">Take a turn</a><a href="#resume">Reconnect</a></nav>
+    <h2 id="table">How do I invite my friends?</h2>
+    <p>Open the <a href="/">lobby</a> in a browser with JavaScript enabled. Choose a display name and continue as a guest. Under <strong>Host a table</strong>, choose the table size and invite-only access for a private game. Share the invitation directly with your group. Friends can use <strong>Join by invite</strong> to take an open seat.</p>
+    <h2 id="deck">Can I bring my own deck?</h2>
+    <p>Yes. Pick a saved deck or paste a deck list in your seat. Check that the commander and main deck appear as intended. Each player prepares their own seat before the host starts the game.</p>
+    <p>Null Priority checks both deck legality and whether the server can handle the cards. A legal deck can still contain an unsupported interaction. If a check fails, review the flagged card and try a replacement before the group sits down to play.</p>
+    <h2 id="priority">When can I respond?</h2>
+    <p>Watch the priority indicator. When you have priority, you can take an available action or pass. For example, if a friend casts a spell, inspect it on the stack before deciding whether to respond. When everyone passes in sequence, the top item resolves, or play advances if the stack is empty.</p>
+    <p>The server handles supported rules and sends each player the information they can see. Spectators follow the public game. You can review recent actions in the game log.</p>
+    <h2 id="resume">What if I lose my connection?</h2>
+    <p>Return to the lobby in the same browser and look for <strong>Resume a game</strong>. Guest access depends on your browser’s site data. Keep it until you finish playing. If a move shows uncertain delivery, use <strong>Retry exact command</strong> to check that move.</p>
+    <a class="play" href="/">Open the lobby</a>
+  </main>
+  <footer>Null Priority is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. © Wizards of the Coast LLC.</footer>
+</body>
+</html>

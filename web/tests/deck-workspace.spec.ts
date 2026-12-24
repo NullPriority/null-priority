@@ -3,6 +3,9 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 for (const [provider, deckId, source] of [
+  ["mtggoldfish", "7601404", "https://www.mtggoldfish.com/deck/7601404#paper"],
+  ["mtgtop8", "847547", "https://www.mtgtop8.com/event?e=85243&d=847547&f=cEDH"],
+  ["mtgwtf", "cmm-sliver-swarm", "https://mtg.wtf/deck/cmm/sliver-swarm"],
   ["archidekt", "9011001", "https://archidekt.com/decks/9011001/"],
   ["tappedout", "quorune-workspace-9011001", "https://tappedout.net/mtg-decks/quorune-workspace-9011001/"],
 ]) {
@@ -40,7 +43,9 @@ for (const [provider, deckId, source] of [
       await releaseCoverage.promise;
       await route.fulfill({ json: { issues: [], legality_issues: [], preflight: null } });
     });
-    await workspace.getByLabel("Moxfield, Archidekt, or TappedOut link").fill(source);
+    const url = workspace.getByLabel("Public deck URL", { exact: true });
+    await expect(url).toHaveAccessibleDescription(/MTGGoldfish.*MTGTop8.*MTG\.WTF/);
+    await url.fill(source);
     await workspace.getByRole("button", { name: "Import deck", exact: true }).click();
     try {
       await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toBeVisible();
@@ -55,6 +60,7 @@ for (const [provider, deckId, source] of [
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
       && response.request().method() === "POST");
     await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    await page.getByRole("button", { name: "Save as public", exact: true }).click();
     const response = await saved;
     expect(response.ok(), await response.text()).toBe(true);
     const { deck } = await response.json();
@@ -113,6 +119,7 @@ test("@browser-lifecycle saves, reopens and submits the exact library workspace 
   const savedDraft = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
     && response.request().method() === "POST");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   const savedId = (await (await savedDraft).json()).deck.id;
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   expect(roomRequests).toBe(0);
@@ -259,13 +266,13 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   const selected = editor.getByRole("region", { name: "Selected card" });
   const names = rows.locator("[data-deck-entry] .deck-editor-card-label > strong");
   await expect(editor.getByLabel("Order cards")).toHaveValue("type");
-  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Sol Ring", "Arcane Signet", "Mountain"]);
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Arcane Signet", "Sol Ring", "Mountain"]);
   await expect(rows.getByRole("button", { name: "Add one Sol Ring" })).toHaveCount(0);
   await expect(rows.getByRole("button", { name: "Add one Mountain" })).toBeVisible();
   await editor.getByRole("button", { name: "Compact", exact: true }).click();
   await editor.getByLabel("Jump to card type").selectOption({ label: "Artifacts (2)" });
-  await expect(rampant).toBeFocused();
-  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await expect(rows.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toBeFocused();
+  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Arcane Signet");
   await rows.getByRole("button", { name: "Remove one Sol Ring" }).click();
   await expect(rampant).toHaveCount(0);
   await editor.getByRole("button", { name: "Undo", exact: true }).click();
@@ -281,6 +288,7 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await mountain.click();
   await selected.getByLabel("Tags", { exact: true }).fill("ramp, Draw");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
   await library.getByRole("link", { name: /Tagged starter list/ }).click();
@@ -397,6 +405,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
   await expect(mountain).toHaveCount(0);
 
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
   await library.getByRole("link", { name: new RegExp(name) }).click();
@@ -440,6 +449,7 @@ test("@browser-lifecycle compares the stored revision pair despite working edits
     await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
     if (revision > 1) await workspace.getByRole("button", { name: "Confirm full replacement" }).click();
     await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    if (revision === 1) await page.getByRole("button", { name: "Save as public", exact: true }).click();
     await expect(workspace.getByText("Saved draft · revision " + revision, { exact: true })).toBeVisible();
   }
 
@@ -497,6 +507,7 @@ test("@browser-lifecycle checks saved revision legality on demand in the current
     await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
     if (revision > 1) await workspace.getByRole("button", { name: "Confirm full replacement" }).click();
     await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+    if (revision === 1) await page.getByRole("button", { name: "Save as public", exact: true }).click();
     await expect(workspace.getByText("Saved draft · revision " + revision, { exact: true })).toBeVisible();
   }
 
@@ -714,6 +725,7 @@ test("@browser-lifecycle creates and revokes a read-only share of the settled re
   await workspace.getByRole("button", { name: "Add Mountain to Mainboard", exact: true }).click();
   await workspace.getByRole("checkbox", { name: "List in Public decks" }).uncheck();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await workspace.getByRole("link", { name: "Share & export" }).click();
   const share = workspace.locator(".deck-workspace-sharing");
   await expect(share.getByRole("heading", { name: "Share saved revision" })).toBeVisible();
@@ -755,6 +767,7 @@ test("@browser-lifecycle automatically shares and revokes selected artwork on on
   const saved = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/me/decks/draft")
     && reply.request().method() === "POST");
   await saveButton.click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   const { deck } = await (await saved).json();
   expect(deck.public).toBe(true);
   const publicPath = "/api/v1/public/decks/" + deck.id + "/artwork";
@@ -821,6 +834,7 @@ test("@browser-lifecycle automatically shares and revokes selected artwork on on
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await listed.uncheck();
     await saveButton.click();
+    await page.getByRole("button", { name: "Save as private", exact: true }).click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
     await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
     await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
@@ -830,6 +844,7 @@ test("@browser-lifecycle automatically shares and revokes selected artwork on on
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await listed.check();
     await saveButton.click();
+    await page.getByRole("button", { name: "Save as public", exact: true }).click();
     await expect(workspace).toHaveAttribute("aria-busy", "false");
     await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
     await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
@@ -901,6 +916,7 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Krenko, Tin Street Kingpin");
   await workspace.getByRole("button", { name: "Add Krenko, Tin Street Kingpin to Mainboard", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
   await artwork.getByRole("button", { name: "Edit & publish", exact: true }).click();
 
@@ -1129,6 +1145,7 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/decks/draft")
     && response.request().method() === "POST");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   const id = (await (await saved).json()).deck.id;
   await expect(workspace.getByLabel("Primer Markdown")).toHaveCount(0);
   await expect(workspace.getByRole("region", { name: "Primer text" })).toBeVisible();
@@ -1294,6 +1311,7 @@ test("@browser-lifecycle reviews a Commander proposal and stages only approved s
   await expect(workspace.getByRole("button", { name: "Review deck with Codex", exact: true })).toBeEnabled();
   await expect(workspace.getByRole("button", { name: "Build deck with Codex", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
   const reviewModel = workspace.getByRole("combobox", { name: "Review model" });
   const reviewThought = workspace.getByRole("combobox", { name: "Review thought level" });
@@ -1413,6 +1431,7 @@ test("@browser-lifecycle discovers exact token variants and saves a chosen print
   await gallery.getByRole("button", { name: /Fixture printing/ }).click();
   const saved = page.waitForRequest((request) => request.url().endsWith("/api/v1/me/decks/draft") && request.method() === "POST");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   expect((await saved).postDataJSON().entries).toContainEqual(expect.objectContaining({
     name: "Bird", board: "tokens", token_oracle_id: birdId,
     printing: expect.objectContaining({ scryfall_id: printingId }),

@@ -1,5 +1,6 @@
 """Both Monstrous Rage results refer to its one announced creature."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -9,10 +10,7 @@ from types import SimpleNamespace
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.role_token_shapes import SHARED_MONSTER_TARGET_TEMPLATE, shared_monster_target_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
 
@@ -41,12 +39,7 @@ class MonstrousRageTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "monstrous-rage.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(RAGE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Monstrous Rage', land='Generic Bound Plains')
 
     def test_monstrous_rage_uses_the_same_opposing_creature_for_the_modifier_and_role(self):
         for blink in (False, True):

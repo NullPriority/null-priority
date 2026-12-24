@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-20-living-lore",
+      "card_name": "Living Lore",
+      "face_name": "Living Lore",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As this creature enters, exile an instant or sorcery card from your graveyard."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "zone.enter_battlefield",
+          "template_id": "p2-b4-20-living-lore-etb-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b4_20_living_lore_etb_exile",
+              "p2_b4_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-20",
+            "cr-400-7",
+            "cr-614-1c",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "replacement.living_lore.etb_exile_instant_or_sorcery"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LivingLoreEtbExileChoiceHandler and LivingLoreEtbExileIntent: as Living Lore enters the battlefield, controller chooses an instant or sorcery card from their graveyard to exile and records the exiled card link and mana value for its CDA and combat-damage trigger."
+        },
+        {
+          "match": {
+            "exact_material": "Living Lore's power and toughness are each equal to the exiled card's mana value."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "all",
+          "template_id": "p2-b4-20-living-lore-cda-v1",
+          "effects": [
+            {
+              "op": "p2_b4_20_living_lore_cda",
+              "p2_b4_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-20",
+            "cr-604-3",
+            "cr-613-4a"
+          ],
+          "capability_deps": [
+            "static.cda.living_lore_pt_equal_exiled_mv"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LivingLoreCdaChoiceHandler and LivingLoreCdaIntent: Layer 7a CDA setting Living Lore's power and toughness each equal to the mana value of the card exiled with it (0/0 when none is exiled)."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever this creature deals combat damage, you may sacrifice it. If you do, you may cast the exiled card without paying its mana cost."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.combat",
+          "event_condition": {
+            "all": [
+              {
+                "field": "source",
+                "op": "eq",
+                "value": "$source"
+              },
+              {
+                "field": "combat",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "p2-b4-20-living-lore-combat-damage-v1",
+          "effects": [
+            {
+              "op": "p2_b4_20_living_lore_combat_damage",
+              "p2_b4_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-20",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-608-2g",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "trigger.living_lore.combat_damage_sac_cast_exiled"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LivingLoreCombatDamageChoiceHandler and LivingLoreCombatDamageIntent: when Living Lore deals combat damage, controller may sacrifice it; if sacrificed, controller may cast the exiled card from exile without paying its mana cost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-20-muse-vortex",
+      "card_name": "Muse Vortex",
+      "face_name": "Muse Vortex",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile the top X cards of your library. You may cast an instant or sorcery spell with mana value X or less from among them without paying its mana cost. Then put the exiled instant and sorcery cards that weren't cast this way into your hand and the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-20-muse-vortex-v1",
+          "effects": [
+            {
+              "op": "p2_b4_20_muse_vortex",
+              "p2_b4_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-20",
+            "cr-107-3b",
+            "cr-601-2",
+            "cr-608-2g",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.muse_vortex.exile_x_cast_instant_sorcery_rest_hand_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MuseVortexChoiceHandler and MuseVortexIntent: exiles top X cards of controller's library via ZoneTransitionOwner, optionally casts an instant or sorcery with mana value <= X without paying its mana cost, puts remaining exiled instant/sorcery cards into hand, and puts the rest on the bottom of library in a deterministic random order."
+        }
+      ]
+    }
+  ]
+}

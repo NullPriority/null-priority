@@ -6,23 +6,28 @@ import math
 from collections.abc import Mapping
 from ..characteristic_fragments import DEFINING_LIFE_SCOPES, CharacteristicQuantityScope, CharacteristicQuantityReduction
 from ..continuous_effects import Layer
+from ..team import TeamLedger
+from ..object_query import requested_controller
 
 
 def current_player_life_total(host, seat):
     player = host.state.players.get(seat)
     if player is None or type(player.life) is not int:
         raise ValueError('Current life total is unavailable')
-    return max(0, player.life)
+    return max(0, TeamLedger.read(host.state).value(host.state, seat, "life"))
 
 
 def defining_experience_quantity(host, source):
     from .experience_results import current_experience_counters
 
-    seat = source.controller if source.zone in {"battlefield", "stack"} else source.owner
+    seat = requested_controller(source)
     return current_experience_counters(host.state, seat)
 
 
-def _is_transformed_permanent(host, card):
+def _is_transformed_permanent(host, card) -> bool:
+    """CR 701.27h, 712.1. Read the physical face, independent of transform eligibility or history."""
+    if card.zone != "battlefield":
+        return False
     if card.phased_out or card.face_down or card.permanent_composition is not None:
         return False
     if card.is_token:
@@ -31,7 +36,7 @@ def _is_transformed_permanent(host, card):
         definition = defined_token_definition(card)
         return definition is not None and definition.current_face(card.active_face) == definition.back
     record = host.card_db.by_oracle_id(card.oracle_id)
-    if record is None or record.layout not in {"transform", "battle"}:
+    if record is None or record.layout not in {"transform", "battle", "modal_dfc"}:
         return False
     if len(record.faces) != 2:
         raise ValueError("A physical double-faced permanent requires exactly two faces")
@@ -82,33 +87,44 @@ def controlled_creature_aura_count(host, controller, *, enforce_applicability):
 
 
 def current_half_starting_life_count(state, controller, scope):
-    starting_life = state.config.starting_life
-    if type(starting_life) is not int or starting_life <= 0:
-        raise ValueError("The configured starting life total is unavailable")
+    ledger = TeamLedger.read(state)
+    profile = str(getattr(state.config, "format_name", "")).strip().casefold()
+    if ledger.shared_life or profile in {"archenemy", "brawl", "ordinary", "vanguard"}:
+        from ..commander import StartingLife
+        starting_life = StartingLife.resolve(state.config, state.players).for_player
+    else:
+        initial = state.config.starting_life
+        if type(initial) is not int or initial <= 0:
+            raise ValueError("The configured starting life total is unavailable")
+
+        def starting_life(seat):
+            return initial
     if controller not in state.players or any(type(player.in_game) is not bool for player in state.players.values()):
         raise ValueError("A half-starting-life query requires the current active roster")
     opponents_only = scope is CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE
     if not opponents_only and scope is not CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE:
         raise ValueError("A half-starting-life comparison requires a typed player scope")
-    lives = tuple(player.life for seat, player in state.players.items()
-                  if player.in_game and (not opponents_only or seat != controller))
-    if any(type(life) is not int for life in lives):
-        raise ValueError("A current public life total is malformed")
-    if opponents_only:
-        return sum(2 * life < starting_life for life in lives)
-    return sum(2 * life <= starting_life for life in lives)
+    comparisons = (
+        (2 * ledger.value(state, seat, "life"), starting_life(seat))
+        for seat, player in state.players.items()
+        if player.in_game and (not opponents_only or ledger.are_opponents(controller, seat))
+    )
+    return sum((twice < initial if opponents_only else twice <= initial)
+               for twice, initial in comparisons)
 
 
 def _defining_life_quantity(host, source, scope):
-    player_id = source.controller if source.zone in {"battlefield", "stack"} else source.owner
+    player_id = requested_controller(source)
     if scope is CharacteristicQuantityScope.DEFINING_LIFE_TOTAL:
         player = host.state.players.get(player_id)
         if player is None:
             return 0
         if type(player.life) is not int:
             raise ValueError("A defining life total requires a signed integer")
-        return player.life
-    lives = [player.life for seat, player in host.state.players.items() if seat != player_id and player.in_game]
+        return TeamLedger.read(host.state).value(host.state, player_id, "life")
+    ledger = TeamLedger.read(host.state)
+    lives = [ledger.value(host.state, seat, "life") for seat, player in host.state.players.items()
+             if player.in_game and ledger.are_opponents(player_id, seat)]
     if any(type(life) is not int for life in lives):
         raise ValueError("Defining opponent life totals require signed integers")
     return (max(lives, default=0) + 1) // 2
@@ -223,35 +239,39 @@ def current_modifier_quantity(host,source,quantity,*,enforce_applicability=True)
         return current_linked_entry_player_graveyard_count(host, source)
     if quantity.scope is CharacteristicQuantityScope.OPPONENT_CHOSEN_COLOR_PERMANENTS:
         return opponent_chosen_color_permanent_count(host, source, enforce_applicability=enforce_applicability)
-    controller=host.state.players.get(source.controller)
+    controller_id = requested_controller(source)
+    controller=host.state.players.get(controller_id)
     if controller is None:
         raise ValueError('Current quantity source controller is unavailable')
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS:
-        return controlled_transformed_permanent_count(host, source.controller)
+        return controlled_transformed_permanent_count(host, controller_id)
     if quantity.scope is CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS:
-        return controlled_creature_aura_count(host, source.controller, enforce_applicability=enforce_applicability)
+        return controlled_creature_aura_count(host, controller_id, enforce_applicability=enforce_applicability)
     if quantity.scope in {CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                           CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
-        return current_half_starting_life_count(host.state, source.controller, quantity.scope)
+        return current_half_starting_life_count(host.state, controller_id, quantity.scope)
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL:
-        return current_player_life_total(host,source.controller)
+        return current_player_life_total(host,controller_id)
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_GREEN_MANA:
         amount = controller.mana_pool.get("G", 0)
         if type(amount) is not int or amount < 0:
             raise ValueError("Current unspent green mana must be a nonnegative integer")
         return amount
+    if quantity.scope is CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA:
+        if any(type(amount) is not int or amount < 0 for amount in controller.mana_pool.values()):
+            raise ValueError("Current unspent mana must be nonnegative integers")
+        return sum(controller.mana_pool.values())
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS:
-        return controller_turn_life_loss(host.state, source.controller)
+        return controller_turn_life_loss(host.state, controller_id)
     if quantity.scope is CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS:
-        values=[]
-        for seat,player in host.state.players.items():
+        ledger = TeamLedger.read(host.state)
+        opponents = []
+        for seat, player in host.state.players.items():
             if type(player.in_game) is not bool:
                 raise ValueError('Current opponent roster is unavailable')
-            if seat!=source.controller and player.in_game:
-                if type(player.poison) is not int or player.poison<0:
-                    raise ValueError('Current opponent poison count is unavailable')
-                values.append(player.poison)
-        return sum(values)
+            if player.in_game and ledger.are_opponents(controller_id, seat):
+                opponents.append(seat)
+        return ledger.poison_total(host.state, opponents)
     if quantity.scope is not CharacteristicQuantityScope.ATTACHED_OBJECT:
         raise ValueError('Current modifier quantity requires a represented reference')
     if source.attached_to is None:

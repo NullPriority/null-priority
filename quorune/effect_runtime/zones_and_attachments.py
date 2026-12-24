@@ -4,12 +4,13 @@ from ..characteristic_read_frames import read_characteristic_field
 
 from typing import Any, Mapping
 
-from ..attachments import attach_objects, detach_object
+from ..attachments import attach_objects, attachment_source_allowed, detach_object
 from ..attachment_source_return import apply_attachment_source_return
 from .controlled_attachment_batch import commit_legal_object_attachment as _commit_legal_object_attachment
 from ..rules.attachment_actions import (
+    FORTIFY_RESULT, FORTIFY_SEMANTIC_KEY,
     ENTRY_ATTACHMENT_VERSION, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY,
-    TARGETED_EQUIPMENT_VERSION, aura_attachment_is_legal, equipment_attachment_is_legal, uses_controlled_attachment_pair,
+    TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal, uses_controlled_attachment_pair,
     resolve_targeted_equipment_attachment, validate_entry_attachment,
 )
 from ..continuous_effects import ContinuousOperation, Layer
@@ -47,18 +48,17 @@ from .linked_zone_movement import (
     apply_move_if_in_zone, apply_shuffle_into_library, commit_resolved_zone_movement,
     graveyard_bottom_orders,
 )
+from ..rules.page_counter_cost import resolve_page_exile
+from .cast_spell_suspend import apply_cast_spell_suspend
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
 
 
 _EXILE_ZONE = "exile"
+_EXILE_RESULTS = {STACK_SPELL_EXILE_FIELD: apply_stack_spell_exile,
+                  "page_exile_version": resolve_page_exile, "cast_spell_suspend_version": apply_cast_spell_suspend}
 
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
-
-
-def _apply_stack_spell_exile(host, effect, *, actor, reason):
-    """Keep the zone effect route bound to the closed stack-exile operation."""
-    return apply_stack_spell_exile(host, effect, actor=actor, reason=reason)
 
 
 def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
@@ -74,7 +74,104 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
     op = operation
+    if op == "exile":
+        from ..rules.self_death_exile_reflexive import (
+            FIELD as SELF_DEATH_EXILE_FIELD, apply_self_death_exile_reflexive,
+        )
+        from ..rules.hit_counter_combat_exile import (
+            FIELD as HIT_COUNTER_EXILE_FIELD, apply_hit_counter_combat_exile,
+        )
+
+        if SELF_DEATH_EXILE_FIELD in effect:
+            return apply_self_death_exile_reflexive(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        if HIT_COUNTER_EXILE_FIELD in effect:
+            return apply_hit_counter_combat_exile(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.cait_sith_fortune_teller import (
+            FIELD as CAIT_SITH_EXILE_FIELD, apply_lucky_slots as apply_cait_sith_lucky_slots,
+        )
+
+        if CAIT_SITH_EXILE_FIELD in effect:
+            return apply_cait_sith_lucky_slots(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+    if op == "sacrifice":
+        from ..rules.sacrifice_reveal_creature_demon import (
+            FIELD as SACRIFICE_REVEAL_DEMON_FIELD, apply_sacrifice_reveal_creature_demon,
+        )
+
+        if SACRIFICE_REVEAL_DEMON_FIELD in effect:
+            return apply_sacrifice_reveal_creature_demon(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.end_step_sacrifice_reveal_lesser import (
+            REVEAL_FIELD as KETHEK_REVEAL_FIELD, apply_sacrifice_reveal_lesser,
+        )
+
+        if KETHEK_REVEAL_FIELD in effect:
+            return apply_sacrifice_reveal_lesser(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.industrial_advancement import (
+            SACRIFICE_FIELD as IND_ADV_SACRIFICE_FIELD, apply_sacrifice as apply_industrial_advancement_sacrifice,
+        )
+
+        if IND_ADV_SACRIFICE_FIELD in effect:
+            return apply_industrial_advancement_sacrifice(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
+        from ..rules.industrial_advancement import (
+            APPLY_FIELD as IND_ADV_APPLY_FIELD, apply_select as apply_industrial_advancement_select,
+        )
+
+        if IND_ADV_APPLY_FIELD in effect:
+            return apply_industrial_advancement_select(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.boonweaver_giant import (
+            APPLY_FIELD as BOONWEAVER_APPLY_FIELD, apply_aura_attach as apply_boonweaver_aura_attach,
+        )
+
+        if BOONWEAVER_APPLY_FIELD in effect:
+            return apply_boonweaver_aura_attach(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.vault_101_birthday_party import (
+            APPLY_FIELD as VAULT_101_APPLY_FIELD, apply_vault_101_entry,
+        )
+
+        if VAULT_101_APPLY_FIELD in effect:
+            return apply_vault_101_entry(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.sycorax_commander import (
+            APPLY_FIELD as SYCORAX_APPLY_FIELD, apply_branch as apply_sycorax_branch,
+        )
+
+        if SYCORAX_APPLY_FIELD in effect:
+            return apply_sycorax_branch(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.cait_sith_fortune_teller import (
+            APPLY_FIELD as CAIT_SITH_APPLY_FIELD, apply_pump as apply_cait_sith_pump,
+        )
+
+        if CAIT_SITH_APPLY_FIELD in effect:
+            return apply_cait_sith_pump(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.mysterious_stranger import (
+            APPLY_FIELD as MYSTERIOUS_STRANGER_APPLY_FIELD, apply_action as apply_mysterious_stranger_action,
+        )
+
+        if MYSTERIOUS_STRANGER_APPLY_FIELD in effect:
+            return apply_mysterious_stranger_action(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD
 
@@ -85,6 +182,9 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
             return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     from ..rules.imprint_tokens import FIELD as TOKEN_PAIR
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, apply_linked_exile_play_effect
+    if op == "exile" and LINKED_EXILE_PLAY_FIELD in effect:
+        return apply_linked_exile_play_effect(host, effect, actor=actor, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR, TOKEN_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
@@ -93,12 +193,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from ..rules.attacking_card_entry import apply_attacking_entry_move
 
         return apply_attacking_entry_move(host, effect, actor=actor, reason=reason)
-    if op == "exile" and STACK_SPELL_EXILE_FIELD in effect:
-        return _apply_stack_spell_exile(host, effect, actor=actor, reason=reason)
-    if op == "exile" and "cast_spell_suspend_version" in effect:
-        from .cast_spell_suspend import apply_cast_spell_suspend
-
-        return apply_cast_spell_suspend(host, effect, actor=actor, reason=reason)
+    if op == "exile" and (markers := _EXILE_RESULTS.keys() & effect.keys()):
+        if len(markers) != 1:
+            raise GameRuleError("An exile instruction cannot select multiple result owners")
+        return _EXILE_RESULTS[markers.pop()](host, effect, actor=actor, reason=reason)
     from ..rules.opponent_spell_or_permanent_return import MIXED_ORDINAL_FIELD, OWNER_HAND_RETURN_FIELDS
 
     if op == "move" and MIXED_ORDINAL_FIELD in effect:
@@ -148,6 +246,11 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
+        if "target_condition" in effect:
+            from .temporary_target_interactions import temporary_target_condition_matches
+
+            if not temporary_target_condition_matches(host, effect, card):
+                return None
         result = destroy_permanent_refs(
             host,
             (card.ref,),
@@ -307,7 +410,7 @@ def _apply_reanimate_attached_creature_aura(
     if target_id not in host.state.cards:
         return None
     creature = host.state.cards[target_id]
-    if creature.zone != "graveyard":
+    if creature.zone != "graveyard" or creature.attachments.count(aura.object_id) != 1:
         return None
     types, _, _ = host._type_parts(
         str(
@@ -325,13 +428,31 @@ def _apply_reanimate_attached_creature_aura(
         reason=reason,
         semantic_events=True,
     )
-    attach_objects(
+    # The legacy record has no compiled enchant contract. Recheck the
+    # source after entry effects, before allocating a relation timestamp.
+    source_types, source_subtypes, _ = host._type_parts(
+        str(host._effective_card_data(aura).get("type_line") or "")
+    )
+    if (aura.zone != "battlefield" or aura.phased_out or creature.zone != "battlefield"
+            or creature.phased_out or aura.object_id == creature.object_id
+            or not attachment_source_allowed(source_types, source_subtypes, enchanting=True)):
+        return None
+    from ..attachments import artifact_recipient_types, renew_attachment_stickers
+    from ..aura.runtime import _protection_allows_attachment
+
+    current_types, _, _ = host._type_parts(str(host._effective_card_data(creature).get("type_line") or ""))
+    if ("creature" not in current_types
+            or not artifact_recipient_types(source_subtypes).issubset(current_types)
+            or not _protection_allows_attachment(host, aura, creature, controller=aura.controller)):
+        return None
+    transition = attach_objects(
         host.state.cards,
         aura,
         creature,
         source_timestamp=host._next_zone_timestamp(),
         players=host.state.players,
     )
+    renew_attachment_stickers(host, aura, transition)
     link_annotation = str(
         effect.get("link_annotation") or "reanimated_creature"
     )
@@ -364,27 +485,41 @@ def _attachment_object(host: Any, actor: str, value: str) -> CardInstance:
     return host._resolve_object(actor, value, zones={"battlefield"})
 
 
-def _resolved_attachment_kind(
+def _resolved_attachment_kinds(
     host: Any,
     attachment: CardInstance,
     requested: Any,
-) -> str:
+) -> tuple[str, ...]:
     types, subtypes, _ = host._type_parts(
         str(read_characteristic_field(host, attachment, "type_line") or "")
     )
-    kind = str(
-        requested
-        or (
-            "equipment"
-            if "artifact" in types and "equipment" in subtypes
-            else "aura"
-            if "enchantment" in types and "aura" in subtypes
-            else ""
-        )
-    ).casefold()
-    if kind not in {"aura", "equipment"}:
+    if not attachment_source_allowed(types, subtypes):
+        return ()
+    kinds = {
+        "equipment": "artifact" in types and "equipment" in subtypes,
+        "aura": "enchantment" in types and "aura" in subtypes,
+        "fortification": "artifact" in types and "fortification" in subtypes,
+    }
+    # The requested kind identifies the instruction and its log entry.
+    # It cannot waive another applicable attachment restriction.
+    active = tuple(kind for kind, present in kinds.items() if present)
+    if requested is None:
+        return active
+    primary = str(requested).casefold()
+    if primary not in kinds:
         raise GameRuleError("Attach has an unsupported source kind")
-    return kind
+    if primary not in active:
+        return ()
+    return (primary, *(kind for kind in active if kind != primary))
+
+
+def _aura_destination_is_legal(host, attachment, target_ref: str) -> bool:
+    from ..aura import legal_aura_target_refs
+
+    spec = host._compiled_enchant_spec(attachment)
+    return spec is not None and target_ref in legal_aura_target_refs(
+        host, attachment, spec, controller=attachment.controller, as_target=False,
+    )
 
 
 def _attachment_target_is_legal(
@@ -394,21 +529,33 @@ def _attachment_target_is_legal(
     *,
     attachment_kind: str,
 ) -> bool:
-    if attachment_kind == "equipment":
-        return equipment_attachment_is_legal(host, attachment, creature)
-    return aura_attachment_is_legal(host, attachment, creature)
+    if attachment_kind in ("fortification", "equipment"):
+        from ..rules.attachment_actions import artifact_attachment_is_legal
+
+        return artifact_attachment_is_legal(
+            host, attachment, creature, kind=attachment_kind,
+            recipient_type="land" if attachment_kind == "fortification" else "creature",
+        )
+    return attachment_kind == "aura" and _aura_destination_is_legal(host, attachment, creature.ref)
 
 
-def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
+def _attachment_activation_is_current(host, effect, *, equipment, target, actor):
+    if FORTIFY_RESULT in effect:
+        marker, key = FORTIFY_RESULT, FORTIFY_SEMANTIC_KEY
+        fields = {"source", "target", "attachment_kind"}
+    else:
+        marker, key = PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY
+        fields = {"equipment", "creature"}
     source = ResolutionEffectSource.from_effect(effect)
     stack = host.state.stack
     item = stack[-1] if stack else None
-    if (type(effect[PLANESWALKER_EQUIP_RESULT]) is not int or effect[PLANESWALKER_EQUIP_RESULT] != 1
-            or set(effect) != {"op", "equipment", "creature", "reason", PLANESWALKER_EQUIP_RESULT, "_runtime_source"}
+    if (type(effect[marker]) is not int or effect[marker] != 1
+            or set(effect) != fields | {"op", "reason", marker, "_runtime_source"}
             or item is None or item.ref != source.stack_ref or item.kind != "activated_ability"
-            or item.semantic_key != PLANESWALKER_EQUIP_SEMANTIC_KEY or item.controller != actor
+            or item.semantic_key != key or item.controller != actor
             or item.context.get("currently_resolving") is not True):
-        raise GameRuleError("Equip planeswalker requires its resolving ability")
+        label = "Fortify" if marker == FORTIFY_RESULT else "Equip planeswalker"
+        raise GameRuleError(f"{label} requires its resolving ability")
     return (
         source.object_id == item.source_object_id == equipment.object_id
         and source.logical_object_id == equipment.logical_object_id
@@ -418,42 +565,36 @@ def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
     )
 
 
-def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, actor):
+def _resolution_attachment_is_legal(host, effect, attachment, target, *, kinds: tuple[str, ...], actor):
+    if not kinds:
+        return False
     if uses_controlled_attachment_pair(effect):
         if attachment.controller != actor or target.controller != actor:
             return False
-        types, subtypes, _ = host._type_parts(str(read_characteristic_field(host, attachment, "type_line") or ""))
-        if "battle" in types or "aura" in subtypes and "creature" in types:
+    if FORTIFY_RESULT in effect or PLANESWALKER_EQUIP_RESULT in effect:
+        if not _attachment_activation_is_current(host, effect, equipment=attachment, target=target, actor=actor):
             return False
-        if kind == "equipment" and "aura" in subtypes and not _attachment_target_is_legal(
-            host, attachment, target, attachment_kind="aura",
+        if FORTIFY_RESULT in effect and (effect.get("attachment_kind") != "fortification"
+                                         or kinds[0] != "fortification"):
+            return False
+    if PLANESWALKER_EQUIP_RESULT in effect:
+        if not (
+            kinds[0] == "equipment"
+            and equipment_attachment_is_legal(host, attachment, target, recipient_type="planeswalker")
         ):
             return False
-    if PLANESWALKER_EQUIP_RESULT not in effect:
-        return _attachment_target_is_legal(host, attachment, target, attachment_kind=kind)
-    return (
-        _planeswalker_equip_is_current(host, effect, equipment=attachment, target=target, actor=actor)
-        and kind == "equipment"
-        and equipment_attachment_is_legal(host, attachment, target, recipient_type="planeswalker")
-    )
+        kinds = kinds[1:]
+    return all(_attachment_target_is_legal(host, attachment, target, attachment_kind=kind)
+               for kind in kinds)
 
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
-    from ..rules.attachment_reassignment import COMMIT_FIELD as REASSIGN_COMMIT, commit_attachment_reassignment
+    from .controlled_attachment_batch import commit_attachment_selection
 
-    if REASSIGN_COMMIT in effect:
-        return commit_attachment_reassignment(host, effect, actor=actor, reason=reason)
-    from ..rules.controlled_attachment_batch import COMMIT_FIELD
-
-    from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
-
-    if DWARF_EQUIPMENT_RESULT in effect:
-        return apply_equipment_result(host, effect, actor=actor, reason=reason)
-    if COMMIT_FIELD in effect:
-        from .controlled_attachment_batch import apply_attachment_set
-
-        return apply_attachment_set(host, effect, actor=actor, reason=reason)
+    handled, result = commit_attachment_selection(host, effect, actor=actor, reason=reason)
+    if handled:
+        return result
 
     from ..manifest import MANIFEST_AURA_RESULT, commit_manifest_aura
     if MANIFEST_ATTACHMENT_RESULT in effect or MANIFEST_AURA_RESULT in effect:
@@ -540,8 +681,27 @@ def _apply_attach(
             importance=2,
         )
         return None
+    # Entry instructions name a creature specifically. Generic battlefield
+    # moves instead follow the compiled enchant domain, including players.
+    generic_move = (
+        "source" in effect and "target" in effect
+        and "equipment" not in effect and "creature" not in effect
+        and ENTRY_ATTACHMENT_VERSION not in effect and TARGETED_EQUIPMENT_VERSION not in effect
+        and PLANESWALKER_EQUIP_RESULT not in effect and FORTIFY_RESULT not in effect
+        and not uses_controlled_attachment_pair(effect)
+    )
+    if creature_value in host.state.players:
+        from .controlled_attachment_batch import _commit_player_reattachment
+
+        if (generic_move and not attachment.phased_out and creature_value in host.active_seats
+                and _resolved_attachment_kinds(host, attachment, effect.get("attachment_kind")) == ("aura",)
+                and _aura_destination_is_legal(host, attachment, creature_value)):
+            _commit_player_reattachment(host, actor, attachment, creature_value, reason)
+            return creature_value
+        return None
+
     creature = _attachment_object(host, actor, creature_value)
-    if TARGETED_EQUIPMENT_VERSION in effect and (attachment.phased_out or creature.phased_out):
+    if attachment.phased_out or creature.phased_out or attachment is creature:
         return None
     if creature.zone != "battlefield":
         details = {
@@ -561,12 +721,16 @@ def _apply_attach(
             importance=2,
         )
         return None
-    attachment_kind = _resolved_attachment_kind(
-        host,
-        attachment,
-        effect.get("attachment_kind"),
-    )
-    if not _resolution_attachment_is_legal(host, effect, attachment, creature, kind=attachment_kind, actor=actor):
+    kinds = _resolved_attachment_kinds(host, attachment, effect.get("attachment_kind"))
+    if "aura" in kinds and not generic_move:
+        target_types, _, _ = host._type_parts(str(read_characteristic_field(host, creature, "type_line") or ""))
+        if "creature" not in target_types:
+            return None
+    if not kinds and not legacy_equipment_shape:
+        return None
+    if not kinds or not _resolution_attachment_is_legal(
+        host, effect, attachment, creature, kinds=kinds, actor=actor
+    ):
         if legacy_equipment_shape and not isinstance(effect.get('_runtime_source'), Mapping):
             raise GameRuleError(
                 "Attach requires an Equipment and a creature"
@@ -588,7 +752,7 @@ def _apply_attach(
 
     former = (prepare_equipment_unattachment(host, attachment)
               if attachment.attached_to != creature.object_id else None)
-    result = _commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason,
+    result = _commit_legal_object_attachment(host, actor, attachment, creature, kinds[0], reason,
                                              legacy_equipment_shape=legacy_equipment_shape)
     dispatch_unattachment(host, former)
     return result
@@ -821,7 +985,22 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
+    from ..rules.reanimation_subtype_counters import (
+        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
+    )
 
+    from ..rules.ascent_of_the_worthy import (
+        apply_reanimate_flying_angel_warrior,
+        uses_flying_angel_warrior_reanimation,
+    )
+
+    if uses_flying_angel_warrior_reanimation(effect):
+        return apply_reanimate_flying_angel_warrior(host, effect, actor=actor, reason=reason)
+    from ..rules.linked_exile_counter_reanimate import COMMIT_FIELD, apply_linked_exile_reanimate
+    if COMMIT_FIELD in effect:
+        return apply_linked_exile_reanimate(host, effect, actor=actor, reason=reason)
+    if uses_reanimation_subtype_counters(effect):
+        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:
@@ -846,22 +1025,37 @@ def _apply_reanimate(
     if effect.get("schema_version") in REANIMATION_FOLLOWUP_VERSIONS:
         from ..continuous_effect_state import ResolutionEffectSource
         from ..rules.reanimation_followup import (
-            ReanimationFinalityHaste, apply_saga_finality_haste, current_linked_subject, validate_reanimation_followup,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReanimationFinalityHaste,
+            ReturnedFinalitySpirit,
+            apply_finality_spirit_reanimation,
+            apply_saga_finality_haste,
+            current_linked_subject,
+            validate_reanimation_followup,
         )
 
+        if effect.get("card") is None and effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+            stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+            if stack_item is not None and not stack_item.targets:
+                from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+                if _empty_scalar_target_is_optional(host, stack_item, "target_0"):
+                    return None
         try:
             followup = validate_reanimation_followup(effect, materialized=True)
             source = ResolutionEffectSource.from_effect(effect)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         subject = effect["target_snapshot"]
-        from ..rules.reanimation_followup import ReturnedCreatureQuality
-        if isinstance(followup, ReturnedCreatureQuality) and effect["controller"] != actor:
+        from ..rules.reanimation_followup import ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens
+        if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)) and effect["controller"] != actor:
             raise GameRuleError("A returned creature must be controlled by the resolving player")
+        if isinstance(followup, ReturnedFinalitySpirit):
+            return apply_finality_spirit_reanimation(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
-            if isinstance(followup, ReturnedCreatureQuality):
+            if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)):
                 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
                 return CommittedQuantityFollowup(())
@@ -890,6 +1084,23 @@ def _apply_reanimate(
         raise GameRuleError("Reanimation controller is malformed")
     host._require_seat(controller, in_game=True)
     card_ref = effect.get("card")
+    if card_ref is None:
+        stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+        original_groups = (
+            stack_item.context.get("target_groups")
+            if stack_item is not None and isinstance(stack_item.context, Mapping)
+            else None
+        )
+        if (
+            stack_item is not None
+            and isinstance(original_groups, Mapping)
+            and original_groups.get("clause_0") == []
+        ):
+            from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+            if _empty_scalar_target_is_optional(host, stack_item, "clause_0"):
+                return None
+        raise GameRuleError("Reanimation card reference is malformed")
     if type(card_ref) is not str or not card_ref:
         raise GameRuleError("Reanimation card reference is malformed")
     tapped = effect.get("tapped", False)
@@ -898,11 +1109,9 @@ def _apply_reanimate(
     selections = effect.get("_replacement_selections", ())
     if not isinstance(selections, (list, tuple)):
         raise GameRuleError("Reanimation replacement selections are malformed")
-    aura_target_ref = effect.get("_aura_target_ref")
-    if aura_target_ref is not None and (
-        type(aura_target_ref) is not str or not aura_target_ref
-    ):
-        raise GameRuleError("Reanimation Aura target is malformed")
+    from ..aura.runtime import effect_aura_target_ref
+
+    aura_target_ref = effect_aura_target_ref(effect)
     card = host._resolve_object(
         actor,
         card_ref,
@@ -966,6 +1175,18 @@ def _apply_exile_all(
         return apply_paid_exile(host, effect, actor, reason)
     if uses_airbend_creature_set(effect):
         return apply_airbend_creature_set(host, effect, actor=actor, reason=reason)
+    from ..rules.airbend_target_announcement import (
+        apply_target_announcement_airbend,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        return apply_target_announcement_airbend(host, effect, actor=actor, reason=reason)
+    from ..rules.legend_of_yangchen import (
+        apply_airbend_other_nonland,
+        uses_airbend_other_nonland,
+    )
+    if uses_airbend_other_nonland(effect):
+        return apply_airbend_other_nonland(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
     specification.setdefault("zones", ["battlefield"])
     specification.setdefault("categories", ["permanent"])
@@ -1087,6 +1308,7 @@ def _apply_destroy_selected(
         refs,
         actor=actor,
         reason=reason,
+        regeneration_prohibited=effect.get("regeneration_prohibited") is True,
     )
     return [
         host.state.cards[object_id].ref
@@ -1205,10 +1427,17 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
     from ..rules.source_protection_choice_shapes import (
-        WHITE_CREATURE_PROTECTION_FIELD, validate_white_creature_protection_result,
+        CONTROLLED_CREATURE_PROTECTION_FIELD,
+        WHITE_CREATURE_PROTECTION_FIELD,
+        validate_white_creature_protection_result,
     )
 
-    keywords = () if WHITE_CREATURE_PROTECTION_FIELD in effect else _fixed_characteristic_keywords(effect)
+    chosen_protection_field = (
+        WHITE_CREATURE_PROTECTION_FIELD if WHITE_CREATURE_PROTECTION_FIELD in effect
+        else CONTROLLED_CREATURE_PROTECTION_FIELD if CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+        else None
+    )
+    keywords = () if chosen_protection_field is not None else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
     )
@@ -1248,13 +1477,15 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
             ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color))
             for color in "WUBRG"
         )
-    elif WHITE_CREATURE_PROTECTION_FIELD in effect:
+    elif chosen_protection_field is not None:
         if next_turn or host.state.continuous_effects is None:
             raise GameRuleError("Chosen color protection requires its ordinary until-end-of-turn grant")
         from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
 
         try:
-            color = validate_white_creature_protection_result(effect, actor)
+            color = validate_white_creature_protection_result(
+                effect, actor, white_only=chosen_protection_field == WHITE_CREATURE_PROTECTION_FIELD,
+            )
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)

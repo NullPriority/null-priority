@@ -1,17 +1,15 @@
 """Exact current-turn +1/+1 placement recipients through live layer-six reads."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameState, TurnHistory
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
@@ -21,8 +19,6 @@ from quorune.public_history_query_model import (
     matching_public_history_events,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 BEAST = "Beast, Erudite Aerialist"
@@ -32,16 +28,11 @@ SCHEMA = "plus_one_counter_placement_history_version"
 
 
 class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "turn-counter-placement-history.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/turn-counter-placement-history-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Turn counter placement witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="turn-counter-placement-history.sqlite3",
+        sources=("turn-counter-placement-history-cards.json",),
+        deck_name="Turn counter placement witness",
+    )
 
     def live(self, game, card):
         return game.state.cards[card.object_id]
@@ -136,8 +127,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", {**command, "targets": [untouched.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {**command, "targets": [untouched.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", self.live(game, untouched).zone)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
@@ -160,8 +150,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
                 game, _, paladin, _ = self.scene(122610 + offset)
                 self.add(game.engine, replacement)
                 hydra = self.add(game.engine, "Mossborn Hydra", zone="hand")
-                self.prepare(game, mana={"G": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
                 self.cast_resolve(game, "A", hydra)
                 hydra = self.live(game, hydra)
                 self.assertEqual(amount, hydra.counters.get("+1/+1", 0))
@@ -180,8 +169,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
         aura = self.add(game.engine, "Ensoul Artifact", zone="hand")
         grow = self.add(game.engine, "Invigorating Surge", zone="hand")
         remove = self.add(game.engine, "Disenchant", zone="hand")
-        self.prepare(game, mana={"U": 2, "G": 1, "W": 1, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "G": 1, "W": 1, "C": 5})
         self.cast_for(game, "A", proliferate)
         self.until(game, lambda current: current.state.pending_decision.kind != "priority")
         self.replay(game, load=True)
@@ -214,8 +202,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
         snapshot = game.state.to_dict()
         self.assertEqual(snapshot, GameState.from_dict(snapshot).to_dict())
         self.assertNotIn(SCHEMA, snapshot["turn_history"])
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
         self.cast_resolve(game, "A", spell, beast.ref)
         self.assertGreater(self.live(game, beast).counters["+1/+1"], 0)
         self.assertIsNone(self.placements(game, "A"))
@@ -230,8 +217,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
             game, _, _, _ = self.scene(seed)
             target = self.add(game.engine, "Grizzly Bears")
             growth = self.add(game.engine, "Invigorating Surge", zone="hand")
-            self.prepare(game, mana={"G": 1, "C": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
             self.cast_resolve(game, "A", growth, target.ref)
             self.assertTrue(self.has_keyword(game, target, "hexproof"), "Live placement recipient omitted")
 

@@ -15,6 +15,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion
 
 
 EXILE_UNTIL_SAME_NAME_OFFER_OPERATION = "offer_repeated_library_exile_card"
@@ -32,10 +33,9 @@ def prepare_exile_until_same_name(effect, context):
 
     candidate = next(_capture_library_tops(context.query, context.actor, 1), None)
     if candidate is None:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The resolving controller's library is empty."),
+            reason="The resolving controller's library is empty.",
         )
 
     exile = MoveObjectsSimultaneouslyIntent(
@@ -47,11 +47,11 @@ def prepare_exile_until_same_name(effect, context):
         "candidate": candidate.to_dict(),
         "name_history": history.to_dict(),
     })
-    return SemanticChoicePreparation(
-        request=None,
+    return automatic_preparation(
         continuation_effect=FrozenMap(effect),
-        preparation_intents=(exile,),
-        auto_continue=AutoContinue(reason="Exile the captured top card.", prepend_effects=(offer,)),
+        intent=exile,
+        reason="Exile the captured top card.",
+        prepend_effects=(offer,),
     )
 
 
@@ -93,21 +93,27 @@ def prepare_exile_offer(effect, context):
     if card is None:
         if context.query.library_refs(context.actor, top_first=True)[:1] == (identity.ref,):
             raise SemanticChoiceError("Repeating the instruction requires a committed library departure")
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The top card did not arrive in exile.",
-                                       prepend_effects=(_next_exile(effect, history),)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The top card did not arrive in exile.",
+            prepend_effects=(_next_exile(effect, history),),
         )
     updated = history.after_exile(context.query.public_exile_rules_names(card.ref))
     if updated is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The exiled card shares a name with an earlier exiled card."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The exiled card shares a name with an earlier exiled card.",
         )
     request = SemanticChoiceRequest(
         prompt="Put the exiled card into your hand or continue exiling.",
-        choice=ObjectChoice(field_name="objects", legal_refs=(card.ref,), zones=("exile",),
-                            minimum=0, maximum=1, optional=True, owner_relation="you"),
+        choice=ObjectChoice(
+            field_name="objects",
+            legal_refs=(card.ref,),
+            zones=("exile",),
+            minimum=0,
+            optional=True,
+            owner_relation="you",
+        ),
         public_context=FrozenMap({"stack": context.stack_ref,
                                  "objects": [{"id": card.ref, "name": card.printed_name
                                               if card.known_to_actor and not card.face_down else "Exiled card"}]}),
@@ -131,10 +137,10 @@ def complete_exile_offer(continuation, response, query):
         raise SemanticChoiceError("Choose the captured exile card or continue exiling")
     if not selection:
         return SemanticChoiceCompletion(prepend_effects=(_next_exile(effect, updated),))
-    return SemanticChoiceCompletion(intents=(
-        ZoneMoveIntent(actor, identity.ref, ("exile",), "hand", "Put the exiled card into your hand",
+    return intent_completion(
+        intent=ZoneMoveIntent(actor, identity.ref, ("exile",), "hand", "Put the exiled card into your hand",
                        owned_only=True),
-    ))
+    )
 
 
 def materialize_exile_offer_names(host, effect, actor):

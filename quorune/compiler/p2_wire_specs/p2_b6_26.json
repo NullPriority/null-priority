@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-26-corporeal-projection",
+      "card_name": "Corporeal Projection",
+      "face_name": "Corporeal Projection",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control gains myriad until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-26-corporeal-projection-v1",
+          "effects": [
+            {
+              "op": "p2_b6_26_corporeal_projection",
+              "p2_b6_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-26",
+            "cr-115-1",
+            "cr-608-2b",
+            "cr-702-96a",
+            "cr-702-116a"
+          ],
+          "capability_deps": [
+            "spell.corporeal_projection.grant_myriad_with_overload"
+          ],
+          "lowerable": false,
+          "reason": "Stage B runtime wired via CorporealProjectionChoiceHandler, CorporealProjectionTargetChoiceHandler, and CorporealProjectionIntent: grants myriad until end of turn to target creature you control, or to each creature you control when cast for its overload cost {3}{U}{U}{R}{R}."
+        },
+        {
+          "match": {
+            "exact_material": "Overload {3}{U}{U}{R}{R}"
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-26-corporeal-projection-overload-v1",
+          "effects": [
+            {
+              "op": "p2_b6_26_corporeal_projection_overload",
+              "p2_b6_26_version": 1,
+              "overload_cost": "{3}{U}{U}{R}{R}"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-26",
+            "cr-702-96a"
+          ],
+          "capability_deps": [
+            "spell.corporeal_projection.grant_myriad_with_overload"
+          ],
+          "lowerable": false,
+          "reason": "Stage B overload alternative cost {3}{U}{U}{R}{R} replaces 'target' with 'each' on Corporeal Projection (CR 702.96a)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-26-covetous-elegy",
+      "card_name": "Covetous Elegy",
+      "face_name": "Covetous Elegy",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player chooses up to two creatures they control, then sacrifices the rest. Then you create a tapped Treasure token for each creature your opponents control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-26-covetous-elegy-v1",
+          "effects": [
+            {
+              "op": "p2_b6_26_covetous_elegy",
+              "p2_b6_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-26",
+            "cr-101-4",
+            "cr-111-10a",
+            "cr-608-2f",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "spell.covetous_elegy.apnap_keep_two_sacrifice_rest_treasures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CovetousElegyChoiceHandler and CovetousElegyIntent: in APNAP order each player chooses up to two creatures they control, then all unchosen creatures are sacrificed simultaneously; then the controller creates a tapped Treasure token for each creature opponents control."
+        }
+      ]
+    }
+  ]
+}

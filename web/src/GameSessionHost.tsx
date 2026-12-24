@@ -43,9 +43,10 @@ import { projectedCardSeat, tableSeat } from "./SeatLabel";
 import { GameMenu, GameMenuQuickActions, OpponentBoardsControl } from "./GameMenu";
 import { DecisionBookmarkAction } from "./DecisionBookmarks";
 import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
+import { TableFacts } from "./TableFacts";
+import { SessionOutcomes, useResultPanel } from "./SessionOutcomes";
 import { RecentActivity } from "./RecentActivity";
 import { projectedActivityEvents, recordedPublicEventSummary } from "./activityPresentation";
-import { usePublicEventHistory } from "./usePublicEventHistory";
 import { PinnedTableViewer, TableCardViewer, useViewerSizing, usePinnedTableViewer } from "./TableCardViewer";
 import { relatedCardIndex } from "./table/inspection/relatedCards";
 import { projectedPublicEvents, TableMotion } from "./TableMotion";
@@ -114,6 +115,8 @@ import { worldFor, worlds, worldIds, worldSetting } from "./tabletop/scene/world
 import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 import { MeridianAutomation, MeridianTurnBar, useEnterMeridian } from "./tabletop/MeridianTurnBar";
 import { HandChoiceControls, useHandChoice, MeridianOpeningHandActions, MeridianPriorityActions } from "./tabletop/PriorityButtonCluster";
+import { BoardChoiceControls, useBoardChoice } from "./tabletop/BoardChoice";
+import { EnteringAttackControls, useEnteringAttackers } from "./tabletop/EnteringAttackers";
 import { ConfirmMeridianBlockers, useMeridianCombat } from "./tabletop/MeridianCombat";
 import { MeridianRail, LoopRail } from "./tabletop/MeridianRail";
 import { overPlayArea } from "./tabletop/handDrop";
@@ -245,7 +248,9 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const [showInspection, setShowInspection] = useState(false);
   const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
   const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
-  const logHistory = usePublicEventHistory(gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline);
+  const responseScope = JSON.stringify([gameId, view?.principal, rewindTimeline, acceptedStream]);
+  const results = useResultPanel(responseScope, gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline, view?.principal);
+  const logHistory = results.history;
   const { refresh: refreshLogHistory } = logHistory;
   const {
     stopReason, setStopReason, controlling, codexPause, preparingRematch, leavingRoom,
@@ -324,7 +329,6 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const permanent = usePermanentViewer({ view, tabletop, manualMana, selectedAction, choose: chooseAction,
     clearInspectionPin: inspection.channel.clearPin, inspect: setInspectedCard, context: setCardContext, alternatives: setActionChoices });
   const { abilityRef, holdForAbility, chooseCardAction, selectCardActions, selectPermanentActions } = permanent;
-  const responseScope = JSON.stringify([gameId, view?.principal, rewindTimeline, acceptedStream]);
   const responseQueue = useQueuedResponse(view, responseScope, tabletop && liveDecision && !guidedTurn &&
     lifecycle?.rewind?.status !== "applying" && !detectedLoopHold);
   function queueActivation(card: JsonValue, abilityRef: string, label: string) {
@@ -350,7 +354,11 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   }, [rewindTimeline]);
   const canStageCombat = liveDecision && !busyDeciding && !priorityAutomation.openingHoldsPending && loop.loop.kind !== "running";
   const battlefieldAttacks = useBattlefieldAttacks(isSpectator ? null : view, canStageCombat, act);
-  const meridianCombat = useMeridianCombat(tabletop && !isSpectator ? view : null, battlefieldAttacks, canStageCombat, act);
+  const combatView = tabletop && !isSpectator ? view : null;
+  const entering = useEnteringAttackers(combatView, canStageCombat, act);
+  const boardChoice = useBoardChoice(combatView, canStageCombat, act);
+  const declarations = useMeridianCombat(combatView, battlefieldAttacks, canStageCombat, act);
+  const meridianCombat = entering ?? declarations;
   const choiceMinimized = Boolean(selectedAction && minimizedChoice === view?.decision?.id);
   const minimizeInsteadOfCancel = canMinimizeChoice(view?.decision);
   const currentChoiceDetail = lesson.opening ? "The opening hand is fixed for this lesson. Mulligans are available in normal matches."
@@ -497,13 +505,17 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const hand = asList(ownPlayer.hand);
   const ownsMeridianChoice = !isSpectator && view.decision?.cap && view.principal === "pilot:" + view.decision.actor
     && lifecycle?.rewind?.status !== "applying";
-  const contextualAction = fixedDamage || handChoice ? undefined : contextualDecisionAction(view);
-  const meridianContextual = tabletop && ownsMeridianChoice ? contextualAction : undefined;
-  const contextualScope = [gameId, view.principal, view.timeline, view.decision?.id, view.decision?.kind, view.decision?.ctx.operation];
+  const contextualAction = fixedDamage || handChoice || entering || boardChoice ? undefined : contextualDecisionAction(view);
+  // A pilot can receive sequential capabilities for different actors on
+  // the same simultaneous decision. Never reuse the previous actor's draft.
+  const hasPilotOffer = !isSpectator && view.principal.startsWith("pilot:") &&
+    view.decision?.cap && view.decision.actor && lifecycle?.rewind?.status !== "applying";
+  const meridianContextual = tabletop && hasPilotOffer ? contextualAction : undefined;
+  const contextualScope = [gameId, view.principal, view.timeline, view.decision?.actor, view.decision?.id, view.decision?.kind, view.decision?.ctx.operation];
   const contextualOffer = meridianContextual ? JSON.stringify([...contextualScope, meridianContextual]) : undefined;
   const contextualSurface = meridianContextual
     ? JSON.stringify([...contextualScope, contextualCardChoiceShape(meridianContextual, view.decision)]) : undefined;
-  const choiceRef = (!tabletop || ownsMeridianChoice && choicePreview?.contextualOffer === contextualOffer)
+  const choiceRef = (!tabletop || hasPilotOffer && choicePreview?.contextualOffer === contextualOffer)
     && choicePreview?.decision === view.decision?.id ? choicePreview?.ref : undefined;
   const choiceCard = choiceRef
     ? visibleCards.get(choiceRef) ?? stack.find((item) => asRecord(item).id === choiceRef)
@@ -539,7 +551,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const separateLibraryLook = contextualAction?.form && libraryLookOperation(view.decision?.ctx.operation, contextualAction.form);
   const exileCastChoice = view.decision?.kind === "selection.exile_cast" && displayActions.length === 2
     && displayActions.some(({ id }) => id === "cast") && displayActions.some(({ id }) => id === "decline");
-  const reviewCurrentChoice = Boolean(selectedAction || parkedAction || battlefieldAttacks || contextualAction || handChoice || exileCastChoice);
+  const reviewCurrentChoice = Boolean(boardChoice || entering || selectedAction || parkedAction || battlefieldAttacks || contextualAction || handChoice || exileCastChoice);
   const abilityCard = selectedAction?.action === "activate" || (!reviewCurrentChoice && !actionChoices.length)
     ? permanent.abilityCard : undefined;
   const selectedAbilityRef = selectedAction?.action === "activate" ? String(selectedAction.source ?? "") : abilityRef;
@@ -563,8 +575,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const compactPayment = Boolean(tabletop && showStagedForm && selectedAction
     && !minimizeInsteadOfCancel && (isCompactPayment(selectedAction, choiceValues) || (!manualMana && isFacePayment(selectedAction))));
   const showCardActions = tabletop && !actionDisabled && !reviewCurrentChoice && !actionChoices.length;
-  const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : "";
-  const draftTargets = publicSteps.flatMap((step) => step.group ? step.selected : []);
+  const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : boardChoice?.source ?? "";
+  const draftTargets = boardChoice?.selection.selected ?? publicSteps.flatMap((step) => step.group ? step.selected : []);
   const payers = publicSteps.flatMap(step => step.field === "cost_cards" ? step.selected : []);
   const showTargetList = Boolean(tabletop && showPublicDraft && view.decision?.id === targetListDecision);
   const setTargetList = (open: boolean) => setTargetListDecision(open ? view.decision?.id ?? "" : "");
@@ -580,7 +592,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       stageChoices(next.values);
       if (next.stage) setPublicStage(next.stage);
     },
-  } : null;
+  } : boardChoice?.selection ?? null;
   const actionsForCard = (ref: string) => zoneOffers.get(ref)?.actions ?? cardActions.filter((action) =>
     String(action.card ?? action.source ?? "") === ref
     && (action.mana_ability !== true || manualMana || requiresManaPaymentChoice(action)),
@@ -661,6 +673,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
     (turn.step !== "combat_damage" && turn.step !== "end_combat");
   const combatArrows = !showingAssignment ? [] : combatLinks(combat, battlefieldAttacks?.staged, meridianCombat?.blocks ?? stagedBlocks, tabletop)
     .filter(({ from, to }) => combatObjects.has(from) && (combatObjects.has(to) || tableSeat(to)));
+  if (entering) combatArrows.push(...entering.links);
   const links = tabletop && detached.size && !isSpectator
     ? companionLinks(detached, arrowSeats, combatArrows, draftSource ? ownSeat || "" : "", draftTargets) : [];
   const attackAim: import("./combatPresentation").CombatAim | undefined = meridianCombat?.aim ?? (battlefieldAttacks?.enabled && battlefieldAttacks.source ? {
@@ -806,7 +819,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         } : undefined}
         onChange={setTablePreference} loopControls={tabletop ? undefined : <LoopControls controller={loop} />}
         opponentSeats={opponents.map(([seat]) => seat)} compact={tabletop} />;
-  const floatingMana = !loopPlayback && !isSpectator && Object.values(asRecord(ownPlayer.mana)).some(amount => Number(amount) > 0);
+  const floatingMana = !loopPlayback && Object.values(asRecord(ownPlayer.mana)).some(amount => Number(amount) > 0);
   const detachBoards = <OpponentBoardsControl seats={opponents.map(([seat]) => seat)} selected={detachedSeats}
     onChange={(seat, checked) => setDetachedSeats(seats => checked ? [...seats, seat] : seats.filter(id => id !== seat))}
     onOpen={() => {
@@ -854,6 +867,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           onClick={enterMeridian}>Switch to tabletop</button>}
         {teachingMana && automationSwitches}
         {!foldTools && playTools}
+        <TableFacts view={view} />
         <SessionStatus lifecycle={lifecycle} statusLabel={statusLabel} isSpectator={isSpectator}
           connection={connection} waitingCodexSeats={waitingCodexSeats} meridian={tabletop} />
         <TableCommandPalette getCommands={tableCommands} open={paletteOpen} onOpenChange={setPaletteOpen}
@@ -865,7 +879,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           quick={<>
             {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
             <GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
-            onLog={() => setActivityFullscreen(true)} /></>}
+              onLog={() => setActivityFullscreen(true)} onResults={loopPlayback ? undefined : () => results.setExpanded(true)} />
+          </>}
           settings={<>
           {tabletop && !isSpectator && opponents.length > 0 && detachBoards}
           {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
@@ -950,7 +965,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   }
 
   function renderContextualChoice(action: LegalAction, presentation: DecisionPresentation, hidden = false) {
-    return <ContextualDecision key={contextualSurface ?? currentView.decision?.id}
+    return <ContextualDecision key={contextualSurface ?? JSON.stringify(contextualScope)}
       tutorialSearch={chapter.active && chapter.topic==="types" && currentView.decision?.kind==="semantic.search"
         ? chapter.step?.source==="Invasion of Zendikar" ? 1 : 2 : undefined}
       action={action} view={currentView} hidden={hidden}
@@ -1002,7 +1017,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const previewCard = !selectedAction && abilityCard || (!abilityCard && fieldHover ? inspection.card : undefined);
   const previewRef = abilityCard ? abilityRef : fieldHover?.ref;
   const decisionSurfaceKey = loopPending && detectedLoop.loop
-    ? detectedLoop.loop.id : (view.decision?.id ?? "") + ":" + (selectedAction?.id ?? "");
+    ? detectedLoop.loop.id : JSON.stringify([view.decision?.actor, view.decision?.id, selectedAction?.id]);
 
   return (
     <TableInspectionScope enabled={tabletop && !loopPlayback} channel={inspection.channel} options={deviceOptions.hoverPreview}>
@@ -1030,6 +1045,9 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       data-last-derived-review-ms={Math.round((lifecycle?.persistence.last_derived_review_seconds ?? 0) * 1000)}
       style={tableStyle}
     >
+      {!loopPlayback && <SessionOutcomes key={responseScope} view={view} {...results}
+        motion={deviceOptions.motion && connection === "LIVE"}
+        pending={Boolean(pendingRetry || selectedAction || (view.decision?.cap && view.decision.kind !== "priority"))} />}
       {responseQueue.intent && !selectedAction && !actionChoices.length && !parkedAction &&
         (!ownsMeridianChoice || view.decision?.kind === "priority") &&
         <QueuedResponse queue={responseQueue} synced={priorityAutomation.sync.synced}
@@ -1088,6 +1106,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
         guestId={guest.guest_id} onExit={onExit} />}
       {comparison && <Suspense fallback={null}><TableComparison snapshot={comparison} /></Suspense>}
       <SessionBanners connection={connection} notice={notice} sleeveNotice={sleeveNotice} reconnectAttempts={reconnectAttempts}
+        passes={asList(turn.passes).filter((seat): seat is string => !!tableSeat(seat))}
         lifecycle={lifecycle} showInspection={showInspection} statusLabel={statusLabel}
         codexPause={codexPause} rewindPaused={rewindPaused} rewindSeat={rewindSeat}
         onReviewRewind={() => rewindToggleRef.current?.click()} loopPlayback={loopPlayback}
@@ -1118,12 +1137,13 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           choiceFocus={choiceRef || selectedAbilityRef} selectingOnBoard={Boolean(fieldSelection)} spellTargets={publicSelection?.refs}
           fieldAbility={Boolean(selectedAction?.action === "activate" && currentStep?.battlefield && !showTargetList)}
           choiceSource={draftSource}
-          combatGuide={meridianCombat?.guide}
-          choiceStep={publicSelection && currentStep && selectedAction
+          combatGuide={entering ? { ...entering.guide, entering: { ...entering.entering, label: labelFor } } : meridianCombat?.guide}
+          choiceStep={boardChoice ? JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id, view.decision?.actor])
+            : publicSelection && currentStep && selectedAction
             ? JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id, selectedAction.id, currentStep.id])
             : meridianCombat && JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id,
                 meridianCombat.guide.kind, meridianCombat.guide.source])}
-          cardTargets={draftSource ? draftTargets : stackTargets}
+          cardTargets={boardChoice?.selection.selected ?? (draftSource ? draftTargets : stackTargets)}
           payment={publicSelection && (currentStep?.field === "cost_cards" || payers.length)
             ? { eligible: currentStep?.field === "cost_cards" ? publicSelection?.refs ?? [] : [], selected: payers }
             : undefined}
@@ -1316,7 +1336,9 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           onSelect={chooseAction}
         />
       )}
-      {!isTerminal && <AdaptiveDecisionSurface
+      {/* A new choice can arrive before the previous receipt. Give the
+          exact retry sole use of the dock until delivery is known. */}
+      {!isTerminal && !pendingRetry && <AdaptiveDecisionSurface
         decisionKey={tabletop ? JSON.stringify([gameId, view.principal, view.timeline, decisionSurfaceKey, contextualSurface]) : decisionSurfaceKey}
         meridian={tabletop} onReturnToField={showTargetList ? () => setTargetList(false) : undefined}
         mode={faceChoices ? "table" : tabletop && (showTargetList || actionChoices.length > 0) ? "choice"
@@ -1324,7 +1346,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
             || (detectedLoop.loop?.stage === "consent" && detectedLoop.loop.proposer !== detectedLoopSeat
               && detectedLoop.loop.responses[detectedLoopSeat] === undefined))
           ? "choice" : liveDecision
-          ? confirmAbility || compactPayment || showPublicDraft || battlefieldAttacks || meridianCombat?.confirm || handChoice ? "table" : (contextualAction && (tabletop || !separateLibraryLook)) || showStagedForm && !confirmConcession ? "choice" : "inactive"
+          ? confirmAbility || compactPayment || showPublicDraft || battlefieldAttacks || meridianCombat?.confirm || boardChoice || handChoice ? "table" : (contextualAction && (tabletop || !separateLibraryLook)) || showStagedForm && !confirmConcession ? "choice" : "inactive"
           : "inactive"}
         label={tabletop && (view.decision?.kind==="semantic.search"||view.decision?.kind==="search.fetch")?"Search library"
           : tabletop && (view.decision?.ctx.operation==="scry" || view.decision?.ctx.operation==="surveil")
@@ -1388,6 +1410,11 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
               dockTargetList={tabletop ? { open: showTargetList, change: setTargetList } : undefined} />
           ) : handChoice ? (
             <HandChoiceControls choice={handChoice} disabled={actionDisabled || decisionAnswered} />
+          ) : boardChoice ? (
+            <BoardChoiceControls key={view.decision?.id} choice={boardChoice} labelFor={labelFor} />
+          ) : entering ? (
+            <EnteringAttackControls group={entering.entering} label={labelFor} ready={entering.ready}
+              confirm={entering.confirm} />
           ) : meridianCombat?.confirm ? (
             <ConfirmMeridianBlockers confirm={meridianCombat.confirm} disabled={!canStageCombat || guidedTurn && !Object.keys(meridianCombat.blocks ?? {}).length} error={meridianCombat.error}
               blocks={meridianCombat.blocks} labelFor={labelFor} />
@@ -1485,8 +1512,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       {links.length > 0 && <CompanionMarkers links={links} other={boardsWindow.host?.ownerDocument.defaultView ?? null} />}
       <TargetArrowLayer links={links} sourceRef={draftSource || stackSource} movingSource={spellTravel.movingRef}
         abilityOrigin={!draftSource && typeof abilityOrigin === "string" ? abilityOrigin : undefined}
-        draftAim={Boolean(tabletop && currentStep?.group && !showTargetList && currentStep.selected.length < currentStep.maximum)}
-        targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group ? publicSelection?.refs ?? [] : []}
+        draftAim={Boolean(boardChoice?.source && !boardChoice.ref || tabletop && currentStep?.group && !showTargetList && currentStep.selected.length < currentStep.maximum)}
+        targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group || boardChoice?.source ? publicSelection?.refs ?? [] : []}
         traceOrigin={!draftSource && typeof traceOrigin === "string" ? traceOrigin : undefined}
         zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} />
       {!isSpectator && boardsWindow.host && createPortal(
@@ -1503,7 +1530,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
                   battlefieldScale={effectiveCardScale(tablePreferences, "battlefield")}
                   battlefieldLaneScale={tablePreferences.battlefieldLaneScale}
                   onInspectCard={inspectDetached} highlightedTargets={choiceRef ? [...detachedTargets, choiceRef] : detachedTargets} combatPriorityRefs={combatPriorityRefs}
-                  selection={publicSelection} selectedCardRef={selectedCardRef} dropEnabled={false} getDraggedCard={() => ""} dragRelease={0} />)}
+                  selection={entering?.selection ?? publicSelection} selectedCardRef={selectedCardRef} dropEnabled={false} getDraggedCard={() => ""} dragRelease={0} />)}
             </section>
             <aside className="table-sidebar" aria-label="Stack and card viewer">
               {(!tabletop || hasStack) && <StackPanel stack={stack} view={view} labelFor={labelFor} positions={stackPositions} targets={detachedTargets}

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 604.3/613.3: source definitions and live all-color settings are distinct."""
 
@@ -7,13 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_qualified_hexproof as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AllColorsTests(unittest.TestCase):
@@ -36,11 +35,9 @@ class AllColorsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'all-colors.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/all-colors-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('All colors',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='All colors')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_courier_cast_has_complete_admission_and_all_five_colors(self):
         session=self.session(752100);source=self.add(session.engine,'Transguild Courier',zone='hand')
@@ -177,13 +174,13 @@ class AllColorsTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.all_colors import ALL_COLORS_CAPABILITY
-        p=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(p.read_text(encoding='utf-8'))
+        p=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(p)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(baseline),capability_profile='commander_review').status)
-        raw=json.loads(p.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==ALL_COLORS_CAPABILITY).update(status='blocked',blockers=['withdrawn all-colors definition authority'])
+        raw=read_capability_registry_document(p);next(r for r in raw['capabilities'] if r['id']==ALL_COLORS_CAPABILITY).update(status='blocked',blockers=['withdrawn all-colors definition authority'])
         ir=compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(raw),capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status);blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+ALL_COLORS_CAPABILITY+':blocked' in b for b in blockers));self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

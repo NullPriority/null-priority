@@ -11,19 +11,7 @@ pub(crate) fn fixed_body(normalized: &str) -> Option<(&str, &str)> {
 }
 
 pub(crate) fn fixed_count_word(text: &str) -> bool {
-    matches!(
-        text,
-        "a" | "one"
-            | "two"
-            | "three"
-            | "four"
-            | "five"
-            | "six"
-            | "seven"
-            | "eight"
-            | "nine"
-            | "ten"
-    )
+    crate::small_cardinal::parse(text).is_some()
 }
 
 pub(crate) fn cast_body(normalized: &str) -> Option<&str> {

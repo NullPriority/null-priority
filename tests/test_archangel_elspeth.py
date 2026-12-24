@@ -1,5 +1,7 @@
 """CR 205.1b, 205.3m, 606.3, 608.2b-c, 611.2a, and 613.1d/f."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,11 +10,8 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -27,10 +26,7 @@ class ArchangelElspethTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "archangel-elspeth.sqlite3"
         build_fixture_database(ROOT / "tests/fixtures/archangel-elspeth-cards.json", database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(NAME, [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [COMMANDER])
+        native_fixture.finish_native_database(cls, database, deck_name='Archangel Elspeth')
 
     def test_loyalty_requires_the_original_target_and_complete_result(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -62,8 +58,7 @@ class ArchangelElspethTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", {**command, "targets": [invalid.ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_opponents_creature_keeps_indefinite_effects_until_it_leaves(self):
         game = self.session(60620501)
@@ -74,9 +69,7 @@ class ArchangelElspethTests(InheritedNativeFixture, unittest.TestCase):
         flicker = self.add(game.engine, "Ephemerate", seat="B", zone="hand")
         self.add(game.engine, "Plains", seat="B", ref="blink-mana")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         self.activate(game, source, bear, invalid=land)
         self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
@@ -111,10 +104,7 @@ class ArchangelElspethTests(InheritedNativeFixture, unittest.TestCase):
         speaker.acquired_control_turn_count = -1
         land = self.add(game.engine, "Plains")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, source)
-        self.assert_closed(game, speaker)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, speaker)
         self.activate(game, speaker, land)
         self.assertIsNone(self.resolve(game))
         self.activate(game, source, land)

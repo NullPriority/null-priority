@@ -1,22 +1,19 @@
 """Native Ashiok loyalty costs and linked exile across actual player commands."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.commander_zones import (
     commit_commander_zone_choice_decline,
     pending_commander_zone_state_choices,
 )
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_state import record_linked_ability_exile
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.rules.linked_loyalty_exile_model import (
@@ -28,9 +25,7 @@ from quorune.rules.linked_loyalty_exile_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -40,23 +35,19 @@ LINK_CAPABILITY = "zone.exile.linked_ability_pair"
 
 
 class AshiokNightmareWeaverTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "ashiok-nightmare-weaver.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "ashiok-nightmare-weaver-cards.json", "fixed-mixed-zone-exile-cards.json", "activation-public-state-cards.json",
-            "damage-linked-graveyard-outcome-cards.json", "conditional-exile-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Rograkh, Son of Rohgahh"
-        cls.deck = DeckDefinition(
-            "Ashiok nightmare weaver",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Mountain", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='ashiok-nightmare-weaver.sqlite3',
+        sources=(
+            'ashiok-nightmare-weaver-cards.json',
+            'fixed-mixed-zone-exile-cards.json',
+            'activation-public-state-cards.json',
+            'damage-linked-graveyard-outcome-cards.json',
+            'conditional-exile-cards.json',
+        ),
+        deck_name='Ashiok nightmare weaver',
+        commander='Rograkh, Son of Rohgahh',
+        land='Mountain',
+    )
 
     def source(self, game, *, seat="B", zone="battlefield", loyalty=3):
         source = self.add(game.engine, ASHIOK, seat=seat, zone=zone, ref=f"ashiok-source-{seat}")
@@ -75,17 +66,14 @@ class AshiokNightmareWeaverTests(InheritedNativeFixture, unittest.TestCase):
 
     def prepare_main(self, game, seat, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=seat, actor=seat, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=seat, actor=seat, mana=mana)
 
     def act_ok(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def offer_ids(self, game, seat):

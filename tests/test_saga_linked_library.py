@@ -1,4 +1,5 @@
 """Native original Saga, private searches and current linked exile incarnations."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from unittest.mock import patch
 import tempfile
@@ -82,8 +83,7 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
 
     def pass_priority(self):
         principal, = self.session.pending_principals()
-        result = self.session.act(principal, {"action_id": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.session.act, principal, {"action_id": "pass"})
 
     def decision(self):
         for _ in range(20):
@@ -97,8 +97,7 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
 
     def choose(self, choice):
         principal, = self.session.pending_principals()
-        stopped = self.session.act(principal, choice)
-        self.assertTrue(stopped.ok, stopped.summary)
+        stopped = scenario.accepted_action(self, self.session.act, principal, choice)
 
     def exile_view(self, principal, card):
         state = self.session.packet(principal, full=True)["state"]

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 305.6/305.7: adding types preserves printed abilities and other facts."""
 
@@ -10,8 +12,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs import bind_card_program_runtime
@@ -25,6 +25,7 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/scoped-basic-type-addition-cards.json'
 CLOSED={'Stormtide Leviathan','Swampbenders','Dryad of the Ilysian Grove',"Nylea's Presence",'Prismatic Omen','Leyline of the Guildpact'}
@@ -50,7 +51,7 @@ class ScopedBasicTypeAdditionCompilerTests(unittest.TestCase):
             'Lands you control are Swamps.','Lands you control are Islands in addition to their other types if it is your turn.',
             'All lands is Islands in addition to their other types.'):
             self.assertIsNone(scoped_basic_type_addition_handler(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (BASIC_TYPE_ADDITION_CAPABILITY,'mana.intrinsic.basic_land_type'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['addition owner omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record('Lands you control are Swamps in addition to their other types.','Enchantment'),capability_registry=CapabilityRegistry(changed)).status)
@@ -73,12 +74,9 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',
             ROOT/'tests/fixtures/intrinsic-mana-ability-loss-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Basic addition',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Basic addition')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_prismatic_omen_preserves_other_types_and_printed_mana(self):
         session=self.session(30507101);engine=session.engine
@@ -86,8 +84,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         own=self.add(engine,'Darksteel Citadel')
         foreign=self.add(engine,'Snow-Covered Island',seat='B')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='basic-add-private')
-        self.assert_closed(session,omen)
-        self.prepare(session,mana={'C':1,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, omen, mana={'C':1,'G':1})
         self.cast(session,'A',omen);self.resolve(session)
         own_data=engine._effective_card_data(own);foreign_data=engine._effective_card_data(foreign)
         own_types=engine._type_parts(own_data['type_line'])
@@ -123,8 +120,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         aura=self.add(engine,"Nylea's Presence",zone='hand')
         humble=self.add(engine,'Humble',zone='hand')
         destroy=self.add(engine,'Disenchant',zone='hand')
-        self.assert_closed(session,aura)
-        self.prepare(session,mana={'C':1,'G':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C':1,'G':1})
         self.cast(session,'A',aura,[land.ref]);session=self.replay(session,load=True);self.resolve(session)
         land=session.state.cards[land.object_id]
         self.assertEqual({'plains','island','swamp','mountain','forest','dryad'},session.engine._type_parts(session.engine._effective_card_data(land)['type_line'])[1])
@@ -147,8 +143,7 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         source=self.add(engine,'Stormtide Leviathan')
         land=self.add(engine,'Darksteel Citadel',seat='B')
         humble=self.add(engine,'Humble',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'W':1})
         self.cast(session,'A',humble,[source.ref]);self.resolve(session)
         self.assertNotIn('islandwalk',engine._combat_keywords(source))
         self.assertEqual({'island'},engine._type_parts(engine._effective_card_data(land)['type_line'])[1])

@@ -59,9 +59,16 @@ def _scheduled_dependencies(program, version, capability, requirements):
 
 def poisoned_top_changes(host, actor):
     order = tuple(host.apnap_order())
-    seats = native_poison_private_exile_owners(actor, [(seat, host.state.players[seat].poison) for seat in order])
+    from ..team import TeamLedger
+
+    ledger = TeamLedger.read(host.state)
+    seats = native_poison_private_exile_owners(
+        actor, [(seat, ledger.value(host.state, seat, "poison")) for seat in order],
+    )
     changes = []
     for seat in seats:
+        if not ledger.are_opponents(actor, seat):
+            continue
         library = host.state.players[seat].zones['library']
         if not library:
             continue

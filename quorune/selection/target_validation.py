@@ -161,7 +161,7 @@ def _independent_requirement_counts(host, plan, candidates, required_refs):
             continue
         minimum = max(1, group.min_targets)
         maximum = _offered_group_maximum(group, refs)
-        if group.same_owner or group.distinct_controllers or group.distinct_mana_values:
+        if group.same_owner or group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type:
             # A legal tuple that includes the required object witnesses each
             # smaller positive count by keeping that object.
             local_plan = replace(plan, groups=(group,))
@@ -283,9 +283,30 @@ def _validate_distinct_mana_values(host, group, chosen, copy_targets) -> None:
         values.add(value)
 
 
+def _validate_shared_creature_type(host, group, chosen, copy_targets) -> None:
+    if not group.shared_creature_type or len(chosen) < 2:
+        return
+    from ..shared_creature_type_model import canonical_creature_types
+
+    common: set[str] | None = None
+    for ref in chosen:
+        snap = host._target_snapshot(ref)
+        subtypes = snap.get("subtypes")
+        if isinstance(subtypes, (list, tuple, set, frozenset)) and subtypes:
+            types = set(canonical_creature_types(subtypes))
+        else:
+            type_line = str(snap.get("type_line") or "")
+            types = set(canonical_creature_types(type_line.split("—", 1)[1].split())) if "—" in type_line else set()
+        if not types:
+            raise GameRuleError("Selected graveyard creatures must share a creature type")
+        common = types if common is None else (common & types)
+        if not common:
+            raise GameRuleError("Selected graveyard creatures must share a creature type")
+
+
 def target_controller_matches_snapshot(host,group,ref,snapshot):
     from ..targets import DEFENDING_CONTROLLER_RELATION
-    if not group.retain_controller and group.controller_relation != DEFENDING_CONTROLLER_RELATION:
+    if not group.retain_controller and group.controller_relation not in (DEFENDING_CONTROLLER_RELATION, "active_player"):
         return True
     controller=snapshot.get('controller')
     return type(controller)is str and bool(controller) and host._target_snapshot(ref).get('controller')==controller
@@ -422,6 +443,20 @@ def optional_player_controlled_target_groups(plan: TargetPlan) -> tuple[tuple[st
     )
 
 
+def validate_target_distinctness(plan, grouped):
+    """Check slot constraints without consulting a target's current zone."""
+    used_global: set[str] = set()
+    for group in plan.groups:
+        chosen = grouped[group.group_id]
+        if group.distinct and not group.allow_reuse and len(set(chosen)) != len(chosen):
+            raise GameRuleError(f"Target group {group.group_id} requires distinct targets")
+        if any(ref in grouped.get(other, ()) for other in group.different_from_groups for ref in chosen):
+            raise GameRuleError("Selected targets violate a different-target restriction")
+        if plan.globally_distinct and any(ref in used_global for ref in chosen):
+            raise GameRuleError("Target groups require globally distinct targets")
+        used_global.update(chosen)
+
+
 def validate_grouped_target_assignment(
     host: TargetSnapshotQuery,
     plan: TargetPlan,
@@ -437,7 +472,7 @@ def validate_grouped_target_assignment(
             return copy_targets.retained_snapshots[ref]
         return host._target_snapshot(ref)
 
-    used_global: set[str] = set()
+    validate_target_distinctness(plan, grouped)
     for group in plan.groups:
         chosen = grouped[group.group_id]
         if not group.min_targets <= len(chosen) <= group.max_targets:
@@ -445,15 +480,22 @@ def validate_grouped_target_assignment(
             raise GameRuleError(
                 f"{label} requires between {group.min_targets} and {group.max_targets} target(s)"
             )
-        if group.distinct and not group.allow_reuse and len(set(chosen)) != len(chosen):
-            raise GameRuleError(f"Target group {group.group_id} requires distinct targets")
         legal = set(candidates[group.group_id])
+        fresh = chosen
         if copy_targets is not None:
-            legal.update(copy_targets.retained_groups.get(group.group_id, ()))
-        if any(ref not in legal for ref in chosen):
+            from collections import Counter
+
+            # Retention exempts occurrences, never every future use of a ref.
+            retained = Counter(copy_targets.retained_groups.get(group.group_id, ()))
+            counts = Counter(chosen)
+            if retained - counts:
+                raise GameRuleError("Retained targets disagree with the submitted group")
+            fresh = counts - retained
+        if any(ref not in legal for ref in fresh):
             raise GameRuleError("Selected target is not legal for this target group")
         _distinct_target_controllers(host,group,chosen,copy_targets)
         _validate_distinct_mana_values(host, group, chosen, copy_targets)
+        _validate_shared_creature_type(host, group, chosen, copy_targets)
         if group.mana_value_total_max is not None:
             values = [graveyard_target_mana_value(snapshot(ref)) for ref in chosen]
             if any(value is None for value in values) or sum(values) > group.mana_value_total_max:
@@ -462,11 +504,6 @@ def validate_grouped_target_assignment(
             owners = [snapshot(ref).get("owner") for ref in chosen]
             if any(type(owner) is not str or not owner for owner in owners) or len(set(owners)) != 1:
                 raise GameRuleError("Selected targets must have the same owner")
-        if any(ref in grouped.get(other, ()) for other in group.different_from_groups for ref in chosen):
-            raise GameRuleError("Selected targets violate a different-target restriction")
-        if plan.globally_distinct and any(ref in used_global for ref in chosen):
-            raise GameRuleError("Target groups require globally distinct targets")
-        used_global.update(chosen)
     optional_relations = optional_player_controlled_target_groups(plan)
     for left_group, right_group in plan.same_player_groups:
         left, right = grouped.get(left_group, ()), grouped.get(right_group, ())

@@ -1,19 +1,19 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import gzip
 import json
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
 from scripts.batched_support_measurement import current_census_delivery_measurement, PROBE_ID
 from scripts.work_selection_cohort_measurements import _measurement
+from native_database_fixture import native_database_teardown
 
 
 class BatchedSupportMeasurementTests(unittest.TestCase):
@@ -62,17 +62,12 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
                              outcome["actual_complete_card_gain"])
             self.assertEqual(head["capability_closed_programs"] - base["capability_closed_programs"],
                              outcome["actual_capability_closed_card_gain"])
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'cards.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/fading-cards.json', ROOT/'tests/fixtures/vanishing-cards.json', ROOT/'tests/fixtures/umbra-armor-cards.json'], path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='cards.sqlite3',
+        sources=('fading-cards.json', 'vanishing-cards.json', 'umbra-armor-cards.json'),
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def fixture(self):
         records={record.oracle_id:record for record in (self.db.lookup(name) for name in ('Skyshroud Ridgeback','Calciderm','Hyena Umbra'))}
@@ -108,7 +103,7 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_probe(base,stale,records)
         stale=deepcopy(current);stale['capability_registry_fingerprint']='unrelated'
         with self.assertRaises(ValueError):self.run_probe(base,stale,records)
-        cap=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        cap=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in cap['capabilities']:
             if row['id']=='permanent.destroy.umbra_armor':row.update(status='blocked',blockers=['independent owner unavailable'])
         blocked=CapabilityRegistry(cap)

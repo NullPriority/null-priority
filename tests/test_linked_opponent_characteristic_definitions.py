@@ -1,25 +1,21 @@
 """Linked choices define current source statistics through the existing 7a owner."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicQuantitySpec, CharacteristicQuantityScope, LINKED_OPPONENT_TAPPED_LANDS_QUERY,
     QueryPowerToughnessDefinitionSpec,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,16 +25,11 @@ SPECTER = "Entropic Specter"
 
 
 class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-parameter-definition.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-opponent-characteristic-definitions-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original opponent definitions", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-parameter-definition.sqlite3",
+        sources=("linked-opponent-characteristic-definitions-cards.json",),
+        deck_name="Original opponent definitions",
+    )
 
     def test_complete_originals_preserve_all_zone_definitions_and_independent_specter_discard(self):
         for name in (PALLIMUD, ORDER, SPECTER):
@@ -95,8 +86,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
 
@@ -111,8 +101,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.assertEqual((0, 3), self.stats(game, source))
         self.enter(game, source, "B")
         self.assertEqual((0, 3), self.stats(game, source))
@@ -142,8 +131,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.assertEqual((1, 1), self.stats(game, source))
         self.enter(game, source, "C")
         self.assertEqual((4, 4), self.stats(game, source))
@@ -167,8 +155,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         secret = self.add(engine, "Counterspell", seat="D", zone="hand", ref="specter-unrelated-secret")
         for card in (source, haste):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
         self.assertEqual((0, 0), self.stats(game, source))
         self.enter(game, source, "B")
         self.assertEqual((3, 3), self.stats(game, source))
@@ -189,8 +176,7 @@ class LinkedOpponentCharacteristicDefinitionTests(InheritedNativeFixture, unitte
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertEqual(old_count - 1, len(game.state.players["C"].zones["hand"]))
         self.assertEqual((3, 3), self.stats(game, source))
         for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):

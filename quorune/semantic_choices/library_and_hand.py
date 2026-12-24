@@ -21,7 +21,6 @@ from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime.explore import explored_object_types
 from .context import ChoiceObjectView, SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     LibraryPartitionChoice,
     DecisionMapChoice,
     ObjectChoice,
@@ -30,8 +29,8 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _private_cards(rows: Iterable[ChoiceObjectView]) -> list[dict[str, str]]:
@@ -54,16 +53,14 @@ def prepare_private_library_partition(
     rows: Iterable[ChoiceObjectView],
     continuation: FrozenMap,
 ) -> SemanticChoicePreparation:
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=prompt,
-            choice=choice,
-            public_context=FrozenMap({
-                "stack": context.stack_ref,
-                "operation": operation,
-                "objects": _private_cards(rows),
-            }),
-        ),
+    return requested_preparation(
+        prompt=prompt,
+        choice=choice,
+        public_context=FrozenMap({
+            "stack": context.stack_ref,
+            "operation": operation,
+            "objects": _private_cards(rows),
+        }),
         continuation_effect=continuation,
         preparation_intents=(RevealLibraryCardsIntent(
             actor=context.stack_controller,
@@ -116,10 +113,13 @@ class ExploreChoiceHandler:
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
         from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+        from ..semantic_runtime.explore_replacements import EXPLORE_REPLACEMENT_SUBJECT_FIELD
 
         explorer_ref = str(effect.get("card") or "")
         explorer = context.query.object(explorer_ref)
         entry = effect.get(ENTRY_EXPLORE_FIELD)
+        if entry is None:
+            entry = effect.get(EXPLORE_REPLACEMENT_SUBJECT_FIELD)
         if entry is not None:
             try:
                 reference, explorer_logical_object_id, _ = entry_explore_subject(entry)
@@ -144,10 +144,9 @@ class ExploreChoiceHandler:
         explorer_types = _explore_resolution_types(context.query, effect, explorer_ref, explorer_logical_object_id)
         library = context.query.library_refs(context.actor, top_first=True)
         if not library:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
+                intents=(
                     *(_explore_counter_intents(explorer, context) if explorer_is_current
                       and getattr(context.query, 'explore_action_version', None) == 1 else ()),
                     ExploreCompletedIntent(
@@ -160,7 +159,7 @@ class ExploreChoiceHandler:
                         explorer_types=explorer_types,
                     ),
                 ),
-                auto_continue=AutoContinue(reason="library is empty"),
+                reason="library is empty",
             )
         top_ref = library[0]
         top = context.query.object(top_ref, zones=("library",))
@@ -175,10 +174,9 @@ class ExploreChoiceHandler:
             public=True,
         )
         if "land" in top.types:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
+                intents=(
                     reveal,
                     ZoneMoveIntent(
                         actor=context.actor,
@@ -199,25 +197,23 @@ class ExploreChoiceHandler:
                         explorer_types=explorer_types,
                     ),
                 ),
-                auto_continue=AutoContinue(reason="explore revealed a land"),
+                reason="explore revealed a land",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Put the revealed nonland card into your graveyard "
-                    "or leave it on top."
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("graveyard", "top"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "card": {"id": top.ref, "name": top.printed_name},
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Put the revealed nonland card into your graveyard "
+                "or leave it on top."
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("graveyard", "top"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "card": {"id": top.ref, "name": top.printed_name},
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -292,12 +288,16 @@ class ExploreChoiceHandler:
 
 def _explore_resolution_types(query, effect, ref, logical_object_id):
     from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+    from ..semantic_runtime.explore_replacements import EXPLORE_REPLACEMENT_SUBJECT_FIELD
 
     current = explored_object_types(query, ref, logical_object_id)
-    if current is not None or ENTRY_EXPLORE_FIELD not in effect:
+    entry = effect.get(ENTRY_EXPLORE_FIELD)
+    if entry is None:
+        entry = effect.get(EXPLORE_REPLACEMENT_SUBJECT_FIELD)
+    if current is not None or entry is None:
         return current
     try:
-        subject_ref, subject_id, types = entry_explore_subject(effect[ENTRY_EXPLORE_FIELD])
+        subject_ref, subject_id, types = entry_explore_subject(entry)
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
     if (ref, logical_object_id) != (subject_ref, subject_id):
@@ -353,10 +353,9 @@ class FomoriVaultChoiceHandler:
             top_first=True,
         )[: len(artifacts)]
         if not looked:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no cards were looked at"),
+                reason="no cards were looked at",
             )
         rows = tuple(
             row
@@ -364,26 +363,24 @@ class FomoriVaultChoiceHandler:
             for row in [context.query.object(ref, zones=("library",))]
             if row is not None
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose one looked-at card to put into your hand. "
-                    "The rest go to the bottom at random."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=tuple(looked),
-                    zones=("library",),
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "cards": _private_cards(rows),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose one looked-at card to put into your hand. "
+                "The rest go to the bottom at random."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=tuple(looked),
+                zones=("library",),
+                visibility="actor_private",
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "cards": _private_cards(rows),
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -420,18 +417,16 @@ class FomoriVaultChoiceHandler:
             query.object(ref, zones=("library",)) is None for ref in looked
         ):
             raise SemanticChoiceError("A looked-at card left the library")
-        return SemanticChoiceCompletion(
-            intents=(
-                ChooseOneRestBottomRandomIntent(
-                    actor=actor,
-                    player=actor,
-                    chosen_ref=selected,
-                    looked_refs=looked,
-                    reason="Fomori Vault selection",
-                    source_stack_ref=continuation.stack_ref,
-                    event_code="fomori_vault.select",
-                ),
-            )
+        return intent_completion(
+            intent=ChooseOneRestBottomRandomIntent(
+                actor=actor,
+                player=actor,
+                chosen_ref=selected,
+                looked_refs=looked,
+                reason="Fomori Vault selection",
+                source_stack_ref=continuation.stack_ref,
+                event_code="fomori_vault.select",
+            ),
         )
 
 
@@ -482,39 +477,37 @@ class DiscardDrawChoiceHandler:
         maximum = len(rows) if effect.get('schema_version')==3 else max(0, int(effect.get("maximum", 2)))
         offset = effect.get('draw_offset',0) if effect.get('schema_version')==3 else 0
         if not rows or maximum == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no discard is possible", prepend_effects=(FrozenMap({
-                    'op':'draw','player':context.actor,'count':offset,'private':True,'reason':context.stack_label}),) if offset else ()),
+                reason="no discard is possible",
+                prepend_effects=(FrozenMap({
+                    'op':'draw','player':context.actor,'count':offset,'private':True,'reason':context.stack_label}),) if offset else (),
             )
         maximum = min(maximum, len(rows))
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Discard up to {maximum} card(s), then draw that "
-                    + ("many cards and add that much red mana until end of turn."
-                       if "retain_discard_mana" in effect else
-                       "many cards plus one." if offset else "many cards.")
-                ),
-                choice=ObjectChoice(
-                    field_name="cards",
-                    legal_refs=refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=maximum,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "cards": _private_cards(rows),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"Discard up to {maximum} card(s), then draw that "
+                + ("many cards and add that much red mana until end of turn."
+                   if "retain_discard_mana" in effect else
+                   "many cards plus one." if offset else "many cards.")
+            ),
+            choice=ObjectChoice(
+                field_name="cards",
+                legal_refs=refs,
+                zones=("hand",),
+                minimum=0,
+                maximum=maximum,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "cards": _private_cards(rows),
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -652,57 +645,54 @@ class SylvanLibraryChoiceHandler:
         )
         required = min(2, len(eligible))
         if required == 0:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no eligible drawn cards"),
+                reason="no eligible drawn cards",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Choose {required} card(s) drawn this turn; for each, "
-                    "pay 4 life or put it on top of your library."
-                ),
-                choice=DecisionMapChoice(
-                    field_name="decisions",
-                    legal_refs=eligible,
-                    required=required,
-                    legal_values=("pay_life", "top"),
-                    companion_schema=FrozenMap(
-                        {
-                            "top_order": {
-                                "field": "top_order",
-                                "required_when_value": "top",
-                                "contains": (
-                                    "exactly every ref mapped to top"
-                                ),
-                                "order": "top-first",
-                            },
-                            "example": {
-                                "decisions": {
-                                    ref: (
-                                        "pay_life"
-                                        if index == 0
-                                        else "top"
-                                    )
-                                    for index, ref in enumerate(
-                                        eligible[:required]
-                                    )
-                                },
-                                "top_order": list(eligible[1:required]),
-                            },
-                        }
-                    ),
-                ),
-                public_context=FrozenMap(
+        return requested_preparation(
+            prompt=(
+                f"Choose {required} card(s) drawn this turn; for each, "
+                "pay 4 life or put it on top of your library."
+            ),
+            choice=DecisionMapChoice(
+                field_name="decisions",
+                legal_refs=eligible,
+                required=required,
+                legal_values=("pay_life", "top"),
+                companion_schema=FrozenMap(
                     {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": _private_cards(
-                            tuple(hand[ref] for ref in eligible)
-                        ),
+                        "top_order": {
+                            "field": "top_order",
+                            "required_when_value": "top",
+                            "contains": (
+                                "exactly every ref mapped to top"
+                            ),
+                            "order": "top-first",
+                        },
+                        "example": {
+                            "decisions": {
+                                ref: (
+                                    "pay_life"
+                                    if index == 0
+                                    else "top"
+                                )
+                                for index, ref in enumerate(
+                                    eligible[:required]
+                                )
+                            },
+                            "top_order": list(eligible[1:required]),
+                        },
                     }
                 ),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": _private_cards(
+                        tuple(hand[ref] for ref in eligible)
+                    ),
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -847,22 +837,17 @@ class DrawOptionalLandChoiceHandler:
     ) -> SemanticChoicePreparation:
         stage = str(effect.get("stage") or "draw")
         if stage == "draw":
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    DrawCardsIntent(
-                        player=context.actor,
-                        count=1,
-                        reason=context.stack_label,
-                        private=False,
-                    ),
+                intent=DrawCardsIntent(
+                    player=context.actor,
+                    count=1,
+                    reason=context.stack_label,
+                    private=False,
                 ),
-                auto_continue=AutoContinue(
-                    reason="draw completed before land selection",
-                    prepend_effects=(
-                        FrozenMap({**dict(effect), "stage": "select"}),
-                    ),
+                reason="draw completed before land selection",
+                prepend_effects=(
+                    FrozenMap({**dict(effect), "stage": "select"}),
                 ),
             )
         if stage != "select":
@@ -884,41 +869,35 @@ class DrawOptionalLandChoiceHandler:
         )
         repeat = bool(threshold and land_count >= int(threshold))
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason="no land is available",
-                    prepend_effects=(self._repeat_effect(effect),)
-                    if repeat
-                    else (),
-                ),
+                reason="no land is available",
+                prepend_effects=(self._repeat_effect(effect),)
+                if repeat
+                else (),
             )
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "You may put a land card from your hand onto the "
-                    "battlefield tapped."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "optional": True,
-                        "options": refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "You may put a land card from your hand onto the "
+                "battlefield tapped."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "optional": True,
+                    "options": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {

@@ -1,22 +1,18 @@
 """Exercise mandatory self-reveal and owner-library redirection at resolution."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,17 +21,11 @@ HANDLER = "replacement.zone.self-graveyard-library-shuffle.v1"
 
 
 class SelfGraveyardRevealAndOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "self-graveyard-reveal-and-owner-shuffle.sqlite3"
-        fixture = ROOT / "tests/fixtures/self-graveyard-reveal-and-owner-shuffle-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reveal and owner library", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='self-graveyard-reveal-and-owner-shuffle.sqlite3',
+        sources=('self-graveyard-reveal-and-owner-shuffle-cards.json',),
+        deck_name='Reveal and owner library',
+    )
 
     def programs(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -99,9 +89,7 @@ class SelfGraveyardRevealAndOwnerShuffleTests(InheritedNativeFixture, unittest.T
     def test_actual_nexus_finishes_its_extra_turn_result_and_replaces_its_stack_exit(self):
         game = self.session(61343601)
         nexus = self.add(game.engine, "Nexus of Fate", zone="hand")
-        self.assert_closed(game, nexus)
-        self.prepare(game, mana={"C": 5, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, nexus, mana={"C": 5, "U": 2})
         marker = game.state.event_sequence
         before = self.shuffles(game, "A")
         self.cast_for(game, "A", nexus)
@@ -130,8 +118,7 @@ class SelfGraveyardRevealAndOwnerShuffleTests(InheritedNativeFixture, unittest.T
             library.append(card.object_id)
         for card in (millstone, *originals):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
             packet = json.dumps(game.packet(principal, full=True))
             for card in originals:
@@ -210,8 +197,7 @@ class SelfGraveyardRevealAndOwnerShuffleTests(InheritedNativeFixture, unittest.T
         digest = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", action).ok)
         self.assertEqual(digest, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         self.assertEqual("command", game.state.cards[origin.object_id].zone)
         self.assertEqual(before + 1, self.shuffles(game, "A"))
         self.reveal_before_shuffles(game, marker, [origin], "A")
@@ -260,11 +246,9 @@ class SelfGraveyardRevealAndOwnerShuffleTests(InheritedNativeFixture, unittest.T
         offer = self.action(game, "A", game.state.cards[part.object_id])
         option, = [row["id"] for row in offer["cost_options"] if row["id"].startswith("mutate")]
         mutate = {"action_id": offer["id"], "cost_option": option, "targets": [colossus.ref], "pay": "auto"}
-        cast = game.act("pilot:A", mutate)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", mutate)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        merge = game.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(merge.ok, merge.summary)
+        merge = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[colossus.object_id].permanent_composition)
 

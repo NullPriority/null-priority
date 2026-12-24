@@ -28,7 +28,7 @@ class AttachedCommanderProtectionHandler:
     schema_version: int = 1
     family: str = "continuous.attached.commander_complement_protection"
     event: str = "characteristics.evaluate"
-    rule_references: tuple[str, ...] = ("105.1", "109.5", "301.5", "611.3b", "613.1f", "613.4c", "702.16", "903.4", "903.4d")
+    rule_references: tuple[str, ...] = ("105.1", "109.5", "301.5", "611.3b", "613.1f", "613.4c", "702.16", "903.4", "903.4d", "903.4f")
     capability_dependencies: tuple[str, ...] = (
         COMMANDER_COMPLEMENT_PROTECTION_CAPABILITY, "continuous.attached.fixed_characteristics", "protection.typed.debt",
     )
@@ -44,9 +44,15 @@ class AttachedCommanderProtectionHandler:
         if context.attached_object is None:
             return ()
         identity = context.source_commander_colors
-        if identity is None or any(color not in _COLOR_ORDER or len(color) != 1 for color in identity):
+        if context.source_without_commander is True and identity is None:
+            # CR 903.4f leaves the independent +3/+3 intact.
+            colors = []
+        elif (context.source_without_commander is False and type(identity) is tuple
+              and all(type(color) is str and len(color) == 1 and color in _COLOR_ORDER for color in identity)
+              and len(set(identity)) == len(identity)):
+            colors = [color for color in _COLOR_ORDER if color not in identity]
+        else:
             raise SemanticNodeError("Equipment protection requires the source controller's pinned commander colors")
-        colors = [color for color in _COLOR_ORDER if color not in identity]
         fragments = [ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)) for color in colors]
         attached = AttachedFixedCharacteristicsHandler()
         return attached.lower({

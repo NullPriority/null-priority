@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 705 — Flipping a Coin",
+  "cases": [
+    {
+      "rule_id": "705",
+      "rule_text_sha256": "f14543e4ff3bb4e61d12a512f098a650e36b3b5c5d479413ed9ce8a0f1ac057f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.flip_fixed_coin",
+        "quorune.rules.random_selection.resolve_coin",
+        "quorune.rules.random_selection.RandomMethodAgreement"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_coins.CoinCommitTests.test_call",
+        "tests.test_closure273_added_coin.CommittedRandomTests.test_method_and_call"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 705 Flipping a Coin."
+      ]
+    },
+    {
+      "rule_id": "705.1",
+      "rule_text_sha256": "a9e4289502cda730a8415a4cfbed24cbfc2d06de5c607e8bb9f730336e36a1a6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.flip_fixed_coin",
+        "quorune.rules.random_selection.resolve_coin",
+        "quorune.rules.random_selection.RandomMethodAgreement"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_coins.CoinCommitTests.test_consent",
+        "tests.test_closure273_added_coin.CommittedRandomTests.test_method_and_call"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Two-sided equal-likelihood coin flip and unanimous equal-weight substitution agreement."
+      ]
+    },
+    {
+      "rule_id": "705.2",
+      "rule_text_sha256": "18a7fa78c433f6def5ef319da323d891434a5d06e683c32986e91ec97fbf5064",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.flip_fixed_coin",
+        "quorune.rules.random_selection.resolve_coin",
+        "quorune.rules.random_selection.RandomMethodAgreement"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_coins.CoinCommitTests.test_call",
+        "tests.test_closure273_added_coin.CommittedRandomTests.test_method_and_call",
+        "tests.test_cast_coin_owner_transform.RalCoinAndEntryTests.test_flip_has_one_public_score_and_only_the_controller_sees_the_followup"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Heads/tails flips have no winner or loser; called flips resolve win/loss for the flipper only."
+      ]
+    },
+    {
+      "rule_id": "705.3",
+      "rule_text_sha256": "6044839102bd19f6a5b8fe6060590f393b691f3cffcbd8433e91ea9012bc8dcd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.random_selection.flip_fixed_coin",
+        "quorune.rules.random_selection.resolve_coin",
+        "quorune.rules.random_selection.RandomMethodAgreement"
+      ],
+      "executable_test_ids": [
+        "tests.test_closure273_20_coins.CoinCommitTests.test_override",
+        "tests.test_closure273_added_coin.CommittedRandomTests.test_override_branches"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effects forcing a coin flip result or winner override the natural flip outcome."
+      ]
+    }
+  ]
+}

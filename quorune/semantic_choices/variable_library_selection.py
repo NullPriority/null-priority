@@ -8,6 +8,7 @@ from ..variable_library_selection_model import (
     fixed_selection_for_resolved_count, uses_devotion_library_win,
 )
 from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import automatic_preparation
 
 
 def _devotion_steps(effect, context, selection):
@@ -42,9 +43,11 @@ class VariableLibrarySelectionHandler:
         except (TypeError,ValueError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
         steps = (_devotion_steps(effect, context, fixed) if uses_devotion_library_win(effect)
                  else (FrozenMap(fixed),) if fixed is not None else ())
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason='The resolved count determines the next library instruction.',
-                prepend_effects=steps))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason='The resolved count determines the next library instruction.',
+            prepend_effects=steps,
+        )
 
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('The count bridge never accepts a player-selected count')

@@ -100,8 +100,9 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             self.assertFalse(native([first], snapshot))
         self.assertTrue(native_rules.same_ordered_objects(current, snapshot))
         self.assertEqual(calls, ["length", "iterate"])
-        with patch.object(native_rules, "_native_same_ordered_objects", None):
-            self.assertFalse(native_rules.same_ordered_objects([second, first], snapshot))
+        self.assertFalse(native_rules.same_ordered_objects([second, first], snapshot))
+        with patch.object(native_rules, "_native_same_ordered_objects", None), self.assertRaises(TypeError):
+            native_rules.same_ordered_objects([second, first], snapshot)
 
     def test_prepared_object_table_is_refreshed_when_the_same_list_changes_order(self):
         from quorune.characteristic_read_frames import read_native_object_table
@@ -404,7 +405,7 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         from quorune.mana import ManaMode
         from quorune.mana_activation import complete_mana_plan_activations
 
-        host = SimpleNamespace(state=SimpleNamespace())
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": SimpleNamespace(stats={}, mana_pool={})}))
         card = SimpleNamespace(zone="battlefield", ref="source", object_id="source", tapped=False)
         host._resolve_object = lambda *args, **kwargs: card
         host._type_parts = type_parts
@@ -435,14 +436,17 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             patch("quorune.mana_activation._commit_plan_mode", side_effect=commit),
         ):
             step = {"source": card.ref, "bundle": {"C": 1}}
-            complete_mana_plan_activations(host, "A", [step, step])
+            from quorune.cost_payments import _requested_cost_plan
+
+            with _requested_cost_plan(host, "A", None, [step, step]):
+                complete_mana_plan_activations(host, "A", [step, step])
 
         self.assertEqual(["Snow Land", "Land"], reads)
         self.assertEqual([True, False], committed_snow_flags)
 
     def test_priority_catalog_reuses_only_its_current_pure_read_and_ends_before_mutation(self):
         import quorune.rules.action_catalog as catalog
-        host=SimpleNamespace(state=SimpleNamespace(players={}));value={'power':1};calls=[]
+        host=SimpleNamespace(state=SimpleNamespace(players={}),active_seats=(),_check_priority=lambda _seat:None);value={'power':1};calls=[]
         def read():calls.append(value['power']);return dict(value)
         def offers(*_args):
             first=memoized_characteristic_read(host,'current-characteristic',read)
@@ -1622,6 +1626,9 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         base = {"name": "Synthetic", "type_line": "Creature", "activated_abilities": catalog}
 
         class Host(CharacteristicEvaluationHostMixin):
+            semantics = SimpleNamespace(programs_for_oracle=lambda _: ())
+            state = SimpleNamespace(cards={}, players={})
+
             def card_record(self, card):
                 return None
 

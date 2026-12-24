@@ -1,5 +1,6 @@
 """Orcrist chooses an actual creature type after its equipped attacker hits."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -56,9 +57,7 @@ class OrcristGoblinCleaverTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Grizzly Bears", seat="C", ref="orcrist-opposing-bear")
         self.add(game.engine, "Giant Spider", ref="orcrist-nonmatching-spider")
         bearer.acquired_control_turn_count = -1
-        self.assert_closed(game, equipment)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, equipment, mana={"C": 3})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip, = (row for row in actions if row["id"].startswith(f"activate:{equipment.ref}:"))
@@ -75,8 +74,7 @@ class OrcristGoblinCleaverTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act(principal, {"action_id": "choose", "creature_type": selected}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "creature_type": "Bear"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "creature_type": "Bear"})
         treasure = tuple(card for card in game.state.cards.values()
                          if card.zone == "battlefield" and card.is_token and "treasure" in game.engine._effective_type_parts(card)[1])
         self.assertEqual(("A", "A"), tuple(card.controller for card in treasure))

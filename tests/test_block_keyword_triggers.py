@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +17,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
@@ -25,9 +26,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -146,8 +145,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
             self.prepare_multiplayer_transition(session)
         )
 
-        first = self.submit_block(session, "B", blocker_b, attacker_b)
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, self.submit_block, session, "B", blocker_b, attacker_b)
         decision = session.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual(["C"], decision.actors)
@@ -160,8 +158,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
             )
         )
 
-        second = self.submit_block(session, "C", blocker_c, attacker_c)
-        self.assertTrue(second.ok, second.summary)
+        second = scenario.accepted_action(self, self.submit_block, session, "C", blocker_c, attacker_c)
         decision = session.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual(["A"], decision.actors)
@@ -173,6 +170,35 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
             [group.controller for group in batch.groups],
         )
         self.assertTrue(batch.placement_started)
+
+    def test_empty_final_defender_seals_only_prior_block_triggers(self):
+        session = self.make_session(702_045_005)
+        attacker_b, attacker_c, blocker_b, _ = self.prepare_multiplayer_transition(session)
+        first = scenario.accepted_action(self, self.submit_block, session, "B", blocker_b, attacker_b)
+        self.assertEqual(["C"], session.state.pending_decision.actors)
+        self.assertEqual("combat.blockers", session.state.pending_decision.kind)
+        self.assertFalse(session.state.combat.blockers_declared)
+        self.assertEqual([], session.state.pending_trigger_batches)
+        self.assertFalse(any(e.code == "combat.block_transition" for e in session.state.events))
+
+        final = scenario.accepted_action(self, session.act, "pilot:C", {"a": "block", "blk": {}})
+        combat = session.state.combat
+        self.assertTrue(combat.blockers_declared)
+        self.assertEqual([blocker_b.object_id], list(combat.blockers[attacker_b.object_id]))
+        self.assertFalse(combat.blockers.get(attacker_c.object_id))
+        self.assertEqual(1, sum(e.code == "combat.block_transition" for e in session.state.events))
+        self.assertEqual("trigger.order", session.state.pending_decision.kind)
+        self.assertEqual(["A"], session.state.pending_decision.actors)
+        self.assertEqual(1, len(session.state.pending_trigger_batches))
+        batch = session.state.pending_trigger_batches[0]
+        self.assertTrue(batch.placement_started)
+        self.assertEqual(
+            [("A", 3), ("B", 1)],
+            [(group.controller, len(group.items)) for group in batch.groups],
+        )
+        labels = [item.label for item in batch.groups[0].items]
+        self.assertEqual(2, sum("Flanking" in label for label in labels))
+        self.assertEqual(1, sum("Bushido" in label for label in labels))
 
     def test_flanking_and_bushido_share_one_sealed_apnap_batch(self):
         session = self.make_session(702_045_001)
@@ -263,11 +289,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "block-keyword-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "block-keyword-trigger")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -323,11 +345,10 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
             for row in decision.payload_by_actor["A"]["triggers"]
         ]
 
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         self.assertEqual(6, len(session.state.stack))
         self.assertIn("Bushido 1", session.state.stack[-1].label)
 

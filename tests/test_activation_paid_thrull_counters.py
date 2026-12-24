@@ -1,4 +1,6 @@
 """CR 602.5b and 608.2h: a timed Thrull payment and two source counter effects."""
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -11,13 +13,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.activation_paid_characteristic_model import ACTIVATION_PAID_SUBTYPE_CONTEXT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paid_sacrifice_conditions import ACTIVATION_PAID_THRULL_COUNTERS_CAPABILITY as CAPABILITY
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -39,11 +38,7 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "activation-paid-thrull.sqlite3"
         build_fixture_database([basic, FIXTURES / "activation-paid-thrull-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid Thrull counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Paid Thrull counters', land='Generic Bound Plains')
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -111,10 +106,10 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
 
     def upkeep(self, game, active):
         next_turn = game.state.turn_sequence + 1
-        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
-                                          created_sequence=game.state.turn_sequence))
         game.engine.permissions.invalidate_current()
         game.state.pending_decision = None
+        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
+                                          created_sequence=game.state.turn_sequence))
         game.engine.pump()
         self.assertEqual("upkeep", game.state.step)
         self.checkpoint(game)
@@ -211,7 +206,7 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Thrull counter outcome withdrawn"])
         registry = CapabilityRegistry(raw)

@@ -1,18 +1,15 @@
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EventDamageSourceReference
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class VehicleSelfAttackCompilerTests(unittest.TestCase):
@@ -75,24 +72,13 @@ class VehicleSelfAttackRuntimeTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vehicle-self-attack.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/vehicle-self-attack-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Vehicle self attack", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='vehicle-self-attack.sqlite3',
+        sources=('bound-effect-program-cards.json', 'vehicle-self-attack-cards.json'),
+        deck_name='Vehicle self attack',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def crew(self, session, source, pilots):
         self.priority(session, "A")
@@ -101,8 +87,7 @@ class VehicleSelfAttackRuntimeTests(unittest.TestCase):
                 and any(cost["k"] == "crew" for cost in row.get("cost_summary", {}).get("choose_cost", []))]
         command = {"action_id": row["id"], "cost_cards": [card.ref for card in pilots]}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.settle(session))
 
     def test_only_the_crewed_source_triggers_and_departure_retains_its_lifelink(self):
@@ -135,8 +120,7 @@ class VehicleSelfAttackRuntimeTests(unittest.TestCase):
                 attackers = {other.ref: "B", **({source.ref: "B"} if source_attacks else {})}
                 command = {"action_id": "attack", "atk": attackers}
                 self.reject(session, command, seat="D")
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 decision = self.settle(session)
                 if source_attacks:
                     self.assertEqual("semantic.target", decision.kind)

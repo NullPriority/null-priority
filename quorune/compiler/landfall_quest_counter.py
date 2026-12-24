@@ -29,12 +29,11 @@ def landfall_quest_counter_node(*, node_id, line, material_line, span, capabilit
     if not required:
         return None
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The Landfall counter requires its original conditional reflexive result", blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The Landfall counter requires its original conditional reflexive result",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         template_id="landfall-quest-counter-reflexive-v1", active_zone="battlefield", event="land.enter",
         event_condition=thaw_value(LAND_CONDITION), effects=(effect,), mechanics=SOURCE_COUNTER_REFLEXIVE_MECHANICS,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), lowerable=True, exact=not blocked, residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

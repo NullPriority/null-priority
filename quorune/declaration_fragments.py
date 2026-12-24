@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Closed domain values for combat declaration static abilities."""
 
@@ -8,7 +9,8 @@ from dataclasses import dataclass
 from typing import Any, Literal, Mapping
 
 from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
-from quorune.native_rules import native as _native, translated_wire as _generated_decode
+from quorune.native_rules import native as _native
+import _quorune_rules_native as _native_codecs
 
 
 _DECLARATION_DESCRIPTOR_READER = ContextVar("quorune_declaration_descriptor_reader", default=None)
@@ -145,13 +147,10 @@ class AttachedGoadSpec:
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttachedGoadSpec":
-        if cls is AttachedGoadSpec:
-            native = _generated_decode("decode_attached_goad_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"source_subtype", "schema_version"}:
-            raise ValueError("Attached goad has a closed schema")
-        return cls(source_subtype=value["source_subtype"], schema_version=value["schema_version"])
+        fields = _native_codecs.decode_attached_goad_spec(value)
+        if fields is None:
+            raise ValueError('Attached goad has a closed schema')
+        return cls(**fields)
 
 
 def _validate_declarations(values: tuple[DeclarationKind, ...]) -> None:
@@ -344,7 +343,7 @@ class DeclarationRequirementTemplate:
             raise ValueError('Historical requirements reserve subject and condition fields')
         if self.schema_version == 2 and (
             self.kind != 'all_able_blockers'
-            or self.scope not in {'self', 'attached'}
+            or self.scope not in {'self', 'attached', 'self_or_attached'}
             or self.scope == 'self' and self.condition is None
             or self.condition is not None and (
                 not bound_block_requirement_condition_is_closed(self.condition)
@@ -449,27 +448,14 @@ class StatComparison:
         return _native.declaration_stat_matches(self, engine, candidate, source)
 
     def to_dict(self) -> dict[str, object]:
-        return {
-            "stat": self.stat,
-            "operator": self.operator,
-            "operand": self.operand,
-            "value": self.value,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "StatComparison":
-        if not isinstance(value, Mapping) or set(value) != {
-            "stat",
-            "operator",
-            "operand",
-            "value",
-        }:
-            raise ValueError("Stat comparisons have a closed schema")
-        return cls(
-            stat=value["stat"],
-            operator=value["operator"],
-            operand=value["operand"],
-            value=value["value"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Stat comparisons have a closed schema',
         )
 
 
@@ -821,6 +807,7 @@ _RESTRICTION_FIELDS = frozenset({
     "template_id", "declarations", "scope", "mode", "count", "subject", "opposing", "matching",
     "condition", "applies_when_condition", "option_relation", "includes_planeswalkers",
 })
+_RESTRICTION_FIELD_SETS = (_RESTRICTION_FIELDS, _RESTRICTION_FIELDS | {"cant_transform"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -839,6 +826,7 @@ class DeclarationRestrictionTemplate:
     applies_when_condition: bool = True
     option_relation: Literal["source_controller"] | None = None
     includes_planeswalkers: bool = False
+    cant_transform: bool = False
 
     def __post_init__(self) -> None:
         if type(self.template_id) is not str or not self.template_id:
@@ -870,7 +858,7 @@ class DeclarationRestrictionTemplate:
             )
         if type(self.applies_when_condition) is not bool or type(
             self.includes_planeswalkers
-        ) is not bool:
+        ) is not bool or type(self.cant_transform) is not bool:
             raise ValueError("Declaration restriction flags must be booleans")
         if self.option_relation not in {None, "source_controller"}:
             raise ValueError("Unknown declaration option relation")
@@ -928,6 +916,13 @@ class DeclarationRestrictionTemplate:
                     or not self.applies_when_condition or self.option_relation is not None or self.includes_planeswalkers
                     or any(predicate != DeclarationObjectPredicate() for predicate in (self.subject, self.opposing, self.matching))):
                 raise ValueError("Defending-player rad requires the complete intrinsic blocker prohibition")
+        if self.cant_transform or self.template_id == "attached-attack-block-transform-prohibition-v1":
+            if (not self.cant_transform or self.template_id != "attached-attack-block-transform-prohibition-v1"
+                    or (self.declarations, self.scope, self.mode, self.count) != (("attack", "block"), "attached", "prohibit", 0)
+                    or self.condition is not None or not self.applies_when_condition
+                    or self.option_relation is not None or self.includes_planeswalkers
+                    or any(predicate != DeclarationObjectPredicate() for predicate in (self.subject, self.opposing, self.matching))):
+                raise ValueError("Attached transform prohibition requires the complete attack, block, or transform restriction")
 
     @property
     def mechanics(self) -> tuple[str, ...]:
@@ -950,6 +945,7 @@ class DeclarationRestrictionTemplate:
             "applies_when_condition": self.applies_when_condition,
             "option_relation": self.option_relation,
             "includes_planeswalkers": self.includes_planeswalkers,
+            **({"cant_transform": True} if self.cant_transform else {}),
         }
 
     @classmethod
@@ -964,7 +960,8 @@ class DeclarationRestrictionTemplate:
 
     @classmethod
     def _from_wire(cls, value: Mapping[str, Any]) -> "DeclarationRestrictionTemplate":
-        if not isinstance(value, Mapping) or set(value) != _RESTRICTION_FIELDS:
+        if (not isinstance(value, Mapping) or set(value) not in _RESTRICTION_FIELD_SETS
+                or ("cant_transform" in value and value["cant_transform"] is not True)):
             raise ValueError(
                 "Declaration restriction fragments have a closed schema"
             )
@@ -1004,6 +1001,7 @@ class DeclarationRestrictionTemplate:
             applies_when_condition=value["applies_when_condition"],
             option_relation=value["option_relation"],
             includes_planeswalkers=value["includes_planeswalkers"],
+            cant_transform=value.get("cant_transform", False),
         )
 
 

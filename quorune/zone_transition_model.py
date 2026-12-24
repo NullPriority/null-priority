@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Typed boundary values for authoritative zone transitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from _quorune_rules_native import ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
@@ -33,7 +33,21 @@ def filter_prohibited_sacrifice_transitions(state, changes, transition_kinds):
     return ZoneTransitionModel.filter_prohibited(state, changes, transition_kinds)
 
 
+def _validate_outside_entry(host, card, destination):
+    if card.zone != "outside" or destination == "outside" or not card.is_card_object or card.is_token:
+        return
+    from .rules.activated_companion_action import paid_companion_entry
+
+    from .zone_object_state import outside_entry_allowed
+
+    if not paid_companion_entry(host, card, destination):
+        raise GameRuleError("A physical card cannot enter from outside without an authorized action")
+    if not outside_entry_allowed(host.card_db.by_oracle_id(card.oracle_id)):
+        raise GameRuleError("This card type cannot enter from outside the game")
+
+
 def zone_transition_is_prohibited(host, card, destination, kind, cause):
+    _validate_outside_entry(host, card, destination)
     if sacrifice_transition_is_prohibited(host.state, card, kind):
         return True
     if cause is None:
@@ -44,6 +58,10 @@ def zone_transition_is_prohibited(host, card, destination, kind, cause):
 
 
 def filter_prohibited_zone_transitions(host, changes, kinds, cause):
+    for object_id, destination in changes:
+        card = host.state.cards.get(object_id)
+        if card is not None:
+            _validate_outside_entry(host, card, destination)
     changes, kinds = filter_prohibited_sacrifice_transitions(host.state, changes, kinds)
     if cause is None:
         return changes, kinds
@@ -156,10 +174,12 @@ class ZoneDepartureSnapshot:
     cast_option: str | None = None
     paid_entry_copy: Mapping[str, Any] | None = None
     multikicker_paid: Mapping[str, Any] | None = None
+    paired_kicker_paid: Mapping[str, Any] | None = None
     declared_cast_costs: Mapping[str, Any] | None = None
     counters: Mapping[str, int] | None = None
     conditional_returns: tuple[ConditionalExileBinding, ...] = ()
     putting_player: str | None = None
+    exiling_controller: str | None = None
     paid_beheld_exile: PaidBeheldExile | None = None
 
     @classmethod
@@ -172,9 +192,11 @@ class ZoneDepartureSnapshot:
         source_characteristics: Mapping[str, Mapping[str, Any]],
         paid_entry_copy: Mapping[str, Any] | None = None,
         multikicker_paid: Mapping[str, Any] | None = None,
+        paired_kicker_paid: Mapping[str, Any] | None = None,
         declared_cast_costs: Mapping[str, Any] | None = None,
         putting_player: str | None = None,
         copy_snapshot: Mapping[str, Any] | None = None,
+        exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         """Adapt the historical engine facade's event facts at their typed boundary."""
         return cls(
@@ -182,7 +204,9 @@ class ZoneDepartureSnapshot:
             characteristics=characteristics, counters=counters, copy_snapshot=copy_snapshot,
             attachments=tuple(attachments), attached_to=attached_to, cast_option=cast_option, paid_entry_copy=paid_entry_copy,
             multikicker_paid=multikicker_paid,
+            paired_kicker_paid=paired_kicker_paid,
             declared_cast_costs=declared_cast_costs, putting_player=putting_player,
+            exiling_controller=exiling_controller,
             trigger_sources=DepartureTriggerSnapshot(
                 sources=tuple(sources), source_zones=dict(source_zones),
                 source_characteristics=dict(source_characteristics),
@@ -209,10 +233,20 @@ class ZoneMovePlan:
     cloak_entry: bool = False
     effect_face_down: bool = False
     meld_entry: Any = None
+    prospective_aura_characteristics: Mapping[str, Any] | None = None
 
     @property
     def library_face_down_entry(self) -> bool:
         return self.manifest_entry or self.cloak_entry or self.effect_face_down
+
+
+def entry_controller(
+    state: GameState, explicit: str | None, putting_player: str | None,
+) -> str | None:
+    """CR 110.2a after native actor validation. V1 recorded actors for events only."""
+    if explicit is not None or state.battlefield_entry_player_version != 2:
+        return explicit
+    return putting_player
 
 
 def entry_putting_player(host, card, destination, player):
@@ -233,10 +267,17 @@ def capture_simultaneous_departure(
     return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
 
 
-def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players):
+def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players, exiling_controllers=None):
     """Retain one read frame until all pre-move facts have been detached."""
     with characteristic_read_frame(host):
-        return ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+        snapshots = ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+    if not exiling_controllers:
+        return snapshots
+    return tuple(
+        (card, replace(departure, exiling_controller=exiling_controllers[card.object_id])
+         if card.object_id in exiling_controllers else departure)
+        for card, departure in snapshots
+    )
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,

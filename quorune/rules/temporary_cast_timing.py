@@ -6,8 +6,10 @@ from collections.abc import Mapping
 from enum import StrEnum
 
 from ..cast_timing import CastTimingPermission, type_line_has_card_type
+from ..maximum_hand_size import collect_game_rule_effects
 from ..temporary_cast_rule_model import ResolvedNextTurnSorceryTiming
 from ..errors import GameRuleError
+from .scope_store_common import decode_enum_scopes, load_turn_scopes, store_turn_scopes
 
 
 TEMPORARY_CAST_TIMING_OPERATION = "grant_cast_permission"
@@ -78,34 +80,17 @@ def is_closed_temporary_cast_timing_program(program):
     return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
-def _active_scopes(stats, turn_sequence) -> tuple[TemporaryCastTimingScope, ...]:
-    if TEMPORARY_CAST_TIMING_FIELD not in stats:
-        return ()
-    window = stats[TEMPORARY_CAST_TIMING_FIELD]
-    if (not isinstance(window, Mapping) or set(window) != {"schema_version", "turn_sequence", "scopes"}
-            or type(window["schema_version"]) is not int or window["schema_version"] != 1
-            or type(window["turn_sequence"]) is not int or not 0 <= window["turn_sequence"] <= turn_sequence):
-        raise ValueError("Temporary cast timing window is malformed")
-    scopes = window["scopes"]
-    if (not isinstance(scopes, (tuple, list)) or not scopes or any(type(scope) is not str for scope in scopes)
-            or tuple(scopes) != tuple(sorted(set(scopes)))):
-        raise ValueError("Temporary cast timing scopes must be canonical")
-    decoded = tuple(TemporaryCastTimingScope(scope) for scope in scopes)
-    return decoded if window["turn_sequence"] == turn_sequence else ()
-
-
-def _store_scopes(stats, turn_sequence, scopes):
-    if scopes:
-        stats[TEMPORARY_CAST_TIMING_FIELD] = {
-            "schema_version": 1, "turn_sequence": turn_sequence,
-            "scopes": sorted({scope.value for scope in scopes}),
-        }
-    else:
-        expire_temporary_cast_timing(stats)
+def _decode_timing_scopes(raw) -> tuple[TemporaryCastTimingScope, ...]:
+    return decode_enum_scopes(raw, TemporaryCastTimingScope,
+                              error_message="Temporary cast timing scopes must be canonical",
+                              require_sorted=True, require_unique=True)
 
 
 def has_next_creature_card_timing(stats, turn_sequence) -> bool:
-    return TemporaryCastTimingScope.NEXT_CREATURE_CARD in _active_scopes(stats, turn_sequence)
+    return TemporaryCastTimingScope.NEXT_CREATURE_CARD in load_turn_scopes(
+        stats, turn_sequence, field=TEMPORARY_CAST_TIMING_FIELD,
+        window_error="Temporary cast timing window is malformed", decode_scopes=_decode_timing_scopes,
+    )
 
 
 def expire_temporary_cast_timing(stats):
@@ -134,7 +119,11 @@ def apply_temporary_cast_timing(host, effect, *, actor, reason):
         if effect["schema_version"] == NEXT_TURN_SORCERY_TIMING_VERSION:
             _grant_next_turn_sorcery_timing(host, effect, actor)
         else:
-            _store_scopes(stats, turn_sequence, (*_active_scopes(stats, turn_sequence), scope))
+            active = load_turn_scopes(stats, turn_sequence, field=TEMPORARY_CAST_TIMING_FIELD,
+                                      window_error="Temporary cast timing window is malformed",
+                                      decode_scopes=_decode_timing_scopes)
+            store_turn_scopes(stats, turn_sequence, (*active, scope), field=TEMPORARY_CAST_TIMING_FIELD,
+                              deduplicate=True)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     host._log(actor, "permission.temporary_cast_timing", f"{actor} gains a temporary casting timing permission.",
@@ -143,9 +132,14 @@ def apply_temporary_cast_timing(host, effect, *, actor, reason):
 
 
 def temporary_cast_timing_permissions(host, actor, card, *, face=None) -> tuple[CastTimingPermission, ...]:
-    scopes = _active_scopes(host.state.players[actor].stats, host.state.turn_sequence)
-    if any(isinstance(effect, ResolvedNextTurnSorceryTiming) and effect.controller == actor
-           for effect in getattr(host.state, "continuous_effects", None) or ()):
+    scopes = load_turn_scopes(host.state.players[actor].stats, host.state.turn_sequence,
+                              field=TEMPORARY_CAST_TIMING_FIELD,
+                              window_error="Temporary cast timing window is malformed",
+                              decode_scopes=_decode_timing_scopes)
+    if any(
+        entry.kind == "next_turn_sorcery_timing" and entry.spec.controller == actor
+        for entry in collect_game_rule_effects(getattr(host.state, "continuous_effects", None) or ())
+    ):
         scopes += (TemporaryCastTimingScope.SORCERY_SPELLS,)
     if not scopes:
         return ()
@@ -157,10 +151,12 @@ def temporary_cast_timing_permissions(host, actor, card, *, face=None) -> tuple[
 
 
 def consume_temporary_play_timing(stats, turn_sequence, *, type_line, object_kind):
-    scopes = _active_scopes(stats, turn_sequence)
+    scopes = load_turn_scopes(stats, turn_sequence, field=TEMPORARY_CAST_TIMING_FIELD,
+                              window_error="Temporary cast timing window is malformed",
+                              decode_scopes=_decode_timing_scopes)
     one_shot = {TemporaryCastTimingScope.NEXT_SORCERY, TemporaryCastTimingScope.NEXT_CREATURE_CARD}
     remaining = tuple(scope for scope in scopes if not (
         scope in one_shot and scope.matches(type_line, physical_card=object_kind == "card")
     ))
     if remaining != scopes:
-        _store_scopes(stats, turn_sequence, remaining)
+        store_turn_scopes(stats, turn_sequence, remaining, field=TEMPORARY_CAST_TIMING_FIELD, deduplicate=True)

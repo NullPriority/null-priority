@@ -1,22 +1,18 @@
 """Printed spell self-shuffle uses the successful stack completion."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_self_exile import SELF_SHUFFLE
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 
 
@@ -47,23 +43,17 @@ class TerminalSpellShuffleCompilerTests(unittest.TestCase):
 
 
 class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "terminal-spell-shuffle.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-stack-spell-copy-cards.json",
-            ROOT / "tests/fixtures/miracle-cards.json",
-            ROOT / "tests/fixtures/state-based-destination-cards.json",
-            ROOT / "tests/fixtures/terminal-spell-shuffle-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Terminal shuffle", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='terminal-spell-shuffle.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-stack-spell-copy-cards.json',
+            'miracle-cards.json',
+            'state-based-destination-cards.json',
+            'terminal-spell-shuffle-cards.json',
+        ),
+        deck_name='Terminal shuffle',
+    )
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"
@@ -110,8 +100,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         copied = session.state.stack[-1]
         self.assertEqual("spell_copy", copied.kind)
         self.assertEqual("B", session.state.cards[copied.card_object_id].owner)
@@ -148,8 +137,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
             self.assertNotIn(miracle.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
         self.assertIn(miracle.ref, json.dumps(session.packet("pilot:B", full=True)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "decline"})
         self.settle(session)
         self.assertEqual(hand + 2, len(session.state.players["B"].zones["hand"]))
         self.assertEqual({**counts, "A": counts["A"] + 1}, self.counts(session))
@@ -166,8 +154,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
                 indestructible = self.add(session.engine, "Darksteel Myr", seat="C")
                 land = self.add(session.engine, "Generic Bound Plains", seat="D")
                 self.assert_current_shuffle_program(session, zenith)
-                self.prepare(session, mana={"C": amount, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": amount, "B": 2})
                 counts = self.counts(session)
                 start = len(session.state.events)
                 action = self.action(session, "A", zenith)

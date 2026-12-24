@@ -1,22 +1,18 @@
 """Actual fixed destruction and black-green allocation from committed results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DESTRUCTION_MANA_ALLOCATION_CAPABILITY, DestructionFollowup
 from quorune.variable_resolution_mana_model import VariableResolutionManaChoiceSpec
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,24 +21,17 @@ PROFILE = "commander_review"
 
 
 class CommittedDestructionColorAllocationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "committed-destruction-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/committed-destruction-color-allocation-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Destruction mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="committed-destruction-mana.sqlite3",
+        sources=("committed-destruction-color-allocation-cards.json",),
+        deck_name="Destruction mana",
+    )
 
     def start(self, game, *cards):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"B": 2, "G": 2, "W": 1, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "G": 2, "W": 1, "C": 5})
 
     def allocation(self, game, count):
         pending = self.resolve(game)
@@ -57,8 +46,7 @@ class CommittedDestructionColorAllocationTests(InheritedNativeFixture, unittest.
 
     def pay_allocation(self, game, mana):
         before = dict(game.state.players["A"].mana_pool)
-        result = game.act("pilot:A", {"action_id": "choose", "mana": mana})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "mana": mana})
         self.assertEqual({color: amount + mana.get(color, 0) for color, amount in before.items()},
                          game.state.players["A"].mana_pool)
 

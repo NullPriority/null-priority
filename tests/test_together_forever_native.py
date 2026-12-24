@@ -1,17 +1,15 @@
 """Native activation, delayed recognition, and replay for Together Forever."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.delayed_object_model import (
     TARGET_DEATH_BATTLEFIELD_CAPABILITY, TARGET_DEATH_BATTLEFIELD_VERSION,
     TARGET_DEATH_RETURN_GRAVEYARD_OWNER, target_death_return_target_schema,
@@ -19,8 +17,6 @@ from quorune.delayed_object_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,26 +25,18 @@ PROFILE = "commander_review"
 
 
 class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "together-forever.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "together-forever-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-public-state-cards.json",
-            fixtures / "bound-static-declaration-cards.json",
-            fixtures / "same-turn-graveyard-return-sets-cards.json",
-            fixtures / "delayed-object-action-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Together Forever rules fixture",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="together-forever.sqlite3",
+        sources=(
+            "together-forever-cards.json",
+            "bound-effect-program-cards.json",
+            "activation-public-state-cards.json",
+            "bound-static-declaration-cards.json",
+            "same-turn-graveyard-return-sets-cards.json",
+            "delayed-object-action-cards.json",
+        ),
+        deck_name="Together Forever rules fixture",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -63,13 +51,11 @@ class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activation_offer(self, game, seat, source):
@@ -310,6 +296,10 @@ class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_actual_same_turn_cleanup_death_still_returns_the_card(self):
+        """CR 514.2 / CR 603.7b / CR 703.4p: 'this turn' delayed death watchers
+        end simultaneously with 'until end of turn' effects during cleanup before
+        CR 514.3a checks state-based actions, so a 0-toughness SBA death in
+        cleanup does not trigger Together Forever."""
         game, source, watched = self.watched_scene(60377030)
         watched.counters["-1/-1"] = 1
         growth = self.add(game.engine, "Giant Growth", zone="hand")
@@ -326,11 +316,9 @@ class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.step == "cleanup"
                    and self.current(current, watched).zone == "graveyard")
         self.assertEqual(turn, game.state.turn_sequence)
-        delayed, = game.state.stack
-        self.assertEqual(("triggered_ability", "A"), (delayed.kind, delayed.controller))
-        game = self.replay(game, load=True)
-        self.assertIsNone(self.resolve(game))
-        self.assertIn(watched.object_id, game.state.players["B"].zones["hand"])
+        self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))
+        self.assertEqual([], list(game.state.stack))
+        self.assertIn(watched.object_id, game.state.players["B"].zones["graveyard"])
         self.replay(game, load=True)
 
 

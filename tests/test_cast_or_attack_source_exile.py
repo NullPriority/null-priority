@@ -1,20 +1,15 @@
 """Real spell and attack observations with an original linked delayed return."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_or_attack_source_exile import DEPENDENCIES, cast_or_attack_source_exile_condition
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Norin the Wary"
@@ -22,27 +17,22 @@ RETURN_LABEL = "Return linked exiled objects"
 
 
 class CastOrAttackSourceExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "cast-or-attack-source-exile.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "cast-or-attack-source-exile-cards.json", "next-personal-turn-protection-cards.json",
-            "ability-source-counter-cards.json", "static-step-skip-cards.json",
-        )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast or attack self-exile", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='cast-or-attack-source-exile.sqlite3',
+        sources=(
+            'cast-or-attack-source-exile-cards.json',
+            'next-personal-turn-protection-cards.json',
+            'ability-source-counter-cards.json',
+            'static-step-skip-cards.json',
+        ),
+        deck_name='Cast or attack self-exile',
+    )
 
     def start(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def return_triggers(self, game):
         return [row for row in game.state.delayed_triggers if row.active and row.label == RETURN_LABEL]

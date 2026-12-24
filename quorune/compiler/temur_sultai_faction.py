@@ -29,7 +29,5 @@ def face_compiler(fallback,source):
             active_zone='battlefield',event='spell.cast',event_condition=condition(),effects=(mill(),),target_schema=target(),
             lowerable=True,exact=not residual,template_id='faction-temur-cast-target-mill-v1',
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),mechanics=('cr-603-handling-triggered-abilities','cr-115-targets'),
-            residual_ids=residual,capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None)
+            residual_ids=residual,**gate.node_capabilities(),)
     return compile_ability

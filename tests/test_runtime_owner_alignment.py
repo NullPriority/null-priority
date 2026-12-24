@@ -3,24 +3,19 @@
 Expected gameplay comes from the pinned originals and CR 603.2d, 608.2,
 611.2 and 702.96; exact compilation alone is not a behavioral witness.
 """
+import native_database_fixture as native_fixture
 import json
-import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 
-from common import ROOT
 import test_delivery_composition_native as actions
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Screeching Bat // Stalking Vampire', 'How to Start a Riot',
     'Return of the Wildspeaker', 'Gravity Well', 'Vandalblast', 'Wayward Swordtooth',
@@ -36,22 +31,15 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
     finish = actions.DeliveryCompositionNativeTests.finish
     settle_order = actions.DeliveryCompositionNativeTests.settle_order
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'owner-alignment.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/runtime-owner-alignment-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Owner alignment originals',
-            [DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Sliver Hivelord'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='owner-alignment.sqlite3',
+        sources=('bound-effect-program-cards.json', 'runtime-owner-alignment-cards.json'),
+        deck_name='Owner alignment originals',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -473,6 +461,8 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(s, source)
                     self.prepare(s)
                     s.state.config.semantic_policy = 'trusted_only'
+                    s.engine.permissions.invalidate_current()
+                    s.state.pending_decision = None
                     s.engine._begin_turn(TurnEntry(turn_id='bat-upkeep-' + str(s.state.turn_sequence + 1),
                         player='A', created_sequence=s.state.turn_sequence))
                     s.engine.pump()

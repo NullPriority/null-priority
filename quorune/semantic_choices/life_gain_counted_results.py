@@ -13,6 +13,7 @@ from .fixed_effect_payment import prepare_fixed_effect_payment
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 def prepare_life_gain_counter_payment(effect, context):
@@ -63,12 +64,10 @@ def prepare_capped_life_gain_draw(effect, context):
     if context.actor != context.stack_controller or context.actor not in context.query.active_seats:
         raise SemanticChoiceError("Capped life-gain payment lost its resolving controller")
     limit, payable = _quoted_life_gain_draw(effect, context.actor)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Pay up to {limit} mana to draw that many cards, or choose 0 to decline.",
-            choice=ScalarChoice("x", value_type="integer", minimum=0, maximum=payable),
-            public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana", "payable": payable > 0}),
-        ),
+    return requested_preparation(
+        prompt=f"Pay up to {limit} mana to draw that many cards, or choose 0 to decline.",
+        choice=ScalarChoice("x", value_type="integer", minimum=0, maximum=payable),
+        public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana", "payable": payable > 0}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -84,12 +83,12 @@ def complete_capped_life_gain_draw(continuation, response, query):
     if not chosen:
         return SemanticChoiceCompletion()
     requirements = FrozenMap({"GENERIC": chosen})
-    return SemanticChoiceCompletion(
-        intents=(PayManaCostIntent(
+    return intent_completion(
+        intent=PayManaCostIntent(
             actor=payer, player=payer, requirements=requirements, reason=continuation.note,
             event_code="optional_cost.paid", message=f"{payer} paid {chosen} mana.",
             details=FrozenMap({"cost": requirements, "stack": continuation.stack_ref}),
-        ),),
+        ),
         prepend_effects=(FrozenMap({"op": "draw", "player": payer, "count": chosen, "private": True}),),
     )
 

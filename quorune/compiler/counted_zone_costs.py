@@ -11,7 +11,7 @@ from .fixed_numbers import fixed_number
 _COUNTED = re.compile(
     r'As an additional cost to cast this spell, '
     r'(?P<verb>sacrifice|discard|exile|return) '
-    r'(?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) '
+    r'(?P<count>two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20) '
     r'(?P<quality>.+?)\.?$', re.I,
 )
 _IRREGULAR = {'elves': 'elf', 'dwarves': 'dwarf', 'wolves': 'wolf', 'allies': 'ally'}
@@ -20,7 +20,7 @@ _PLURAL_NOUNS = {
     'enchantments': 'enchantment', 'lands': 'land', 'permanents': 'permanent',
     'forests': 'forest', 'islands': 'island', 'mountains': 'mountain',
     'swamps': 'swamp', 'plains': 'plains', 'treasures': 'treasure',
-    'foods': 'food', 'clues': 'clue',
+    'foods': 'food', 'clues': 'clue', 'bloods': 'blood', 'tokens': 'token',
 }
 
 

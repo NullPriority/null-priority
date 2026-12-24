@@ -1,4 +1,6 @@
 """Native checks for announced counters on a selected copy entry."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -65,11 +67,9 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def _choose(self, game, command):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:D", command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:D", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        sent = game.act("pilot:A", command)
-        self.assertTrue(sent.ok, sent.summary)
+        sent = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_paid_copy_entry_uses_announced_x_and_only_public_creatures(self):
         for x in (0, 4):
@@ -79,9 +79,7 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
                 target = self.add(game.engine, self.target, seat="B", ref="public-copy-value")
                 private = self.add(game.engine, self.target, seat="D", zone="hand", ref="hidden-copy-candidate")
                 target.counters["+1/+1"] = 3
-                self.assert_closed(game, source)
-                self.prepare(game,mana={"C":4,"G":1,"U":1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C":4,"G":1,"U":1})
                 self._cast_x(game,source,x)
                 choice=self._copy_choice(game,target)
                 self.assertNotIn(private.ref,json.dumps(game.packet("pilot:A",full=True)))
@@ -100,10 +98,7 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         source=self.add(game.engine,self.copier,zone="hand")
         fork=self.add(game.engine,self.copy_spell,zone="hand")
         target=self.add(game.engine,self.target,seat="C")
-        self.assert_closed(game,source)
-        self.assert_closed(game,fork)
-        self.prepare(game,mana={"C":3,"G":2,"U":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, fork, mana={"C":3,"G":2,"U":2})
         self._cast_x(game,source,3)
         original=game.state.stack[-1]
         self.cast(game,"A",fork,[original.ref])
@@ -130,8 +125,7 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source,removal,restore):
             self.assert_closed(game,card)
         game.state.players["B"].mana_pool.update({"B":1,"C":1})
-        self.prepare(game,mana={"C":2,"G":1,"U":1,"W":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":2,"G":1,"U":1,"W":1})
         self._cast_x(game,source,2)
         self._choose(game,self._copy_choice(game,target))
         self.assertIsNone(self.resolve(game))
@@ -166,7 +160,7 @@ class AnnouncedXCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact",compile(source,self.registry).status)
         unpriced=replace(source,mana_cost=source.mana_cost.replace("{X}",""))
         self.assertNotEqual("exact",compile(unpriced,self.registry).status)
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==ANNOUNCED_X_COPY_COUNTER_CAPABILITY)
         cap.update(status="blocked",blockers=["Copy-entry X owner withdrawn."])
         withdrawn=CapabilityRegistry(raw)

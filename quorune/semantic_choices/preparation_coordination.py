@@ -112,10 +112,20 @@ def issue_semantic_choice(
         item = next(candidate for candidate in host.state.stack if candidate.ref == continuation.stack_ref)
         scope = search_control_payload(host, item, actor, ("library",))
     from ..rules.secret_number_choices import OPERATION as PRIVATE_NUMBER_OPERATION
+    from ..semantic_runtime.tokens_counters_04_runtime import VAULT_11_VOTE_OP
 
-    is_private_number = continuation.effect.get("op") == PRIVATE_NUMBER_OPERATION
+    is_private_number = continuation.effect.get("op") in {PRIVATE_NUMBER_OPERATION, VAULT_11_VOTE_OP}
     if bool(simultaneous_actors) != is_private_number or simultaneous_actors and tuple(allowed_actions) != ("choose",):
         raise SemanticChoiceError("Simultaneous requests require their typed private choice authority")
+    from .defaults import default_semantic_choice_registry
+    op_name = continuation.effect.get("op")
+    choice_reg = default_semantic_choice_registry()
+    if type(op_name) is str and op_name in choice_reg.operations:
+        op_handler = choice_reg.handler_for_operation(op_name)
+        if getattr(op_handler, "requires_round_responder", False) is True:
+            round_player = continuation.effect.get("player")
+            if type(round_player) is str and round_player:
+                actor = round_player
     actors = simultaneous_actors or (actor,)
     decision = host.permissions.issue(
         kind="semantic.choice",
@@ -138,6 +148,8 @@ def _finish_preparation(
     committed_results: Mapping[int,Any],
 ) -> None:
     if preparation.auto_continue is not None:
+        from .manifest import commit_manifest_dread
+        commit_manifest_dread(host, continuation.effect)
         host._continue_resolution(
             stack_ref=continuation.stack_ref,
             effects=[
@@ -162,9 +174,12 @@ def _finish_preparation(
     payload = preparation.request.payload()
     actions = ["choose"]
     from .planar_vote import concession_offer
+    from ..rules.opponent_event_mana_payment import payment_concession_offer
+
     concession = (pile_concession_offer(host, continuation, actor)
                   or concession_offer(host, continuation, actor)
-                  or fame_fortune_concession_offer(host, continuation, actor))
+                  or fame_fortune_concession_offer(host, continuation, actor)
+                  or payment_concession_offer(host, continuation, actor))
     if concession is not None:
         payload["legal_actions"].append(concession)
         actions.append("concede")

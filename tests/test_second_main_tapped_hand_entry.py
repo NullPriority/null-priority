@@ -1,5 +1,7 @@
 """Exercise Survival at the actual second main phase and its response boundary."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -10,11 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.second_main_tapped_hand_entry import CAPABILITY, second_main_tapped_hand_entry_condition
 from scripts.build_test_database import build_fixture_database
 
@@ -43,12 +42,7 @@ class SecondMainTappedHandEntryTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "second-main-hand-entry.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(KONA, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Kona, Rescue Beastie', land='Generic Bound Plains')
 
     def test_kona_checks_the_second_main_tap_state_then_rechecks_or_uses_departure_history(self):
         for index, mode in enumerate(("no_attack", "ordinary", "untapped", "departed")):
@@ -65,9 +59,7 @@ class SecondMainTappedHandEntryTests(InheritedNativeFixture, unittest.TestCase):
                                      seat="B", zone="hand", ref="kona-response")
                     mana_land = self.add(game.engine, "Island" if mode == "departed" else "Forest",
                                          seat="B", ref="kona-response-land")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={})
                 self.attack(game, [] if mode == "no_attack" else [(source, "B")])
                 self.until(game, lambda current: current.state.phase == "postcombat_main")
                 if mode == "no_attack":
@@ -106,8 +98,7 @@ class SecondMainTappedHandEntryTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 remaining_plays = game.state.players["A"].land_plays_remaining
-                result = game.act("pilot:A", {"action_id": "choose", "card": land.ref})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": land.ref})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
                 self.assertEqual(remaining_plays, game.state.players["A"].land_plays_remaining)

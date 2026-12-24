@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-10-tactical-officer",
+      "card_name": "Tactical Officer",
+      "face_name": "Tactical Officer",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack while creatures you control have total power 8 or greater, put a +1/+1 counter on this creature. Untap it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "template_id": "p2-b5-10-tactical-officer-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b5_10_tactical_officer",
+              "p2_b5_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-10",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-508-3a",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-701-21b"
+          ],
+          "capability_deps": [
+            "trigger.attacks.tactical_officer_total_power_8_counter_untap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TacticalOfficerChoiceHandler and TacticalOfficerIntent: triggers when controller attacks while creatures they control have total effective power 8 or greater (Layer 7c, checked only when attackers are declared, not re-checked on resolution per rulings). On resolution, if Tactical Officer is still on the battlefield, puts a +1/+1 counter on it and untaps it."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-10-battle-scarred-goblin",
+      "card_name": "Battle-Scarred Goblin",
+      "face_name": "Battle-Scarred Goblin",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature becomes blocked, it deals 1 damage to each creature blocking it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.becomes_blocked",
+          "template_id": "p2-b5-10-battle-scarred-goblin-blocked-v1",
+          "effects": [
+            {
+              "op": "p2_b5_10_battle_scarred_goblin",
+              "p2_b5_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-10",
+            "cr-113-7a",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-509-1h",
+            "cr-509-3c",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.becomes_blocked.battle_scarred_goblin_damage_blockers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BattleScarredGoblinChoiceHandler and BattleScarredGoblinIntent: triggers once when Battle-Scarred Goblin becomes blocked regardless of blocker count (CR 509.3c), and deals 1 damage to each creature blocking it before combat damage (respecting protection/prevention/deathtouch/lifelink/wither/infect). Even if all blockers are destroyed, Battle-Scarred Goblin remains blocked (CR 509.1h)."
+        }
+      ]
+    }
+  ]
+}

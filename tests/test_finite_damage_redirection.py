@@ -1,4 +1,6 @@
 """Native activation, damage and replay for the original free one-point redirections."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,6 +11,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.damage import commit_prepared_damage_batch, damage_proposal, prepare_damage_batch
 from quorune.damage_modifier_state import (
@@ -76,8 +79,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         return {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
 
     def activate(self, game, source, target):
-        result = game.act("pilot:A", self.activation(game, source, target))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, target))
         self.assertIsNone(self.resolve(game))
 
     def reject(self, game, seat, command):
@@ -91,8 +93,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         own = self.add(game.engine, "Grizzly Bears")
         opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="opposing-bears")
         land = self.add(game.engine, "Plains")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for source in sources:
             with self.subTest(source=source.printed_name):
                 self.assert_closed(game, source)
@@ -150,8 +151,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(2, len(options))
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "C", command)
-        choice = game.act("pilot:A", command)
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((1, 1, 0), tuple(game.state.cards[card.object_id].marked_damage
                                           for card in (source, first, second)))
@@ -243,7 +243,7 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_a_redirection_is_consumed_once_and_protection_sees_its_new_recipient()
 
     def test_withholding_only_the_one_point_capability_preserves_other_exact_sources(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == FINITE_DAMAGE_REDIRECTION_CAPABILITY)
         row.update(status="blocked", blockers=["One-point redirection evidence withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -273,19 +273,14 @@ class FiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
                                      for face in ir.faces for node in face.nodes))
 
 class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "grantor-finite-redirection.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "finite-damage-redirection-cards.json",
-                                fixtures / "grantor-damage-redirection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Grantor finite redirection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="grantor-finite-redirection.sqlite3",
+        sources=(
+            "finite-damage-redirection-cards.json",
+            "grantor-damage-redirection-cards.json",
+        ),
+        deck_name="Grantor finite redirection",
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -318,8 +313,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Mountain", seat="B")
         private = self.add(game.engine, "Shock", seat="D", zone="hand", ref="hidden-grantor-card")
         game.state.players["A"].mana_pool.update({"W": 2, "C": 1})
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "R": 2})
         self.cast_for(game, "B", steal, [bearer.ref])
         self.grant(game, spell, bearer)
         original, = self.offers(game, "A", bearer)
@@ -393,8 +387,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "replacement": game.state.damage_redirections[0].effect_id}
         self.reject(game, "C", command)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(39, game.state.players["A"].life)
         self.assertEqual(2, game.state.cards[bearer.object_id].marked_damage)
@@ -455,8 +448,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Plains", ref="first-type-plains")
         self.add(game.engine, "Plains", ref="second-type-plains")
         game.state.players["A"].mana_pool.update({"C": 2, "W": 3})
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2, "U": 1})
         self.grant(game, spell, bearer)
         self.activate(game, "A", bearer, "A")
         self.assertIsNone(self.resolve(game))
@@ -481,7 +473,7 @@ class GrantorFiniteDamageRedirectionTests(InheritedNativeFixture, unittest.TestC
         original = self.db.lookup("Martyrdom", fuzzy=False)
         wider = replace(original, oracle_text=original.oracle_text.replace("Only you may activate this ability.", "Any player may activate this ability."))
         self.assertNotEqual("exact", compile_oracle_card(wider, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == GRANTOR_REDIRECTION_CAPABILITY).update(
             status="blocked", blockers=["grantor-only authority unavailable"],
         )

@@ -1,4 +1,6 @@
 """Pinned CR107/118/601/602 and original public-value cost rulings."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -17,8 +19,6 @@ from test_qualified_zone_event_queries import query_record
 from quorune.activation_cost_modifiers import (FixedActivationCostModifierSpec,
     ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY, PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY, activation_cost_prices)
 from quorune.activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -30,6 +30,7 @@ from quorune.target_cost_subject import TargetCostSubjectSpec
 from quorune.semantic_runtime.activation_costs import (FixedActivationCostModifierHandler,
     TargetedActivationCostModifierHandler, PublicQuantityActivationCostModifierHandler)
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicValueCostModelTests(unittest.TestCase):
@@ -205,7 +206,7 @@ class PublicValueCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         clauses = ("Spells you cast cost {X} less to cast, where X is this creature's power.",
@@ -241,12 +242,9 @@ class PublicValueCostNativeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'public-values.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-value-cost-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public value costs', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public value costs', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def requirements(self, session, card):
         return next(row['requirements'] for row in self.action(session, 'A', card)['cost_options'] if row['id'] == 'normal')
@@ -266,9 +264,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         hidden = self.add(engine, 'Concentrate', seat='D', zone='hand', ref='private-foreign-sorcery')
         growth = self.add(engine, 'Giant Growth', zone='hand')
         body = self.add(engine, 'Memnite')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 7, 'U': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 7, 'U': 1, 'G': 1})
         price = self.activation(session, source)['cost_summary']['m']
         self.assertEqual({'GENERIC': 5, 'U': 1}, price)
         self.assertNotIn(hidden.ref, json.dumps(session.packet('pilot:A', full=True)))
@@ -280,8 +276,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(4, session.state.cards[source.object_id].counters['+1/+1'])
         self.assertEqual(3, session.state.players['A'].mana_pool['C'])
@@ -295,9 +290,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         self.add(engine, 'Generic Bound Commander', ref='own-legend')
         self.add(engine, 'Generic Bound Commander', seat='B', ref='foreign-legend')
         self.add(engine, 'Memnite', ref='ordinary-creature')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 3})
         mana_ability, animation = sorted(engine._activated_abilities(source), key=lambda value: value.line_index)
         self.assertTrue(mana_ability.mana_ability)
         self.assertIsNone(mana_ability.ability_local_mana_reduction)
@@ -306,8 +299,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offer = next(row for row in rows if row['id'] == offer_id)
         self.assertEqual({'GENERIC': 3}, offer['cost_summary']['m'])
-        accepted = session.act('pilot:A', {'action_id': offer_id, 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer_id, 'pay': 'auto'})
         self.assertIsNone(self.resolve(session))
         effective = engine._effective_card_data(session.state.cards[source.object_id])
         types, subtypes, _ = engine._type_parts(effective['type_line'])
@@ -320,13 +312,10 @@ class PublicValueCostNativeTests(unittest.TestCase):
         session = self.session(118_861_003)
         source = self.add(session.engine, 'Vindictive Flamestoker')
         source.counters['oil'] = 5
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'R': 1})
         offer = self.activation(session, source)
         self.assertEqual({'GENERIC': 1, 'R': 1}, offer['cost_summary']['m'])
-        accepted = session.act('pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(4, len(session.state.players['A'].zones['hand']))
@@ -348,9 +337,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
                 else:
                     self.add(engine, 'Memnite')
                     self.add(engine, 'Memnite', seat='B', ref='foreign-artifact')
-                self.assert_closed(session, source)
-                self.prepare(session, mana=mana)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana=mana)
                 before = len(session.state.players['A'].zones['hand'])
                 offer = self.activation(session, source)
                 self.assertEqual(price, offer['cost_summary']['m'])
@@ -389,8 +376,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
                     if card is security:
                         self.assertNotIn(security.ref, offered['target_schema']['legal_refs'])
                         command['targets'] = [target.ref]
-                    accepted = session.act('pilot:A', command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     self.assertIsNone(self.resolve(session))
                     self.priority(session, 'A')
                 self.assertTrue(session.state.cards[target.object_id].tapped)
@@ -478,8 +464,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {**command, 'targets': [legend.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {**command, 'targets': [attacker.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {**command, 'targets': [attacker.ref]})
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[attacker.object_id].zone)
@@ -507,8 +492,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         removal = self.add(session.engine, 'Murder', seat='B', zone='hand')
         for index, name in enumerate(('Swamp', 'Swamp', 'Wastes')): self.add(session.engine, name, seat='B', ref='trainer-removal-mana-' + str(index))
         private = self.add(session.engine, 'Giant Growth', seat='D', zone='hand', ref='trainer-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'G': 2, 'W': 2}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'G': 2, 'W': 2})
         self.cast_reserved(session, source, reserve={'G': 1, 'W': 1}); self.assertIsNone(self.resolve(session))
         self.assertEqual(5, self.requirements(session, armor)['GENERIC'])
         self.assertEqual((1, 1), (self.requirements(session, aura)['GENERIC'], self.requirements(session, aura)['W']))
@@ -535,8 +519,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         equipment = self.add(session.engine, 'Argentum Armor', zone='hand')
         foreign = self.add(session.engine, 'Inspiration', seat='B', zone='hand')
         for index, name in enumerate(('Island', 'Wastes', 'Wastes', 'Wastes')): self.add(session.engine, name, seat='B', ref='witch-opponent-mana-' + str(index))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'R': 1, 'U': 2, 'B': 2}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'R': 1, 'U': 2, 'B': 2})
         self.cast_reserved(session, source, reserve={'U': 2, 'B': 2}); self.assertIsNone(self.resolve(session))
         self.assertEqual(0, self.requirements(session, high)['GENERIC'])
         self.assertEqual(1, self.requirements(session, low)['GENERIC'])
@@ -557,8 +540,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         cycling = self.add(session.engine, 'Generic Quantity Cycling Creature', zone='hand')
         growth = self.add(session.engine, 'Giant Growth', zone='hand')
         private = self.add(session.engine, 'Giant Growth', seat='D', zone='hand', ref='agatha-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'R': 2, 'G': 2}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'R': 2, 'G': 2})
         self.cast_reserved(session, source, reserve={'R': 1, 'G': 1}); self.assertIsNone(self.resolve(session))
         from quorune.rules.activation.cost_modifiers import current_activation_cost_modifiers
         own_ability = session.engine._activated_abilities(session.state.cards[generic.object_id])[0]
@@ -589,8 +571,7 @@ class PublicValueCostNativeTests(unittest.TestCase):
         self.add(session.engine, 'Generic Quantity Dragon Kindred')
         self.add(session.engine, 'Shivan Dragon', seat='B', ref='enemy-count-excluded-dragon')
         for index in range(3): self.add(session.engine, 'Mountain', ref='boast-quantity-mana-' + str(index))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3, 'R': 1}); self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 3, 'R': 1})
         self.cast_reserved(session, source, reserve={'C': 2}); self.assertIsNone(self.resolve(session))
         offered = self.activation(session, source)
         self.assertTrue(offered is None or offered.get('status') != 'payable')

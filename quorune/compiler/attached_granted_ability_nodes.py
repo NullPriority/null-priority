@@ -561,6 +561,17 @@ def compile_attached_granted_ability_nodes(
     )
     if quoted is None:
         return None
+    extra_dependencies = ()
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and material_line.startswith('Equipped creature gets +2/+2 and has "')
+            and quoted == (
+                "Whenever this creature attacks, look at the top five cards of your library. "
+                "You may put a Klingon or Warrior creature card from among them onto the battlefield. "
+                "Put the rest on the bottom of your library in a random order."
+            )):
+        from ..rules.p2_sa_10 import SWORD_OF_KAHLESS_CAPABILITY
+
+        extra_dependencies = (SWORD_OF_KAHLESS_CAPABILITY,)
     payment_quote = None
     if paired is None and source_attachment_relation is AttachmentReferenceKind.EQUIPPED:
         payment_quote = (_granting_equipment_payment_quote(quoted, source_name)
@@ -591,7 +602,7 @@ def compile_attached_granted_ability_nodes(
             (paired_quoted_handler if paired is not None else attached_quoted_ability_handler)(
                 material_line,
                 fragment=fragment,
-                fragment_capabilities=fragment_capabilities,
+                fragment_capabilities=(*fragment_capabilities, *extra_dependencies),
                 source_name=source_name,
             )
         ),
@@ -639,6 +650,14 @@ def compile_fixed_query_granted_ability_nodes(
     )
     if graveyard is not None:
         return graveyard
+    from .graveyard_encore_grants import compile_graveyard_encore_nodes
+    graveyard_encore = compile_graveyard_encore_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
+        span=span, capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if graveyard_encore is not None:
+        return graveyard_encore
     from .hand_ninjutsu_grants import compile_hand_ninjutsu_nodes
     hand = compile_hand_ninjutsu_nodes(
         record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
@@ -647,6 +666,14 @@ def compile_fixed_query_granted_ability_nodes(
     )
     if hand is not None:
         return hand
+    from .hand_warp_grants import compile_hand_warp_nodes
+    hand_warp = compile_hand_warp_nodes(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if hand_warp is not None:
+        return hand_warp
     from .granted_keyword_activation_nodes import compile_granted_keyword_activation_nodes
     activation_grant = compile_granted_keyword_activation_nodes(record=record, face_id=face_id,
         node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
@@ -787,7 +814,10 @@ def _cast_linked_permanent_nodes(
 def _composed_source_trigger_nodes(*, printed_card_types, **scope):
     from .activation_and_death_nodes import activation_or_death_node
     from .experience_results import experience_attack_node
+    from .hideaway_nodes import hideaway_upkeep_mill_play_node
 
+    if trigger := hideaway_upkeep_mill_play_node(**scope):
+        return (trigger,)
     if trigger := activation_or_death_node(**scope):
         return (trigger,)
 
@@ -1009,6 +1039,13 @@ def compile_early_material_nodes(
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     if composed_triggers is not None:
         return composed_triggers
+    from .designated_construction import PREFIX, designated_construction_node
+    if line.startswith(PREFIX):
+        construction = designated_construction_node(
+            record=record, node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals)
+        if construction is not None:
+            return (construction,)
     if material_line.casefold().startswith(DECK_COPY_LIMIT_PREFIX):
         deck_limit = printed_deck_copy_limit_node(record=record, node_id=node_id, line=line,
             material_line=material_line, span=span, capability_registry=capability_registry,

@@ -80,22 +80,33 @@ def _validate_source_cast_copy(host, effect, actor, trigger):
         raise GameRuleError("Source-target copy lost its original effect or ability controller")
 
 
-def fixed_cast_copy_assignment(host, spell, schema, ref, *, actor, acting_source, source_ref=None):
-    """Validate a new assignment in every occupied slot of the original spell."""
+def fixed_cast_copy_receivers(host, spell, schema, receivers, *, actor, acting_source, source_ref=None):
+    """CR 707.10e. One complete fresh assignment per distinct legal receiver."""
     from ..selection.copy_targets import prepare_copy_targets
 
     if not spell.targets or not isinstance(schema, Mapping):
         raise GameRuleError("Fixed copy lost the original spell's announced target slots")
-    try:
-        return prepare_copy_targets(
-            host, actor=actor, schema=schema, modes=spell.modes, source_ref=source_ref,
-            original_targets=spell.targets, original_groups=spell.context.get("target_groups") or {},
-            original_snapshots=spell.context.get("target_snapshots") or {},
-            submitted=[{"ref": ref} for _ in spell.targets],
-            acting_source=acting_source, record_optimization=False,
-        )
-    except GameRuleError:
-        return None
+    if not isinstance(receivers, (tuple, list)) or any(type(ref) is not str or not ref for ref in receivers):
+        raise GameRuleError("Fixed copy requires ordered receiver references")
+    assignments = {}
+    for ref in dict.fromkeys(receivers):
+        try:
+            assignments[ref] = prepare_copy_targets(
+                host, actor=actor, schema=schema, modes=spell.modes, source_ref=source_ref,
+                original_targets=spell.targets, original_groups=spell.context.get("target_groups") or {},
+                original_snapshots=spell.context.get("target_snapshots") or {},
+                submitted=[{"ref": ref} for _ in spell.targets],
+                acting_source=acting_source, record_optimization=False,
+            )
+        except GameRuleError:
+            continue
+    return assignments
+
+
+def fixed_cast_copy_assignment(host, spell, schema, ref, *, actor, acting_source, source_ref=None):
+    return fixed_cast_copy_receivers(
+        host, spell, schema, (ref,), actor=actor, acting_source=acting_source, source_ref=source_ref,
+    ).get(ref)
 
 
 def materialize_source_cast_copy(host, effect, *, actor, trigger):

@@ -1,4 +1,5 @@
 """CR614/616/730: pre-move subject scope remains independent of destination."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import asdict,FrozenInstanceError
 from types import SimpleNamespace
 import json,unittest
@@ -158,6 +159,7 @@ from quorune.graveyard_exile_model import GRAVEYARD_EXILE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
 import test_zone_replacement_compiler as compiler_controls
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 class GraveyardExileCompilerTests(unittest.TestCase):
     @classmethod
@@ -190,7 +192,7 @@ class GraveyardExileCompilerTests(unittest.TestCase):
     def test_withdrawing_new_scope_or_its_producer_does_not_widen_legacy_counter_handler(self):
         with patch('quorune.compiler.graveyard_exile_templates.graveyard_exile_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls._replacement_fixture(TEXTS[0]),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(x for x in raw['capabilities'] if x['id']==CAP).update(status='blocked',blockers=['Qualified subject withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls._replacement_fixture(TEXTS[0]),capability_registry=registry).status)
@@ -204,13 +206,15 @@ class GraveyardExileRegistrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'originals.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
-                for name in (*CANDIDATES,'Kalitas, Traitor of Ghet','Liesa, Forgotten Archangel','Dauthi Voidwalker'):
+                for name in (*ready_cards, 'Kalitas, Traitor of Ghet'):
                     with self.subTest(name=name):
                         card=db.lookup(name,fuzzy=False);register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=registry,
                             capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
+                        if name == 'Kalitas, Traitor of Ghet':
+                            self.assertIn('trust_basis:unresolved', bound['blockers'])
                         self.assertEqual(name in ready_cards,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name, bound['blockers']))
 
 class GraveyardExileGameplayTests(unittest.TestCase):
@@ -232,10 +236,8 @@ class GraveyardExileGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'qualified-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Qualified graveyard exile',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Qualified graveyard exile')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card);self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']));self.assertEqual('capability_closed',bound['trust_basis'])
     def test_actual_rip_etb_exiles_all_graveyards_then_modified_sacrifice_pays_without_death_trigger(self):

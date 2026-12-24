@@ -6,12 +6,12 @@ import json
 import re
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING, cast
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from ..rules.event_subscriptions import FixedEventSubscriptionSet
 from ..rules.mana_contribution_draw import MANA_CONTRIBUTION_DRAW_OPERATION
 from ..replacement.immutable import thaw_value
-from ..util import stable_json
+from ..util import stable_json_bytes
 from .trust import build_program_trust_closure
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ class CardProgramError(ValueError):
 
 
 def _hash(value: Any) -> str:
-    return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
+    return hashlib.sha256(stable_json_bytes(value)).hexdigest()
 
 
 def _clone(value: Any) -> Any:
@@ -474,16 +474,7 @@ class CardProgramFace:
                 raise CardProgramError(f"face {field} must be nonempty or null")
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is CardProgramFace:
-            native = _generated_wire("wire_card_program_face", self)
-            if native is not None:
-                return native
-        return {
-            "face_id": self.face_id,
-            "name": self.name,
-            "type_line": self.type_line,
-            "oracle_text_hash": self.oracle_text_hash,
-        }
+        return _native_codecs.wire_card_program_face(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CardProgramFace":

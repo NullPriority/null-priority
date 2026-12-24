@@ -7,6 +7,7 @@ from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, mill_hand_choic
 from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 def _eligible(effect, *, actor, query):
@@ -32,20 +33,18 @@ def prepare_milled_hand_choice(effect, context):
     if context.actor != context.stack_controller:
         raise SemanticChoiceError("Committed Mill hand choice changed its resolving controller")
     spec, rows = _eligible(effect, actor=context.actor, query=context.query)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=spec.prompt,
-            choice=ObjectChoice(
-                field_name="cards", legal_refs=tuple(row.ref for _, row in rows),
-                zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
-                minimum=spec.minimum, maximum=min(spec.maximum, len(rows)),
-                optional=spec.minimum == 0, owner_relation="actor",
-            ),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": "choose_option",
-                "objects": tuple({"id": row.ref, "name": row.printed_name} for _, row in rows),
-            }),
+    return requested_preparation(
+        prompt=spec.prompt,
+        choice=ObjectChoice(
+            field_name="cards", legal_refs=tuple(row.ref for _, row in rows),
+            zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
+            minimum=spec.minimum, maximum=min(spec.maximum, len(rows)),
+            optional=spec.minimum == 0, owner_relation="actor",
         ),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": "choose_option",
+            "objects": tuple({"id": row.ref, "name": row.printed_name} for _, row in rows),
+        }),
         continuation_effect=FrozenMap(effect),
     )
 

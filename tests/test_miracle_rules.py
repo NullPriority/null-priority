@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
 import json
@@ -16,11 +18,15 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from quorune.choice_forms import build_action_form
-from quorune.drawing.miracle_triggers import miracle_reveal_active
+from quorune.drawing.miracle_triggers import miracle_reveal_active, revealed_hand_for_trigger
+from quorune.errors import GameRuleError
+from quorune.drawing.miracle_discovery import discover_miracle_draw
+from quorune.trigger_batches import create_pending_trigger_batch
 from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_runtime.intents import CopyStackItemIntent
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def record(text):
@@ -55,7 +61,7 @@ class MiracleCompilerTests(unittest.TestCase):
 
     def test_miracle_dependency_and_compiler_mutations_fail_closed(self):
         source=record('Miracle {R}')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (MIRACLE_CAPABILITY_ID,'zone.draw.library_to_hand','zone.draw.reveal_as_drawn','trigger.placement.apnap'):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==dependency).update(
@@ -112,14 +118,9 @@ class MiracleRuntimeTests(unittest.TestCase):
         path=Path(cls.temp.name)/'miracle.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/miracle-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Miracle witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-                                DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Miracle witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def begin_original_draw(self,seed=70209401,*,name='Thunderous Wrath',a_mana=None,extras=()):
         session=self.session(seed);engine=session.engine
@@ -147,8 +148,7 @@ class MiracleRuntimeTests(unittest.TestCase):
         for _ in range(4):
             if session.state.priority_player==actor:return
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Miracle witness did not reach the requested priority seat')
 
     def resolve_top(self,session):
@@ -156,8 +156,7 @@ class MiracleRuntimeTests(unittest.TestCase):
         for _ in range(16):
             if not any(item.ref==ref for item in session.state.stack):return
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Miracle witness top stack object did not resolve')
 
     def test_original_miracle_nonland_target_revalidates_after_actual_response(self):
@@ -177,8 +176,7 @@ class MiracleRuntimeTests(unittest.TestCase):
                 for principal in ('pilot:C', 'pilot:D', 'spectator'):
                     self.assertNotIn('Vanishment', json.dumps(session.packet(principal, full=True)))
                 self.reject(session, 'reveal', actor='D')
-                accepted = session.act('pilot:A', {'action_id': 'reveal'})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'reveal'})
                 self.assertEqual('semantic.choice', self.resolve(session).kind)
                 context = session.packet('pilot:A', full=True)['decision']['ctx']
                 option = next(row for row in context['cast_options'] if row['id'] == 'miracle')
@@ -188,11 +186,10 @@ class MiracleRuntimeTests(unittest.TestCase):
                 self.reject(session, 'choose', choice='cast', targets=[land.ref], pay='auto')
                 self.reject(session, 'choose', actor='B', choice='cast', targets=[target.ref], pay='auto')
                 session = self.replay(session, load=True)
-                accepted = session.act('pilot:A', {
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': 'choose', 'choice': 'cast',
                     'targets': [target.ref], 'pay': 'auto',
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual('stack', session.state.cards[first_id].zone)
                 self.assertEqual(1, session.state.players['A'].mana_pool['U'])
                 self.assertFalse(miracle_reveal_active(session.state, session.state.cards[first_id]))
@@ -201,10 +198,9 @@ class MiracleRuntimeTests(unittest.TestCase):
                     actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                     response = next(row for row in actions if row['id'] == 'cast:miracle-real-response')
                     self.assertIn(target.ref, response['target_schema']['legal_refs'])
-                    accepted = session.act('pilot:A', {
+                    accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                         'action_id': response['id'], 'targets': [target.ref], 'pay': 'auto',
                     })
-                    self.assertTrue(accepted.ok, accepted.summary)
                     self.resolve_top(session)
                     self.assertEqual('hand', session.state.cards[target.object_id].zone)
                     self.assertEqual(target_counter + 1, session.state.cards[target.object_id].zone_change_counter)
@@ -266,8 +262,7 @@ class MiracleRuntimeTests(unittest.TestCase):
                 card = self.add(engine, 'Generic Enchantment Herald', zone='library', ref='grant-drawn')
                 if owner == 'A':
                     self.add(engine, 'Grizzly Bears', zone='library', ref='ordinary-first')
-                self.prepare(session, actor='B', active='B', mana={'C': 3, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, actor='B', active='B', mana={'C': 3, 'U': 1})
                 result = session.act('pilot:B', {'action_id': 'cast:' + draw.ref, 'targets': ['A'], 'pay': 'auto'})
                 self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(session))
@@ -279,8 +274,7 @@ class MiracleRuntimeTests(unittest.TestCase):
         session, first_id, *_ = self.begin_original_draw(
             70209581, name='Entreat the Angels', a_mana={'R': 0, 'B': 0, 'C': 3, 'W': 2},
         )
-        revealed = session.act('pilot:A', {'action_id': 'reveal'})
-        self.assertTrue(revealed.ok, revealed.summary)
+        revealed = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'reveal'})
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         options = session.packet('pilot:A', full=True)['decision']['ctx']['cast_options']
         self.assertEqual(3, options[0]['choice_schema']['x']['maximum'])
@@ -304,6 +298,108 @@ class MiracleRuntimeTests(unittest.TestCase):
             self.assertEqual(4, session.engine._numeric_stat(object_id, 'power'))
             self.assertEqual(4, session.engine._numeric_stat(object_id, 'toughness'))
         self.replay(session, load=True)
+    def assert_draw_views(self, session, first_id, second_id, *, public):
+        first = session.state.cards[first_id]
+        second = session.state.cards[second_id]
+        self.assertEqual(public, miracle_reveal_active(session.state, first))
+        self.assertFalse(miracle_reveal_active(session.state, second))
+        for principal in ('pilot:A', 'pilot:B', 'pilot:C', 'pilot:D', 'spectator'):
+            with self.subTest(view=principal):
+                player = session.packet(principal, full=True)['state']['players']['A']
+                field = 'hand' if principal == 'pilot:A' else 'known_hand'
+                ids = {row['id']: row.get('n') for row in player.get(field, [])}
+                if public or principal != 'spectator':
+                    self.assertEqual('Thunderous Wrath', ids.get(first.ref))
+                if principal == 'pilot:A':
+                    self.assertEqual('Zephyrim', ids.get(second.ref))
+                # Players retain knowledge even when the ongoing reveal ends.
+                self.assertEqual(public or principal != 'spectator', first.ref in ids)
+                self.assertEqual(principal == 'pilot:A', second.ref in ids)
+
+    def test_miracle_discovery_binds_top_identity_and_drawer_history(self):
+        session, first, second, _, _ = self.begin_original_draw(70209414)
+        state = session.state
+        turn = str(state.turn_sequence)
+
+        def discover():
+            return discover_miracle_draw(session.engine, player='A', event_id='probe')
+
+        # The active player's prior draws never consume A's opportunity.
+        with patch.dict(state.players['B'].stats, cards_drawn_by_turn={turn: 3}):
+            self.assertEqual(first, discover().card_object_id)
+        with patch.dict(state.players['A'].stats, cards_drawn_by_turn={turn: 1}):
+            self.assertIsNone(discover())
+        # Even another admitted Miracle card cannot stand in for the top ID.
+        with patch.dict(state.cards, {first: state.cards[second]}):
+            self.assertIsNone(discover())
+        self.assertEqual(first, discover().card_object_id)
+
+    def test_first_off_turn_draw_only_and_reveal_through_resolution(self):
+        session, first, second, _, _ = self.begin_original_draw(70209411)
+        self.assertEqual('B', session.state.active_player)
+        self.assertTrue(session.act('pilot:A', {'action_id': 'reveal'}).ok)
+        self.assertEqual('priority', session.state.pending_decision.kind)
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual(first, session.state.stack[0].source_object_id)
+        self.assertEqual('hand', session.state.cards[second].zone)
+        self.assert_closed(session, session.state.cards[second])
+        self.assert_draw_views(session, first, second, public=True)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        self.assert_draw_views(session, first, second, public=True)
+        self.reject(session, 'choose', choice='cast', targets=['B'], pay='auto',
+                    cost_option='ordinary')
+        self.assert_draw_views(session, first, second, public=True)
+        self.assertTrue(session.act('pilot:A', {'action_id': 'choose', 'choice': 'decline'}).ok)
+        self.assertFalse(session.state.stack)
+        self.assert_draw_views(session, first, second, public=False)
+        self.assert_draw_views(self.replay(session, load=True), first, second, public=False)
+
+    def test_wrong_trigger_source_or_kind_cannot_disclose_hand(self):
+        session, first, second, _, _ = self.begin_original_draw(70209412)
+        self.assertTrue(session.act('pilot:A', {'action_id': 'reveal'}).ok)
+        original = session.state.stack[0]
+        def pending(item):
+            return create_pending_trigger_batch(
+                batch_id='probe', ref='TB1', items=[item.to_dict()],
+                apnap_order=('B', 'C', 'D', 'A'), turn_sequence=session.state.turn_sequence,
+                priority_epoch=1,
+            )
+
+        isolated = deepcopy(session.state)
+        isolated.stack.clear()
+        isolated.pending_trigger_batches[:] = [pending(original)]
+        self.assertTrue(miracle_reveal_active(isolated, isolated.cards[first]))
+        isolated.pending_trigger_batches[:] = [pending(replace(original, source_object_id=second))]
+        self.assertFalse(miracle_reveal_active(isolated, isolated.cards[first]))
+        for wrong in (replace(original, source_object_id=second), replace(original, kind='spell')):
+            isolated = deepcopy(session.state)
+            isolated.stack[:] = [wrong]
+            self.assertIsNone(revealed_hand_for_trigger(wrong))
+            self.assertFalse(miracle_reveal_active(isolated, isolated.cards[first]))
+        self.assert_draw_views(session, first, second, public=True)
+
+    def test_miracle_post_payment_abort_restores_reveal_and_mana(self):
+        session, first, second, _, _ = self.begin_original_draw(70209413)
+        self.assertTrue(session.act('pilot:A', {'action_id': 'reveal'}).ok)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        engine_type = type(session.engine)
+        cast = engine_type._cast
+        paid = []
+
+        def fail_after_payment(engine, *args, **kwargs):
+            cast(engine, *args, **kwargs)
+            paid.append((engine.state.players['A'].mana_pool['R'], engine.state.cards[first].zone))
+            raise GameRuleError('Injected failure after Miracle payment')
+
+        with patch.object(engine_type, '_cast', fail_after_payment):
+            self.reject(session, 'choose', choice='cast', targets=['B'], pay='auto')
+        self.assertEqual([(0, 'stack')], paid)
+        self.assertEqual(1, session.state.players['A'].mana_pool['R'])
+        self.assert_draw_views(session, first, second, public=True)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'choice': 'cast',
+                                           'targets': ['B'], 'pay': 'auto'})
+        self.assertEqual(0, session.state.players['A'].mana_pool['R'])
+        self.replay(session)
 
     def test_original_miracle_waits_for_draw_completion_then_casts_pays_and_replays(self):
         session,first_id,second_id,draw_id,private_id=self.begin_original_draw()
@@ -320,8 +416,7 @@ class MiracleRuntimeTests(unittest.TestCase):
         self.reject(session,'reveal')
         session.state.pending_decision.continuation=original
         session=self.replay(session,load=True);engine=session.engine
-        accepted=session.act('pilot:A',{'action_id':'reveal'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'reveal'})
         first=engine.state.cards[first_id]
         self.assertEqual('hand',first.zone)
         self.assertNotEqual(before_identity,first.logical_object_id)
@@ -380,20 +475,19 @@ class MiracleRuntimeTests(unittest.TestCase):
         stifle=self.add(engine,'Stifle',seat='B',zone='hand',ref='miracle-stifle')
         self.assert_closed(session,stifle)
         engine.state.players['B'].mana_pool.update({'U':1,'R':1})
-        self.prepare(session,actor='B',active='B')
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor='B', active='B')
         self.reject(session,'cast:'+first.ref,actor='B',cost_option='miracle',targets=['C'],pay='auto')
         accepted=session.act('pilot:B',{'action_id':'cast:'+stifle.ref,'targets':[original.ref],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary)
         for _ in range(8):
             if not any(item.ref==original.ref for item in session.state.stack):break
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertFalse(any(item.ref==original.ref for item in session.state.stack))
         self.assertTrue(any(item.ref==copied_ref for item in session.state.stack))
         self.assertEqual('hand',first.zone)
         self.assertFalse(miracle_reveal_active(session.state,first))
+        self.assert_draw_views(session, first_id, _second_id, public=False)
         self.assertNotIn(first.ref,{card['id'] for card in session.packet('spectator',full=True)['state']['players']['A'].get('known_hand',[])})
         self.assertIn('B',first.known_to)
         decision=self.resolve(session)
@@ -431,9 +525,8 @@ class MiracleRuntimeTests(unittest.TestCase):
         variant=next(option for option in form['variants']['options'] if option['value']==paid['id'])
         self.assertTrue(any(field['name']=='squad_count' and field['control']=='integer' for field in variant['fields']))
         self.reject(session,'choose',choice='cast',cost_option=paid['id'],squad_count=0,pay='auto')
-        accepted=session.act('pilot:A',{'action_id':'choose','choice':'cast',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'cast',
             'cost_option':paid['id'],'squad_count':1,'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
         self.assertEqual((0,0),(session.state.players['A'].mana_pool['C'],session.state.players['A'].mana_pool['W']))
         self.assertIsNone(self.resolve(session))
         first=session.state.cards[first_id]
@@ -448,8 +541,7 @@ class MiracleRuntimeTests(unittest.TestCase):
 
     def test_declining_intrinsic_reveal_keeps_the_draw_private_and_continues(self):
         session,first_id,second_id,draw_id,_private_id=self.begin_original_draw(70209404)
-        accepted=session.act('pilot:A',{'action_id':'decline'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'decline'})
         self.assertEqual('hand',session.state.cards[first_id].zone)
         self.assertEqual('hand',session.state.cards[second_id].zone)
         self.assertEqual('graveyard',session.state.cards[draw_id].zone)

@@ -3,17 +3,19 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
-from contextlib import closing
+from contextlib import closing, contextmanager
+from copy import deepcopy
+from dataclasses import replace
 from io import BytesIO
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
-from threading import Barrier, Event
+from threading import Barrier, Event, Lock
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -371,6 +373,9 @@ class GameReconnectPresenceTests(unittest.TestCase):
 
 
 class ServerApplicationTests(unittest.TestCase):
+    _DECK_REVIEW_CACHE: dict[tuple[str, str], tuple[dict, object]] = {}
+    _DECK_REVIEW_CACHE_LOCK = Lock()
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         root = Path(self.temp.name)
@@ -389,12 +394,29 @@ class ServerApplicationTests(unittest.TestCase):
             card_snapshot_dir=root / "card-snapshots",
             static_dir=static_dir,
         )
+        # Skip the background built-in duel lesson warmup in generic server
+        # fixture startups; dedicated practice/lesson tests exercise it directly.
+        self.enterContext(patch("server.app.prepare_first_duel", new_callable=AsyncMock))
         self.client = TestClient(create_app(self.settings))
         self.client.__enter__()
 
     def tearDown(self):
         self.client.__exit__(None, None, None)
         self.temp.cleanup()
+
+    def test_discovery_files_are_static_and_only_bare_lobby_shell_is_indexable(self):
+        self.assertNotIn("x-robots-tag", self.client.get("/").headers)
+        for path in ("/tabletop", "/index.html", "/?invite=example", "/unknown"):
+            response = self.client.get(path)
+            self.assertEqual("noindex", response.headers["x-robots-tag"])
+            self.assertIn("Quorune test", response.text)
+        for name in ("robots.txt", "sitemap.xml", "llms.txt", "guide.html"):
+            body = (Path(__file__).resolve().parents[1] / "web/public" / name).read_bytes()
+            (self.settings.static_dir / name).write_bytes(body)
+            response = self.client.get("/" + name)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(body, response.content)
+            self.assertNotIn("x-robots-tag", response.headers)
 
     def test_emergency_hold_persists_and_prevents_resuming(self):
         game_id, tokens, _ = self.create_ready_game()
@@ -2224,6 +2246,7 @@ class ServerApplicationTests(unittest.TestCase):
             )
             state = SimpleNamespace(
                 cards={card.object_id: card}, continuous_effects=[], stack=[], pending_decision=None, pending_trigger_batches=[],
+                game_over=False,
                 players={seat: SimpleNamespace(in_game=True, stats={}) for seat in "ABC"},
             )
             session = SimpleNamespace(
@@ -3875,6 +3898,39 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(payload, self.client.get(endpoint, headers=auth).json())
         self.assertEqual(library, self.client.get("/api/v1/me/decks", headers=auth).json()["decks"])
 
+    def test_lobby_import_visibility_separates_table_and_library_decks(self):
+        for choice in ("public", "private", "session"):
+            with self.subTest(choice=choice):
+                host, _ = self.guest(f"Import {choice}")
+                headers = self.auth(host)
+                room = self.client.post("/api/v1/rooms", headers=headers, json={}).json()["room"]
+                endpoint = f"/api/v1/rooms/{room['room_id']}/deck"
+                response = self.client.put(endpoint, headers=headers, json={
+                    "name": choice, "commander": "Krenko, Tin Street Kingpin",
+                    "decklist": "99 Mountain", "import_visibility": choice,
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                submitted = response.json()["deck"]
+                library = self.client.get("/api/v1/me/decks", headers=headers).json()["decks"]
+                editor = self.client.get(endpoint, headers=headers).json()
+                self.assertEqual(choice, editor["deck"]["name"])
+                self.assertEqual(submitted.get("saved_deck_id"), editor["source_deck_id"])
+                frozen = submitted["deck_id"]
+                self.assertEqual(404, self.client.get(f"/api/v1/public/decks/{frozen}").status_code)
+                if choice == "session":
+                    self.assertNotIn("saved_deck_id", submitted)
+                    self.assertEqual([], library)
+                    continue
+                saved = submitted["saved_deck_id"]
+                self.assertNotEqual(frozen, saved)
+                self.assertEqual([saved], [deck["id"] for deck in library])
+                public = self.client.get(f"/api/v1/public/decks/{saved}")
+                self.assertEqual(200 if choice == "public" else 404, public.status_code)
+                rejected = self.client.put(endpoint, headers=headers, json={
+                    "name": choice, "saved_deck_id": saved, "import_visibility": "public",
+                })
+                self.assertEqual(422, rejected.status_code)
+
     def test_room_deck_editor_reads_and_clears_only_the_requesting_seat(self):
         host, _ = self.guest("Room deck owner")
         player, _ = self.guest("Room deck peer")
@@ -4941,6 +4997,73 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(409, resumed.status_code, resumed.text)
         self.assertEqual("A finished game cannot be resumed", resumed.json()["detail"])
 
+    @contextmanager
+    def _cached_deck_reviews(self):
+        from hashlib import sha256
+        from quorune.util import stable_json
+        from server import app as server_app
+        from server.community_games import current_runtime_capability_fingerprints
+        from server.deck_readiness import has_integrity_blocker
+        from server.room_rules import RoomRulesWarmup
+
+        orig_review_deck = RoomRulesWarmup.review_deck
+        orig_assess_deck = server_app.assess_deck
+        cache = type(self)._DECK_REVIEW_CACHE
+        lock = type(self)._DECK_REVIEW_CACHE_LOCK
+
+        def cache_key(card_db, deck):
+            payload = dict(deck.to_dict())
+            payload["name"] = ""
+            deck_hash = sha256(stable_json(payload).encode("utf-8")).hexdigest()
+            return (
+                str(database_fingerprint(card_db)["metadata_hash"]),
+                deck_hash,
+            )
+
+        def cached_review_deck(warmup, deck, *, retained_snapshots, checked_revision=None):
+            if checked_revision is not None:
+                return orig_review_deck(
+                    warmup, deck, retained_snapshots=retained_snapshots, checked_revision=checked_revision,
+                )
+            key = cache_key(warmup._card_db, deck)
+            cap_fps = current_runtime_capability_fingerprints()
+            with lock:
+                hit = cache.get(key)
+            if hit is not None:
+                report, prepared = hit
+                if prepared.capability_fingerprints == cap_fps:
+                    copied = deepcopy(report)
+                    copied["deck"] = deck.name
+                    return copied, replace(prepared, card_db=warmup._card_db)
+            report, prepared = orig_review_deck(
+                warmup, deck, retained_snapshots=retained_snapshots, checked_revision=None,
+            )
+            if prepared is not None and not has_integrity_blocker(report):
+                with lock:
+                    cache[key] = (deepcopy(report), prepared)
+            return report, prepared
+
+        def cached_assess_deck(card_db, deck, **kwargs):
+            if kwargs:
+                return orig_assess_deck(card_db, deck, **kwargs)
+            key = cache_key(card_db, deck)
+            cap_fps = current_runtime_capability_fingerprints()
+            with lock:
+                hit = cache.get(key)
+            if hit is not None:
+                report, prepared = hit
+                if prepared.capability_fingerprints == cap_fps:
+                    copied = deepcopy(report)
+                    copied["deck"] = deck.name
+                    return copied
+            return orig_assess_deck(card_db, deck)
+
+        with (
+            patch.object(RoomRulesWarmup, "review_deck", cached_review_deck),
+            patch.object(server_app, "assess_deck", cached_assess_deck),
+        ):
+            yield
+
     def create_ready_room(
         self, player_count: int, *, occupied: str | None = None, visibility: str | None = None,
     ) -> tuple[str, list[str]]:
@@ -4963,40 +5086,41 @@ class ServerApplicationTests(unittest.TestCase):
                 json={"invite_code": invite, "seat": seat},
             )
             self.assertEqual(200, response.status_code, response.text)
-        for index, seat in enumerate(seats):
-            zimone = seat in "AC"
-            path = ROOT / "examples" / (
-                "zimone-and-dina.txt"
-                if zimone
-                else "mishra-eminent-one.txt"
-            )
-            response = self.client.put(
-                f"/api/v1/rooms/{room_id}/deck",
-                headers=self.auth(tokens[index]),
-                json={
-                    "name": f"Deck {seat}",
-                    "commander": (
-                        "Zimone and Dina" if zimone else "Mishra, Eminent One"
+        with self._cached_deck_reviews():
+            for index, seat in enumerate(seats):
+                zimone = seat in "AC"
+                path = ROOT / "examples" / (
+                    "zimone-and-dina.txt"
+                    if zimone
+                    else "mishra-eminent-one.txt"
+                )
+                response = self.client.put(
+                    f"/api/v1/rooms/{room_id}/deck",
+                    headers=self.auth(tokens[index]),
+                    json={
+                        "name": f"Deck {seat}",
+                        "commander": (
+                            "Zimone and Dina" if zimone else "Mishra, Eminent One"
+                        ),
+                        "decklist": path.read_text(encoding="utf-8"),
+                    },
+                )
+                self.assertEqual(200, response.status_code, response.text)
+                preflight = response.json()["preflight"]
+                # This helper tests room/game transport. Draft mechanic contracts
+                # may conservatively warn and pause when encountered; duplicated
+                # browser fixtures are not semantic or matchup evidence.
+                self.assertEqual(
+                    100,
+                    sum(
+                        int(preflight[key] or 0)
+                        for key in (
+                            "fully_playable_cards",
+                            "partial_cards",
+                            "unresolved_cards",
+                        )
                     ),
-                    "decklist": path.read_text(encoding="utf-8"),
-                },
-            )
-            self.assertEqual(200, response.status_code, response.text)
-            preflight = response.json()["preflight"]
-            # This helper tests room/game transport. Draft mechanic contracts
-            # may conservatively warn and pause when encountered; duplicated
-            # browser fixtures are not semantic or matchup evidence.
-            self.assertEqual(
-                100,
-                sum(
-                    int(preflight[key] or 0)
-                    for key in (
-                        "fully_playable_cards",
-                        "partial_cards",
-                        "unresolved_cards",
-                    )
-                ),
-            )
+                )
         return room_id, tokens
 
     def create_ready_game(
@@ -5004,11 +5128,12 @@ class ServerApplicationTests(unittest.TestCase):
         visibility: str | None = None,
     ) -> tuple[str, list[str], str]:
         room_id, tokens = self.create_ready_room(player_count, visibility=visibility)
-        response = self.client.post(
-            f"/api/v1/rooms/{room_id}/start",
-            headers=self.auth(tokens[0]),
-            json={"first_player": first_player, "starting_life": starting_life},
-        )
+        with self._cached_deck_reviews():
+            response = self.client.post(
+                f"/api/v1/rooms/{room_id}/start",
+                headers=self.auth(tokens[0]),
+                json={"first_player": first_player, "starting_life": starting_life},
+            )
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["game_id"], tokens, room_id
 
@@ -5211,7 +5336,8 @@ class ServerApplicationTests(unittest.TestCase):
                 self.assertEqual([], list(self.settings.game_root.glob("*/manifest.json")))
             finally:
                 release.set()
-            started = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "D"})
+            with self._cached_deck_reviews():
+                started = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "D"})
             self.assertEqual(200, started.status_code, started.text)
             self.assertEqual(1, compiler.call_count)
 
@@ -5244,7 +5370,10 @@ class ServerApplicationTests(unittest.TestCase):
         runtime = self.client.app.state.runtime
         host_id = runtime.store.authenticate(tokens[0])["guest_id"]
         spec = runtime.store.start_spec(room_id, host_id)
-        with patch("quorune.session._compile_session_rules", side_effect=AssertionError("Deck rules were recompiled")) as compiler:
+        with (
+            self._cached_deck_reviews(),
+            patch("quorune.session._compile_session_rules", side_effect=AssertionError("Deck rules were recompiled")) as compiler,
+        ):
             started = self.client.post(
                 f"/api/v1/rooms/{room_id}/start", headers=self.auth(tokens[0]), json={"first_player": "D"},
             )
@@ -5267,7 +5396,7 @@ class ServerApplicationTests(unittest.TestCase):
 
     def test_random_start_draws_a_seat_for_each_room_with_the_same_seed(self):
         rooms = [self.create_ready_room(2) for _ in range(2)]
-        with patch("server.app.secrets.choice", side_effect=("B", "A")) as choose:
+        with self._cached_deck_reviews(), patch("server.app.secrets.choice", side_effect=("B", "A")) as choose:
             for (room_id, tokens), expected in zip(rooms, ("B", "A"), strict=True):
                 started = self.client.post(
                     f"/api/v1/rooms/{room_id}/start", headers=self.auth(tokens[0]),
@@ -5337,7 +5466,7 @@ class ServerApplicationTests(unittest.TestCase):
             store.join_room(fourth_id, invite_code=self.last_ready_invite, seat="C")
             commit(*args, **kwargs)
 
-        with patch.object(store, "commit_started_game", side_effect=join_before_commit):
+        with self._cached_deck_reviews(), patch.object(store, "commit_started_game", side_effect=join_before_commit):
             raced = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "D"})
         self.assertEqual(409, raced.status_code, raced.text)
         self.assertIn("roster or a deck changed", raced.text)
@@ -5351,7 +5480,8 @@ class ServerApplicationTests(unittest.TestCase):
         empty = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "C"})
         self.assertEqual(422, empty.status_code, empty.text)
 
-        started = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "D"})
+        with self._cached_deck_reviews():
+            started = self.client.post(f"{room_path}/start", headers=host, json={"first_player": "D"})
         self.assertEqual(200, started.status_code, started.text)
         result = started.json()
         self.assertEqual("commander_multiplayer", result["profile"])

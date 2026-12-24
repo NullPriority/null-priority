@@ -80,6 +80,23 @@ def _contains_derived_result_value(value: Any) -> bool:
     return False
 
 
+def controller_damage_result_is_fixed(effects, mechanic_ids, *, player="$controller"):
+    """Permit fixed self-attributed damage dealt to the resolving controller."""
+    if tuple(mechanic_ids) != ("cr-120-damage",) or len(effects) != 1:
+        return False
+    damage, = effects
+    source = damage.get("source")
+    amount = damage.get("amount")
+    return (
+        type(source) is str and bool(source)
+        and (source == "$source" if player == "$controller" else not player.startswith("$") and not source.startswith("$"))
+        and type(amount) is int and amount > 0
+        and set(damage) == {"op", "source", "target", "amount"}
+        and damage.get("op") == "damage"
+        and damage.get("target") == player
+    )
+
+
 def resolution_result_is_fixed(effects: Any, mechanic_ids: Any) -> bool:
     """Keep unproved quantities and source bindings outside this fixed slice."""
 
@@ -507,6 +524,8 @@ def validate_upkeep_power_counter_stage(effect):
 
 def validate_resolution_condition_instruction(
     effect: Mapping[str, Any],
+    *,
+    resolved: bool = False,
 ) -> tuple[FixedPublicStateConditionSpec | KickedCastCondition | ManaSpentCondition | DeclaredCastCostCondition | PaidSacrificeCharacteristicCondition | CastOriginCondition, tuple[Mapping[str, Any], ...]]:
     if not isinstance(effect, Mapping):
         raise ValueError("Resolution condition instructions require an object")
@@ -542,9 +561,12 @@ def validate_resolution_condition_instruction(
         return validate_preparation_instruction(effect)
     if effect.get("schema_version") == PAID_SACRIFICE_CONDITION_VERSION:
         return validate_paid_sacrifice_instruction(effect)
-    if effect.get('schema_version') == 12:
+    if effect.get("schema_version") == 12:
         from .declared_cost_conditions import validate_declared_cost_instruction
         return validate_declared_cost_instruction(effect)
+    if effect.get("schema_version") == 73:
+        from .foretold_spell_condition_model import validate_foretold_instruction
+        return validate_foretold_instruction(effect)
     if effect.get('schema_version')==11:
         from .kicked_target_replacement_model import validate_kicked_target_replacement_instruction
         return validate_kicked_target_replacement_instruction(effect)
@@ -594,7 +616,19 @@ def validate_resolution_condition_instruction(
             or RESOLUTION_CONDITION_MECHANIC in values
         ):
             raise ValueError("Resolution condition component mechanics are malformed")
-    if not effect["mechanic_ids"] or has_otherwise and not effect['otherwise_mechanic_ids']:
+    def _is_unpreventable_only(items):
+        if not isinstance(items, (list, tuple)) or len(items) != 1 or not isinstance(items[0], Mapping):
+            return False
+        from .damage_prevention_permission import validate_temporary_damage_prevention_prohibition
+        try:
+            validate_temporary_damage_prevention_prohibition(items[0], resolved=resolved)
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    if (not effect["mechanic_ids"] and not _is_unpreventable_only(effect.get("effects"))) or (
+        has_otherwise and not effect["otherwise_mechanic_ids"]
+    ):
         raise ValueError("Resolution condition result mechanics must be present")
     if "fixed-next-turn-upkeep-draw" in (*effect["mechanic_ids"], *effect["prefix_mechanic_ids"]):
         raise ValueError("Delayed draw remains outside conditional programs")
@@ -622,7 +656,10 @@ def validate_resolution_condition_instruction(
         if cast_fact or has_otherwise else resolution_result_is_fixed(nested,effect['mechanic_ids']))
     if not fixed and not (
         not cast_fact and not has_otherwise
-        and spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+        and (
+            spell_mastery_mana_result_is_fixed(condition, nested, effect["mechanic_ids"], player=effect["player"])
+            or controller_damage_result_is_fixed(nested, effect["mechanic_ids"], player=effect["player"])
+        )
     ):
         raise ValueError("Derived or source-relative results require a separate binding and timing boundary")
     if has_otherwise:

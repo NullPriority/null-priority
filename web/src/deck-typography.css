@@ -1,0 +1,12 @@
+.deck-typography { grid-column: 1/-1; min-width: 0; margin: .5rem 0; padding: .65rem .9rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--panel); }
+.deck-typography summary { color: var(--accent); cursor: pointer; font-weight: 650; }
+.deck-typography .type-layout { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1rem; margin-top: .9rem; }
+.deck-typography fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.deck-typography :is(p,figcaption), .type-result { font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
+.deck-typography :is(p,figcaption) { color: var(--muted); }
+.deck-typography figure { margin: 0; text-align: center; }
+.deck-typography figure img { max-width: 100%; height: auto; max-height: 25rem; margin-top: .5rem; }
+.deck-typography .type-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap: .75rem; margin: .75rem 0; }
+.deck-typography .type-fields label { display: grid; gap: .25rem; }
+.deck-typography :is(select,input) { min-width: 0; width: 100%; }
+.type-result { padding: .5rem; border-left: 3px solid var(--accent); }

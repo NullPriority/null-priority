@@ -13,12 +13,48 @@ def prospective_face_view(record: Any, card: Any, prospective_name: str | None) 
     if not prospective_name or not any(str(face.get('name') or '') == prospective_name
             for face in getattr(record, 'faces', ())):
         return card
-    return replace(card, active_face=prospective_name, annotations={**card.annotations})
+    annotations = dict(card.annotations)
+    if _double_face(record):
+        annotations.update(prospective_cast_face=True, prospective_dfc_name=prospective_name)
+    elif getattr(record, "layout", "") == "flip":
+        annotations["prospective_cast_face"] = True
+    return replace(card, active_face=prospective_name, annotations=annotations)
+
+
+def _double_face(record):
+    from .carddb import PhysicalLayout
+    return (PhysicalLayout.read(getattr(record, "layout", "")).double_faced
+            and len(getattr(record, "faces", ())) == 2)
+
+
+def retained_printed_flip_face(record, card):
+    """Resolve the printed half for current objects, leaving explicit queries alone."""
+    if (getattr(record, "layout", "") != "flip" or len(record.faces) != 2
+            or getattr(card, "zone", None) is None
+            or card.annotations.get("prospective_cast_face") is True):
+        return None
+    from .rules.copied_flip_faces import _retained_flip_status
+
+    flipped = _retained_flip_status(card)
+    if flipped is None:
+        flipped = card.active_face == record.faces[1]["name"]
+    return record.faces[int(flipped)]
+
+
+def active_printed_face(record, card):
+    """Ignore residual orientation outside play, preserving detached query choices."""
+    flip = retained_printed_flip_face(record, card)
+    if flip is not None:
+        return flip["name"]
+    if (_double_face(record) and getattr(card, "zone", None) not in {None, "stack", "battlefield"}
+            and (getattr(card, "annotations", {}) or {}).get("prospective_cast_face") is not True):
+        return None
+    return getattr(card, "active_face", None)
 
 
 def printed_face_id(record: Any, card: Any | None = None, *, face_name: str | None = None) -> str:
     """Read a printed face without applying copy overrides or door state."""
-    active = face_name or getattr(card, "active_face", None)
+    active = face_name or active_printed_face(record, card)
     if active:
         return str(active)
     faces = getattr(record, "faces", ())

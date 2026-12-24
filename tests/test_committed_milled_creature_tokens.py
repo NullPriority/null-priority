@@ -1,27 +1,23 @@
 """Actual simultaneous Mill and its committed public creature card results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_mill_cards import (
     MILL_COMBAT_CREATURE_CAPABILITY, MillOneCreatureToHand, optional_combat_creature_mill_effect,
     MILL_TOWN_LAND_CAPABILITY, MillOneLandToHandWithTownLife,
 )
 from quorune.rules.milled_creature_tokens import MILLED_CREATURE_TOKEN_CAPABILITY, MilledCreatureTokens
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -32,18 +28,11 @@ TOWN = "Gohn, Town of Ruin"
 
 
 class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "committed-milled-creature-tokens.sqlite3"
-        fixture = ROOT / "tests/fixtures/committed-milled-creature-tokens-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced Mill and committed Zombies", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="committed-milled-creature-tokens.sqlite3",
+        sources=("committed-milled-creature-tokens-cards.json",),
+        deck_name="Announced Mill and committed Zombies",
+    )
 
     def ready(self, game, *cards, x):
         game.state.config.semantic_policy = "trusted_only"
@@ -125,8 +114,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
         foreign = self.top(game, "D", "Grizzly Bears", "foreign-hidden-creature")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertEqual((4, 5), tuple(game.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness")))
         self.assertTrue({"deathtouch", "lifelink"} <= game.engine._combat_keywords(source))
         self.attack(game, [(source, "B")])
@@ -153,8 +141,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
         return set(legal[0]["choice_schema"]["legal_values"])
 
     def choose_committed_mill(self, game, value):
-        applied = game.act("pilot:A", {"action_id": "choose", "choice": value})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": value})
 
     def test_barrowgoyf_uses_prevented_combat_amount_after_source_departure_and_replays_exact_cohort(self):
         game, source, old, own, foreign, murder = self.goyf_combat(76353100, shield=1, response=True)
@@ -278,9 +265,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
         order = (town, land) if short else (town, land, creature,
                  self.top(game, "A", "Tormod's Crypt", "milled-artifact"), outside)
         game.state.players["A"].zones["library"][:] = [card.object_id for card in reversed(order)]
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 1})
         self.cast(game, "A", spell)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -351,8 +336,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
             exile, = (row["id"] for row in options if "town-hand-exile" in row["id"])
             command = {"action_id": "choose", "replacement": exile}
             self.reject(game, "D", command)
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
             self.assertEqual("exile", game.state.cards[town.object_id].zone)
             self.assertEqual(40, game.state.players["A"].life)
@@ -453,8 +437,7 @@ class CommittedMilledCreatureTokenTests(InheritedNativeFixture, unittest.TestCas
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "B", command)
         self.reject(game, "C", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -9,12 +10,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as controls
 import test_ability_label_composition as journeys
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Sylvan Safekeeper', 'Scryb Ranger')
@@ -46,15 +45,9 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         path = Path(cls.temp.name)/'activation-target-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/activation-target-view-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Activation target views', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Activation target views')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def keywords(self,s,card):
         return s.engine._combat_keywords(s.state.cards[card.object_id])
@@ -129,8 +122,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         foreign_spell = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s,mana={'G':1,'R':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G':1,'R':1})
         self.cast(s,source,payment={'G':1}); self.assertIsNone(self.resolve(s))
         for target in (foreign,artifact):
             self.reject(s,self.activation_command(s,source,costs=[lands[0]],targets=[target.ref]))
@@ -172,8 +164,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool.update({'C':2,'U':3})
-        self.prepare(s,mana={'G':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G':1})
         self.cast(s,source,payment={'G':1}); self.assertIsNone(self.resolve(s))
         self.activate(s,source,costs=[prices[0]],targets=[bodies[0].ref])
         self.cast(s,steal,[bodies[0].ref],seat='B',payment={'C':2,'U':2})
@@ -209,8 +200,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         steal = self.add(s.engine,'Act of Treason',seat='B',zone='hand')
         blue = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.advance(s,lambda x:x.state.active_player == 'B' and x.state.phase == 'precombat_main' and x.state.priority_player == 'B')
         for permanent in [elf,*b_mana]:
             self.activate(s,permanent,seat='B')

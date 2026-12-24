@@ -1,0 +1,2944 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "sa-01-alexander-ship-s-fool",
+      "card_name": "Alexander, Ship's Fool",
+      "face_name": "Alexander, Ship's Fool",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{T}: Each player reveals the top card of their library, then draws a card. Alexander deals X damage to a random opponent, where X is the greatest mana value among cards revealed this way."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-sa-01-alexander-ships-fool-v1",
+          "effects": [
+            {
+              "op": "reveal_each_library_top",
+              "followup": {
+                "draw_then_random_opponent_max_mana_value": 1
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-sa-01-alexander-reveal-draw-random-damage",
+            "cr-202-3e-x-mana-value-zero",
+            "cr-701-20-reveal",
+            "public-library-top-result"
+          ],
+          "capability_deps": [
+            "activation.reveal_top_each_player_draw_random_opponent_max_mv_damage",
+            "damage.result.random_opponent_creature",
+            "zone.draw.library_to_hand",
+            "library.top.reveal_each_player_result",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "damage.source.stack_current_or_lki"
+          ],
+          "lowerable": true,
+          "reason": "Alexander, Ship's Fool requires each player to reveal the top card of their library, draw a card, and deal damage equal to the greatest revealed mana value to a random opponent.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-01-assimilate-the-wounded",
+      "card_name": "Assimilate the Wounded",
+      "face_name": "Assimilate the Wounded",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "For each opponent, assimilate up to one target creature card from that player's graveyard that was put there from the battlefield this turn. (Put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types.)"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-01-assimilate-the-wounded-v1",
+          "effects": [
+            {
+              "op": "p2_sa_01_assimilate_the_wounded_resolve",
+              "p2_sa_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-01-assimilate-keyword-action",
+            "cr-608-2b-partial-resolution",
+            "cr-701-72-assimilate"
+          ],
+          "capability_deps": [
+            "spell.assimilate.each_opponent_graveyard_died_this_turn",
+            "zone.reanimate.entry_counters",
+            "zone.reanimate.fixed_target_set"
+          ],
+          "lowerable": false,
+          "reason": "Assimilate the Wounded requires assimilating up to one target creature card from each opponent's graveyard that was put there from the battlefield this turn.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-01-assimilation-assessor",
+      "card_name": "Assimilation Assessor",
+      "face_name": "Assimilation Assessor",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever this creature attacks, assimilate a creature card exiled with it. (Put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-sa-01-assimilation-assessor-attack-v1",
+          "effects": [
+            {
+              "op": "p2_sa_01_assimilation_assessor_trigger",
+              "p2_sa_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-01-assimilate-keyword-action",
+            "cr-607-2a-linked-exile",
+            "cr-701-72-assimilate"
+          ],
+          "capability_deps": [
+            "trigger.attack.assimilate_linked_exiled_creature",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.reanimate.entry_counters"
+          ],
+          "lowerable": false,
+          "reason": "Assimilation Assessor requires assimilating a creature card exiled with it whenever it attacks.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-01-b-elanna-torres-scrapper",
+      "card_name": "B'Elanna Torres, Scrapper",
+      "face_name": "B'Elanna Torres, Scrapper",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{2}, {T}: Surveil 2, then you may reveal the top card of your library. If an artifact card is revealed this way, draw a card. If you don't draw a card this way, put two +1/+1 counters on B'Elanna Torres."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "optional-top-artifact-draw-or-source-counters-v1",
+          "effects": [
+            {
+              "op": "surveil",
+              "player": "$controller",
+              "count": 2
+            },
+            {
+              "op": "optional_top_artifact_draw_or_source_counters"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-01-belanna-surveil-reveal-artifact-draw",
+            "cr-701-20-reveal",
+            "cr-701-25-surveil"
+          ],
+          "capability_deps": [
+            "activation.surveil_two_optional_reveal_artifact_draw_or_counters",
+            "counter.producer.fixed_effect",
+            "library.surveil.fixed_controller",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "B'Elanna Torres, Scrapper requires surveil 2, optional top-card reveal, draw if an artifact is revealed this way, or two +1/+1 counters if no card was drawn this way.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-01-battle-of-wolf-359",
+      "card_name": "Battle of Wolf 359",
+      "face_name": "Battle of Wolf 359",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "All nonartifact creatures get -X/-X until end of turn, where X is the number of artifact creatures you control."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-01-battle-of-wolf-359-v1",
+          "effects": [
+            {
+              "op": "p2_sa_01_battle_of_wolf_359_resolve",
+              "p2_sa_01_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-01-battle-of-wolf-359-minus-x",
+            "cr-611-2c-locked-affected-set",
+            "cr-613-4c-pt-modifying-effects"
+          ],
+          "capability_deps": [
+            "spell.pump.nonartifact_creatures_minus_controlled_artifact_creatures"
+          ],
+          "lowerable": false,
+          "reason": "Battle of Wolf 359 requires locking X to the number of artifact creatures you control on resolution and giving all nonartifact creatures -X/-X until end of turn.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-borg-incursion",
+      "card_name": "Borg Incursion",
+      "face_name": "Borg Incursion",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Create two 1/1 colorless Borg artifact creature tokens, then artifact creatures you control gain protection from the color of your choice until end of turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-02-borg-incursion-v1",
+          "effects": [
+            {
+              "op": "p2_sa_02_borg_incursion_resolve",
+              "p2_sa_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-borg-incursion",
+            "cr-111-tokens",
+            "cr-702-16-protection"
+          ],
+          "capability_deps": [
+            "continuous.ability.temporary_each_color_protection",
+            "spell.tokens_and_artifact_creature_protection_choice",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": false,
+          "reason": "Borg Incursion requires creating two 1/1 colorless Borg artifact creature tokens and granting artifact creatures you control protection from a chosen color until end of turn.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-captain-kirk-boldly-going",
+      "card_name": "Captain Kirk, Boldly Going",
+      "face_name": "Captain Kirk, Boldly Going",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Spacecraft creatures you control get +3/+3."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-02-captain-kirk-anthem-v1",
+          "effects": [
+            {
+              "op": "p2_sa_02_captain_kirk_anthem",
+              "p2_sa_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-captain-kirk-anthem",
+            "cr-613-4c-pt-modify"
+          ],
+          "capability_deps": [
+            "continuous.power_toughness.fixed_anthem",
+            "static.anthem.spacecraft_creatures_plus_three"
+          ],
+          "lowerable": false,
+          "reason": "Captain Kirk requires a static +3/+3 anthem for Spacecraft creatures you control.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever Captain Kirk enters or attacks, search your library and/or graveyard for a basic land card or a card named Starship Enterprise, reveal it, and put it into your hand. If you search your library this way, shuffle."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters_or_attacks",
+          "template_id": "p2-sa-02-captain-kirk-search-v1",
+          "effects": [
+            {
+              "op": "p2_sa_02_captain_kirk_search",
+              "p2_sa_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-captain-kirk-search",
+            "cr-603-2-triggers",
+            "cr-701-23-search"
+          ],
+          "capability_deps": [
+            "library.search.basic_land_after_shuffle_untap",
+            "trigger.etb_or_attack.search_basic_land_or_named_card_to_hand",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Captain Kirk requires searching library and/or graveyard for a basic land or Starship Enterprise and shuffling only if library was searched.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-chief-montgomery-scott",
+      "card_name": "Chief Montgomery Scott",
+      "face_name": "Chief Montgomery Scott",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Strange new worlds — {6}, {T}: You may put a creature or Spacecraft card from your hand onto the battlefield. It enters with X additional +1/+1 counters on it if it's a creature and X additional charge counters on it if it's a Spacecraft, where X is the number of differently named lands you control."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-02-chief-montgomery-scott-v1",
+          "effects": [
+            {
+              "op": "p2_sa_02_chief_montgomery_scott_activate",
+              "p2_sa_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-chief-scott",
+            "cr-122-counters",
+            "cr-614-1c-entry-counters"
+          ],
+          "capability_deps": [
+            "activation.condition.shared_land_name",
+            "activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters",
+            "zone.reanimate.entry_counters"
+          ],
+          "lowerable": false,
+          "reason": "Chief Montgomery Scott requires putting a creature or Spacecraft from hand onto the battlefield with +1/+1 and/or charge counters equal to differently named lands.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-chronomantic-escape",
+      "card_name": "Chronomantic Escape",
+      "face_name": "Chronomantic Escape",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Until your next turn, creatures can't attack you. Exile Chronomantic Escape with three time counters on it."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-02-chronomantic-escape-v1",
+          "effects": [
+            {
+              "op": "exile",
+              "cast_spell_suspend_version": 2,
+              "card": "$card"
+            }
+          ],
+          "mechanics": [
+            "player-attack-restriction-then-self-suspend",
+            "cr-508-1c-attack-restrictions",
+            "cr-702-62-suspend"
+          ],
+          "capability_deps": [
+            "combat.attack.restriction.until_protected_turn",
+            "counter.placement.quantity_replacement",
+            "casting.lifecycle.fixed_zone_cast",
+            "zone.change.destination_replacement",
+            "spell.prevent_attacks_until_next_turn_and_exile_with_time_counters",
+            "stack.exile.resolving_spell_suspend"
+          ],
+          "lowerable": true,
+          "reason": "Protect only the resolving controller through the declaration owner, then exile the original with three time counters.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-cmdr-troi-outgoing-empath",
+      "card_name": "Cmdr. Troi, Outgoing Empath",
+      "face_name": "Cmdr. Troi, Outgoing Empath",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{T}: Target opponent whose turn it is may cast a spell from their hand without paying its mana cost. If they do, you copy that spell. You may choose new targets for the copy. If they don't, you draw a card."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "active-opponent-free-cast-copy-or-draw-v1",
+          "effects": [
+            {
+              "op": "active_opponent_free_cast_copy_or_draw"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-cmdr-troi",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-707-10-copying-spells"
+          ],
+          "capability_deps": [
+            "activation.target_active_opponent_free_hand_cast_copy_or_draw",
+            "casting.permission.one_shot_exile_without_mana",
+            "stack.copy.cast_event_spell",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Cmdr. Troi requires targeting an opponent whose turn it is for an optional free hand cast that you copy with new targets, or drawing a card if declined.",
+          "node_index": 1,
+          "preserve_fields": [
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "controller_relation": "active_player",
+            "player_relation": "opponent",
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-02-colossal-clone-master",
+      "card_name": "Colossal Clone Master",
+      "face_name": "Colossal Clone Master",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Strange new worlds — You may have this creature enter as a copy of any creature on the battlefield, except it isn't legendary and it has \"This creature's power and toughness are each equal to the number of differently named lands you control.\""
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-02-colossal-clone-master-v1",
+          "effects": [
+            {
+              "op": "p2_sa_02_colossal_clone_master_entry",
+              "p2_sa_02_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-02-colossal-clone-master",
+            "cr-614-1c-enters-as-copy",
+            "cr-707-9-copy-exceptions"
+          ],
+          "capability_deps": [
+            "activation.condition.shared_land_name",
+            "continuous.characteristics.composition_copiable_values",
+            "replacement.entry.copy_creature_nonlegendary_distinct_lands_pt",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Colossal Clone Master requires entering as a nonlegendary copy of any creature with P/T equal to differently named lands you control.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-03-command-chair",
+      "card_name": "Command Chair",
+      "face_name": "Command Chair",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{T}: Add X mana of any one color, where X is the greatest mana value among commanders you control."
+          },
+          "kind": "mana_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-sa-03-command-chair-commander-mana-v1",
+          "effects": [
+            {
+              "op": "p2_sa_03_command_chair_mana",
+              "p2_sa_03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-03-command-chair-dynamic-mana",
+            "cr-605-1a-mana-abilities",
+            "cr-903-3-commanders"
+          ],
+          "capability_deps": [
+            "mana.activated.any_color_greatest_commander_mv",
+            "mana.activated.fixed_output"
+          ],
+          "lowerable": false,
+          "reason": "Command Chair requires a mana ability that adds X mana of any one color, where X is the greatest mana value among any commanders you control.",
+          "node_index": 2,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-03-commander-spock",
+      "card_name": "Commander Spock",
+      "face_name": "Commander Spock",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Strange new worlds — Whenever Commander Spock enters or attacks, reveal the top card of your library. You may cast that card without paying its mana cost if that spell's mana value is equal to or less than the number of differently named lands you control. If it's a land card, you may put it onto the battlefield tapped. If that card is still on top of your library, draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-sa-03-commander-spock-strange-new-worlds-v1",
+          "effects": [
+            {
+              "op": "p2_sa_03_commander_spock_trigger",
+              "p2_sa_03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-03-commander-spock-reveal-cast-land-draw",
+            "cr-107-3b-x-with-free-cast",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-202-3e-x-mana-value"
+          ],
+          "capability_deps": [
+            "casting.permission.one_shot_exile_without_mana",
+            "trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands",
+            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": false,
+          "reason": "Commander Spock requires revealing the top card of your library on enter or attack, optionally free-casting it if mana value <= differently named lands you control, putting a land onto the battlefield tapped, or drawing it.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-03-conquest-mission",
+      "card_name": "Conquest Mission",
+      "face_name": "Conquest Mission",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever a nontoken artifact you control enters, put a quest counter on this enchantment. Create a 1/1 colorless Borg artifact creature token. If this enchantment has six or more quest counters on it, create two of those tokens instead."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-sa-03-conquest-mission-borg-tokens-v1",
+          "effects": [
+            {
+              "op": "p2_sa_03_conquest_mission_trigger",
+              "p2_sa_03_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-03-conquest-mission-quest-borg",
+            "cr-111-1-tokens",
+            "cr-122-1a-counters",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.nontoken_artifact_etb.quest_counter_borg_tokens",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Conquest Mission requires putting a quest counter on itself and creating one or two 1/1 colorless Borg artifact creature tokens using LKI if it left the battlefield before resolution.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-03-ensign-harry-kim-operations",
+      "card_name": "Ensign Harry Kim, Operations",
+      "face_name": "Ensign Harry Kim, Operations",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever another creature you control enters, if it has greater power than Ensign Kim, put a +1/+1 counter on Ensign Kim."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.enter",
+          "template_id": "p2-sa-03-ensign-harry-kim-intervening-if-v1",
+          "effects": [
+            {
+              "op": "place_counters",
+              "card": "$source.zone_object",
+              "counter": "+1/+1",
+              "amount": 1,
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-03-ensign-kim-intervening-if-power",
+            "cr-603-4-intervening-if-clauses",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.other_creature_etb.intervening_if_greater_power_counter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Ensign Harry Kim, Operations requires an intervening-if ETB trigger comparing the entering creature's power (or LKI power if it left) to Ensign Kim's power.",
+          "node_index": 0,
+          "event_condition": {
+            "field": "other_controlled_entrant_power_greater_than_source",
+            "op": "truthy"
+          },
+          "runtime_coverage": [
+            "intervening_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-04-extraction-integrant",
+      "card_name": "Extraction Integrant",
+      "face_name": "Extraction Integrant",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Artifact creatures you control have menace and \"Whenever a creature blocks this creature, that creature gets -1/-1 until end of turn.\""
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-04-extraction-integrant-v1",
+          "effects": [
+            {
+              "op": "extraction_integrant_grant",
+              "p2_sa_04_version": 1
+            }
+          ],
+          "mechanics": [
+            "extraction-integrant",
+            "menace",
+            "cr-613-layers",
+            "cr-603-triggers"
+          ],
+          "capability_deps": [
+            "combat.block.menace",
+            "static.artifact_creatures.menace_and_block_shrink",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Extraction Integrant requires artifact creature menace and per-blocker shrink trigger grant.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-04-ezri-dax-newly-joined",
+      "card_name": "Ezri Dax, Newly Joined",
+      "face_name": "Ezri Dax, Newly Joined",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have Ezri Dax enter as a copy of any creature card in your graveyard that was put there from the battlefield this turn, except her name is Ezri Dax, Newly Joined and she's a legendary Trill in addition to her other types."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-04-ezri-dax-newly-joined-v1",
+          "effects": [
+            {
+              "op": "ezri_dax_graveyard_copy_entry",
+              "p2_sa_04_version": 1
+            }
+          ],
+          "mechanics": [
+            "ezri-dax-newly-joined",
+            "cr-707-copying-objects",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "replacement.entry.graveyard_this_turn_copy_legendary_trill",
+            "timing.cast.printed_flash",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Ezri Dax, Newly Joined requires graveyard-from-battlefield-this-turn copy entry replacement.",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-04-gift-of-perfection",
+      "card_name": "Gift of Perfection",
+      "face_name": "Gift of Perfection",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent reveals cards from the top of their library until they reveal a creature card. Assimilate one of the creature cards revealed this way. Then each opponent puts the other cards they revealed this way on the bottom of their library in a random order."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": null,
+          "template_id": "p2-sa-04-gift-of-perfection-v1",
+          "effects": [
+            {
+              "op": "gift_of_perfection_assimilate",
+              "p2_sa_04_version": 1
+            }
+          ],
+          "mechanics": [
+            "gift-of-perfection",
+            "assimilate",
+            "cr-613-layers",
+            "cr-701-shuffle"
+          ],
+          "capability_deps": [
+            "spell.library.reveal_creature_assimilate_borg_bottom_random",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Gift of Perfection requires opponent reveal-until-creature, assimilate, and random bottom ordering.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-04-guinan-ancient-advisor",
+      "card_name": "Guinan, Ancient Advisor",
+      "face_name": "Guinan, Ancient Advisor",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Put a +1/+1 counter on each creature you control that entered this turn. If you put two or more +1/+1 counters on creatures this way, draw a card."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "entered-this-turn-counters-draw-v1",
+          "effects": [
+            {
+              "op": "entered_this_turn_counters_draw"
+            }
+          ],
+          "mechanics": [
+            "guinan-ancient-advisor",
+            "cr-602-activated-abilities",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "activation.counters.entered_this_turn_threshold_draw",
+            "counter.placement.mixed_controlled_recipients_plus_one",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Guinan, Ancient Advisor requires entered-this-turn +1/+1 counter placement and >=2 threshold draw.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-05-hugh-first-of-many",
+      "card_name": "Hugh, First of Many",
+      "face_name": "Hugh, First of Many",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Artifact spells you cast have replicate {2}{U}."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "sa-05-hugh-artifact-replicate-grant-v1",
+          "effects": [
+            {
+              "op": "grant_artifact_spells_replicate",
+              "cost": "{2}{U}",
+              "p2_sa_05_version": 1
+            }
+          ],
+          "mechanics": [
+            "sa-05-hugh-replicate",
+            "cr-702-56-replicate",
+            "cr-707-10-copying-spells"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.replicate_fixed_mana",
+            "continuous.ability.grant_artifact_spells_replicate_2u"
+          ],
+          "lowerable": false,
+          "reason": "Hugh, First of Many requires trusted replicate grant capability.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-05-janice-rand-essential-aide",
+      "card_name": "Janice Rand, Essential Aide",
+      "face_name": "Janice Rand, Essential Aide",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a commander you control enters or attacks, put a +1/+1 counter on it, then reveal cards from the top of your library until you reveal a land card. Put that card onto the battlefield tapped and the rest on the bottom of your library in a random order."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters_or_attacks",
+          "template_id": "sa-05-janice-commander-counter-land-v1",
+          "effects": [
+            {
+              "op": "commander_counter_and_reveal_land_tapped",
+              "p2_sa_05_version": 1
+            }
+          ],
+          "mechanics": [
+            "sa-05-janice-commander-ramp",
+            "cr-603-triggered-abilities",
+            "cr-903-commander"
+          ],
+          "capability_deps": [
+            "format.commander.designated_construction",
+            "trigger.commander_etb_or_attack.plus_one_counter_reveal_land_tapped",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Janice Rand, Essential Aide requires trusted commander ETB/attack ramp capability.",
+          "node_index": 0,
+          "event_condition": {
+            "field": "subject",
+            "op": "is_commander_you_control"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-05-jean-luc-picard-luminary",
+      "card_name": "Jean-Luc Picard, Luminary",
+      "face_name": "Jean-Luc Picard, Luminary",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another historic permanent you control with mana value 3 or greater enters, draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "sa-05-picard-historic-mv3-draw-v1",
+          "effects": [
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            }
+          ],
+          "mechanics": [
+            "sa-05-picard-historic-draw",
+            "cr-603-triggered-abilities",
+            "cr-700-6-historic"
+          ],
+          "capability_deps": [
+            "zone.draw.library_to_hand",
+            "trigger.historic_etb_mv_ge_3.draw_card",
+            "trigger.placement.apnap",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "state_query.permanent.receiver_union"
+          ],
+          "lowerable": true,
+          "reason": "Jean-Luc Picard, Luminary requires trusted historic MV>=3 ETB draw capability.",
+          "node_index": 0,
+          "runtime_coverage": [
+            "historic-entry-other-controlled-minimum-mana-value"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Seek out — Whenever you draw your second card each turn, put a +1/+1 counter on up to one other target creature and two charge counters on up to one target Spacecraft."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.second_draw",
+          "template_id": "sa-05-picard-seek-out-counters-v1",
+          "effects": [
+            {
+              "op": "place_counters",
+              "card": "$target_group.target_0.0",
+              "counter": "+1/+1",
+              "amount": 1,
+              "source": "$source"
+            },
+            {
+              "op": "place_counters",
+              "card": "$target_group.target_1.0",
+              "counter": "charge",
+              "amount": 2,
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "sa-05-picard-seek-out",
+            "cr-603-triggered-abilities",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_card_draw",
+            "target.permanent.characteristic_predicate",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Jean-Luc Picard, Luminary requires trusted Seek out counter placement capability.",
+          "node_index": 1,
+          "target_schema": {
+            "groups": [
+              {
+                "id": "target_0",
+                "zones": [
+                  "battlefield"
+                ],
+                "categories": [
+                  "permanent"
+                ],
+                "types_any": [
+                  "creature"
+                ],
+                "source_exclusion": true,
+                "up_to": 1
+              },
+              {
+                "id": "target_1",
+                "zones": [
+                  "battlefield"
+                ],
+                "categories": [
+                  "permanent"
+                ],
+                "subtypes_any": [
+                  "spacecraft"
+                ],
+                "up_to": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-05-join-the-collective",
+      "card_name": "Join the Collective",
+      "face_name": "Join the Collective",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy all creatures. Create X 1/1 colorless Borg artifact creature tokens, where X is the number of nonartifact creatures destroyed this way."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": null,
+          "template_id": "sa-05-join-collective-sweep-v1",
+          "effects": [
+            {
+              "op": "destroy_all_creatures_and_create_borg_tokens",
+              "p2_sa_05_version": 1
+            }
+          ],
+          "mechanics": [
+            "sa-05-join-collective",
+            "cr-701-7-destroy",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "spell.destroy.all_creatures_create_borg_tokens_per_nonartifact_destroyed"
+          ],
+          "lowerable": false,
+          "reason": "Join the Collective requires trusted sweep-and-Borg-token capability.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-05-julian-bashir-frontier-doctor",
+      "card_name": "Julian Bashir, Frontier Doctor",
+      "face_name": "Julian Bashir, Frontier Doctor",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Julian Bashir attacks, return target creature card with mana value X or less from your graveyard to the battlefield, where X is Julian Bashir's power."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "sa-05-bashir-attack-reanimate-mv-power-v1",
+          "effects": [
+            {
+              "op": "reanimate",
+              "card": "$target.0",
+              "controller": "$controller",
+              "tapped": false
+            }
+          ],
+          "mechanics": [
+            "sa-05-bashir-reanimate",
+            "cr-603-triggered-abilities",
+            "cr-400-7-lki",
+            "fixed-target-reanimation",
+            "source-power-target-reanimation",
+            "cr-115-targets"
+          ],
+          "capability_deps": [
+            "target.card.mana_value_source_power",
+            "target.revalidate_resolution",
+            "trigger.attack.reanimate_creature_mv_le_source_power",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target"
+          ],
+          "lowerable": true,
+          "reason": "Julian Bashir, Frontier Doctor requires trusted attack reanimate MV<=power capability.",
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "card"
+            ],
+            "owner_relation": "you",
+            "types_any": [
+              "creature"
+            ],
+            "predicate": "mana_value_at_most_source_power",
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-06-kes-evolving-telepath",
+      "card_name": "Kes, Evolving Telepath",
+      "face_name": "Kes, Evolving Telepath",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of your end step, put a time counter on Kes, then draw X cards, where X is the number of time counters on her. Then if she has nine or more time counters on her, sacrifice her."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-sa-06-kes-end-step-v1",
+          "effects": [
+            {
+              "op": "place_counters",
+              "card": "$source.zone_object",
+              "counter": "time",
+              "amount": 1,
+              "source": "$source"
+            },
+            {
+              "op": "draw",
+              "player": "$controller",
+              "private": true,
+              "source_time_reward": "draw"
+            },
+            {
+              "op": "sacrifice_if_present",
+              "card": "$source.zone_object",
+              "source_time_reward": "threshold"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-06-kes-end-step",
+            "cr-122-1-counters",
+            "cr-603-2-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "counter.producer.fixed_event_trigger",
+            "trigger.effect.fixed_event",
+            "trigger.end_step.time_counter_draw_x_sacrifice_at_nine",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Kes, Evolving Telepath requires placing a time counter on Kes, drawing X cards (using LKI if Kes left the battlefield), and sacrificing her at 9+ counters.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-06-kor-cause-of-vengeance",
+      "card_name": "Kor, Cause of Vengeance",
+      "face_name": "Kor, Cause of Vengeance",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever you attack, you may sacrifice another creature. If you do, draw a card, then Klingons and Warriors you control get +2/+2 until end of turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "template_id": "p2-sa-06-kor-attack-v1",
+          "effects": [
+            {
+              "op": "offer_optional_mana_payment",
+              "action": "attack_sacrifice_draw_subtype_bonus",
+              "schema_version": 64,
+              "player": "$controller",
+              "exclude": "$source.zone_object"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-06-kor-attack",
+            "cr-603-2-triggered-abilities",
+            "cr-608-2-resolving-abilities",
+            "cr-613-4c-layer-7c-pt-mod"
+          ],
+          "capability_deps": [
+            "trigger.attack.optional_sacrifice_draw_klingon_warrior_pump",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "effect.choice.optional_fixed_mana_payment",
+            "choice.affected_player.fixed_sacrifice",
+            "cost.sacrifice.another_fixed_resolution",
+            "zone.change.destination_replacement",
+            "zone.draw.library_to_hand",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Kor, Cause of Vengeance requires an attack trigger allowing optional sacrifice of another creature to draw a card and pump Klingons and Warriors +2/+2.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "target_schema"
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-07-lieutenant-nyota-uhura",
+      "card_name": "Lieutenant Nyota Uhura",
+      "face_name": "Lieutenant Nyota Uhura",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Strange new worlds — {4}, {T}: Target opponent exiles the top X cards of their library, where X is the number of differently named lands you control. You may cast an instant or sorcery spell from among them without paying its mana cost. Then that player puts the rest on the bottom of their library in a random order."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "sa-07-uhura-activated-exile-free-cast-v1",
+          "effects": [
+            {
+              "op": "sa_07_uhura_exile_free_cast",
+              "p2_sa_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "sa-07-uhura-strange-new-worlds",
+            "cr-118-9-without-paying-mana-cost",
+            "cr-602-activated-abilities"
+          ],
+          "capability_deps": [
+            "activated.exile.opponent_top_distinct_lands_free_instant_sorcery_cast_bottom_random",
+            "activation.mana_cost.static_generic",
+            "casting.alternative_cost.conditional_zero_mana",
+            "quantity_expression.distinct_public_names"
+          ],
+          "lowerable": false,
+          "reason": "Lieutenant Nyota Uhura requires distinct-land top-library exile, free instant/sorcery cast rules, and random bottom ordering.",
+          "node_index": 0,
+          "preserve_fields": [
+            "active_zone",
+            "event",
+            "event_condition",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-07-lt-arex-ever-adapting",
+      "card_name": "Lt. Arex, Ever-Adapting",
+      "face_name": "Lt. Arex, Ever-Adapting",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Lt. Arex enters, draw three cards. You may put up to three land cards from your hand onto the battlefield tapped."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "sa-07-arex-etb-draw-three-lands-tapped-v1",
+          "effects": [
+            {
+              "op": "sa_07_arex_etb_draw_lands",
+              "p2_sa_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-normalized-zone-change",
+            "sa-07-arex-etb"
+          ],
+          "capability_deps": [
+            "quantity_expression.distinct_public_names",
+            "trigger.etb.draw_three_optional_put_up_to_three_lands_tapped",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Lt. Arex, Ever-Adapting requires ETB draw three followed by optional put up to three land cards from hand onto the battlefield tapped.",
+          "node_index": 2,
+          "preserve_fields": [
+            "active_zone",
+            "event",
+            "event_condition",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-07-pavel-chekov-first-posting",
+      "card_name": "Pavel Chekov, First Posting",
+      "face_name": "Pavel Chekov, First Posting",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "If you would draw a card, you may instead choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind. Put that card into your hand and put all other cards revealed this way on the bottom of your library in a random order."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "sa-07-chekov-draw-replacement-v1",
+          "effects": [
+            {
+              "op": "sa_07_chekov_draw_replacement",
+              "p2_sa_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "sa-07-chekov-draw-replacement",
+            "cr-614-replacement-effects",
+            "cr-121-drawing-a-card"
+          ],
+          "capability_deps": [
+            "replacement.draw.opponent_multidraw_split",
+            "replacement.draw.optional_choose_land_or_nonland_reveal_bottom_random",
+            "zone.draw.replacement.controller_library_choice"
+          ],
+          "lowerable": false,
+          "reason": "Pavel Chekov, First Posting requires optional per-draw replacement choosing land or nonland with reveal and random bottom ordering.",
+          "node_index": 0,
+          "preserve_fields": [
+            "active_zone",
+            "event",
+            "event_condition",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-07-planet-killer",
+      "card_name": "Planet Killer",
+      "face_name": "Planet Killer",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever this creature deals combat damage to a player, put a +1/+1 counter on it for each land that player controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "sa-07-planet-killer-combat-damage-counters-v1",
+          "effects": [
+            {
+              "op": "sa_07_planet_killer_counters",
+              "p2_sa_07_version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "sa-07-planet-killer-combat-damage",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "counter.producer.fixed_effect",
+            "trigger.combat_damage.player_self_plus_one_counters_per_land_controlled",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Planet Killer requires combat-damage-to-player trigger adding a +1/+1 counter for each land that player controls.",
+          "node_index": 2,
+          "preserve_fields": [
+            "active_zone",
+            "event",
+            "event_condition",
+            "kind"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-08-reg-barclay-fidgety-fantasist",
+      "card_name": "Reg Barclay, Fidgety Fantasist",
+      "face_name": "Reg Barclay, Fidgety Fantasist",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Seek out — Whenever you draw your second card each turn, create a token that's a copy of another target creature you control, except it isn't legendary, it's an Illusion artifact in addition to its other types, and it has haste. Exile that token at the beginning of the next end step."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.second_draw",
+          "template_id": "p2-sa-08-reg-barclay-seek-out-v1",
+          "effects": [
+            {
+              "op": "create_token",
+              "controller": "$controller",
+              "quantity": 1,
+              "copy_spec": {
+                "schema_version": 1,
+                "origin": "target",
+                "exception": {
+                  "schema_version": 1,
+                  "remove_legendary": true,
+                  "add_card_types": [
+                    "artifact"
+                  ],
+                  "add_subtypes": [
+                    "illusion"
+                  ],
+                  "creature_subtypes": null,
+                  "colors": null,
+                  "add_keywords": [
+                    "Haste"
+                  ],
+                  "power": null,
+                  "toughness": null,
+                  "add_ability_fragments": []
+                },
+                "cleanup": "exile_next_end_step",
+                "temporary_keywords": [],
+                "keyword_duration": "zone_object"
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-sa-08-reg-barclay-seek-out",
+            "cr-603-7b-delayed-end-step-exile",
+            "cr-707-9-copy-exceptions",
+            "cr-111-tokens",
+            "fixed-token-production",
+            "fixed-token-copy",
+            "cr-707-copying-objects",
+            "cr-115-targets"
+          ],
+          "capability_deps": [
+            "activation.tap_untap_cost.haste",
+            "combat.attack.haste",
+            "target.revalidate_resolution",
+            "token.creation.fixed_copy",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_card_draw",
+            "trigger.placement.apnap",
+            "trigger.second_draw.temporary_nonlegendary_illusion_artifact_haste_copy_token"
+          ],
+          "lowerable": true,
+          "reason": "Reg Barclay, Fidgety Fantasist requires a second-draw trigger creating a nonlegendary Illusion artifact haste token copy with delayed end-step exile.",
+          "node_index": 0,
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "count": 1,
+            "types_any": [
+              "creature"
+            ],
+            "controller_relation": "you",
+            "source_exclusion": true
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-08-right-of-vengeance",
+      "card_name": "Right of Vengeance",
+      "face_name": "Right of Vengeance",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Until end of turn, whenever a creature deals combat damage to you, destroy that creature and create a 2/1 red Klingon Warrior creature token with haste."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-08-right-of-vengeance-v1",
+          "effects": [
+            {
+              "op": "delayed_trigger",
+              "controller": "$controller",
+              "combat_damage_controller_reflection_version": 2,
+              "result": "destroy_source_then_create_token"
+            }
+          ],
+          "mechanics": [
+            "p2-sa-08-right-of-vengeance",
+            "cr-603-7a-delayed-triggered-abilities",
+            "cr-701-7-destroy"
+          ],
+          "capability_deps": [
+            "permanent.destroy.effect",
+            "spell.delayed_combat_damage_destroy_and_klingon_token",
+            "token.creation.fixed_definition",
+            "trigger.delayed.combat_damage_controller_reflection",
+            "trigger.delayed.controlled_opponent_combat_token",
+            "trigger.placement.apnap",
+            "trigger.event.normalized_damage"
+          ],
+          "lowerable": true,
+          "reason": "Right of Vengeance requires an until-end-of-turn delayed trigger that destroys a creature dealing combat damage to you and creates a 2/1 red Klingon Warrior token with haste regardless of destruction.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-08-rite-of-ascension",
+      "card_name": "Rite of Ascension",
+      "face_name": "Rite of Ascension",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Battlefront \u2014 Whenever you attack, for each opponent you attacked this turn, create a tapped and attacking 2/1 red Klingon Warrior creature token with haste."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "template_id": "p2-sa-08-rite-of-ascension-battlefront-v1",
+          "effects": [
+            {
+              "op": "choose_fixed_attacking_token_destinations",
+              "player": "$controller",
+              "quantity": {
+                "kind": "opponents_attacked_this_turn",
+                "schema_version": 1
+              },
+              "name": "Klingon Warrior Token",
+              "characteristics": {
+                "type_line": "Token Creature \u2014 Klingon Warrior",
+                "literal_token_name_version": 1,
+                "power": "2",
+                "toughness": "1",
+                "colors": [
+                  "R"
+                ],
+                "keywords": [
+                  "Haste"
+                ]
+              },
+              "tapped": true,
+              "token_entry_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-08-rite-of-ascension-battlefront",
+            "cr-508-3a-you-attack",
+            "cr-508-4-tapped-and-attacking-token",
+            "fixed-attacking-token-result",
+            "cr-111-tokens",
+            "haste"
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.attack.battlefront_klingon_warrior_tokens",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "token.creation.fixed_attacking_definition",
+            "quantity_expression.opponents_attacked_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Rite of Ascension requires counting opponents attacked directly this turn (including those who left the game) and creating tapped and attacking 2/1 red Klingon Warrior tokens with haste.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "target_schema"
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-08-s-s-botany-bay",
+      "card_name": "S.S. Botany Bay",
+      "face_name": "S.S. Botany Bay",
+      "expected_node_count": 5,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "{T}: Each opponent exiles a card from their graveyard. You may exile a card from your graveyard."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-08-ss-botany-bay-exile-v1",
+          "effects": [
+            {
+              "op": "p2_sa_08_ss_botany_bay_exile",
+              "p2_sa_08_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-08-ss-botany-bay-linked-exile",
+            "cr-406-1-exile",
+            "cr-607-2a-linked-abilities"
+          ],
+          "capability_deps": [
+            "activation.linked_graveyard_exile_each_opponent_and_optional_self",
+            "card.exile.public_graveyard"
+          ],
+          "lowerable": false,
+          "reason": "S.S. Botany Bay requires each opponent to exile a card from their graveyard and allows its controller to exile one, linked to this incarnation.",
+          "node_index": 0,
+          "preserve_fields": [
+            "cost",
+            "event_condition",
+            "target_schema"
+          ]
+        },
+        {
+          "match": {
+            "equals": "Whenever S.S. Botany Bay deals combat damage to a player, return each creature card you own exiled with it to the battlefield."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-sa-08-ss-botany-bay-return-v1",
+          "effects": [
+            {
+              "op": "p2_sa_08_ss_botany_bay_return",
+              "p2_sa_08_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-08-ss-botany-bay-linked-return",
+            "cr-400-7-new-object-incarnation",
+            "cr-607-2a-linked-abilities"
+          ],
+          "capability_deps": [
+            "activation.linked_graveyard_exile_each_opponent_and_optional_self",
+            "trigger.combat_damage.linked_exile_return_owned_creatures",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target_set"
+          ],
+          "lowerable": false,
+          "reason": "S.S. Botany Bay requires returning each creature card you own exiled with this incarnation when it deals combat damage to a player.",
+          "node_index": 4,
+          "preserve_fields": [
+            "cost",
+            "target_schema"
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-09-starfleet-communicator",
+      "card_name": "Starfleet Communicator",
+      "face_name": "Starfleet Communicator",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Equipped creature has \"Whenever this creature attacks, draw X cards, then you may put up to X land cards from your hand onto the battlefield tapped, where X is the number of other creatures you control with a Communicator attached to them.\""
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "starfleet-communicator-attack-draw-lands-v1",
+          "effects": [
+            {
+              "op": "starfleet_communicator_grant_attack_trigger",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "equipment-granted-trigger",
+            "cr-301-5-equipment",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "equipment.grant.attack_draw_and_lands_by_communicators"
+          ],
+          "lowerable": false,
+          "reason": "Starfleet Communicator requires granting an attack trigger scaling draw and tapped land drops by other Communicator creatures.",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-09-t-pring-never-parted",
+      "card_name": "T'Pring, Never Parted",
+      "face_name": "T'Pring, Never Parted",
+      "expected_node_count": 1,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Kal-if-fee — When T'Pring enters, choose another target creature you control and target creature an opponent controls. You may have the chosen creatures fight each other. Whenever a creature that fought this way dies this turn, you draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "tpring-kal-if-fee-fight-draw-v1",
+          "effects": [
+            {
+              "op": "tpring_kal_if_fee_fight_delayed_draw",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "fight",
+            "delayed-triggered-ability",
+            "cr-701-12-fight",
+            "cr-603-7-delayed-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.etb.optional_fight_delayed_die_draw"
+          ],
+          "lowerable": false,
+          "reason": "T'Pring, Never Parted requires an ETB optional fight between two chosen creatures with a delayed dies-this-turn card draw trigger.",
+          "node_index": 0
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-09-the-best-of-both-worlds",
+      "card_name": "The Best of Both Worlds",
+      "face_name": "The Best of Both Worlds",
+      "expected_node_count": 3,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — Assimilate target nonartifact creature an opponent controls."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "best-of-both-worlds-chapter-1-assimilate-v1",
+          "effects": [
+            {
+              "op": "best_of_both_worlds_chapter_1_assimilate",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "assimilate",
+            "cr-613-layers",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.result.assimilate_linked_flicker_return"
+          ],
+          "lowerable": false,
+          "reason": "The Best of Both Worlds chapter I requires assimilating a target nonartifact opponent creature with linked tracking.",
+          "node_index": 0
+        },
+        {
+          "match": {
+            "exact_material": "III — Exile the Borg assimilated with this Saga, then return it to the battlefield under its owner's control."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "best-of-both-worlds-chapter-3-flicker-v1",
+          "effects": [
+            {
+              "op": "best_of_both_worlds_chapter_3_flicker",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "assimilate",
+            "cr-400-7-new-object",
+            "cr-607-linked-abilities",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.result.assimilate_linked_flicker_return"
+          ],
+          "lowerable": false,
+          "reason": "The Best of Both Worlds chapter III requires exiling and returning all linked assimilated permanents under owners' control.",
+          "node_index": 2
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-09-the-borg-queen",
+      "card_name": "The Borg Queen",
+      "face_name": "The Borg Queen",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever The Borg Queen enters or attacks, target opponent exiles cards from the top of their library until they exile a creature card. Assimilate that card. They put the rest on the bottom in a random order."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter_or_attack",
+          "template_id": "borg-queen-etb-attack-assimilate-v1",
+          "effects": [
+            {
+              "op": "borg_queen_exile_until_creature_assimilate",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "assimilate",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-layers"
+          ],
+          "capability_deps": [
+            "trigger.etb_or_attack.exile_until_creature_assimilate"
+          ],
+          "lowerable": false,
+          "reason": "The Borg Queen requires an ETB/attack trigger exiling until a creature card, assimilating it, and bottoming the rest randomly.",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-09-the-guardian-of-forever",
+      "card_name": "The Guardian of Forever",
+      "face_name": "The Guardian of Forever",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{4}, Sacrifice another nontoken creature: Return that card to the battlefield under its owner's control at the beginning of the next end step."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "guardian-of-forever-sacrifice-return-v1",
+          "effects": [
+            {
+              "op": "guardian_of_forever_sacrifice_delayed_return",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "cr-602-activating-activated-abilities",
+            "cr-603-7-delayed-triggered-abilities",
+            "cr-400-7-new-object"
+          ],
+          "capability_deps": [
+            "activation.sacrifice_nontoken.delayed_end_step_return"
+          ],
+          "lowerable": false,
+          "reason": "The Guardian of Forever requires sacrificing another nontoken creature with a delayed next-end-step return under its owner's control.",
+          "node_index": 1
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-10-the-promise-of-kahless",
+      "card_name": "The Promise of Kahless",
+      "face_name": "The Promise of Kahless",
+      "nodes": [
+        {
+          "match": {
+            "equals": "You may sacrifice a Klingon or Warrior. If you do, return all other Klingon and Warrior creature cards from your graveyard to the battlefield."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-10-promise-of-kahless-v1",
+          "effects": [
+            {
+              "op": "offer_optional_mana_payment",
+              "action": "sacrifice_subtype_return_others",
+              "schema_version": 65,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "optional-sacrifice",
+            "mass-reanimate-subtype",
+            "cr-608-resolving-spells"
+          ],
+          "capability_deps": [
+            "spell.reanimate.optional_sac_klingon_or_warrior_return_all_other",
+            "zone.reanimate.after_mandatory_creature_sacrifice",
+            "zone.reanimate.fixed_target_set",
+            "effect.choice.optional_fixed_mana_payment",
+            "choice.affected_player.fixed_sacrifice",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": true,
+          "reason": "The Promise of Kahless requires optional Klingon/Warrior sacrifice followed by mass reanimation of all other Klingon/Warrior creature cards.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-10-tribble-cluster",
+      "card_name": "Tribble Cluster",
+      "face_name": "Tribble Cluster",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When this creature dies, create X 1/1 white Tribble creature tokens with \"This token can't block,\" where X is this creature's power."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.dies",
+          "template_id": "p2-sa-10-tribble-cluster-dies-v1",
+          "effects": [
+            {
+              "op": "p2_sa_10_tribble_cluster_dies",
+              "p2_sa_10_version": 1
+            }
+          ],
+          "mechanics": [
+            "dies-trigger",
+            "last-known-information",
+            "token-creation-cant-block"
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.dies.create_x_tribble_tokens_lki_power",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Tribble Cluster requires a dies trigger creating X 1/1 white Tribble tokens that can't block using last-known battlefield power.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-10-tuvok-chief-tactical-officer",
+      "card_name": "Tuvok, Chief Tactical Officer",
+      "face_name": "Tuvok, Chief Tactical Officer",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Tuvok enters during the declare attackers step, choose up to two target attacking creatures. For each of them, you may reselect which player or permanent that creature is attacking. (A creature can't attack its controller.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-sa-10-tuvok-reselect-v1",
+          "effects": [
+            {
+              "op": "choose_option",
+              "player": "$controller",
+              "reselect_attack_batch": "targets"
+            }
+          ],
+          "mechanics": [
+            "declare-attackers-etb",
+            "reselect-attacking-defender",
+            "cr-506-combat"
+          ],
+          "capability_deps": [
+            "combat.attack.defender",
+            "combat.attack.reselect_batch_recipients",
+            "state_query.permanent.public_state_predicate",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.etb.declare_attackers_reselect_up_to_two",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Tuvok, Chief Tactical Officer requires a declare-attackers-step ETB trigger that reselects who up to two target attacking creatures are attacking.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "combat_state": "attacking",
+            "min": 0,
+            "max": 2
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-10-u-s-s-defiant-mirror-migrant",
+      "card_name": "U.S.S. Defiant, Mirror Migrant",
+      "face_name": "U.S.S. Defiant, Mirror Migrant",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When U.S.S. Defiant enters, it and up to one target creature you control phase out. (Treat them and anything attached to them as though they don't exist until your next turn.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters",
+          "template_id": "p2-sa-10-uss-defiant-phase-out-v1",
+          "effects": [
+            {
+              "op": "p2_sa_10_uss_defiant_phase_out",
+              "p2_sa_10_version": 1
+            }
+          ],
+          "mechanics": [
+            "phasing",
+            "optional-target-fizzle",
+            "cr-702-26-phasing"
+          ],
+          "capability_deps": [
+            "permanent.phasing.fixed_phase_out",
+            "permanent.phasing.optional_single_creature_entry",
+            "trigger.etb.phase_out_self_and_up_to_one_creature",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "U.S.S. Defiant, Mirror Migrant requires an ETB trigger phasing out itself and up to one target creature you control.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-10-u-s-s-enterprise-c-time-tossed",
+      "card_name": "U.S.S. Enterprise-C, Time-Tossed",
+      "face_name": "U.S.S. Enterprise-C, Time-Tossed",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When U.S.S. Enterprise-C enters or dies, you may discard your hand. If you do, draw a card for each card discarded this way."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-sa-10-uss-enterprise-c-wheel-v1",
+          "effects": [
+            {
+              "op": "optional_discard_hand_draw_equal",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-normalized-zone-change",
+            "whole-hand-discard-result"
+          ],
+          "capability_deps": [
+            "choice.hand.optional_apnap_whole_hand_redraw",
+            "trigger.etb_or_dies.optional_discard_hand_draw_equal",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.subscription.fixed_multi_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.effect.fixed_event",
+            "zone.discard.event_player_whole_hand_result",
+            "zone.discard.whole_hand_result",
+            "zone.discard.whole_hand",
+            "zone.draw.library_to_hand",
+            "zone.graveyard.ordered_simultaneous_arrival"
+          ],
+          "lowerable": true,
+          "reason": "U.S.S. Enterprise-C, Time-Tossed requires an enters-or-dies trigger optionally discarding the controller's hand to draw that many cards.",
+          "node_id": "front:n1",
+          "event_condition": {
+            "event_subscriptions": [
+              {
+                "event": "permanent.enter",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              },
+              {
+                "event": "permanent.leave",
+                "condition": {
+                  "all": [
+                    {
+                      "field": "card",
+                      "op": "eq",
+                      "value": "$source.ref"
+                    },
+                    {
+                      "field": "to",
+                      "op": "eq",
+                      "value": "graveyard"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "fixed_multi_event_subscription"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-11-u-s-s-farragut-bold-explorer",
+      "card_name": "U.S.S. Farragut, Bold Explorer",
+      "face_name": "U.S.S. Farragut, Bold Explorer",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Landfall — Whenever a land you control enters, you may put a creature card from your hand onto the battlefield. That creature gains haste. At the beginning of the next end step, put it on the bottom of your library. When you do, draw a card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "land.enter",
+          "template_id": "p2-sa-11-uss-farragut-landfall-v1",
+          "effects": [
+            {
+              "op": "uss_farragut_landfall",
+              "p2_sa_11_version": 1
+            }
+          ],
+          "mechanics": [
+            "landfall",
+            "hand_to_battlefield",
+            "haste",
+            "delayed_end_step_bottom",
+            "reflexive_draw"
+          ],
+          "capability_deps": [
+            "combat.attack.haste",
+            "library.move.bottom_committed_creature_result",
+            "trigger.event.normalized_public_action",
+            "trigger.landfall.optional_hand_creature_haste_delayed_bottom_draw",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "U.S.S. Farragut Landfall requires trusted sa-11 capability closure.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-11-unification",
+      "card_name": "Unification",
+      "face_name": "Unification",
+      "nodes": [
+        {
+          "match": {
+            "equals": "I \u2014 The owner of up to one target creature draws two cards, then shuffles that creature into their library."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-sa-11-unification-ch1-v1",
+          "effects": [
+            {
+              "op": "optional_creature_owner_draw_shuffle",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-saga-chapter",
+            "up_to_one_target",
+            "draw_two",
+            "shuffle_into_library"
+          ],
+          "capability_deps": [
+            "counter.producer.saga_lore",
+            "saga.chapter.target_owner_draws_two_then_shuffles_into_library",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand",
+            "zone.single_owner_move.fixed_destination"
+          ],
+          "lowerable": true,
+          "reason": "Unification chapter I requires trusted sa-11 capability closure.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "up_to": 1
+          }
+        },
+        {
+          "match": {
+            "equals": "II \u2014 You may put a Spacecraft card from your hand or graveyard onto the battlefield."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-sa-11-unification-ch2-v1",
+          "effects": [
+            {
+              "op": "choose_hand_or_graveyard_spacecraft_entry",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-saga-chapter",
+            "spacecraft",
+            "hand_or_graveyard_to_battlefield"
+          ],
+          "capability_deps": [
+            "counter.producer.saga_lore",
+            "saga.chapter.optional_put_spacecraft_from_hand_or_graveyard",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.reanimate.fixed_target_set",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Unification chapter II requires trusted sa-11 capability closure.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-11-vox-child-of-the-collective",
+      "card_name": "Võx, Child of the Collective",
+      "face_name": "Võx, Child of the Collective",
+      "nodes": [
+        {
+          "match": {
+            "equals": "When Võx enters and at the beginning of your first main phase, the next artifact creature spell and the next Spacecraft spell you cast this turn have undaunted. (They cost {1} less to cast for each opponent.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter",
+          "template_id": "p2-sa-11-vox-undaunted-v1",
+          "effects": [
+            {
+              "op": "vox_grant_undaunted",
+              "p2_sa_11_version": 1
+            }
+          ],
+          "mechanics": [
+            "etb_trigger",
+            "main_phase_trigger",
+            "undaunted",
+            "cost_reduction"
+          ],
+          "capability_deps": [
+            "casting.cost.undaunted",
+            "trigger.etb_or_main.grant_undaunted_next_artifact_creature_and_spacecraft",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Võx undaunted grant requires trusted sa-11 capability closure.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-11-world-at-war",
+      "card_name": "World at War",
+      "face_name": "World at War",
+      "nodes": [
+        {
+          "match": {
+            "equals": "After the second main phase this turn, there's an additional combat phase followed by an additional main phase. At the beginning of that combat, untap all creatures that attacked this turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-sa-11-world-at-war-v1",
+          "effects": [
+            {
+              "op": "delayed_trigger",
+              "fixed_combats_after_main": 7
+            }
+          ],
+          "mechanics": [
+            "extra_combat",
+            "extra_main",
+            "delayed_combat_begin_untap"
+          ],
+          "capability_deps": [
+            "spell.extra_combat_and_main_after_second_main_delayed_untap_attackers",
+            "turn.phase.extra_combat_and_main_after_main",
+            "trigger.event.normalized_public_action",
+            "turn.phase.fixed_combats_after_main",
+            "trigger.delayed.untap_turn_attackers",
+            "condition.history.fixed_public_query",
+            "permanent.tap_state.fixed_set",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "World at War extra combat requires trusted sa-11 capability closure.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-12-kalitas-traitor-of-ghet",
+      "card_name": "Kalitas, Traitor of Ghet",
+      "face_name": "Kalitas, Traitor of Ghet",
+      "nodes": [
+        {
+          "match": {
+            "equals": "If a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token."
+          },
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-12-kalitas-death-replacement-v1",
+          "effects": [
+            {
+              "op": "p2_sa_12_kalitas_death_replacement",
+              "p2_sa_12_version": 1
+            }
+          ],
+          "mechanics": [
+            "dies-replacement-exile",
+            "token-creation-zombie",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "replacement.dies.opponent_nontoken_exile_create_zombie",
+            "token.creation.fixed_definition",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Kalitas, Traitor of Ghet requires a replacement effect exiling dying nontoken opponent creatures and creating a 2/2 black Zombie creature token.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-13-undead-butler",
+      "card_name": "Undead Butler",
+      "face_name": "Undead Butler",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature dies, you may exile it. When you do, return target creature card from your graveyard to your hand."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "template_id": "p2-undead-butler-dies-reflexive-return-v1",
+          "effects": [
+            {
+              "op": "p2_undead_butler_dies_reflexive",
+              "p2_sa_13_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-sa-13",
+            "cr-603-12-reflexive-triggered-abilities",
+            "cr-700-4-dies"
+          ],
+          "capability_deps": [
+            "trigger.dies.optional_exile_self_reflexive_return_creature",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Undead Butler requires optional self-exile on death with a reflexive graveyard creature return trigger.",
+          "node_index": 1,
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-13-wojek-investigator",
+      "card_name": "Wojek Investigator",
+      "face_name": "Wojek Investigator",
+      "expected_node_count": 2,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, investigate once for each opponent who has more cards in hand than you."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-wojek-investigator-upkeep-clues-v1",
+          "effects": [
+            {
+              "op": "investigate_sequential",
+              "schema_version": 1,
+              "controller": "$controller",
+              "count": {
+                "kind": "opponents_with_larger_hands",
+                "schema_version": 1
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-sa-13",
+            "cr-701-16-investigate",
+            "cr-503-1-upkeep-step"
+          ],
+          "capability_deps": [
+            "condition.player.opponent_greater_metric",
+            "keyword_action.investigate.fixed",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.investigate_per_opponent_larger_hand"
+          ],
+          "lowerable": true,
+          "reason": "Compare active opponents at resolution and investigate separately for each larger hand.",
+          "node_index": 1,
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-fatehold-charm",
+      "card_name": "Fatehold Charm",
+      "face_name": "Fatehold Charm",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose one —"
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-sa-14-fatehold-charm-modal-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_fatehold_charm_modal",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "modal-spell",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "spell.modal.fatehold_charm_draw_empower_bounce_pump"
+          ],
+          "lowerable": false,
+          "reason": "Fatehold Charm requires modal choice resolution across draw + Empower Jace 2, bounce target spell or creature, and +1/+2 anthem until end of turn.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "• Draw a card. Empower Jace 2."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-sa-14-fatehold-charm-mode1-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_fatehold_charm_mode1",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "draw-card",
+            "empower-jace",
+            "cr-700-2-modal"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "spell.modal.fatehold_charm_draw_empower_bounce_pump"
+          ],
+          "lowerable": false,
+          "reason": "Fatehold Charm requires modal choice resolution across draw + Empower Jace 2, bounce target spell or creature, and +1/+2 anthem until end of turn.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "• Return target spell or creature to its owner's hand."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-sa-14-fatehold-charm-mode2-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_fatehold_charm_mode2",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "bounce-spell-or-creature",
+            "cr-608-2b-targets"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "spell.modal.fatehold_charm_draw_empower_bounce_pump"
+          ],
+          "lowerable": false,
+          "reason": "Fatehold Charm requires modal choice resolution across draw + Empower Jace 2, bounce target spell or creature, and +1/+2 anthem until end of turn.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "• Creatures you control get +1/+2 until end of turn."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-sa-14-fatehold-charm-mode3-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_fatehold_charm_mode3",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "team-pump-eot",
+            "cr-613-continuous-effects"
+          ],
+          "capability_deps": [
+            "keyword_action.empower_jace.fixed",
+            "spell.modal.fatehold_charm_draw_empower_bounce_pump"
+          ],
+          "lowerable": false,
+          "reason": "Fatehold Charm requires modal choice resolution across draw + Empower Jace 2, bounce target spell or creature, and +1/+2 anthem until end of turn.",
+          "node_id": "front:n4",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-ginger-queen-of-sweets",
+      "card_name": "Ginger, Queen of Sweets",
+      "face_name": "Ginger, Queen of Sweets",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of each upkeep, if you're the monarch, create a Gingerbrute token. (It's a {1} 1/1 Food Golem artifact creature with haste, \"{1}: This token can't be blocked this turn except by creatures with haste,\" and \"{2}, {T}, Sacrifice this token: You gain 3 life.\")"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.upkeep",
+          "template_id": "p2-sa-14-ginger-upkeep-token-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_ginger_upkeep_token",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "intervening-if-monarch",
+            "gingerbrute-token",
+            "cr-724-monarch"
+          ],
+          "capability_deps": [
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "trigger.upkeep.monarch_create_gingerbrute_token",
+            "variant.monarch.designate"
+          ],
+          "lowerable": false,
+          "reason": "Ginger, Queen of Sweets requires an intervening-if upkeep monarch trigger creating a Gingerbrute token.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-jace-multiverse-architect",
+      "card_name": "Jace, Multiverse Architect",
+      "face_name": "Jace, Multiverse Architect",
+      "nodes": [
+        {
+          "match": {
+            "equals": "At the beginning of combat on each opponent's turn, they may pay {2}. If they don't, creatures they control can't attack Jaces you control this turn."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin_combat",
+          "template_id": "p2-sa-14-jace-combat-tax-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_jace_combat_tax",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "combat-tax",
+            "attack-restriction-jace",
+            "cr-508-attackers"
+          ],
+          "capability_deps": [
+            "activation.loyalty.fixed_spell_results",
+            "activation.loyalty.positive_counter_cost",
+            "planeswalker.jace_multiverse_architect_tax_draw_polymorph",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Jace, Multiverse Architect requires beginning-of-combat attack tax for Jaces, +1 draw two / bottom one, and −3 exile-and-reveal creature or planeswalker.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "+1: Draw two cards, then put a card from your hand on the bottom of your library."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-14-jace-plus-one-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_jace_plus_one",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "loyalty-ability",
+            "draw-two-bottom-one",
+            "cr-606-loyalty"
+          ],
+          "capability_deps": [
+            "activation.loyalty.fixed_spell_results",
+            "activation.loyalty.positive_counter_cost",
+            "planeswalker.jace_multiverse_architect_tax_draw_polymorph",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Jace, Multiverse Architect requires beginning-of-combat attack tax for Jaces, +1 draw two / bottom one, and −3 exile-and-reveal creature or planeswalker.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        },
+        {
+          "match": {
+            "equals": "−3: Exile another target planeswalker or creature you control. Reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-sa-14-jace-minus-three-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_jace_minus_three",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "loyalty-ability",
+            "polymorph-reveal-bottom-random",
+            "cr-606-loyalty"
+          ],
+          "capability_deps": [
+            "activation.loyalty.fixed_spell_results",
+            "activation.loyalty.positive_counter_cost",
+            "planeswalker.jace_multiverse_architect_tax_draw_polymorph",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Jace, Multiverse Architect requires beginning-of-combat attack tax for Jaces, +1 draw two / bottom one, and −3 exile-and-reveal creature or planeswalker.",
+          "node_id": "front:n3",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-jhoira-weatherlight-corsair",
+      "card_name": "Jhoira, Weatherlight Corsair",
+      "face_name": "Jhoira, Weatherlight Corsair",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever Jhoira enters or attacks, target opponent reveals cards from the top of their library until they reveal a historic permanent card. You put that card onto the battlefield under your control and lose life equal to that permanent's mana value. That player puts the rest of the revealed cards on the bottom of their library in a random order. (Artifacts, legendaries, and Sagas are historic.)"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enters_or_attacks",
+          "template_id": "p2-sa-14-jhoira-historic-steal-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_jhoira_historic_steal",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "enters-or-attacks-trigger",
+            "historic-reveal-steal",
+            "cr-603-triggers"
+          ],
+          "capability_deps": [
+            "library.reveal.announced_permanent_set",
+            "life.change.effect",
+            "trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Jhoira, Weatherlight Corsair requires an enters-or-attacks trigger revealing an opponent's library until a historic permanent card, putting it onto the battlefield under your control, and losing life equal to its mana value.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-mass-polymorph",
+      "card_name": "Mass Polymorph",
+      "face_name": "Mass Polymorph",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Exile all creatures you control, then reveal cards from the top of your library until you reveal that many creature cards. Put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library."
+          },
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-sa-14-mass-polymorph-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_mass_polymorph",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "mass-polymorph",
+            "simultaneous-entry",
+            "cr-608-resolving-spells"
+          ],
+          "capability_deps": [
+            "library.reveal.announced_permanent_set",
+            "spell.polymorph.exile_all_creatures_reveal_same_count_shuffle"
+          ],
+          "lowerable": false,
+          "reason": "Mass Polymorph requires exiling all creatures you control, revealing that many creature cards, putting them onto the battlefield simultaneously, and shuffling the rest back into your library.",
+          "node_id": "front:n1",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "sa-14-nissa-leyline-tamer",
+      "card_name": "Nissa, Leyline Tamer",
+      "face_name": "Nissa, Leyline Tamer",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Landfall — Whenever a land you control enters, draw a card. Then if this is the first time this ability has resolved this turn, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.land_enters",
+          "template_id": "p2-sa-14-nissa-landfall-v1",
+          "effects": [
+            {
+              "op": "p2_sa_14_nissa_landfall",
+              "p2_sa_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "landfall",
+            "first-resolution-per-turn",
+            "reveal-creature-to-battlefield"
+          ],
+          "capability_deps": [
+            "library.reveal.announced_permanent_set",
+            "trigger.event.normalized_public_action",
+            "trigger.landfall.draw_first_time_reveal_creature_to_battlefield",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Nissa, Leyline Tamer requires a Landfall trigger drawing a card and, on its first resolution each turn, revealing until a creature card to put onto the battlefield with the rest on the bottom in a random order.",
+          "node_id": "front:n2",
+          "preserve_fields": [
+            "event_condition"
+          ]
+        }
+      ]
+    }
+  ]
+}

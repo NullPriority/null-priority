@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 """Closed opposing-player Blight descriptor and simultaneous placement identity."""
 
@@ -72,11 +73,7 @@ class OpponentBlightSelection:
             raise ValueError("A Blight selection requires its player and permanent incarnation")
 
     def to_dict(self):
-        return {
-            "placing_player": self.placing_player,
-            "ref": self.ref,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value):

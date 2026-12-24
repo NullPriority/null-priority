@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 401.2/608.2/701.20e: viewer and library owner are distinct."""
 
@@ -13,7 +15,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
@@ -21,6 +22,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_attachment_followup_bindings as attachment_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE = ROOT / "tests/fixtures/target-library-inspection-cards.json"
 CANDIDATES = ("Merfolk Observer", "Dewdrop Spy", "Saheeli's Silverwing", "Orcish Spy", "Rootwater Mystic",
@@ -138,7 +140,7 @@ class TargetLibraryInspectionCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = "Look at the top card of target player's library."
         for missing in ("library.inspect.fixed_target_player", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(r for r in raw["capabilities"] if r["id"] == missing).update(status="blocked", blockers=["inspection authority withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
@@ -199,12 +201,9 @@ class TargetLibraryInspectionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory();path = Path(cls.temporary.name) / "target-library.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private target library witnesses", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Private target library witnesses")
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def seed_library(self, session, target, names):
         engine = session.engine
@@ -338,16 +337,14 @@ class TargetLibraryInspectionRuntimeTests(unittest.TestCase):
         self.assertEqual("semantic.choice", self.start(session, source).kind)
         self.assert_private_window(session, top[:1], [card.ref for card in cards])
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "graveyard"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "graveyard"})
         self.assertEqual("state.commander_zone", self.resolve(session).kind)
         moved = next(card for card in session.state.cards.values() if card.ref == top[0])
         self.assertEqual(("B", "graveyard"), (moved.owner, moved.zone))
         self.assertEqual(["pilot:B"], list(session.pending_principals()))
         self.reject(session, "pilot:A", {"action_id": "command", "choice": "command"})
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "command", "choice": "command"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "command", "choice": "command"})
         self.assertEqual("command", session.state.cards[moved.object_id].zone)
         self.assertEqual(top[1], self.top(session, "B", 1)[0])
         self.replay(session, load=True)
@@ -505,7 +502,7 @@ class TargetLibraryOrderShapeTests(unittest.TestCase):
         from quorune.target_library_inspection_model import TARGET_LIBRARY_ORDER_CAPABILITY
 
         current = load_default_capability_registry()
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         # The complete row is present in the normal published registry.
         rows = [entry for entry in source["capabilities"] if entry["id"] == TARGET_LIBRARY_ORDER_CAPABILITY]
         if rows:
@@ -604,16 +601,9 @@ class TargetLibraryOrderNativeTests(unittest.TestCase):
         fixture.write_text(json.dumps({**original, "cards": cards, "rulings": []}), encoding="utf-8")
         database = directory / "private-order.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Order and privacy witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Order and privacy witnesses")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, *, count=4, target="B"):
         session = self.session(seed)

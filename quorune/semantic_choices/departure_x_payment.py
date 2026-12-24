@@ -6,6 +6,7 @@ from ..rules.departing_x_reflexive import CAPABILITY, OPERATION, RED_DEATH_VERSI
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import (SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
                     SemanticChoiceRequest, ScalarChoice)
+from .model import requested_preparation
 
 _BASE = {"op","schema_version","player"}
 _QUOTE = _BASE | {"stage","maximum"}
@@ -54,8 +55,12 @@ class DepartingXPaymentHandler:
             if effect["schema_version"] == COUNTER_VERSION:
                 prompt = "Choose X. Each counter costs two generic mana."
             choice=ScalarChoice("x",value_type="integer",minimum=0,maximum=effect["maximum"])
-        return SemanticChoicePreparation(SemanticChoiceRequest(prompt,choice,
-            FrozenMap({"stack":context.stack_ref,"payment_kind":"mana"})),FrozenMap(effect))
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap({"stack":context.stack_ref,"payment_kind":"mana"}),
+            continuation_effect=FrozenMap(effect),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect

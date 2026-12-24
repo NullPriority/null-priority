@@ -666,6 +666,10 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
     from .chosen_type_cast_costs import (
         ChosenTypeSpellCostModifierHandler, LinkedCardTypeSpellCostModifierHandler, NonlandImprintSpellCostModifierHandler,
     )
+    from .chosen_name_cast_costs import (
+        CHOSEN_NAME_CAST_COST_CAPABILITY,
+        ChosenNameSpellCostIncreaseHandler,
+    )
     from .global_alternative_costs import GlobalAlternativeCostHandler
     from .offering import OfferingCostHandler
     from .splice_costs import SpliceCostHandler
@@ -720,7 +724,25 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             *(SpellPaymentGrantHandler(kind) for kind in SPELL_PAYMENT_GRANT_HANDLERS),
         )
     )
-    return registry.freeze_with_capabilities(load_default_capability_registry())
+    capabilities = load_default_capability_registry()
+    if any(row["id"] == CHOSEN_NAME_CAST_COST_CAPABILITY for row in capabilities.capabilities()):
+        registry.register(ChosenNameSpellCostIncreaseHandler())
+    from ..rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
+    if any(row["id"] == TURN_CAST_SERRA_CAPABILITY for row in capabilities.capabilities()):
+        from .turn_cast_grants import death_exile_life_turn_grant_handler
+
+        registry.register(death_exile_life_turn_grant_handler())
+    from ..rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_CAPABILITY
+    if any(row["id"] == TURN_CAST_SUBTYPE_RETRACE_CAPABILITY for row in capabilities.capabilities()):
+        from .turn_cast_grants import subtype_retrace_turn_grant_handler
+
+        registry.register(subtype_retrace_turn_grant_handler())
+    from ..rules.optional_life_cost_model import BLACK_PHYREXIAN_LIFE_CAPABILITY
+    if any(row["id"] == BLACK_PHYREXIAN_LIFE_CAPABILITY for row in capabilities.capabilities()):
+        from .optional_life_costs import BlackToPhyrexianLifeHandler
+
+        registry.register(BlackToPhyrexianLifeHandler())
+    return registry.freeze_with_capabilities(capabilities)
 
 
 def convoke_handler_descriptor() -> dict[str, Any]:
@@ -793,6 +815,7 @@ def hand_exile_evoke_handler_descriptor(spec: HandExileEvokeSpec) -> dict[str, A
 
 class FixedSpellCostReductionHost(Protocol):
     semantics: Any
+    card_db: Any
     state: Any
     active_seats: Sequence[str]
 
@@ -844,6 +867,7 @@ def _modifier_context_applies(
     source_controller: str,
     caster: str,
     origin: str,
+    spell_mana_cost: str | None = None,
 ) -> bool:
     if not _modifier_controller_applies(
         spec,
@@ -868,6 +892,13 @@ def _modifier_context_applies(
         return False
     if spec.excluded_cast_origin_zones and origin in spec.excluded_cast_origin_zones:
         return False
+    if isinstance(spec, PublicCastCostModifierV2Spec) and spec.requires_x_cost:
+        from ..rules.x_cost_spell_history import mana_cost_contains_x, x_cost_spells_cast_this_turn
+
+        return (
+            mana_cost_contains_x(spell_mana_cost)
+            and x_cost_spells_cast_this_turn(host.state, caster) == 0
+        )
     prior_casts = sum(
         getattr(event, "actor", None) == caster
         and any(
@@ -1007,12 +1038,12 @@ def active_fixed_spell_cost_reductions(
 ) -> tuple[FixedSpellCostReductionSpec, ...]:
     """Collect applicable trusted reducers at the casting boundary."""
 
-    from ..adventure import has_adventure_card_face
     from ..cast_cost_modifiers import CHOSEN_TYPE_CAST_COST_HANDLER_ID
     from ..compiled_cast_timing import prospective_conditional_flash_spell_data
     from ..linked_card_type import COST_HANDLER as LINKED_CARD_TYPE_COST_HANDLER, bound_card_type
     from ..rules.casting.source_placement import prospective_cost_spell_row
     from ..rules.nonland_imprint_cost import COST_HANDLER as NONLAND_IMPRINT_COST_HANDLER
+    from .chosen_name_cast_costs import CHOSEN_NAME_CAST_COST_HANDLER_ID
 
     prospective_row = None
     effective = dict(prospective_conditional_flash_spell_data(host,card,seat,face_down_method=face_down_method))
@@ -1027,7 +1058,12 @@ def active_fixed_spell_cost_reductions(
     )
     registry = default_cast_cost_component_registry()
     reductions: list[FixedSpellCostReductionSpec] = []
-    chosen_handlers = {CHOSEN_TYPE_CAST_COST_HANDLER_ID, LINKED_CARD_TYPE_COST_HANDLER, NONLAND_IMPRINT_COST_HANDLER}
+    chosen_handlers = {
+        CHOSEN_TYPE_CAST_COST_HANDLER_ID,
+        CHOSEN_NAME_CAST_COST_HANDLER_ID,
+        LINKED_CARD_TYPE_COST_HANDLER,
+        NONLAND_IMPRINT_COST_HANDLER,
+    }
     for source, program in _current_public_cost_programs(host):
         for descriptor in program.handlers:
             handler_id = descriptor.get("handler_id")
@@ -1045,6 +1081,8 @@ def active_fixed_spell_cost_reductions(
                 operand = _nonland_imprint_cast_types(host, source, descriptor)
             elif handler_id == LINKED_CARD_TYPE_COST_HANDLER:
                 operand = bound_card_type(source, program.key)
+            elif handler_id == CHOSEN_NAME_CAST_COST_HANDLER_ID:
+                operand = (source, str(effective.get("name") or card.printed_name))
             else:
                 operand = source
             lowered = registry.lower(descriptor, operand)
@@ -1052,11 +1090,6 @@ def active_fixed_spell_cost_reductions(
                 continue
             spec, = lowered
             assert isinstance(spec, FixedSpellCostReductionSpec)
-            if (
-                isinstance(spec, PublicCastCostModifierV2Spec) and spec.spell_qualification is not None
-                and (face_down_method is not None or not has_adventure_card_face(host.card_record(card)))
-            ):
-                continue
             spell_row = row
             power_bound = spec.minimum_spell_power if isinstance(spec, PublicCastCostModifierV2Spec) else None
             if handler_id in chosen_handlers or power_bound is not None:
@@ -1074,12 +1107,19 @@ def active_fixed_spell_cost_reductions(
                     source_controller=source.controller,
                     caster=seat,
                     origin=card.zone,
+                    spell_mana_cost=str(effective.get("mana_cost") or ""),
                 )
                 and any(
                     object_matches_query(spell_row, predicate)
                     for predicate in spec.predicates_any
                 )
             ):
+                # Do not inspect an inset for a different caster or spell type.
+                qualification = spec.qualification if isinstance(spec, PublicCastCostModifierV2Spec) else None
+                if qualification is not None and (
+                    face_down_method is not None or not qualification.matches(host, card)
+                ):
+                    continue
                 if isinstance(spec, PublicCastCostModifierV2Spec) and (
                     (
                         spec.minimum_mana_value is not None
@@ -1103,16 +1143,19 @@ def active_fixed_spell_cost_reductions(
                     )
                     if not multiplier:
                         continue
-                    spec = replace(
-                        spec,
-                        mana_adjustment=tuple(
+                    resolved_fields = {
+                        "mana_adjustment": tuple(
                             (key, amount * multiplier)
                             for key, amount in spec.mana_adjustment
                         ),
-                        multiplier=None,
-                    )
+                        "multiplier": None,
+                    }
+                    if spec.requires_x_cost:
+                        resolved_fields.update(schema_version=2, requires_x_cost=False)
+                    spec = replace(spec, **resolved_fields)
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
+    from .mana_casting_obscuring_panoptic_runtime import active_p2_b2_06_face_down_cost_reductions
     from .static_cast_rules import active_first_creature_cost_reductions
 
     return (
@@ -1120,6 +1163,9 @@ def active_fixed_spell_cost_reductions(
         + active_eminence_reductions(host, seat, card, row, face_down_method=face_down_method)
         + active_next_spell_cost_reductions(host, seat, card, cast_type_line, face_down_method)
         + active_first_creature_cost_reductions(host, seat, row)
+        + active_p2_b2_06_face_down_cost_reductions(
+            host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
+        )
     )
 
 

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.damage import damage_proposal, resolve_damage_batch
@@ -37,6 +40,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -64,10 +69,7 @@ class RenownCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Topan Freeblade")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_renown_model_and_compiler_are_strict_source_spanned_and_closed(self):
         with self.assertRaises(RenownError):
@@ -146,7 +148,7 @@ class RenownCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_renown_dependencies_and_compiler_mutation_fail_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -194,10 +196,7 @@ class RenownRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -209,16 +208,7 @@ class RenownRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -474,8 +464,7 @@ class RenownRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         refs = [item.ref for item in engine.state.pending_trigger_batches[0].items]
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
 
         for _ in range(12):
             if (
@@ -486,8 +475,7 @@ class RenownRuntimeTests(unittest.TestCase):
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
 
         self.assertEqual(1, source.counters["+1/+1"])
         self.assertTrue(source.renowned)
@@ -496,11 +484,7 @@ class RenownRuntimeTests(unittest.TestCase):
             sum(event.code == "permanent.renowned" for event in engine.state.events),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "multiple-renown-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "multiple-renown-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_counter_replacement_and_zero_result_still_create_renowned_designation(self):
@@ -531,7 +515,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.deal(engine, source, "B", combat=True, suffix="rollback")
 
         with patch(
-            "quorune.semantic_choices.intent_host.become_renowned",
+            "quorune.semantic_choices.permanent_intent_host.become_renowned",
             side_effect=PermanentDesignationError("designation mutation"),
         ):
             with self.assertRaises(GameRuleError):
@@ -628,8 +612,7 @@ class RenownRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
         self.assertTrue(source.renowned)
         expected_hash = authoritative_state_hash(engine.state)
@@ -640,11 +623,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.assertNotIn(hidden.ref, projected_a)
         self.assertIn(source.ref, projected_a)
         self.assertIn('"renowned": true', projected_a)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "renown-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "renown-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_renowned_designation_runtime_mutant_is_killed(self):

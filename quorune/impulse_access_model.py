@@ -24,6 +24,28 @@ LOYALTY_REMOVAL_IMPULSE_VERSION = 16
 SHUFFLED_TOP_FREE_SPELL_VERSION = 18
 GRAVEYARD_PRICE_VERSION = 21
 GRAVEYARD_PRICE_CAPABILITY = "zone.impulse_access.graveyard_optional_price"
+IMPULSE_EXILE_SOURCE_POWER_VERSION = 22
+
+
+def impulse_exile_source_power_effect(player="$controller"):
+    return {
+        "op": "fixed_impulse_access",
+        "schema_version": IMPULSE_EXILE_SOURCE_POWER_VERSION,
+        "player": player,
+        "count": 1,
+        "duration": "until_end_of_turn",
+    }
+
+
+def validate_impulse_exile_source_power(effect, *, actor=None):
+    expected = impulse_exile_source_power_effect(actor if actor is not None else "$controller")
+    if (
+        not isinstance(effect, Mapping)
+        or dict(effect) != expected
+        or type(effect["schema_version"]) is not int
+        or type(effect["count"]) is not int
+    ):
+        raise ValueError("Exile-and-pump requires one owned library card until end of turn")
 
 
 def graveyard_price_effect(player="$controller"):
@@ -48,6 +70,8 @@ def impulse_access_count_is_legal(count, version) -> bool:
         return False
     if version == GRAVEYARD_PRICE_VERSION:
         return count == 3
+    if version == IMPULSE_EXILE_SOURCE_POWER_VERSION:
+        return count == 1
     if version == HIT_CAST_VERSION:
         return count > 0
     if version in {IMPULSE_ACCESS_DECLARED_COUNT_VERSION, OPPONENT_HALF_TOP_EXILE_VERSION, POWER_COUNTED_IMPULSE_VERSION}:
@@ -177,7 +201,8 @@ def impulse_access_play_policy_is_legal(actor, supplier, duration, version):
     if version == POWER_COUNTED_IMPULSE_VERSION:
         return actor == supplier and duration is ImpulseAccessDuration.NEXT_END_STEP
     if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
-                   SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
+                   SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION,
+                   IMPULSE_EXILE_SOURCE_POWER_VERSION}:
         return actor == supplier and duration is ImpulseAccessDuration.END_OF_TURN
     if version == OPPONENT_TOP_EXILE_VERSION:
         return actor != supplier and (duration is None or duration is ImpulseAccessDuration.END_OF_TURN)

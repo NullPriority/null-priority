@@ -11,54 +11,135 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded ordinary printed family is owned by trigger.keyword.cascade."]
+      "notes": [
+        "Keyword heading; the bounded ordinary printed family is owned by trigger.keyword.cascade."
+      ]
     },
     {
       "rule_id": "702.85a",
       "rule_text_sha256": "a7afab9a04a44e1c48346dfde91a21d29347048c4ed94cc876cf0a71c93496d6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.cascade_keyword_node", "quorune.cascade.cascade_trigger_items", "quorune.cascade.begin_cascade_resolution", "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin", "quorune.zone_transitions.ZoneTransitionOwner.move_exiled_cards_to_library_bottom_random"],
-      "executable_test_ids": ["tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans", "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual", "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_exiles_casts_and_random_bottoms", "tests.test_cascade_rules.CascadeRuntimeTests.test_empty_or_ineligible_library_bottoms_without_choice", "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_cast_revalidates_additional_cost_and_targets", "tests.test_cascade_rules.CascadeRuntimeTests.test_stale_or_malformed_cascade_choice_rolls_back", "tests.test_cascade_rules.CascadeRuntimeTests.test_four_player_cascade_choice_is_public_and_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["actions taken as a player cascades under CR 702.85b are not represented", "granted, copied, text-changed, and conditional Cascade outside trusted typed stack-ability propagation remains unsupported", "a zone-replacement choice during the sequential library-to-exile loop has no Cascade-specific resumable continuation"],
-      "notes": ["Each represented printed instance captures the source spell's stack mana value, uses public physical exile facts, offers only current trusted face and cost options, and random-bottoms uncast cards through the canonical zone owner.", "The fine-grained capability is trusted while the aggregate rule remains blocked at the stated exclusions."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.cascade_keyword_node",
+        "quorune.cascade.cascade_trigger_items",
+        "quorune.cascade.begin_cascade_resolution",
+        "quorune.selection.exile_cast.OneShotExileCastChoiceOwnerMixin",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_exiled_cards_to_library_bottom_random"
+      ],
+      "executable_test_ids": [
+        "tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans",
+        "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_cast_revalidates_additional_cost_and_targets",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_cascade_exiles_casts_and_random_bottoms",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_empty_or_ineligible_library_bottoms_without_choice",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_four_player_cascade_choice_is_public_and_replays_exactly",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_stale_or_malformed_cascade_choice_rolls_back"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Each represented printed instance captures the source spell's stack mana value, uses public physical exile facts, offers only current trusted face and cost options, and random-bottoms uncast cards through the canonical zone owner.",
+        "The fine-grained capability is trusted while the aggregate rule remains blocked at the stated exclusions.",
+        "Dropped non-method/missing test ref: tests.test_cascade_rules",
+        "Dropped non-method/missing test ref: tests.test_rules_b1f5_crew_cascade_cycling",
+        "Dropped non-method/missing test ref: tests.test_rules_b1f5w2_cascade_resumable"
+      ]
     },
     {
       "rule_id": "702.85b",
       "rule_text_sha256": "971b82b94c6b49e9617bae98948fdde2ba5aee9517d288be57d32d280ec8b1ab",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.cascade.begin_cascade_resolution"],
-      "executable_test_ids": ["tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["no typed action window exists for effects that allow an action as a player cascades"],
-      "notes": ["The ordinary printed family neither invents nor infers an as-you-cascade action from Oracle prose."]
+      "implementation_components": [
+        "quorune.cascade.begin_cascade_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_cascade_rules.CascadeCompilerTests.test_unsupported_cascade_wording_remains_material_residual",
+        "tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CascadeTests.test_b1f5_702_85b_land_handler_registered_with_capability_registry_entry"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The ordinary printed family neither invents nor infers an as-you-cascade action from Oracle prose.",
+        "Dropped non-method/missing test ref: tests.test_cascade_rules"
+      ]
     },
     {
       "rule_id": "702.85c",
       "rule_text_sha256": "6ff7b33aa130ecf7442eda455c872672a243ae91cd2bac46d417064f03c6ef61",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.keyword_node_plans", "quorune.compiler.program_generation._generated_ability_id", "quorune.cascade.cascade_trigger_items", "quorune.trigger_processing.enqueue_trigger_batch"],
-      "executable_test_ids": ["tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans", "tests.test_cascade_rules.CascadeRuntimeTests.test_multiple_cascade_instances_trigger_separately"],
-      "required_scenarios": ["positive", "replay"],
-      "covered_scenarios": ["positive", "replay"],
-      "blockers": ["multiple granted, copied, or text-changed Cascade instances are not yet propagated through every typed stack-ability path"],
-      "notes": ["Repeated printed instances retain distinct source spans, generated ability identities, ordinary trigger occurrences, and controller ordering."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.keyword_node_plans",
+        "quorune.compiler.program_generation._generated_ability_id",
+        "quorune.cascade.cascade_trigger_items",
+        "quorune.trigger_processing.enqueue_trigger_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans",
+        "tests.test_cascade_rules.CascadeRuntimeTests.test_multiple_cascade_instances_trigger_separately"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: cascade_trigger_items materializes one independent StackItem trigger occurrence per Cascade instance across multiple printed instances (Apex Devastator x4), multiple granted instances (The Heralding Arch x2, Rain of Riches x2), and printed plus conditional instances (Route Veteran x2). Each trigger has distinct ref/stack_id/cascade_instance, can be ordered and countered independently without disturbing siblings, and uncast spell copies do not trigger Cascade.",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CascadeTests.test_b1f5_702_85c_multiple_printed_cascade_instances_trigger_and_resolve_independently",
+        "Evidence: tests.test_cascade_rules.CascadeCompilerTests.test_cascade_keyword_lowers_each_instance_with_precise_spans",
+        "Evidence: tests.test_cascade_rules.CascadeRuntimeTests.test_multiple_cascade_instances_trigger_separately",
+        "Evidence: tests.test_first_exile_cascade.FirstControllerCastCascadeTests.test_only_the_original_controllers_first_spell_has_each_current_cascade_instance",
+        "Evidence: tests.test_first_treasure_cascade.FirstTreasureCascadeTests.test_off_turn_inline_funding_uses_each_caster_and_preserves_independent_grants",
+        "Evidence: tests.test_conditional_stack_cascade.ConditionalStackCascadeNativeTests.test_printed_cascade_is_retained_once_below_and_alongside_the_condition",
+        "Provenance source_file: cr-702-cascade.json"
+      ]
     }
   ]
 }

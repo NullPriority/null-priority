@@ -1,21 +1,17 @@
 """The final chapter privately chooses nonlands and publicly awards one token per matched card."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.colored_hand_reveal_model import MATCHED_MANA_REVEAL_CAPABILITY, MatchingManaValueHandRevealSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,22 +20,15 @@ PROFILE = "commander_review"
 
 
 class VaultManaValueRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "vault-21.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "entry-discard-and-death-reanimation-cards.json",
-            fixtures / "vault-21-matched-reveal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Vault 21", [
-            DeckEntry(commander,1,"commander"), DeckEntry("Plains",30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="vault-21.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "entry-discard-and-death-reanimation-cards.json",
+            "vault-21-matched-reveal-cards.json",
+        ),
+        deck_name="Vault 21",
+    )
 
     def test_closes_the_actual_chapter_and_rejects_other_reveal_or_result_shapes(self):
         card = self.db.lookup(NAME,fuzzy=False)
@@ -81,8 +70,7 @@ class VaultManaValueRevealTests(InheritedNativeFixture, unittest.TestCase):
         game.state.last_normal_turn_player = previous
         self.assert_closed(game,saga)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game,actor=previous,active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game,lambda current:current.state.pending_decision is not None
                    and current.state.pending_decision.kind=="semantic.choice")
         self.assertEqual(["A"],game.state.pending_decision.actors)
@@ -98,8 +86,7 @@ class VaultManaValueRevealTests(InheritedNativeFixture, unittest.TestCase):
         for actor, invalid in proposals:
             self.assertFalse(game.act("pilot:"+actor,invalid).ok)
             self.assertEqual(before,authoritative_state_hash(game.state))
-        result = game.act("pilot:A",command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",command)
         self.settle(game)
         count = sum(card.is_token and card.zone=="battlefield" and card.controller=="A"
                     and "treasure" in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]

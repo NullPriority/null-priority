@@ -1,18 +1,17 @@
 """Native own-turn pricing by current battlefield creature power."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import public_characteristic_aggregates as aggregate_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_characteristic_aggregate_model import (
     CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY,
@@ -22,24 +21,17 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase):
     name = "Temur Battlecrier"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "controlled-creature-power-cost.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-creature-power-cost-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled creature power costs", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-creature-power-cost.sqlite3",
+        sources=("controlled-creature-power-cost-cards.json",),
+        deck_name="Controlled creature power costs",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -54,8 +46,7 @@ class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase
             game.state.current_turn = replace(game.state.current_turn, player=active)
         for seat, mana in pools.items():
             game.state.players[seat].mana_pool.update(mana)
-        self.prepare(game, actor=active, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
 
     def offer(self, game, seat, card):
         self.priority(game, seat)
@@ -245,7 +236,7 @@ class ControlledCreaturePowerCostTests(InheritedNativeFixture, unittest.TestCase
         self.assertIn("capability:undeclared_runtime_dependency:" + CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY,
                       binding["blockers"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = (entry for entry in raw["capabilities"] if entry["id"] == CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn controlled creature power count"])
         registry = CapabilityRegistry(raw)

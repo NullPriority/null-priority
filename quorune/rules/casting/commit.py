@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ...cast_timing import ActionWindow
 from ..temporary_cast_timing import consume_temporary_play_timing
 from ...spell_mana_counts import capture_spell_mana_counts, treasure_mana_spent
 from ...cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MainPhaseCastFact, needs_own_main_phase_cast_fact
@@ -34,9 +35,11 @@ from ..behold_additional_cost import BEHOLD_ADDITIONAL_COST_KIND, BEHOLD_COST_IN
 from .reveal_costs import commit_reveal_additional_costs
 from ...trigger_discovery import _ordered_event_sources
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import copy
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
@@ -70,21 +73,35 @@ from ...cast_lifecycles import (
     fixed_cast_lifecycle_stack_fields,
 )
 from ...compiled_kicker import validate_kicker_commit
-from .paid_entry_copy_costs import paid_entry_copy_cast_context
+from .paid_entry_copy_costs import (
+    commit_paid_entry_copy_exile,
+    paid_entry_copy_cast_context,
+    validate_paid_entry_copy_commit,
+)
 from .multikicker_costs import multikicker_cast_context, validate_multikicker_commit
 from .replicate_costs import replicate_cast_context, validate_replicate_commit
 from .conspire_costs import conspire_cast_context, conspire_tap_cards
-from .flashback_grants import is_flashback_cast_option, validate_flashback_commit
+from .flashback_grants import is_flashback_cast_option, legal_flashback_result, validate_flashback_commit
 from ...evoke import EVOKE_PAYMENT_FIELD, validate_evoke_payment_marker
 from ...kicker import KICKER_ANNOTATION, KICKER_MECHANIC_ID
 from ...life_state import LifeStateError, pay_life_cost
 from ...model import StackItem, YieldPolicy
+from ...drawing.coordinator import (
+    PendingProcessDrawHold,
+    can_pay_characteristic_cost_with_held_draw,
+    characteristics_for_held_draw,
+    hold_draw_during_process,
+    project_held_draw_for_viewer,
+    resolve_held_draws_for_process,
+)
+from ...drawing.miracle_model import MIRACLE_TRIGGER_EVENT
 from ...morph import (
     FACE_DOWN_CAST_METHODS,
     FixedManaMorphSpec,
     MORPH_FACE_DOWN_LABEL,
     MORPH_CAST_METHOD,
     MorphError,
+    VariableXFaceDownMethodSpec,
 )
 from ...cast_event_type_model import (
     CAST_EVENT_TYPE_SNAPSHOT_VERSION_FIELD,
@@ -105,9 +122,12 @@ from ...trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from ..target_announcements import (
     collect_legacy_paid_ward_occurrences, dispatch_legacy_paid_target_announcements,
 )
+from ...errors import StateInvariantError
 from ...mana_spend_rules import consume_paid_mana_protection
-from ...continuous_effect_state import commit_paid_mana_haste
-from .source_placement import AnnouncedCastGrants, observe_cast_source_placement
+from .source_placement import (
+    AnnouncedCastGrants, commit_cast_permissions, commit_graveyard_cast_grants,
+    observe_cast_source_placement, reserve_exile_play,
+)
 from .graveyard_departure import capture_graveyard_cast_departure, collect_graveyard_cast_departure
 from ...zone_trigger_events import ZoneTransitionKind
 from ..action_proposals import CastProposal, thaw_json
@@ -123,7 +143,7 @@ from .blight_costs import (
     BlightCastPayment, blight_cast_mana_response, blight_cast_replacement_scope, prepare_blight_cast_payment,
 )
 from .model import CastProposalError
-from .costs import revalidate_convoke_payment, revalidate_delve_payment
+from .costs import _validate_random_leaf, revalidate_convoke_payment, revalidate_delve_payment
 
 
 class CastCommitHost(Protocol):
@@ -210,11 +230,13 @@ class _AdditionalCostCommit:
     paid_refs: list[str]
     paid_contexts: list[dict[str, Any]]
     paid_creature_stats: PaidCreatureStatSnapshot | None = None
+    paid_exile_creature_stats: PaidCreatureStatSnapshot | None = None
     pre_recorded_zone_history_ids: set[str] = field(default_factory=set)
     paid_sacrifice_mana_value: PaidSacrificeManaValueSnapshot | None = None
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
     paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
+    deferred_event_arrivals: dict[tuple[str, str], tuple[str, int, str, dict[str, int]]] = field(default_factory=dict)
 
 
 def _commit_tap_costs(
@@ -269,6 +291,14 @@ def _pay_life_additional_cost(
     selected_option: Mapping[str, Any],
 ) -> None:
     amount = int(response.get("x", 0))
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
@@ -298,6 +328,14 @@ def _pay_fixed_life_additional_cost(
     selected_option: Mapping[str, Any],
     amount: int,
 ) -> None:
+    from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+    if amount and cast_activate_life_payment_prohibited(host, proposal.seat):
+        raise CastProposalError(
+            "Players can't pay life to cast spells",
+            status="unpayable",
+            reason="life_payment_prohibited",
+        )
     try:
         pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
@@ -451,6 +489,9 @@ def _commit_counter_placement_additional_cost(
             "The counter additional cost did not produce one result",
             reason="counter_cost_placement",
         )
+    if blight_payment is not None:
+        from ...semantic_choices.blight import complete_cast_blight
+        complete_cast_blight(host, blight_payment, proposal.seat, cost.amount)
     result = results[0]
     host._log(
         proposal.seat,
@@ -478,7 +519,7 @@ def _fixed_zone_change_commit_entries(
     response: Mapping[str, Any],
     selected_option: Mapping[str, Any],
     selected: Mapping[str, Any],
-) -> list[tuple[Any, str, str, str, dict[str, Any], list[str], str, str, tuple]]:
+) -> list[tuple[Any, str, str, str, dict[str, Any], list[str], Any, str, tuple]]:
     paid_cards, cost, replacement_journals = (
         _resolve_fixed_zone_change_additional_cost(
             host,
@@ -500,7 +541,7 @@ def _fixed_zone_change_commit_entries(
                 for attachment_id in paid.attachments
                 if attachment_id in host.state.cards
             ],
-            cost.log_kind,
+            cost if cost.log_kind == "discard" else cost.log_kind,
             cost.destination_zone,
             replacement_journals.get(paid.ref, ()),
         )
@@ -566,6 +607,11 @@ def _commit_additional_costs(
     result = _AdditionalCostCommit([], [], {}, {}, [], [])
     capabilities = program.capability_dependencies if program is not None else ()
     required_paid_facts = PAID_SACRIFICE_FACT_FIELDS.keys() & set(capabilities)
+    if program is not None:
+        from ..paid_exile_creature_power import PAID_EXILE_POWER_FIELD, is_paid_exile_power_damage
+
+        if any(is_paid_exile_power_damage(row) for row in program.effects):
+            required_paid_facts = required_paid_facts | {PAID_EXILE_POWER_FIELD}
     if commit_whole_zone_costs(host, proposal, response, card, selected_option, program, result, required_paid_facts):
         return result
     selected_exile = selected_option.get("selected_exile_card")
@@ -609,6 +655,7 @@ def _commit_additional_costs(
             _pay_life_additional_cost(
                 host, proposal, response, card, selected_option
             )
+    commit_paid_entry_copy_exile(host, proposal.seat, card, selected_option)
     selections = list(selected_option.get("selected_additional_costs", []))
     pledged_hand = selected_hand_credit_objects(host, proposal, card, program, selected_option)
     if not selections and not pledged_hand:
@@ -692,9 +739,253 @@ def _commit_additional_costs(
     return result
 
 
+PROCESS_DRAW_HOLD_ANNOTATION = "process_draw_hold"
+_MIRACLE_DISPATCH_EVENT = MIRACLE_TRIGGER_EVENT.removesuffix(".self")
+_DEFERRED_DRAW_SEMANTIC_EVENTS = frozenset({
+    "card.draw.revealed_by_source",
+    _MIRACLE_DISPATCH_EVENT,
+})
+FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD = "face_down_exile_quality_constraint"
+_FACE_DOWN_EXILE_QUALITY_FIELDS = frozenset({
+    "required_types_any",
+    "min_mana_value",
+    "max_mana_value",
+})
+
+
+def _normalize_deferred_draw_event(
+    event: str,
+    context: Mapping[str, Any],
+) -> tuple[str, dict[str, Any]]:
+    if type(event) is not str or not event or not isinstance(context, Mapping):
+        raise ValueError("Deferred draw semantic event must be (event_name, mapping)")
+    normalized = _MIRACLE_DISPATCH_EVENT if event == MIRACLE_TRIGGER_EVENT else event
+    if normalized not in _DEFERRED_DRAW_SEMANTIC_EVENTS:
+        raise ValueError(f"Unsupported deferred draw semantic event: {event!r}")
+    return normalized, copy.deepcopy(dict(context))
+
+
+@dataclass(slots=True)
+class _ProcessDrawHoldFrame:
+    process_kind: str
+    process_id: str
+    holds: list[PendingProcessDrawHold] = field(default_factory=list)
+    deferred_events: list[tuple[PendingProcessDrawHold, str, dict[str, Any]]] = field(default_factory=list)
+    resolved_holds: tuple[PendingProcessDrawHold, ...] = ()
+    newly_revealed: tuple[PendingProcessDrawHold, ...] = ()
+
+
+_ACTIVE_PROCESS_DRAW_HOLDS: ContextVar[tuple[_ProcessDrawHoldFrame, ...]] = ContextVar(
+    "active_process_draw_holds",
+    default=(),
+)
+
+
+def active_process_draw_hold() -> _ProcessDrawHoldFrame | None:
+    """Return the innermost active CR 121.8 cast/activation draw-hold frame, if any."""
+    frames = _ACTIVE_PROCESS_DRAW_HOLDS.get()
+    return frames[-1] if frames else None
+
+
+def queue_deferred_process_draw_event(
+    hold: PendingProcessDrawHold,
+    event: str,
+    context: Mapping[str, Any],
+) -> bool:
+    """Attach a deferred CR 121.8 reveal/miracle semantic event to the active hold frame."""
+    frame = active_process_draw_hold()
+    if frame is None or frame.process_kind != hold.process_kind or frame.process_id != hold.process_id:
+        return False
+    if not hold.reveal_requested:
+        raise ValueError("Deferred draw semantic events require reveal_requested=True")
+    normalized, payload = _normalize_deferred_draw_event(event, context)
+    frame.deferred_events.append((hold, normalized, payload))
+    return True
+
+
+def hold_drawn_card_for_active_process(
+    host: Any,
+    player: str,
+    card: Any,
+    *,
+    reveal_requested: bool = False,
+    deferred_semantic_events: Sequence[tuple[str, Mapping[str, Any]]] = (),
+) -> PendingProcessDrawHold | None:
+    """Keep a card drawn during an active cast/activation face down per CR 121.8."""
+    frame = active_process_draw_hold()
+    if frame is None:
+        return None
+    if deferred_semantic_events and not reveal_requested:
+        raise ValueError("Deferred draw semantic events require reveal_requested=True")
+    normalized_events = [
+        _normalize_deferred_draw_event(event, context)
+        for event, context in deferred_semantic_events
+    ]
+    hold = hold_draw_during_process(
+        player,
+        process_kind=frame.process_kind,
+        process_id=frame.process_id,
+        object_id=card.object_id,
+        logical_object_id=card.logical_object_id,
+        ref=card.ref,
+        reveal_requested=reveal_requested,
+    )
+    frame.holds.append(hold)
+    for event, payload in normalized_events:
+        frame.deferred_events.append((hold, event, payload))
+    card.face_down = True
+    card.revealed_to = []
+    annotations = getattr(card, "annotations", None)
+    if isinstance(annotations, dict):
+        annotations[PROCESS_DRAW_HOLD_ANNOTATION] = hold.to_dict()
+    return hold
+
+
+def _card_process_draw_hold(card: Any) -> PendingProcessDrawHold | None:
+    annotations = getattr(card, "annotations", None)
+    if not isinstance(annotations, Mapping):
+        return None
+    raw = annotations.get(PROCESS_DRAW_HOLD_ANNOTATION)
+    if not isinstance(raw, Mapping):
+        return None
+    return PendingProcessDrawHold.from_dict(raw)
+
+
+def is_card_held_face_down_by_process(card: Any) -> bool:
+    hold = _card_process_draw_hold(card)
+    return hold is not None and not hold.resolved
+
+
+def held_draw_characteristics(card: Any, underlying: Mapping[str, Any]) -> Mapping[str, Any]:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return underlying
+    return characteristics_for_held_draw(hold, underlying)
+
+
+def can_pay_cost_with_process_draw(card: Any, *, requires_characteristics: bool) -> bool:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return True
+    return can_pay_characteristic_cost_with_held_draw(
+        hold,
+        requires_characteristics=requires_characteristics,
+    )
+
+
+def project_process_draw_for_viewer(
+    card: Any,
+    *,
+    viewer: str,
+    underlying: Mapping[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    hold = _card_process_draw_hold(card)
+    if hold is None:
+        return None
+    return project_held_draw_for_viewer(hold, viewer=viewer, underlying=underlying)
+
+
+def _release_process_draw_holds(
+    host: Any,
+    frame: _ProcessDrawHoldFrame,
+    *,
+    outcome: str,
+) -> None:
+    pending_events = list(frame.deferred_events)
+    frame.deferred_events.clear()
+    if not frame.holds:
+        return
+    updated, newly_revealed = resolve_held_draws_for_process(
+        tuple(frame.holds),
+        process_kind=frame.process_kind,
+        process_id=frame.process_id,
+        outcome=outcome,
+    )
+    frame.resolved_holds = updated
+    frame.newly_revealed = newly_revealed
+    revealed_keys = {(hold.object_id, hold.logical_object_id) for hold in newly_revealed}
+    released_revealed_keys: set[tuple[str, str]] = set()
+    prior_revealed_by_key: dict[tuple[str, str], list[str]] = {}
+    state = getattr(host, "state", None)
+    cards = getattr(state, "cards", None)
+    players = getattr(state, "players", None)
+    all_seats = sorted(players) if isinstance(players, Mapping) else []
+    log = getattr(host, "_log", None)
+    for hold in updated:
+        card = cards.get(hold.object_id) if isinstance(cards, Mapping) else None
+        if card is None or getattr(card, "logical_object_id", None) != hold.logical_object_id:
+            continue
+        card.face_down = False
+        annotations = getattr(card, "annotations", None)
+        if isinstance(annotations, dict):
+            annotations.pop(PROCESS_DRAW_HOLD_ANNOTATION, None)
+        hold_key = (hold.object_id, hold.logical_object_id)
+        if hold_key in revealed_keys:
+            released_revealed_keys.add(hold_key)
+            prior_revealed = list(getattr(card, "revealed_to", None) or ())
+            prior_revealed_by_key[hold_key] = prior_revealed
+            card.revealed_to = sorted({*prior_revealed, *all_seats})
+            if callable(log):
+                log(
+                    hold.player,
+                    "card.draw.reveal",
+                    f"{hold.player} revealed {card.printed_name}.",
+                    {
+                        "object": card.ref,
+                        "card": card.printed_name,
+                        "source": frame.process_id,
+                        "reason": f"deferred_reveal:{frame.process_kind}",
+                    },
+                    **(({"visibility": all_seats} if all_seats else {})),
+                    importance=2,
+                    changed_objects=[card.object_id],
+                    changed_players=[hold.player],
+                )
+        elif outcome == "reversed":
+            card.revealed_to = []
+    if outcome == "completed" and pending_events:
+        deferred_event_names_by_key: dict[tuple[str, str], set[str]] = {}
+        for hold, event, _context in pending_events:
+            deferred_event_names_by_key.setdefault(
+                (hold.object_id, hold.logical_object_id), set()
+            ).add(event)
+        dispatch = getattr(host, "_dispatch_semantic_event", None)
+        if callable(dispatch):
+            for hold, event, context in pending_events:
+                if (hold.object_id, hold.logical_object_id) in released_revealed_keys:
+                    dispatch(event, copy.deepcopy(context))
+        if isinstance(cards, Mapping):
+            for hold_key in released_revealed_keys:
+                if deferred_event_names_by_key.get(hold_key) == {_MIRACLE_DISPATCH_EVENT}:
+                    card = cards.get(hold_key[0])
+                    if card is not None and getattr(card, "logical_object_id", None) == hold_key[1]:
+                        card.revealed_to = prior_revealed_by_key.get(hold_key, [])
+
+
+@contextmanager
+def process_draw_hold_scope(
+    host: Any,
+    *,
+    process_kind: str,
+    process_id: str,
+) -> Iterator[_ProcessDrawHoldFrame]:
+    """Track and release CR 121.8 face-down draw holds across cast/activation."""
+    frame = _ProcessDrawHoldFrame(process_kind=process_kind, process_id=process_id)
+    token = _ACTIVE_PROCESS_DRAW_HOLDS.set((*_ACTIVE_PROCESS_DRAW_HOLDS.get(), frame))
+    outcome = "completed"
+    try:
+        yield frame
+    except BaseException:
+        outcome = "reversed"
+        raise
+    finally:
+        _ACTIVE_PROCESS_DRAW_HOLDS.reset(token)
+        _release_process_draw_holds(host, frame, outcome=outcome)
+
+
 def _face_down_method_spec_from_details(
     details: Mapping[str, Any],
-) -> FixedManaMorphSpec | None:
+) -> FixedManaMorphSpec | VariableXFaceDownMethodSpec | None:
     cast_method = details.get("cast_method")
     if cast_method not in FACE_DOWN_CAST_METHODS:
         return None
@@ -706,10 +997,12 @@ def _face_down_method_spec_from_details(
         if cast_method == MORPH_CAST_METHOD
         else "face_down_method_contract_malformed"
     )
+    raw = details.get(descriptor_field) or {}
     try:
-        method_spec = FixedManaMorphSpec.from_dict(
-            details.get(descriptor_field) or {}
-        )
+        if isinstance(raw, Mapping) and type(raw.get("schema_version")) is int and raw.get("schema_version") == 4:
+            method_spec = VariableXFaceDownMethodSpec.from_dict(raw)
+        else:
+            method_spec = FixedManaMorphSpec.from_dict(raw)
     except MorphError as exc:
         raise CastProposalError(str(exc), reason=reason) from exc
     if method_spec.method != cast_method:
@@ -793,6 +1086,16 @@ def _default_spell_destination(type_line: str) -> str:
     )
 
 
+def _mark_compleated_choices(card, record, option):
+    # Exactly two life per printed P choice. Other life costs and actual
+    # changes to the player's life total do not count toward CR 702.150a.
+    life = printed_phyrexian_life_payment(option)
+    if life and any(str(word).casefold() == "compleated" for word in record.keywords):
+        card.annotations["compleated_life_symbols"] = {
+            "object": card.logical_object_id, "count": life // 2,
+        }
+
+
 def _create_spell_item(
     host: CastCommitHost,
     proposal: CastProposal,
@@ -808,8 +1111,48 @@ def _create_spell_item(
     lifecycle_spec, rebound = _cast_lifecycle_stack_specs(
         host, proposal, card, selected_option
     )
-    if not preparing:card.annotations.pop("temporary_play_permission", None)
+    if not preparing:
+        card.annotations.pop("temporary_play_permission", None)
     if existing_item is None:
+        from ...opponent_library_exile import consume_free_one_batch
+        consume_free_one_batch(host.state, proposal.seat, card)
+        from ..memory_vampire import (
+            MEMORY_VAMPIRE_MARKER_FIELD,
+            mark_memory_vampire_free_cast,
+        )
+        memory_vampire_marker = (
+            copy.deepcopy(card.annotations[MEMORY_VAMPIRE_MARKER_FIELD])
+            if mark_memory_vampire_free_cast(card, proposal, selected_option)
+            else None
+        )
+        from ..bilbo_thief_in_the_night import (
+            OPTION_FIELD as BILBO_OPTION_FIELD,
+            BilboGraveyardCastPermission,
+            mark_bilbo_graveyard_cast,
+        )
+        raw_bilbo = (
+            selected_option.get(BILBO_OPTION_FIELD)
+            if isinstance(selected_option, Mapping)
+            else None
+        )
+        if raw_bilbo is not None:
+            from ...errors import GameRuleError
+
+            try:
+                bilbo_perm = BilboGraveyardCastPermission.from_dict(raw_bilbo)
+            except ValueError as exc:
+                raise GameRuleError(str(exc)) from exc
+            if (
+                getattr(proposal, "origin", None) != "graveyard"
+                or card.zone != "graveyard"
+                or card.owner != proposal.seat
+                or bilbo_perm.controller != proposal.seat
+                or bilbo_perm.card_ref != card.ref
+                or bilbo_perm.logical_object_id != card.logical_object_id
+            ):
+                raise GameRuleError(
+                    "Bilbo graveyard cast marker does not match the committed graveyard card"
+                )
         if card.zone == "graveyard":
             from ...turn_history import record_graveyard_departure
 
@@ -819,14 +1162,22 @@ def _create_spell_item(
         card.zone = "stack"
         card.controller = proposal.seat
         card.active_face = proposal.face
+        from .face_queries import selected_copy_annotations
+        card.annotations = selected_copy_annotations(card, record, proposal.face)
+        if memory_vampire_marker is not None:
+            card.annotations[MEMORY_VAMPIRE_MARKER_FIELD] = memory_vampire_marker
+        if raw_bilbo is not None:
+            mark_bilbo_graveyard_cast(card, proposal, selected_option)
     from .characteristic_methods import commit_cast_characteristics
     if existing_item is None:
         commit_cast_characteristics(card,details)
         if str(selected_option.get("kind") or "").casefold() == KICKER_MECHANIC_ID:
             mark_card_kicked(card)
-    from ...zone_object_state import mark_multikicker_paid
+    from ...zone_object_state import mark_multikicker_paid, mark_paired_kicker_paid
     if existing_item is None:
         mark_multikicker_paid(card, multikicker_cast_context(selected_option))
+        mark_paired_kicker_paid(card, selected_option)
+        _mark_compleated_choices(card, record, selected_option)
         if is_flashback_cast_option(selected_option):
             mark_card_flashed_back(card)
         from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT
@@ -834,6 +1185,9 @@ def _create_spell_item(
 
         if HARMONIZE_FINGERPRINT in selected_option:
             mark_card_harmonized(card)
+        from .beam_me_up import mark_card_beamed_up
+
+        mark_card_beamed_up(card, selected_option)
         _mark_selected_cast_lifecycle(card, lifecycle_spec, rebound)
     method_spec = _face_down_method_spec_from_details(details)
     if method_spec is not None and existing_item is None:
@@ -848,15 +1202,23 @@ def _create_spell_item(
         destination,
         rebound=rebound,
     )
+    from .beam_me_up import beam_me_up_stack_context
+
+    beam_context = beam_me_up_stack_context(selected_option)
+    if beam_context:
+        destination = "exile"
+        lifecycle_context = {**lifecycle_context, **beam_context}
     ref = existing_item.ref if existing_item is not None else host._next_ref("S")
     from ...next_spell_costs import consume_next_spell_rules
     from ..paid_discard_damage import paid_discard_cast_context
     used_improvise,used_uncounterable,next_payments=consume_next_spell_rules(host,proposal,card,preparing=preparing)
-    intrinsic_uncounterable = oracle_has_intrinsic_counter_prohibition(
+    # Face-down casting suppresses printed abilities, never external protection.
+    intrinsic_uncounterable = method_spec is None and oracle_has_intrinsic_counter_prohibition(
         host.semantics,
         record.oracle_id,
         current_trusted=host.semantic_program_is_current_trusted,
     )
+    quality_constraint = _extract_face_down_exile_quality_constraint(selected_option, details)
     return StackItem(
         stack_id=host._stable_runtime_id("stack", ref),
         ref=ref,
@@ -889,6 +1251,8 @@ def _create_spell_item(
             **paid_alternative_cast_context(host,card,selected_option),
             **({} if preparing else paid_discard_cast_context(host, program, costs)),
             **impending_payment_context(selected_option),
+            **({FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD: copy.deepcopy(quality_constraint)}
+               if quality_constraint is not None else {}),
             **({} if preparing else consume_paid_mana_protection(host.state.players[proposal.seat].stats))},
     )
 
@@ -902,6 +1266,7 @@ def _record_cast(
     activations: Sequence[Mapping[str, Any]],
     selected_option: Mapping[str, Any],
     costs: _AdditionalCostCommit,
+    *, action_window: ActionWindow | None,
 ) -> None:
     host._log(
         proposal.seat,
@@ -909,6 +1274,7 @@ def _record_cast(
         f"{proposal.seat} cast {item.ref} {item.label}.",
         {
             "stack": item.ref,
+            **({"action_window": action_window.to_dict()} if action_window is not None else {}),
             "object": card.ref,
             "colors": [
                 str(value).upper()
@@ -970,6 +1336,40 @@ def _dispatch_paid_zone_change_events(host, card, costs, trigger_batch):
         destination,
         transition_kind,
     ) in costs.deferred_events:
+        arrival = costs.deferred_event_arrivals.get((paid.object_id, logical_id))
+        if arrival is not None and paid.logical_object_id != arrival[2]:
+            # A later cost in the same payment moved the same physical card again
+            # (e.g. Escape exiling a card discarded earlier in payment). Dispatch
+            # the earlier event against its committed arrival incarnation.
+            from dataclasses import replace as _replace
+            from ...zone_transitions import ZoneTransitionOwner
+            from ...zone_transition_model import ZoneDepartureSnapshot
+            arrival_zone, arrival_zcc, arrival_lid, arrival_counters = arrival
+            if (arrival_zone != destination or paid.zone_change_counter <= arrival_zcc):
+                raise StateInvariantError("Deferred paid zone arrival does not precede current incarnation")
+            snapshot_card = _replace(
+                paid, zone=arrival_zone, zone_change_counter=arrival_zcc,
+                counters=dict(arrival_counters),
+            )
+            ZoneTransitionOwner(host).dispatch_zone_change_events(
+                snapshot_card,
+                departure=ZoneDepartureSnapshot.from_event_sources(
+                    origin=origin, controller=controller, logical_object_id=logical_id,
+                    characteristics=data, counters=None, attachments=attachments, attached_to=None,
+                    cast_option=None,
+                    sources=costs.source_snapshots, source_zones=costs.source_zones,
+                    source_characteristics=costs.source_characteristics,
+                ),
+                destination=destination,
+                reason=f"{card.printed_name} additional cost",
+                transition_kind=transition_kind,
+                trigger_batch=trigger_batch,
+                history_pre_recorded=paid.object_id in costs.pre_recorded_zone_history_ids,
+                superseded_arrival_of=paid,
+                **({"discard_was_revealed": True} if transition_kind is ZoneTransitionKind.DISCARD
+                   and logical_id in costs.paid_discard_reveals else {}),
+            )
+            continue
         host._dispatch_zone_change_events(
             paid,
             origin=origin,
@@ -990,6 +1390,12 @@ def _dispatch_paid_zone_change_events(host, card, costs, trigger_batch):
             **({"discard_was_revealed": True} if transition_kind is ZoneTransitionKind.DISCARD
                and logical_id in costs.paid_discard_reveals else {}),
         )
+
+
+def _validate_cast_targets(item, proposal):
+    # Both Ward and cast observers must see only explicitly announced refs.
+    if tuple(item.targets) != tuple(proposal.targets):
+        raise CastProposalError("Announced targets changed during payment", reason="stale_cast_declaration")
 
 
 def _dispatch_cast_events(
@@ -1018,6 +1424,53 @@ def _dispatch_cast_events(
     trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
     from ...commander_cast_copies import commander_cast_copy_trigger_items
     trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
+    from ..unbound_flourishing import (
+        COPY_MARKER_FIELD,
+        COPY_X_OPERATION,
+        DOUBLE_MARKER_FIELD,
+        DOUBLE_X_OPERATION,
+        MECHANIC as UNBOUND_MECHANIC,
+        UNBOUND_NAME,
+        unbound_flourishing_cast_trigger_descriptors,
+    )
+    uf_descriptors = unbound_flourishing_cast_trigger_descriptors(host, spell=item, card=card)
+    if uf_descriptors:
+        cards_by_ref = {
+            str(getattr(src, "ref", "")): src
+            for src in getattr(getattr(host, "state", None), "cards", {}).values()
+        }
+        for desc in uf_descriptors:
+            src_card = cards_by_ref.get(desc.get("source_ref", ""))
+            ref = host._next_ref("S")
+            is_double = desc.get("op") == DOUBLE_X_OPERATION
+            trigger_batch.append(
+                StackItem(
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    ref=ref,
+                    kind="triggered_ability",
+                    controller=desc["controller"],
+                    label=(
+                        f"{UNBOUND_NAME} — double X"
+                        if is_double
+                        else f"{UNBOUND_NAME} — copy {item.label}"
+                    ),
+                    source_object_id=(
+                        src_card.object_id if src_card is not None else card.object_id
+                    ),
+                    semantic_key=(
+                        f"{UNBOUND_MECHANIC}:double_x"
+                        if is_double
+                        else f"{UNBOUND_MECHANIC}:copy_spell"
+                    ),
+                    visibility=list(host.seats),
+                    context={
+                        "op": DOUBLE_X_OPERATION if is_double else COPY_X_OPERATION,
+                        (DOUBLE_MARKER_FIELD if is_double else COPY_MARKER_FIELD): 1,
+                        "unbound_flourishing_descriptor": copy.deepcopy(desc),
+                        "stack": item.ref,
+                    },
+                )
+            )
     trigger_batch.extend(
         storm_trigger_items(
             host,
@@ -1040,6 +1493,16 @@ def _dispatch_cast_events(
     )
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
+    has_x_cost = "{X}" in mana_cost.upper()
+    from ..spell_cast_events import condition_mentions_first_x_cost_spell
+    recorded_has_x_cost = (
+        True
+        if has_x_cost and any(
+            condition_mentions_first_x_cost_spell(getattr(p, "event_condition", None))
+            for p in host.semantics.programs_for_event("spell.cast")
+        )
+        else None
+    )
     cast_mana_value = mana_value_of_cost(mana_cost, x_value=int(item.x_value or 0))
     host._record_turn_history(
         "spell_cast",
@@ -1051,11 +1514,17 @@ def _dispatch_cast_events(
         spell_colors=(_colors(cast_colors)
                       if getattr(host.state.turn_history, "spell_color_history_version", None) == 1 else None),
         treasure_mana_spent=recorded_treasure_spent,
+        has_x_cost=recorded_has_x_cost,
     )
     from ...spell_cast_names import record_spell_cast_names
 
     record_spell_cast_names(host, item=item, card=card, effective=effective_spell,
                             caster=proposal.seat, origin=proposal.origin, program=program)
+    from ..x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT, record_x_cost_spell_cast
+
+    x_cost_spell_ordinal = record_x_cost_spell_cast(host.state, proposal.seat, mana_cost)
+    from ...semantic_runtime.draw_library_03_runtime import record_peri_brown_historic_cast
+    record_peri_brown_historic_cast(host.state, proposal.seat, cast_type_line)
     lifecycle = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if isinstance(lifecycle, Mapping) and lifecycle.get("kind") == FixedCastLifecycleKind.WARP.value:
         from ...turn_history import record_warped_spell
@@ -1066,8 +1535,24 @@ def _dispatch_cast_events(
 
     paid_pieces = item.context.get(PAIRED_KICKER_PAID_FIELD)
     paired_kicker = PairedKickerPaid.from_dict(paid_pieces) if paid_pieces is not None else None
+    ordinary_fingerprint = (thaw_json(proposal.details)["selected_cost_option"].get("kicker_fingerprint")
+                            if paired_kicker is None else None)
+    from ..spell_cast_events import NO_COLORED_MANA_SPENT_FIELD
+    no_colored = (
+        True
+        if not item.mana_colors_spent and any(
+            getattr(p, "event", None) == "spell.cast"
+            and isinstance(getattr(p, "event_condition", None), Mapping)
+            and p.event_condition.get("field") == NO_COLORED_MANA_SPENT_FIELD
+            for src in _ordered_event_sources(host, None)
+            if src.zone == "battlefield" and not src.phased_out
+            for p in host.semantics.programs_for_oracle(src.oracle_id)
+        )
+        else None
+    )
     cast_event = SpellCastEvent(
-        schema_version=9 if paired_kicker is not None else 8 if card_fact else 7,
+        schema_version=10 if ordinary_fingerprint else 9 if paired_kicker is not None else 8 if card_fact else 7,
+        kicker_fingerprint=ordinary_fingerprint,
         paired_kicker_paid=paired_kicker,
         card_ref=card.ref,
         object_id=card.object_id,
@@ -1089,10 +1574,11 @@ def _dispatch_cast_events(
         == "adventure",
         keywords=tuple(effective_spell.get("keywords") or ()),
         phase=host.state.phase,
-        targets=proposal.targets,
+        targets=tuple(item.targets),
         creature_target_controllers=cast_creature_target_controllers(host, item),
         mana_spent_total=item.context.get('mana_spent_total'),
         treasure_mana_spent=treasure_spent,
+        no_colored_mana_spent=no_colored,
         **card_fact,
     )
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
@@ -1104,6 +1590,8 @@ def _dispatch_cast_events(
     bind_paid_creature_entry(item, card, cast_event, mana_allocations)
     trigger_batch.extend(spent_mana_cast_triggers(host, cast_event, mana_allocations))
     context = cast_event.to_context()
+    if x_cost_spell_ordinal is not None:
+        context[X_COST_SPELL_NUMBER_CONTEXT] = x_cost_spell_ordinal
     event_sources = _ordered_event_sources(host,None)
     if all(source.object_id != card.object_id for source in event_sources):
         event_sources.append(card)
@@ -1126,6 +1614,14 @@ def _dispatch_cast_events(
     dispatch_legacy_paid_target_announcements(host, item, trigger_batch=trigger_batch)
     from ..crime import record_crime_for_stack_placement
     record_crime_for_stack_placement(host,item,trigger_batch=trigger_batch)
+    from ...semantic_runtime.draw_library_reverse_river_runtime import river_songs_diary_imprint_trigger_items
+    trigger_batch.extend(
+        river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
+    )
+    from ...semantic_runtime.mana_casting_07_runtime import bill_potts_cast_trigger_items
+    trigger_batch.extend(
+        bill_potts_cast_trigger_items(host, cast_event, spell_item=item)
+    )
     enqueue_trigger_batch(host, trigger_batch)
 
 
@@ -1140,6 +1636,13 @@ def _revalidate_fixed_lifecycle_contract(
     from ..self_graveyard_discard import validate_self_graveyard_discard_option
     from ..death_cast_permissions import validate_qualified_death_option
     cast_view = prospective_cast_card(host, card, proposal.face)
+    try:
+        from .turn_cast_grants import revalidate_spell_grant
+
+        revalidate_spell_grant(host, proposal, cast_view, selected_option)
+    except (KeyError, TypeError, ValueError) as exc:
+        reason = "stale_bestow_grant" if "bestow_fingerprint" in selected_option else "stale_turn_cast_grant"
+        raise CastProposalError(str(exc), reason=reason) from exc
     try:
         from ..linked_death_cast import revalidate as revalidate_linked_death_cast
         revalidate_linked_death_cast(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
@@ -1166,6 +1669,20 @@ def _revalidate_fixed_lifecycle_contract(
                 return
         except ValueError as exc:
             raise CastProposalError(str(exc), reason="stale_granted_escape_contract") from exc
+    from ...semantic_runtime.draw_library_02_runtime import (
+        LOCKER_ESCAPE_USE_FIELD,
+        validate_locker_escape_option,
+    )
+
+    if LOCKER_ESCAPE_USE_FIELD in selected_option:
+        try:
+            if validate_locker_escape_option(
+                host, proposal.seat, cast_view,
+                selected_option, origin=proposal.origin,
+            ):
+                return
+        except ValueError as exc:
+            raise CastProposalError(str(exc), reason="stale_locker_escape_contract") from exc
     lifecycle_raw = selected_option.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if lifecycle_raw is None:
         return
@@ -1177,7 +1694,16 @@ def _revalidate_fixed_lifecycle_contract(
             reason="stale_fixed_cast_lifecycle_contract",
         ) from exc
     card = cast_view
-    current = current_fixed_cast_lifecycle_spec(host, card, proposed.kind)
+    if proposed.kind is FixedCastLifecycleKind.JUMP_START:
+        from .lifecycle_costs import jump_start_result_allowed
+
+        if not jump_start_result_allowed(host, proposal.seat, card):
+            raise CastProposalError(
+                "The proposed Jump-start spell is no longer eligible",
+                reason="stale_fixed_cast_lifecycle_contract",
+            )
+    option_id = str(underlying_cast_cost_option_id(selected_option) or "")
+    current = current_fixed_cast_lifecycle_spec(host, card, proposed.kind, option_id=option_id)
     expected_origin = {
         FixedCastLifecycleKind.AFTERMATH: "graveyard",
         FixedCastLifecycleKind.ESCAPE: "graveyard",
@@ -1189,9 +1715,10 @@ def _revalidate_fixed_lifecycle_contract(
         FixedCastLifecycleKind.RETRACE: "graveyard",
         FixedCastLifecycleKind.MAYHEM: "graveyard",
     }.get(proposed.kind)
-    option_id = str(underlying_cast_cost_option_id(selected_option) or "")
     if proposed.kind is FixedCastLifecycleKind.AFTERMATH:valid_id=True
     elif proposed.kind is FixedCastLifecycleKind.RETRACE:valid_id=option_id=='retrace'
+    elif proposed.kind is FixedCastLifecycleKind.FORETELL:
+        valid_id = current == proposed
     elif hybrid_colors := proposed.hybrid_warp_colors():
         valid_id = option_id in {f"warp:{color}" for color in hybrid_colors}
     else:valid_id=option_id==proposed.kind.value
@@ -1210,6 +1737,125 @@ def _revalidate_fixed_lifecycle_contract(
             "The fixed cast-lifecycle contract changed before commit",
             reason="stale_fixed_cast_lifecycle_contract",
         )
+
+
+def _extract_face_down_exile_quality_constraint(
+    selected_option: Mapping[str, Any],
+    details: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Parse and validate a closed CR 406.3b face-down exile quality constraint."""
+    in_option = FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD in selected_option
+    in_details = FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD in details
+    raw_option = selected_option.get(FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD)
+    raw_details = details.get(FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD)
+    if in_option and in_details and raw_option != raw_details:
+        raise CastProposalError(
+            "Face-down exile quality constraint changed between option and announcement",
+            reason="face_down_exile_quality_malformed",
+        )
+    raw = raw_option if in_option else raw_details
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping) or not set(raw).issubset(_FACE_DOWN_EXILE_QUALITY_FIELDS):
+        raise CastProposalError(
+            "Face-down exile quality constraint is malformed",
+            reason="face_down_exile_quality_malformed",
+        )
+    raw_types = raw.get("required_types_any", ())
+    if not isinstance(raw_types, (list, tuple)) or any(
+        type(entry) is not str or not entry.strip() or entry != entry.strip()
+        for entry in raw_types
+    ):
+        raise CastProposalError(
+            "Face-down exile quality types must be non-empty strings",
+            reason="face_down_exile_quality_malformed",
+        )
+    min_mv = raw.get("min_mana_value")
+    max_mv = raw.get("max_mana_value")
+    if min_mv is not None and (type(min_mv) is not int or min_mv < 0):
+        raise CastProposalError(
+            "Face-down exile quality min_mana_value must be a non-negative integer",
+            reason="face_down_exile_quality_malformed",
+        )
+    if max_mv is not None and (type(max_mv) is not int or max_mv < 0):
+        raise CastProposalError(
+            "Face-down exile quality max_mana_value must be a non-negative integer",
+            reason="face_down_exile_quality_malformed",
+        )
+    if min_mv is not None and max_mv is not None and min_mv > max_mv:
+        raise CastProposalError(
+            "Face-down exile quality min_mana_value cannot exceed max_mana_value",
+            reason="face_down_exile_quality_malformed",
+        )
+    return {
+        "required_types_any": [entry.lower() for entry in raw_types],
+        "min_mana_value": min_mv,
+        "max_mana_value": max_mv,
+    }
+
+
+def _revalidate_face_down_exile_quality(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    card: Any,
+    details: Mapping[str, Any],
+    selected_option: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Enforce CR 406.3b look permission and resulting-spell quality before revealing."""
+    constraint = _extract_face_down_exile_quality_constraint(selected_option, details)
+    if constraint is None:
+        return None
+    from ..exile_piles import ExilePileError, validate_quality_constrained_face_down_cast
+    from ...morph import face_down_characteristics
+
+    method_spec = _face_down_method_spec_from_details(details)
+
+    def _resulting_spell_characteristics(exiled_card: Any) -> dict[str, Any]:
+        if method_spec is not None:
+            fd_chars = face_down_characteristics(method_spec.method)
+            fd_types = sorted(str(t).lower() for t in fd_chars.get("card_types", ()))
+            fd_mv = fd_chars.get("mana_value", 0)
+            return {"types": fd_types, "mana_value": fd_mv}
+        view = replace(prospective_cast_card(host, exiled_card, proposal.face), face_down=False)
+        effective = host._effective_card_data(view)
+        type_line = str(proposal.type_line or effective.get("type_line") or "")
+        types, _, _ = host._type_parts(type_line)
+        mana_cost = str(effective.get("mana_cost") or "")
+        raw_x = details.get("x_value")
+        x_val = raw_x if type(raw_x) is int and raw_x >= 0 else 0
+        mv_raw = mana_value_of_cost(mana_cost, x_value=x_val)
+        mv = int(mv_raw) if float(mv_raw).is_integer() else mv_raw
+        return {"types": sorted(types), "mana_value": mv}
+
+    try:
+        result = validate_quality_constrained_face_down_cast(
+            host.state,
+            card,
+            viewer=proposal.seat,
+            required_types_any=constraint["required_types_any"],
+            min_mana_value=constraint["min_mana_value"],
+            max_mana_value=constraint["max_mana_value"],
+            card_characteristics_getter=_resulting_spell_characteristics,
+        )
+    except ExilePileError as exc:
+        raise CastProposalError(
+            str(exc),
+            status="unpayable",
+            reason="face_down_exile_quality_invalid",
+        ) from exc
+    if not result.allowed:
+        if result.reason == "unauthorized_face_down_viewer":
+            raise CastProposalError(
+                "Not authorized to look at or cast this face-down exiled card",
+                status="unpayable",
+                reason="face_down_exile_unauthorized_viewer",
+            )
+        raise CastProposalError(
+            f"Resulting spell does not satisfy face-down exile cast quality constraint ({result.reason})",
+            status="unpayable",
+            reason=f"face_down_exile_{result.reason}",
+        )
+    return constraint
 
 
 def _revalidate_cast_contracts(
@@ -1243,6 +1889,48 @@ def _revalidate_cast_contracts(
                 ),
             )
     selected_option = dict(details["selected_cost_option"])
+    _validate_random_leaf(selected_option)
+    _revalidate_face_down_exile_quality(host, proposal, card, details, selected_option)
+    from .beam_me_up import BeamMeUpError, validate_beam_me_up_proposal
+
+    try:
+        validate_beam_me_up_proposal(
+            host,
+            proposal.seat,
+            card,
+            selected_option,
+            resulting_type_line=proposal.type_line,
+        )
+    except BeamMeUpError as exc:
+        raise CastProposalError(str(exc), reason="stale_beam_me_up_contract") from exc
+    if selected_option.get("kind") == "alternate":
+        from ...disturb_model import MORE_THAN_MEETS_THE_EYE_COST_ID
+        from .disturb_costs import cast_view_zone_permission, more_than_meets_the_eye_back_face
+
+        view = prospective_cast_card(host, card, proposal.face)
+        if (proposal.origin == "exile" and not details.get("during_resolution")
+                and not cast_view_zone_permission(host, proposal.seat, view)):
+            raise CastProposalError(
+                "An alternative price does not grant permission to cast from exile",
+                reason="stale_exile_cast_permission",
+            )
+        try:
+            underlying = underlying_cast_cost_option_id(selected_option)
+        except ValueError as exc:
+            raise CastProposalError(str(exc), reason="stale_cast_declaration") from exc
+        if (MORE_THAN_MEETS_THE_EYE_COST_ID in (proposal.cost_option_id, underlying)
+                and more_than_meets_the_eye_back_face(host, view, proposal.face) is None):
+            raise CastProposalError("Converted casting authority changed", reason="stale_converted_cast")
+    if "fixed_public_alternative_cost" in selected_option:
+        from .alternative_costs import validate_public_alternative
+
+        try:
+            validate_public_alternative(
+                host, proposal.seat, prospective_cast_card(host, card, proposal.face), selected_option,
+                committed_schema=getattr(program, "cost_schema", None), committing=True,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CastProposalError(str(exc), reason="stale_public_alternative") from exc
     from .target_count_costs import validate_target_count_cost_commit
     try:validate_target_count_cost_commit(host,card,selected_option,proposal.targets)
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_target_count_cost') from exc
@@ -1250,12 +1938,12 @@ def _revalidate_cast_contracts(
     revalidate_kicked_target_contract(host, program, selected_option)
     from .target_cardinality import validate_multikicker_target_commit
     try:
-        validate_multikicker_target_commit(program, selected_option, proposal.targets)
+        validate_multikicker_target_commit(program, selected_option, proposal.targets, proposal=proposal, host=host)
     except (TypeError, ValueError) as exc:
         raise CastProposalError(str(exc), reason="stale_multikicker_targets") from exc
     from .gift_card_costs import validate_gift_commit
     try:
-        validate_gift_commit(host, proposal.seat, program, selected_option)
+        validate_gift_commit(host, proposal.seat, program, selected_option, card=card)
     except (TypeError, ValueError) as exc:
         raise CastProposalError(str(exc), reason="stale_gift_option") from exc
     from .fixed_text_variant_costs import validate_text_variant_commit
@@ -1274,9 +1962,15 @@ def _revalidate_cast_contracts(
         validate_replicate_commit(host, card, selected_option)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason='stale_replicate_contract') from exc
+    try:
+        validate_paid_entry_copy_commit(host, card, selected_option, seat=proposal.seat)
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason="stale_paid_entry_copy_contract") from exc
     try:validate_kicker_commit(host,card,selected_option,announced_x=response.get("x"))
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_kicker_contract') from exc
     try:
+        if not legal_flashback_result(selected_option, proposal.type_line):
+            raise ValueError("Flashback requires a resulting instant or sorcery")
         validate_flashback_commit(
             host, proposal.seat, card, selected_option, origin=proposal.origin, face=proposal.face, x_value=response.get("x"),
         )
@@ -1290,7 +1984,7 @@ def _revalidate_cast_contracts(
         raise CastProposalError(str(exc), reason="stale_harmonize_contract") from exc
     _revalidate_fixed_lifecycle_contract(
         host, proposal, card, selected_option,
-        x_value=selected_option.get("announced_target_x", selected_option.get("announced_additional_x", response.get("x"))),
+        x_value=details.get("x_value"),
     )
     from .blitz import validate_granted_blitz_option
 
@@ -1298,30 +1992,58 @@ def _revalidate_cast_contracts(
         validate_granted_blitz_option(
             host, proposal.seat, prospective_cast_card(host, card, proposal.face), selected_option,
             cast_type_line=proposal.type_line,
-            x_value=selected_option.get("announced_target_x", selected_option.get("announced_additional_x", response.get("x"))),
+            x_value=details.get("x_value"),
         )
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_granted_blitz_contract") from exc
     evoke_payment = selected_option.get(EVOKE_PAYMENT_FIELD)
-    if evoke_payment is not None:
-        if not validate_evoke_payment_marker(evoke_payment):
-            raise CastProposalError(
-                "The Evoke payment marker is malformed",
-                reason="stale_evoke_contract",
-            )
-        evoke_fingerprint = selected_option.get("evoke_fingerprint")
-        if evoke_fingerprint is not None and evoke_fingerprint not in {
-            spec.fingerprint
-            for spec in compiled_evoke_specs(
-                host,
-                record.oracle_id,
-                spell_program=program,
-            )
-        }:
-            raise CastProposalError(
-                "The Evoke contract changed before commit",
-                reason="stale_evoke_contract",
-            )
+    if EVOKE_PAYMENT_FIELD in selected_option or "evoke_fingerprint" in selected_option:
+        from ..ashling_the_limitless import (
+            is_ashling_granted_evoke_option,
+            validate_ashling_granted_evoke_option,
+        )
+
+        if is_ashling_granted_evoke_option(selected_option):
+            from ...errors import GameRuleError
+
+            # The sealed proposal carries the total after taxes, reductions and floors.
+            # Only the alternate cost itself is fixed at four generic mana.
+            total = selected_option.get("requirements")
+            base = selected_option.get("base_requirements")
+            if (not isinstance(total, Mapping) or total != thaw_json(proposal.requirements)
+                    or any(type(n) is not int or n < 0 for n in total.values())
+                    or not isinstance(base, Mapping) or set(base) != set(total)
+                    or any(type(n) is not int or n < 0 for n in base.values())):
+                raise CastProposalError("The granted Evoke price changed", reason="stale_evoke_contract")
+            try:
+                validate_ashling_granted_evoke_option(
+                    host,
+                    proposal.seat,
+                    {**selected_option, "requirements": {k: v for k, v in base.items() if v}},
+                    origin=proposal.origin,
+                    type_line=proposal.type_line,
+                )
+            except GameRuleError as exc:
+                raise CastProposalError(
+                    str(exc),
+                    reason="stale_evoke_contract",
+                ) from exc
+        else:
+            if not validate_evoke_payment_marker(evoke_payment):
+                raise CastProposalError(
+                    "The Evoke payment marker is malformed",
+                    reason="stale_evoke_contract",
+                )
+            evoke_fingerprint = selected_option.get("evoke_fingerprint")
+            current = compiled_evoke_specs(host, record.oracle_id, spell_program=program)
+            if (current or "evoke_fingerprint" in selected_option) and (
+                len(current) != 1 or current[0].fingerprint != evoke_fingerprint
+                or not any(price[EVOKE_PAYMENT_FIELD] == evoke_payment for price in current[0].cast_cost_options())
+            ):
+                raise CastProposalError(
+                    "The Evoke contract changed before commit",
+                    reason="stale_evoke_contract",
+                )
     try:
         convoke_plan = revalidate_convoke_payment(
             host,
@@ -1372,14 +2094,164 @@ def commit_cast(
     commit_cast_with_conditional_returns(host,proposal,response)
 
 
-def _prepare_cast_announcement(host, proposal, card, record, program, selected_option, details, response):
+@dataclass(frozen=True)
+class _PlacedSpell:
+    item: StackItem
+    incarnation: str
+    stack_id: str
+
+    declaration: str
+    # Private, transaction-local. Includes provider identity and selected method
+    # even when two grants share the same visible price and stack context.
+    payment: str | None = None
+
+    @staticmethod
+    def payment_key(option, response):
+        from ...util import stable_json
+
+        return stable_json([option, dict(response)])
+
+
+    @staticmethod
+    def capture(item):
+        from ...util import stable_json
+        from ...announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+        from ..cast_cascade_grants import _CAST_CASCADE_BINDING
+        from ..next_cast_counter_protection import _ANNOUNCED_PROTECTION_FIELD
+
+        context = getattr(item, "context", {})
+        from ...death_cast_permission_model import DEATH_CAST_CHOICE_FIELD
+        from .spell_text import CAST_TEXT_FRAMES
+
+        fields = _StackPayment.choice_fields() + (DEATH_CAST_CHOICE_FIELD, CAST_TEXT_FRAMES,
+                  "next_spell_payment_grants", "granted_improvise", "cant_be_countered",
+                  "cast_method", "cast_option_effects", "aura_spell",
+                  "aura_enchant_spec", "targets_chosen_at_creation", "targets_revalidated",
+                  "target_groups", "target_snapshots", "target_schema_override",
+                  "cast_origin", ANNOUNCED_DAMAGE_CONTEXT,
+                  FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD,
+                  _CAST_CASCADE_BINDING, _ANNOUNCED_PROTECTION_FIELD)
+        return stable_json([item.controller, item.semantic_key, item.chosen_face,
+                            getattr(item, "default_destination", None),
+                            getattr(item, "visibility", None),
+                            item.targets, item.modes, item.x_value, getattr(item, "y_value", None),
+                            getattr(item, "ref", None), getattr(item, "kind", None),
+                            {key: context[key] for key in fields if key in context}])
+
+    def validate(self, host, card, option=None, response=None):
+        if self.payment is not None and (
+            response is None or self.payment_key(option, response) != self.payment
+        ):
+            raise CastProposalError("Changed announced price or provider", reason="stale_cast_declaration")
+        # Payment can remove the permission provider, never replace the spell.
+        if (host.state.cards.get(card.object_id) is not card or card.zone != "stack"
+                or getattr(card, "active_face", self.item.chosen_face) != self.item.chosen_face
+                or card.logical_object_id != self.incarnation
+                or self.capture(self.item) != self.declaration
+                or self.item.stack_id != self.stack_id or self.item.card_object_id != card.object_id
+                or [entry is self.item for entry in host.state.stack
+                    if entry.stack_id == self.stack_id
+                    or (getattr(entry, "kind", None) == "spell"
+                        and getattr(entry, "card_object_id", None) == card.object_id)] != [True]):
+            raise CastProposalError("Announced spell changed during payment", reason="stale_cast_declaration")
+
+
+@dataclass(frozen=True)
+class _StackPayment:
+    """Historical costs survive later casts. Targets and stack order may change."""
+
+    item: StackItem
+    receipt: str
+    stack_id: str | None
+
+    @staticmethod
+    def choice_fields():
+        from ...paired_kicker import PAIRED_KICKER_PAID_FIELD
+        from .multikicker_costs import MULTIKICKER_FIELD
+        from .replicate_costs import REPLICATE_FIELD
+
+        from .casualty_costs import CASUALTY_FIELD
+        from .conspire_costs import CONSPIRE_FIELD
+        from .gift_card_costs import GIFT_CARD_PROMISE_FIELD
+        from .paid_entry_copy_costs import PAID_ENTRY_COPY_FIELD
+        from ...declared_cast_cost_model import DECLARED_CAST_COSTS_FIELD
+        from ...evoke import EVOKE_PAYMENT_FIELD
+        from ...mutate_model import MUTATE_PAYMENT_FIELD
+
+        return (
+                  CASUALTY_FIELD, CONSPIRE_FIELD, GIFT_CARD_PROMISE_FIELD,
+                  PAID_ENTRY_COPY_FIELD, DECLARED_CAST_COSTS_FIELD,
+                  EVOKE_PAYMENT_FIELD, MUTATE_PAYMENT_FIELD,
+                  PAIRED_KICKER_PAID_FIELD, MULTIKICKER_FIELD, REPLICATE_FIELD, "was_foretold",
+                "cost_option", "kicked")
+
+    @staticmethod
+    def key(item):
+        from ...util import stable_json
+
+        counts = getattr(item, "mana_spent_counts", None)
+        context = getattr(item, "context", {})
+        # Serialize by value before dispatch. Rebuilt entries may still share
+        # the original activation's nested payment snapshots.
+        fields = _StackPayment.choice_fields() + (
+            "mana_spent_total", "cost_objects", "cost_object_snapshots", "cost_mana_value_plus_one",
+        )
+        return stable_json([
+            getattr(item, "x_value", None),
+            getattr(item, "mana_colors_spent", ()),
+            None if counts is None else counts.to_dict(),
+            {key: context[key] for key in fields if key in context},
+        ])
+
+    @classmethod
+    def capture(cls, item):
+        return cls(item, cls.key(item), getattr(item, "stack_id", None))
+
+    @classmethod
+    def history(cls, stack):
+        return tuple(cls.capture(entry) for entry in stack)
+
+    @staticmethod
+    def validate_stack(stack, prior, current):
+        # Dispatch may rebuild entries or reorder the stack. Compare payment
+        # by stack identity, including any rebuilt object still in play.
+        live = {}
+        for entry in stack:
+            if entry.stack_id in live:
+                raise CastProposalError("Duplicate stack identity", reason="stale_cast_declaration")
+            live[entry.stack_id] = entry
+        for payment in (*prior, current):
+            payment.validate()
+            entry = live.get(payment.stack_id)
+            if entry is None:
+                if payment is current:
+                    raise CastProposalError("Missing cast spell", reason="stale_cast_declaration")
+                continue
+            if entry is not payment.item and payment.key(entry) != payment.receipt:
+                raise CastProposalError("Changed payment on stack", reason="stale_cast_declaration")
+
+    def validate(self):
+        if getattr(self.item, "stack_id", None) != self.stack_id or self.key(self.item) != self.receipt:
+            raise CastProposalError("Changed payment on stack", reason="stale_cast_declaration")
+
+
+def _reveal_cast_source(host, card, details):
+    if card.zone == "exile" and card.object_kind == "card" and card.face_down and _face_down_method_spec_from_details(details) is None:
+        from ...zone_object_state import reveal_exiled_card
+
+        reveal_exiled_card(card, viewers=host.seats)
+
+
+def _prepare_cast_announcement(host, proposal, card, record, program, selected_option, details, response, *, foretell_context=None):
     """Place the initial spell and attach pre-payment characteristics before observers run."""
     from ...cast_source_placement_model import cast_source_placement_version
+    from .spell_context import PendingNextSpellReservation
     prepared_item=None
     if cast_source_placement_version(getattr(host.state,'cast_source_placement_version',None))==1:
+        payment = _PlacedSpell.payment_key(selected_option, response)
+        _reveal_cast_source(host, card, details)
         prepared_item=_create_spell_item(host,proposal,card,record,program,selected_option,details,{},
             _AdditionalCostCommit([],[],{},{},[],[]),preparing=True)
-        prepared_item.x_value=selected_option.get('announced_target_x',selected_option.get('announced_additional_x',response.get('x')))
         from ...semantic_runtime.battlefield_cascade_grants import CASCADE_GRANT_EVENT, CAST_ANNOUNCEMENT_MARKER
         if host.semantics.programs_for_event(CASCADE_GRANT_EVENT):
             prepared_item.context[CAST_ANNOUNCEMENT_MARKER] = True
@@ -1389,9 +2261,16 @@ def _prepare_cast_announcement(host, proposal, card, record, program, selected_o
         raise CastProposalError(str(exc), reason="stale_announced_cast_grant") from exc
     if prepared_item is not None:
         prepared_item.context.update(grants.context())
+        prepared_item.context.update(foretell_context or {})
         host.state.stack.append(prepared_item)
+        pending_effects = PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line)
+        pending_effects.attach(host, proposal, card, consume=False)
+        placement = _PlacedSpell(prepared_item, card.logical_object_id, prepared_item.stack_id,
+                                 _PlacedSpell.capture(prepared_item), payment)
         observe_cast_source_placement(host, prepared_item)
-    return prepared_item, grants
+        placement.validate(host, card, selected_option, response)
+        return placement, grants, pending_effects
+    return None, grants, PendingNextSpellReservation()
 
 
 def _finish_cast_event_dispatch(
@@ -1447,8 +2326,19 @@ def _commit_cast_mana(
 def _revalidate_cast_announcement(
     host: CastCommitHost, proposal: CastProposal, response: Mapping[str, Any],
 ):
+    from .proposal import validate_cast_commit_x
     from .source_placement import revalidate_cast_source
+
+    validate_cast_commit_x(proposal, response, state=host.state)
     details = dict(thaw_json(proposal.details))
+    selected = details.get("selected_cost_option")
+    if isinstance(selected, Mapping) and selected.get("id") != proposal.cost_option_id:
+        # Legacy casts lack the strict declaration seal. A coordinated ID and
+        # mask swap can still be internally valid for a different printed cost.
+        from ...paired_kicker import PairedKickerPaid
+        if (PairedKickerPaid._selections(selected)
+                or PairedKickerPaid._selections({"id": proposal.cost_option_id})):
+            raise CastProposalError("Changed paired Kicker choice", reason="stale_cast_declaration")
     card, record, program = revalidate_cast_source(host, proposal, details, response)
     from ..prototype import revalidate_prototype_cast
     try:revalidate_prototype_cast(host,card,details)
@@ -1456,6 +2346,11 @@ def _revalidate_cast_announcement(
     from ..fuse import revalidate_fuse_cast
     try:revalidate_fuse_cast(host,card,details)
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_fuse_contract') from exc
+    # Keep one transaction-local value for lifecycle checks and both stack
+    # constructors. A zero supplied by a free target price is not omission.
+    if isinstance(selected, Mapping):
+        details["x_value"] = selected.get("announced_target_x",
+            selected.get("announced_additional_x", response.get("x")))
     selected_option = _revalidate_cast_contracts(
         host,
         proposal,
@@ -1465,6 +2360,21 @@ def _revalidate_cast_announcement(
         details,
         response,
     )
+    from ...announced_damage import revalidate_cast_allocation
+    schema = details.get("target_schema_override")
+    revalidate_cast_allocation(
+        schema if schema is not None else getattr(program, "target_schema", None),
+        proposal.targets, details, response,
+    )
+    from ..action_proposals import CastProposal as ValidatedCast, freeze_json
+    if isinstance(proposal, ValidatedCast):
+        from dataclasses import replace
+        original = thaw_json(proposal.details)
+        fingerprint = original.pop("announcement_fingerprint", None)
+        if fingerprint != replace(proposal, details=freeze_json(original)).fingerprint:
+            raise CastProposalError("Changed casting choices", reason="stale_cast_declaration")
+    from ...mana_payment_continuations import bind_cast_payment_option
+    bind_cast_payment_option(host, selected_option)
     return card, record, program, details, selected_option
 
 
@@ -1474,10 +2384,23 @@ def _commit_cast_costs_and_stack(
     response: Mapping[str, Any],
 ) -> bool:
     """Commit one revalidated cast proposal through authoritative owners."""
+    with process_draw_hold_scope(host, process_kind="cast", process_id=f"cast:{proposal.fingerprint}"):
+        return _commit_cast_costs_and_stack_body(host, proposal, response)
 
+
+def _commit_cast_costs_and_stack_body(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+) -> bool:
+    """Execute cast payment, cost, stack placement, and completion under CR 121.8."""
+
+    prior_payments = _StackPayment.history(host.state.stack)
     card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
-    from .type_cast_grant import reserve_type_use
-    reserve_type_use(host, proposal, card, selected_option)
+    shared_play = reserve_exile_play(host, proposal, card, selected_option)
+    action_window = ActionWindow.capture(
+        host.state, proposal.seat, during_resolution=bool(details.get("during_resolution")),
+    )
     requirements = dict(thaw_json(proposal.requirements))
     tap_cards = [
         host._resolve_object(
@@ -1504,19 +2427,44 @@ def _commit_cast_costs_and_stack(
         host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
     )
     graveyard_departure = capture_graveyard_cast_departure(host, card)
+    from .lifecycle_costs import foretold_stack_context
+    foretell_context = foretold_stack_context(card)
     payment_origin = card.zone
-    prepared_item, grants = _prepare_cast_announcement(
+    placement, grants, pending_effects = _prepare_cast_announcement(
         host, proposal, card, record, program, selected_option, details, response,
+        foretell_context=foretell_context,
     )
+    prepared_item = placement.item if placement is not None else None
+    if placement is None:
+        _reveal_cast_source(host, card, details)
+        legacy_payment = _PlacedSpell.payment_key(selected_option, response)
+        legacy_source = (card.object_id, card.logical_object_id, card.ref, card.zone)
+
+    def validate_payment():
+        if placement is not None:
+            placement.validate(host, card, selected_option, response)
+        elif (host.state.cards.get(card.object_id) is not card
+              or legacy_source != (card.object_id, card.logical_object_id, card.ref, card.zone)
+              or _PlacedSpell.payment_key(selected_option, response) != legacy_payment):
+            raise CastProposalError("Changed source or declaration during payment", reason="stale_cast_declaration")
+
     spend_context = spell_payment_colors(host, proposal.seat, card, spend_context, option=selected_option, origin=payment_origin)
     from .splice_costs import announce_splice_sources
     spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
     excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
     blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
+    prior_next_spell_uncounterable = bool(
+        host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False)
+    )
     spent, activations, payment_triggers, mana_allocations = _commit_cast_mana(
         host, proposal, card, response, selected_option, requirements, spend_context,
         excluded, spliced_cards, assist, blight_payment,
     )
+    paid_next_spell_uncounterable = (
+        not prior_next_spell_uncounterable
+        and bool(host.state.players[proposal.seat].stats.get("next_spell_uncounterable", False))
+    )
+    validate_payment()
     from .post_mana_checks import revalidate_resources_after_mana
     revalidate_resources_after_mana(host, proposal, card, selected_option, details)
     from ..convoked_connive import committed_convoker_context
@@ -1524,10 +2472,41 @@ def _commit_cast_costs_and_stack(
     committed_taps = _commit_tap_costs(host, proposal, card)
     convoked_connive_context = committed_convoker_context(host, program, selected_option, committed_taps, proposal.seat)
     _pay_cast_choice_life_costs(host, proposal, card, selected_option)
+    validate_payment()
     with blight_cast_replacement_scope(blight_payment):
         costs = _commit_additional_costs(
             host, proposal, response, card, selected_option, program=program, blight_payment=blight_payment,
         )
+    from .beam_me_up import (
+        BEAM_ME_UP_GRANT_SOURCE_FIELD,
+        BEAM_ME_UP_PAYMENT_FIELD,
+        BeamMeUpError,
+        commit_beam_me_up_return,
+        is_beam_me_up_option,
+    )
+
+    if is_beam_me_up_option(selected_option):
+        try:
+            payment = selected_option.get(BEAM_ME_UP_PAYMENT_FIELD)
+            grant_source = selected_option.get(BEAM_ME_UP_GRANT_SOURCE_FIELD)
+            if not isinstance(payment, Mapping):
+                raise BeamMeUpError("Beam me up return payment receipt is malformed")
+            creature = host.state.cards.get(payment.get("object_id"))
+            if (
+                creature is None
+                or creature.ref != payment.get("object_ref")
+                or creature.logical_object_id != payment.get("logical_object_id")
+            ):
+                raise BeamMeUpError("Beam me up creature changed before commit")
+            commit_beam_me_up_return(
+                host,
+                proposal.seat,
+                creature,
+                grant_source=grant_source,
+            )
+        except BeamMeUpError as exc:
+            raise CastProposalError(str(exc), reason="stale_beam_me_up_contract") from exc
+    validate_payment()
     item = _create_spell_item(
         host,
         proposal,
@@ -1541,14 +2520,44 @@ def _commit_cast_costs_and_stack(
         existing_item=prepared_item,
     )
     item.context.update(grants.context())
+    item.context.update(foretell_context)
     if prepared_item is not None:
+        declaration_matches = placement.capture(item) == placement.declaration
+        paid_protection_granted = False
+        if (not declaration_matches and paid_next_spell_uncounterable
+                and item.context.get("cant_be_countered") is True
+                and not prepared_item.context.get("cant_be_countered")):
+            # Restricted mana (CR 601.2h) can grant counter protection after placement.
+            previous_context = item.context
+            restored = dict(previous_context)
+            if "cant_be_countered" in prepared_item.context:
+                restored["cant_be_countered"] = prepared_item.context["cant_be_countered"]
+            else:
+                restored.pop("cant_be_countered", None)
+            item.context = restored
+            try:
+                declaration_matches = placement.capture(item) == placement.declaration
+                paid_protection_granted = declaration_matches
+            finally:
+                item.context = previous_context
+        if not declaration_matches:
+            raise CastProposalError("Changed finalized spell declaration", reason="stale_cast_declaration")
         prepared_item.mana_colors_spent=item.mana_colors_spent
         prepared_item.mana_spent_counts=item.mana_spent_counts
         prepared_item.context=item.context
+        if paid_protection_granted:
+            placement = _PlacedSpell(
+                prepared_item, placement.incarnation, placement.stack_id,
+                placement.capture(prepared_item), placement.payment,
+            )
         item=prepared_item
     item.context.update(convoked_connive_context)
-    item.x_value = selected_option.get("announced_target_x",
-        selected_option.get("announced_additional_x", response.get("x")))
+    # Legacy replay places the spell only after payment. From here both
+    # versions must preserve the same announcement through rider attachment.
+    finalized = placement or _PlacedSpell(
+        item, card.logical_object_id, item.stack_id, _PlacedSpell.capture(item), legacy_payment,
+    )
+    current_payment = _StackPayment.capture(item)
     commit_reveal_additional_costs(host,proposal,card,item,selected_option)
     if costs.beheld_linked_exile is not None:
         from ...beheld_exile_state import bind_paid_beheld_exile
@@ -1558,8 +2567,12 @@ def _commit_cast_costs_and_stack(
     beheld = commit_behold_additional_costs(host, proposal, card, item, selected_option)
     if beheld is not None:
         item.context[BEHOLD_COST_INFORMATION_FIELD] = beheld
+    if placement is not None:
+        placement.validate(host, card, selected_option, response)
     try:
         grants.commit(host, proposal)
+        if prepared_item is not None:
+            pending_effects.consume(host, proposal)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="stale_announced_cast_grant") from exc
     item.notes = str(response.get("note") or "")
@@ -1568,36 +2581,56 @@ def _commit_cast_costs_and_stack(
         host,
         proposal.seat,
     )
-    if prepared_item is None:host.state.stack.append(item)
-    commit_paid_mana_haste(host, item, card)
-    from ..classic_flash import commit_classic_flash_permission
-    commit_classic_flash_permission(host,proposal,card)
-    from ...preparation import consume_prepared_cast
-    consume_prepared_cast(host,card)
+    if prepared_item is None:
+        host.state.stack.append(item)
+        from .spell_context import PendingNextSpellReservation
+        PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line).attach(
+            host, proposal, card, consume=True,
+        )
+    commit_cast_permissions(host, item, card, proposal, selected_option)
     if 'waterbend_payment' in selected_option:
         from ...waterbend import WaterbendPayment
         from ..waterbend_payments import dispatch_waterbend_occurrence
         dispatch_waterbend_occurrence(host,proposal.seat,WaterbendPayment.from_dict(selected_option['waterbend_payment']),source_ref=card.ref,reason='Waterbend casting cost')
     if proposal.origin == "command" and card.is_commander:
-        player = host.state.players[proposal.seat]
-        player.commander_casts[card.oracle_id] = (
-            player.commander_casts.get(card.oracle_id, 0) + 1
-        )
+        from ...commander import CommanderIdentityError, casting_commander
+        from ...commander_cast_counts import record_commander_cast
+        if casting_commander(host.state, item) is not card:
+            raise CommanderIdentityError("Commander cast lost its physical spell")
+        record_commander_cast(host.state, proposal.seat, card)
+    _validate_cast_targets(item, proposal)
     _record_cast(
-        host, proposal, card, item, spent, activations, selected_option, costs
+        host, proposal, card, item, spent, activations, selected_option, costs,
+        # Keep the legacy post-payment placement event unchanged.
+        action_window=action_window if placement is not None else None,
     )
-    from ..loyalty_graveyard_cast import commit_loyalty_graveyard_cast_use
-
+    finalized.validate(host, card, selected_option, response)
     commit_turn_cast_grant_use(host,selected_option,spell=card,caster=proposal.seat)
-    commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
-    from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
-    commit_targeted_exile_rider(selected_option, card, proposal)
+    commit_graveyard_cast_grants(host, proposal, card, selected_option)
+    finalized.validate(host, card, selected_option, response)
+    current_payment.validate()
+    if shared_play is not None:
+        shared_play.commit(host)
     _finish_cast_event_dispatch(
         host, proposal, card, item, program, costs, prior_spell_count=prior_spell_count,
         prior_controller_spell_count=prior_controller_spell_count,
         payment_triggers=payment_triggers, mana_allocations=mana_allocations, graveyard_departure=graveyard_departure,
     )
+    _StackPayment.validate_stack(host.state.stack, prior_payments, current_payment)
     return bool(details.get('during_resolution'))
 
 
-__all__ = ["CastCommitHost", "commit_cast"]
+__all__ = [
+    "active_process_draw_hold",
+    "can_pay_cost_with_process_draw",
+    "CastCommitHost",
+    "commit_cast",
+    "FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD",
+    "held_draw_characteristics",
+    "hold_drawn_card_for_active_process",
+    "is_card_held_face_down_by_process",
+    "PROCESS_DRAW_HOLD_ANNOTATION",
+    "process_draw_hold_scope",
+    "project_process_draw_for_viewer",
+    "queue_deferred_process_draw_event",
+]

@@ -1,6 +1,8 @@
 """Independent caster, entry-incarnation and controller facts for CR603.4."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
+from native_database_fixture import native_database_teardown
 
 
 class EntryCastInformationTests(unittest.TestCase):
@@ -168,8 +170,7 @@ class EntryCastReceiptNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Entry information',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_cast_receipt_is_read_only_and_survives_pending_stack_load_and_replay(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
@@ -206,7 +207,7 @@ class SourceCastGuardCompilerTests(unittest.TestCase):
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,[(row.reason,row.blockers) for row in ir.material_residuals])
         self.assertEqual({'field':'source_entry_cast_by_controller','op':'eq','value':True},ir.faces[0].nodes[0].event_condition)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']=='trigger.condition.source_entry_cast')
         cap['status']='blocked';cap['blockers']=['Withdrawn source-entry information owner']
         self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=CapabilityRegistry(changed),
@@ -277,7 +278,7 @@ class SourceCastHandConditionTests(unittest.TestCase):
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status)
         self.assertEqual('hand',ir.faces[0].nodes[0].event_condition['origin'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('trigger.condition.source_entry_cast','trigger.condition.source_entry_cast_hand'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn hand-origin guard dependency']
@@ -313,8 +314,7 @@ class SourceCastGuardNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Source cast guard',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def closed(self,card):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -523,7 +523,7 @@ class SourceCastGuardNativeTests(unittest.TestCase):
                 else:
                     target=H.add(self,engine,'Generic Bound Body',seat='B',ref='HAND_GUARD_TARGET')
                     discovery=H.add(self,engine,'Daring Discovery',zone='hand');self.closed(discovery)
-                    action=H.ready(self,session,discovery,{'R':2,'C':4});H.checkpoint(self,session)
+                    action=H.ready(self,session,discovery,{'R':1,'C':4});H.checkpoint(self,session)
                     self.assertTrue(session.act('pilot:A',{'action_id':action['id'],'targets':[target.ref],'pay':'auto'}).ok)
                     self.assertIsNotNone(H.resolve(self,session))
                     self.assertEqual('exile',engine.state.cards[coal.object_id].zone)

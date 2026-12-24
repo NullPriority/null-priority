@@ -1,4 +1,6 @@
 """Paid Eerie triggers and current stun-counter permissions."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -82,9 +84,7 @@ class EerieStunTests(unittest.TestCase):
         source = self.add(game.engine, NAME, zone="hand")
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "U": 1})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.reject(game, "choose", targets=[private.ref])
@@ -119,9 +119,7 @@ class EerieStunTests(unittest.TestCase):
         bear = self.add(game.engine, "Grizzly Bears", seat="B")
         bear.tapped = True
         room = self.add(game.engine, "Bottomless Pool // Locker Room", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2})
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in offers if row.get("card") == room.ref and row.get("face") == "Bottomless Pool")
         result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "reserve": {"C": 4, "U": 1}})
@@ -130,15 +128,14 @@ class EerieStunTests(unittest.TestCase):
         self.assertNotIn("stun", game.state.cards[bear.object_id].counters)
         offer = self.room_unlock_offer(game, room, "Locker Room")
         self.reject(game, offer["id"], "C", pay="auto")
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_room_abilities(game, "pilot:A", target=bear)
         self.assertTrue(game.state.cards[bear.object_id].tapped)
         self.assertEqual(1, game.state.cards[bear.object_id].counters.get("stun"))
         self.replay(game, load=True)
 
     def test_eerie_stun_withdrawal_blocks_the_whole_card(self):
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == CAP).update(
             status="blocked", blockers=["withdrawn stun protection"], dependency_fail_closed_status="not_run",
         )

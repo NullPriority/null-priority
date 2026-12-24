@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.118: printed and granted Skulk use the holder's current power."""
 
@@ -18,6 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def record(text, kind='Enchantment'):
@@ -53,7 +55,7 @@ class GrantedSkulkCompilerTests(unittest.TestCase):
         ir = compile_oracle_card(record('Creatures you control have skulk and an unrepresented ability.'),
             capability_registry=registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'combat.block.skulk').update(status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record('Creatures you control have skulk.'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review')
@@ -75,14 +77,9 @@ class GrantedSkulkRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name).resolve() / 'granted-skulk.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/granted-skulk-cards.json', ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Granted Skulk witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Granted Skulk witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self, session, card):
         program = compile_best_available_card_program(self.db, self.db.lookup(card.printed_name),

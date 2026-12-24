@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from dataclasses import replace
 import json
@@ -15,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
@@ -38,15 +40,9 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/announced-target-cardinality-cards.json',
             ROOT/'tests/fixtures/targeted-spell-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Announced target witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Announced target witnesses')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_original_gridlock_uses_one_announced_x_for_cost_and_distinct_targets(self):
         session = self.session(729201)
@@ -60,9 +56,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         for x, refs in ((True,[cards[0].ref]), (2,[cards[0].ref]), (2,[cards[0].ref]*2)):
             rejected = session.act('pilot:A', {'action_id':action['id'], 'x':x, 'targets':refs, 'pay':'auto'})
             self.assertFalse(rejected.ok); self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {'action_id':action['id'], 'x':2,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'], 'x':2,
             'targets':[c.ref for c in cards], 'pay':'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         session = self.replay(session, load=True); self.assertIsNone(self.resolve(session))
@@ -81,9 +76,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         self.assertIn(taxed.ref,action['target_schema']['legal_refs'])
         self.assertIn(other.ref,action['target_schema']['legal_refs'])
         self.assertEqual('x',action['target_schema']['groups'][0]['count_from'])
-        result=session.act('pilot:A',{'action_id':action['id'],'x':2,
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':2,
             'targets':[taxed.ref,other.ref],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
         self.assertEqual(2,session.state.stack[-1].x_value)
         self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()))
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -269,9 +263,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
             self.assertTrue(self.binding(session,source)['strict_capability_ready'])
             action=self.action(session,source)
             self.assertEqual(9,action['cost_options'][0]['choice_schema']['x']['maximum'])
-            result=session.act('pilot:A',{'action_id':action['id'],'x':9,
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':9,
                 'targets':[body.ref] if chosen else [],'pay':'auto'})
-            self.assertTrue(result.ok,result.summary)
             self.assertEqual(9,session.state.stack[-1].x_value)
             self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()))
             session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -294,8 +287,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         rejected=session.act('pilot:A',{'action_id':'cast','x':1,'targets':[body.ref]})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        result=session.act('pilot:A',{'action_id':'cast','x':0})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast','x':0})
         self.assertEqual(0,next(item.x_value for item in session.state.stack if item.card_object_id==source.object_id))
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertFalse(session.state.cards[body.object_id].tapped)
@@ -400,9 +392,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
             session.state.players['C'].mana_pool.update({'U':2})
             self.prepare(session,mana={'C':x});self.checkpoint(session)
             action=next(r for r in self.actions(session) if r['id'].startswith('activate:'+source.ref+':'))
-            accepted=session.act('pilot:A',{'action_id':action['id'],'x':x,
+            accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':x,
                 'targets':[c.ref for c in lands] if x else [],'pay':'auto'})
-            self.assertTrue(accepted.ok,accepted.summary)
             self.assertEqual(x,session.state.stack[-1].x_value)
             if x:self.cast(session,'C',bounce,[lands[1].ref])
             session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -427,9 +418,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
                 rejected=session.act('pilot:A',{'action_id':action['id'],'x':x,
                     'targets':[cards[0].ref,other.ref],'pay':'auto'})
                 self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-            accepted=session.act('pilot:A',{'action_id':action['id'],'x':x,
+            accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':x,
                 'targets':[c.ref for c in cards] if x else [],'pay':'auto'})
-            self.assertTrue(accepted.ok,accepted.summary)
             session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
             self.assertTrue(all(session.state.cards[c.object_id].zone==('exile' if x else 'graveyard') for c in cards))
             self.assertEqual('graveyard',session.state.cards[other.object_id].zone)
@@ -487,9 +477,8 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         self.assertTrue(all(c.ref in action['target_schema']['legal_refs'] for c in taxed+other))
         prices=action['cost_options'][0]['target_costs']['prices']
         self.assertEqual(set(range(4)),{len(row['components']) for row in prices})
-        accepted=session.act('pilot:A',{'action_id':action['id'],'x':9,
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':9,
             'targets':[c.ref for c in taxed+other],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
         self.assertEqual(9,session.state.stack[-1].x_value)
         self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()))
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -504,8 +493,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         murder = self.add(session.engine, 'Murder', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool.update({'B': 2, 'C': 1})
-        self.prepare(session, mana={'U': 1, 'B': 1, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'B': 1, 'C': 2})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         offer = self.action(session, source)
         self.assertEqual('x', offer['target_schema']['groups'][0]['count_from'])
@@ -514,8 +502,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertFalse(session.act('pilot:A', {**command, 'targets': [gone.ref, gone.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(40, session.state.players['A'].life)
         self.assertFalse(any(session.state.players['A'].mana_pool.values()))
@@ -534,8 +521,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         own = [self.add(session.engine, 'Generic Bound Body', zone='graveyard', ref=f'crypt-{i}')
                for i in range(2)]
         foreign = self.add(session.engine, 'Generic Bound Body', seat='B', zone='graveyard', ref='crypt-foreign')
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         offer = self.action(session, source)
         self.assertNotIn(foreign.ref, offer['target_schema']['legal_refs'])
@@ -543,8 +529,7 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {**command, 'targets': [own[0].ref, foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(40, session.state.players['A'].life)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[card.object_id].zone == 'hand' for card in own))
@@ -557,14 +542,12 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Release the Gremlins', zone='hand')
         durable = self.add(session.engine, 'Darksteel Citadel', seat='B')
         fragile = self.add(session.engine, 'Generic Bound Mentor', seat='D')
-        self.prepare(session, mana={'R': 1, 'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 4})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         offer = self.action(session, source)
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': offer['id'], 'x': 2, 'targets': [durable.ref, fragile.ref], 'pay': 'auto',
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertFalse(any(session.state.players['A'].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
@@ -582,15 +565,13 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
                    for seat in 'BD']
         black = self.add(session.engine, 'Walking Corpse', seat='C')
         top = session.state.players['A'].zones['library'][-2:]
-        self.prepare(session, mana={'B': 1, 'C': 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'C': 6})
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
         offer = self.action(session, source)
         self.assertNotIn(black.ref, offer['target_schema']['legal_refs'])
-        accepted = session.act('pilot:A', {
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': offer['id'], 'x': 2, 'targets': [card.ref for card in targets], 'pay': 'auto',
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[card.object_id].zone == 'graveyard' for card in targets))
         self.assertEqual('battlefield', session.state.cards[black.object_id].zone)
@@ -609,15 +590,13 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
                 artifact = self.add(session.engine, 'Generic Bound Mentor', seat='D')
                 murder = self.add(session.engine, 'Murder', seat='B', zone='hand')
                 session.state.players['B'].mana_pool.update({'B': 2, 'C': 1})
-                self.prepare(session, mana={'G': 1, 'C': 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 4})
                 self.assertTrue(self.binding(session, source)['strict_capability_ready'])
                 offer = self.action(session, source)
-                accepted = session.act('pilot:A', {
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {
                     'action_id': offer['id'], 'x': 2,
                     'targets': [artifact.ref] if choose_target else [], 'pay': 'auto',
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertFalse(any(session.state.players['A'].mana_pool.values()))
                 self.assertEqual(2, session.state.stack[-1].x_value)
                 if choose_target:

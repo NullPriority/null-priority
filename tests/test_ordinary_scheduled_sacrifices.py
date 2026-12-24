@@ -14,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 FIXTURE=ROOT/'tests/fixtures/ordinary-scheduled-sacrifice-cards.json'
 NAMES=['Ruthless Winnower','Sheoldred, Whispering One','Molder Slug']
@@ -23,8 +24,7 @@ class OrdinaryScheduledSacrificeCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'ordinary-sacrifice.sqlite3'
         build_fixture_database([FIXTURE],path);cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_three_originals_close_normally_and_removing_annotations_does_not_remove_ownership(self):
         from quorune.semantics import SemanticRegistry

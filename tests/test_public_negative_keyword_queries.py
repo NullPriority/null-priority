@@ -1,25 +1,23 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
-from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 
 class PublicNegativeKeywordQueryCompilerTests(unittest.TestCase):
     def test_withdrawn_power_toughness_owner_keeps_negative_keyword_clause_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='continuous.power_toughness.fixed_anthem').update(
             status='blocked',blockers=['withdrawn P/T query authority'])
         ir=compile_oracle_card(record('Creatures without flying get -2/-0.','Enchantment'),
@@ -80,19 +78,13 @@ class PublicNegativeKeywordQueryRuntimeTests(unittest.TestCase):
     action=controls.CompoundDamageRuntimeTests.action
     private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'negative-keyword.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/public-negative-keyword-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Negative keyword witnesses',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='negative-keyword.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-negative-keyword-cards.json'),
+        deck_name='Negative keyword witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def power(self,session,card):
         return int(session.engine._effective_card_data(session.state.cards[card.object_id])['power'])

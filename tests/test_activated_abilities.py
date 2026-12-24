@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -10,9 +11,11 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     @staticmethod
@@ -34,7 +37,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         assert session.pending_principals() == [f"pilot:{seat}"]
 
     def test_channel_is_exposed_from_hand_and_pays_authoritative_discounted_cost(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=501)
+        session = make_session(self.db, self.mishra, self.zimone, seed=501, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         boseiju = self._owned_named(engine, "B", "Boseiju, Who Endures")
@@ -59,7 +62,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         self.assertEqual({"GENERIC": 1, "G": 1}, hint["m"])
         self.assertNotIn("needs_rules", hint)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "x",
@@ -71,14 +74,13 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
                 "payment": {"G": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", boseiju.zone)
         self.assertEqual(0, engine.state.players["B"].mana_pool["G"])
         self.assertEqual("activated_ability", engine.state.stack[-1].kind)
         self.assertEqual(boseiju.object_id, engine.state.stack[-1].source_object_id)
 
     def test_zimone_cost_selection_is_validated_and_paid_by_kernel(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=502)
+        session = make_session(self.db, self.mishra, self.zimone, seed=502, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         commander_id = engine.state.players["B"].zones["command"][0]
@@ -92,7 +94,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         token = next(card for card in engine.state.cards.values() if card.ref == token_ref)
         self._priority_for(session, "B")
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "x",
@@ -101,13 +103,12 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
                 "cost_cards": [token.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(commander.tapped)
         self.assertEqual("outside", token.zone)  # token ceases to exist after leaving the battlefield
         self.assertEqual("activated_ability", engine.state.stack[-1].kind)
 
     def test_strategic_mana_ability_with_sacrifice_is_not_auto_hidden(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=503)
+        session = make_session(self.db, self.mishra, self.zimone, seed=503, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         tower = self._owned_named(engine, "B", "Phyrexian Tower")
@@ -123,11 +124,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         packet = session.packet("pilot:B")
         abilities = packet["decision"]["ctx"]["legal"]["abilities"]
         self.assertTrue(any(item["s"] == tower.ref and item["a"] == "ab2" for item in abilities))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "x", "source": tower.ref, "ability": "ab2", "cost_cards": [token.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(tower.tapped)
         self.assertEqual(2, engine.state.players["B"].mana_pool["B"])
         self.assertEqual("outside", token.zone)
@@ -135,7 +135,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
 
 
     def test_pilot_cannot_cast_from_graveyard_without_compiled_permission(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=505)
+        session = make_session(self.db, self.mishra, self.zimone, seed=505, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         signet = self._owned_named(engine, "A", "Arcane Signet")
@@ -145,16 +145,15 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         engine.state.step = "main"
         engine.state.phase_index = 3
         self._priority_for(session, "A")
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "c", "card": signet.ref, "from": "graveyard", "pay": "manual", "payment": {}},
         )
-        self.assertFalse(result.ok)
         self.assertIn("not authorized by a compiled zone permission", result.summary)
         self.assertEqual("graveyard", signet.zone)
 
     def test_pilot_cannot_understate_ordinary_spell_cost(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=504)
+        session = make_session(self.db, self.mishra, self.zimone, seed=504, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         signet = self._owned_named(engine, "A", "Arcane Signet")
@@ -166,17 +165,16 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         engine.state.phase_index = 3
         self._priority_for(session, "A")
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "c", "card": signet.ref, "declared_cost": {"GENERIC": 0}},
         )
-        self.assertFalse(result.ok)
         self.assertIn("does not match authoritative cost", result.summary)
         self.assertEqual("hand", signet.zone)
         self.assertIsNotNone(engine.permissions.capability_for("pilot:A"))
 
     def test_boseiju_channel_is_not_advertised_with_one_green_source(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=506)
+        session = make_session(self.db, self.mishra, self.zimone, seed=506, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         boseiju = self._owned_named(engine, "B", "Boseiju, Who Endures")
@@ -207,7 +205,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         )
 
     def test_boseiju_channel_is_advertised_with_two_sufficient_sources(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=507)
+        session = make_session(self.db, self.mishra, self.zimone, seed=507, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         boseiju = self._owned_named(engine, "B", "Boseiju, Who Endures")
@@ -240,7 +238,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         )
 
     def test_divining_top_payability_and_tap_availability(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=508)
+        session = make_session(self.db, self.mishra, self.zimone, seed=508, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         top = self._owned_named(engine, "A", "Sensei's Divining Top")
@@ -275,7 +273,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         self.assertNotIn((top.ref, "ab2"), tapped_payable)
 
     def test_mox_opal_requires_public_metalcraft(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=509)
+        session = make_session(self.db, self.mishra, self.zimone, seed=509, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         opal = self._owned_named(engine, "A", "Mox Opal")
@@ -298,11 +296,10 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
             any(source.object_id == opal.object_id for source in engine.available_mana_sources("A"))
         )
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "x", "source": opal.ref, "ability": "ab1", "mana_choice": "U"},
         )
-        self.assertFalse(result.ok)
         self.assertIn("requires_3_artifacts", result.summary)
 
         for name in ("Sensei's Divining Top", "Arcane Signet"):
@@ -330,7 +327,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         )
 
     def test_parenthesized_basic_land_reminder_uses_intrinsic_abilities(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=510)
+        session = make_session(self.db, self.mishra, self.zimone, seed=510, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         pool = self._owned_named(engine, "B", "Breeding Pool")
@@ -448,7 +445,7 @@ class ActivatedAbilityAndCostTests(unittest.TestCase):
         self.assertEqual("Draw a card.", ability.effect_text)
 
     def test_elvish_reclaimer_land_sacrifice_cost_is_compiled(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=511)
+        session = make_session(self.db, self.mishra, self.zimone, seed=511, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         reclaimer = self._owned_named(engine, "B", "Elvish Reclaimer")

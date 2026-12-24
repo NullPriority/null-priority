@@ -55,7 +55,7 @@ def _require_rad_stack(host, item) -> str:
         host.state.rad_trigger_version != RAD_TRIGGER_VERSION or not host.state.stack
         or host.state.stack[-1] is not item or item.kind != "triggered_ability"
         or item.source_object_id is not None or item.card_object_id is not None or item.targets
-        or item.semantic_key is not None or not context.get("currently_resolving")
+        or item.semantic_key is not None or context.get("currently_resolving") is not True
         or type(context.get(RAD_EFFECT_FIELD)) is not int or context[RAD_EFFECT_FIELD] != RAD_TRIGGER_VERSION
         or (context.get("event"), context.get("phase"), context.get("step"), context.get("player"))
         != ("step.begin", "precombat_main", "main", controller)
@@ -96,15 +96,10 @@ class RadMillFollowup:
 
 
 def _milled_nonland(host, player: str, outcome) -> bool:
-    from .zone_transition_model import PUBLIC_ZONES
+    from .milling import current_public_milled_card
 
-    if outcome.destination not in PUBLIC_ZONES:
-        return False
-    card = host.state.cards.get(outcome.identity.object_id)
-    if (card is None or card.zone != outcome.destination or card.owner != player
-            or card.logical_object_id != outcome.destination_logical_object_id or not card.is_card_object):
-        raise GameRuleError("Milled card changed its committed destination")
-    if card.face_down:
+    card = current_public_milled_card(host, player, outcome, require_current=True)
+    if card is None:
         return False
     data = host._effective_card_data(card)
     return "land" not in host._type_parts(str(data.get("type_line") or ""))[0]
@@ -155,6 +150,36 @@ def validate_rad_consequence(host, effect: Mapping, *, actor: str, item=None) ->
             or type(effect[RAD_EFFECT_FIELD]) is not int or effect[RAD_EFFECT_FIELD] != RAD_TRIGGER_VERSION):
         raise GameRuleError("Radiation has a closed committed life and counter result")
     return -delta
+
+
+@dataclass(frozen=True, slots=True)
+class RadiationOrigin:
+    stack_id: str
+    stack_ref: str
+    actor: str
+    amount: int
+
+    @classmethod
+    def bind(cls, host, effect, actor):
+        amount = validate_rad_consequence(host, effect, actor=actor)
+        item = host.state.stack[-1]
+        return cls(item.stack_id, item.ref, actor, amount)
+
+    def validate(self, host, events) -> None:
+        stack = host.state.stack
+        if (not stack or (stack[-1].stack_id, stack[-1].ref) != (self.stack_id, self.stack_ref)
+                or _require_rad_stack(host, stack[-1]) != self.actor
+                or self.actor not in host.active_seats or type(self.amount) is not int
+                or self.amount <= 0 or len(events) != 1):
+            raise GameRuleError("Stale radiation loss")
+        event, = events
+        if (event.affected_player != self.actor or event.kind != "life.change"
+                or dict(event.payload) != {
+                    "player": self.actor, "source_controller": self.actor, "source": None,
+                    "cause": RADIATION_CAUSE, "direction": "loss",
+                    "requested_amount": self.amount, "amount": self.amount,
+                }):
+            raise GameRuleError("Radiation request does not match the resolving trigger")
 
 
 def plan_rad_removal(host, effect: Mapping, *, actor: str):

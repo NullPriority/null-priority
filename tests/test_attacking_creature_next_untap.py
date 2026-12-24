@@ -1,21 +1,17 @@
 """Resolve Tangle's full original combat prevention and attacking-object restrictions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,16 +20,11 @@ VERSION_FIELD = "attacking_creatures_next_untap_version"
 
 
 class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attacking-next-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attacking-creature-next-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tangle witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attacking-next-untap.sqlite3",
+        sources=("attacking-creature-next-untap-cards.json",),
+        deck_name="Tangle witness",
+    )
 
     def original_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -101,8 +92,7 @@ class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase)
             self.add(engine, "Plains", ref="tangle-blink-plains")
         for card in (spell, recon, warp, *controls, *(card for card in (cloudshift, burn) if card)):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self.cast_for(game, "A", warp, ["A"])
         self.resolve_top(game)
         turn, = game.state.extra_turns
@@ -115,8 +105,7 @@ class AttackingCreatureNextUntapTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertIn(kept.object_id, game.state.combat.attackers)
         self.assertNotIn(removed.object_id, game.state.combat.attackers)

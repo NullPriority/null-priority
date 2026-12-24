@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
 import tempfile
@@ -23,6 +24,8 @@ from quorune.semantic_choices import (
 from quorune.semantic_choices.optional_draw import OptionalDrawHandler
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import current_draw_permission
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def query(*, permission_a: DrawPermission, permission_b: DrawPermission):
@@ -196,9 +199,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_optional_draw_choice_is_seat_scoped_and_replays_exactly(self):
         session = make_session(
@@ -254,7 +255,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
         session.decisions.clear()
         before = len(engine.state.players["A"].zones["hand"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -262,17 +263,11 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
                 "reason": "Take the legal optional draw.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before + 1,
             len(engine.state.players["A"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "optional-draw-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "optional-draw-replay")
 
     def test_four_player_chooser_uses_prospective_drawer_legality(self):
         session = make_session(
@@ -410,13 +405,10 @@ class SelectedDrawLifeNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, "Causeway Pantry")
         salvage = self.add(game.engine, "Reed Marsh Index", seat="B", zone="graveyard", ref="reed-index-dredger")
-        self.assert_closed(game, source)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, actor="A", active="A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (offer for offer in actions if offer["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.resolve(game)
         return game, salvage
@@ -441,8 +433,7 @@ class SelectedDrawLifeNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         dredge, = (row["id"] for row in options if "Dredge" in row["label"])
-        answer = game.act("pilot:B", {"action_id": "choose", "choice": dredge})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": dredge})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[salvage.object_id].zone)
         self.assertEqual(initial_hand["A"] + 1, len(game.state.players["A"].zones["hand"]))

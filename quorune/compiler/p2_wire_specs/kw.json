@@ -1,0 +1,1637 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "kw-bp-rose-noble",
+      "source": "p2_wire_kw_beam_partner",
+      "card_name": "Rose Noble",
+      "face_name": "Rose Noble",
+      "nodes": [
+        {
+          "match": {
+            "contains": "Doctor spell or creature spell with doctor's companion"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "partner-ability-reference-v1",
+          "effects": [
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            }
+          ],
+          "event_condition": {
+            "op": "doctor_or_creature_with_partner_reference",
+            "caster": "controller",
+            "subtype": "Doctor",
+            "creature_only_for_partner": true,
+            "partner_reference": {
+              "schema_version": 1,
+              "kind": "doctor's companion",
+              "partner_name": null,
+              "aggregate": false
+            }
+          },
+          "mechanics": [
+            "cr-603-handling-triggered-abilities",
+            "partner-reference"
+          ],
+          "runtime_coverage": [
+            "partner_ability_reference",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "format.commander.pairing.doctors_companion"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw-bp-an-unearthly-child",
+      "source": "p2_wire_kw_beam_partner",
+      "card_name": "An Unearthly Child",
+      "face_name": "An Unearthly Child",
+      "nodes": [
+        {
+          "match": {
+            "contains": "a card with doctor's companion, or a Vehicle card"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter",
+          "template_id": "partner-ability-reference-v1",
+          "effects": [
+            {
+              "op": "reveal_until_match_to_hand_rest_bottom_random",
+              "chapters": [
+                1,
+                2,
+                3
+              ],
+              "match_any": [
+                {
+                  "subtype": "Doctor"
+                },
+                {
+                  "partner_reference": {
+                    "schema_version": 1,
+                    "kind": "doctor's companion",
+                    "partner_name": null,
+                    "aggregate": false
+                  }
+                },
+                {
+                  "subtype": "Vehicle"
+                }
+              ]
+            }
+          ],
+          "mechanics": [
+            "cr-714-saga-cards",
+            "partner-reference"
+          ],
+          "runtime_coverage": [
+            "partner_ability_reference",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "format.commander.pairing.doctors_companion"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-new-perspectives",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "New Perspectives",
+      "face_name": "New Perspectives",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As long as you have seven or more cards in hand, you may pay {0} rather than pay cycling costs."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "kw2-new-perspectives-zero-cycling-v1",
+          "effects": [
+            {
+              "op": "kw2_new_perspectives_zero_cycling",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "cycling",
+            "cr-118-9-alt-cost",
+            "cr-702-29a-cycling"
+          ],
+          "runtime_coverage": [
+            "cycling_alt_cost_zero_hand_threshold"
+          ],
+          "capability_deps": [
+            "activation.cycling.hand",
+            "continuous.characteristics.fixed_public_state"
+          ],
+          "lowerable": false,
+          "reason": "New Perspectives requires cycling alternative cost {0} with hand size >= 7."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-gavi-nest-warden",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Gavi, Nest Warden",
+      "face_name": "Gavi, Nest Warden",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may pay {0} rather than pay the cycling cost of the first card you cycle each turn."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "kw2-gavi-first-zero-cycling-v1",
+          "effects": [
+            {
+              "op": "kw2_gavi_first_zero_cycling",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "cycling",
+            "cr-118-9-alt-cost",
+            "cr-702-29a-cycling"
+          ],
+          "runtime_coverage": [
+            "cycling_alt_cost_zero_first_per_turn"
+          ],
+          "capability_deps": [
+            "activation.cycling.hand",
+            "continuous.characteristics.fixed_public_state"
+          ],
+          "lowerable": false,
+          "reason": "Gavi, Nest Warden requires first-cycle-per-turn alternative cost {0}."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-jo-grant",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Jo Grant",
+      "face_name": "Jo Grant",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each historic card in your hand has cycling {2}{W}."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "kw2-jo-grant-hand-historic-cycling-v1",
+          "effects": [
+            {
+              "op": "kw2_jo_grant_hand_historic_cycling",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "cycling",
+            "cr-402-1-hand",
+            "cr-613-1f-layer6-abilities",
+            "cr-700-6-historic",
+            "cr-702-29a-cycling"
+          ],
+          "handlers": [
+            {
+              "handler_id": "continuous.cycling-grant.historic.v1",
+              "schema_version": 1,
+              "event": "continuous",
+              "grantor": "Jo Grant",
+              "cost_text": "{2}{W}"
+            }
+          ],
+          "runtime_coverage": [
+            "cycling_hand_historic_grant"
+          ],
+          "capability_deps": [
+            "activation.cycling.hand",
+            "continuous.characteristics.fixed_public_state"
+          ],
+          "lowerable": false,
+          "reason": "Jo Grant requires static layer-6 grant of cycling {2}{W} to historic cards in hand."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-kangee-aerie-keeper",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Kangee, Aerie Keeper",
+      "face_name": "Kangee, Aerie Keeper",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Kicker {X}{2} (You may pay an additional {X}{2} as you cast this spell.)"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "variable-mana-kicker-v1",
+          "effects": [
+            {
+              "op": "kw2_variable_mana_kicker",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "kicker",
+            "cr-107-3a-variable-x",
+            "cr-702-33a-kicker"
+          ],
+          "handlers": [
+            {
+              "event": "cast.cost",
+              "handler_id": "casting.kicker.variable-mana.v1",
+              "kicker": {
+                "ability_id": "ab1",
+                "allow_zero_x": true,
+                "colored_unique_x_only": false,
+                "cost_text": "{X}{2}",
+                "fixed_mana": {
+                  "B": 0,
+                  "C": 0,
+                  "G": 0,
+                  "GENERIC": 2,
+                  "R": 0,
+                  "U": 0,
+                  "W": 0
+                },
+                "line_index": 0,
+                "oracle_line": "Kicker {X}{2} (You may pay an additional {X}{2} as you cast this spell.)",
+                "schema_version": 1,
+                "x_symbols": 1
+              },
+              "schema_version": 1
+            }
+          ],
+          "runtime_coverage": [
+            "optional_additional_variable_mana_cost",
+            "kicked_cast_fact",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "casting.kicker.fixed_mana"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-verdeloth-the-ancient",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Verdeloth the Ancient",
+      "face_name": "Verdeloth the Ancient",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Kicker {X} (You may pay an additional {X} as you cast this spell.)"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "variable-mana-kicker-v1",
+          "effects": [
+            {
+              "op": "kw2_variable_mana_kicker",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "kicker",
+            "cr-107-3a-variable-x",
+            "cr-702-33a-kicker"
+          ],
+          "handlers": [
+            {
+              "event": "cast.cost",
+              "handler_id": "casting.kicker.variable-mana.v1",
+              "kicker": {
+                "ability_id": "ab1",
+                "allow_zero_x": true,
+                "colored_unique_x_only": false,
+                "cost_text": "{X}",
+                "fixed_mana": {
+                  "B": 0,
+                  "C": 0,
+                  "G": 0,
+                  "GENERIC": 0,
+                  "R": 0,
+                  "U": 0,
+                  "W": 0
+                },
+                "line_index": 0,
+                "oracle_line": "Kicker {X} (You may pay an additional {X} as you cast this spell.)",
+                "schema_version": 1,
+                "x_symbols": 1
+              },
+              "schema_version": 1
+            }
+          ],
+          "runtime_coverage": [
+            "optional_additional_variable_mana_cost",
+            "kicked_cast_fact",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "casting.kicker.fixed_mana"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-emblazoned-golem",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Emblazoned Golem",
+      "face_name": "Emblazoned Golem",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Kicker {X} (You may pay an additional {X} as you cast this spell.)"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "variable-mana-kicker-v1",
+          "effects": [
+            {
+              "op": "kw2_variable_mana_kicker",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "kicker",
+            "cr-107-3a-variable-x",
+            "cr-702-33a-kicker"
+          ],
+          "handlers": [
+            {
+              "event": "cast.cost",
+              "handler_id": "casting.kicker.variable-mana.v1",
+              "kicker": {
+                "ability_id": "ab1",
+                "allow_zero_x": true,
+                "colored_unique_x_only": true,
+                "cost_text": "{X}",
+                "fixed_mana": {
+                  "B": 0,
+                  "C": 0,
+                  "G": 0,
+                  "GENERIC": 0,
+                  "R": 0,
+                  "U": 0,
+                  "W": 0
+                },
+                "line_index": 0,
+                "oracle_line": "Kicker {X} (You may pay an additional {X} as you cast this spell.)",
+                "schema_version": 1,
+                "x_symbols": 1
+              },
+              "schema_version": 1
+            }
+          ],
+          "runtime_coverage": [
+            "optional_additional_variable_mana_cost",
+            "kicked_cast_fact",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "casting.kicker.fixed_mana"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
+        },
+        {
+          "match": {
+            "equals": "Spend only colored mana on X. No more than one mana of each color may be spent this way."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "kicker-colored-unique-x-restriction-v1",
+          "effects": [
+            {
+              "op": "kw2_colored_unique_x_restriction",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "kicker",
+            "cr-107-3a-variable-x",
+            "cr-702-33a-kicker"
+          ],
+          "runtime_coverage": [
+            "colored_unique_x_spend_restriction"
+          ],
+          "capability_deps": [
+            "casting.kicker.fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Colored unique X restriction requires trusted casting.kicker.fixed_mana closure."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-ck-zethi-arcane-blademaster",
+      "source": "p2_wire_kw2_cycling_kicker",
+      "card_name": "Zethi, Arcane Blademaster",
+      "face_name": "Zethi, Arcane Blademaster",
+      "nodes": [
+        {
+          "match": {
+            "equals": "Multikicker {W/U}"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "hybrid-mana-multikicker-v1",
+          "effects": [
+            {
+              "op": "kw2_hybrid_multikicker",
+              "p2_kw2_cycling_kicker_version": 1
+            }
+          ],
+          "mechanics": [
+            "kicker",
+            "cr-107-4e-hybrid-mana",
+            "cr-702-33a-kicker",
+            "cr-702-33c-multikicker"
+          ],
+          "handlers": [
+            {
+              "event": "cast.cost",
+              "handler_id": "casting.multikicker.hybrid-mana.v1",
+              "multikicker": {
+                "first_color": "W",
+                "instance_id": "front:multikicker:line:1",
+                "schema_version": 1,
+                "second_color": "U",
+                "symbol": "{W/U}"
+              },
+              "schema_version": 1
+            }
+          ],
+          "runtime_coverage": [
+            "optional_repeated_hybrid_mana_cost",
+            "multikicker_linked_count",
+            "requires_effect_lowering"
+          ],
+          "capability_deps": [
+            "casting.multikicker.fixed_mana"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.multikicker.hybrid-mana.v1'."
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-msc-luxurious-locomotive",
+      "source": "p2_wire_kw2_msc",
+      "card_name": "Luxurious Locomotive",
+      "face_name": "Luxurious Locomotive",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Crew 1. Activate only once each turn."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-crew-once-each-turn-v1",
+          "effects": [
+            {
+              "op": "crew",
+              "threshold": 1,
+              "once_each_turn": true
+            }
+          ],
+          "mechanics": [
+            "crew"
+          ],
+          "capability_deps": [
+            "activation.crew.once_each_turn",
+            "activation.crew.fixed_power"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'crew'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-msc-prismari-the-inspiration",
+      "source": "p2_wire_kw2_msc",
+      "card_name": "Prismari, the Inspiration",
+      "face_name": "Prismari, the Inspiration",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Instant and sorcery spells you cast have storm."
+          },
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "kw2-storm-static-grant-v1",
+          "effects": [
+            {
+              "op": "grant_storm",
+              "scope": "instant_and_sorcery_spells_you_cast"
+            }
+          ],
+          "mechanics": [
+            "storm"
+          ],
+          "capability_deps": [
+            "trigger.keyword.storm.granted",
+            "trigger.keyword.storm",
+            "stack.copy.additional_spell_copy",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Prismari, the Inspiration grants storm to instant and sorcery spells you cast"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-msc-storm-force-of-nature",
+      "source": "p2_wire_kw2_msc",
+      "card_name": "Storm, Force of Nature",
+      "face_name": "Storm, Force of Nature",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Ceaseless Tempest \u2014 Whenever Storm deals combat damage to a player,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "kw2-storm-next-spell-grant-v1",
+          "effects": [
+            {
+              "op": "grant_next_spell_storm",
+              "scope": "instant_or_sorcery"
+            }
+          ],
+          "mechanics": [
+            "storm"
+          ],
+          "capability_deps": [
+            "trigger.keyword.storm.granted",
+            "trigger.keyword.storm",
+            "stack.copy.additional_spell_copy",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Storm, Force of Nature grants storm to your next instant or sorcery spell this turn"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-msc-sifa-grent",
+      "source": "p2_wire_kw2_msc",
+      "card_name": "Sifa Grent",
+      "face_name": "Sifa Grent",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "+1: Goad up to two target creatures."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-goad-up-to-two-v1",
+          "effects": [
+            {
+              "op": "goad_up_to",
+              "max_targets": 2
+            }
+          ],
+          "mechanics": [
+            "fixed-goad"
+          ],
+          "capability_deps": [
+            "combat.goad.multi_target_up_to",
+            "combat.goad.fixed_instruction",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Sifa Grent +1 loyalty ability goads up to two target creatures"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-clockspinning",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Clockspinning",
+      "face_name": "Clockspinning",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose a counter on target permanent or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-clockspinning-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_add_or_remove_counter",
+              "target": "permanent_or_suspended"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Clockspinning requires trusted external Suspend time-counter manipulation"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-rift-elemental",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Rift Elemental",
+      "face_name": "Rift Elemental",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{1}{R}, Remove a time counter from a permanent you control or suspended card you own:"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-suspend-rift-elemental-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_remove_time_counter_cost_pump",
+              "power": 2,
+              "toughness": 0
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Rift Elemental removes a time counter from permanent or suspended card as cost"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-amy-pond",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Amy Pond",
+      "face_name": "Amy Pond",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever Amy Pond deals combat damage to a player,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "kw2-suspend-amy-pond-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_remove_damage_time_counters"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Amy Pond removes combat-damage count of time counters from a suspended card"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-jhoira-s-timebug",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Jhoira's Timebug",
+      "face_name": "Jhoira's Timebug",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Choose target permanent you control or suspended card you own."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-suspend-jhoiras-timebug-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_add_or_remove_counter",
+              "counter": "time",
+              "target": "own_permanent_or_suspended"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Jhoira's Timebug adds or removes a time counter on permanent or suspended card"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-venser-s-diffusion",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Venser's Diffusion",
+      "face_name": "Venser's Diffusion",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Return target nonland permanent or suspended card to its owner's hand."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-vensers-diffusion-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_return_nonland_or_suspended"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Venser's Diffusion returns target nonland permanent or suspended card to hand"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-jhoira-of-the-ghitu",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Jhoira of the Ghitu",
+      "face_name": "Jhoira of the Ghitu",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{2}, Exile a nonland card from your hand:"
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-suspend-jhoira-ghitu-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_grant_exiled",
+              "time_counters": 4,
+              "origin": "hand"
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Jhoira of the Ghitu exiles a nonland card from hand with 4 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-the-tenth-doctor",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "The Tenth Doctor",
+      "face_name": "The Tenth Doctor",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Allons-y! \u2014 Whenever you attack,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "kw2-suspend-tenth-doctor-allonsy-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_exile_top_nonland_grant",
+              "time_counters": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "The Tenth Doctor exiles top nonland card with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-the-face-of-boe",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "The Face of Boe",
+      "face_name": "The Face of Boe",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: You may cast a spell with suspend from your hand."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-suspend-face-of-boe-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_cast_from_hand_for_suspend_cost",
+              "timing": "sorcery"
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "The Face of Boe casts a spell with suspend from hand paying its suspend cost"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-rory-williams",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Rory Williams",
+      "face_name": "Rory Williams",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "The Last Centurion \u2014 When you cast this spell from anywhere other than exile,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "stack",
+          "event": "spell.cast",
+          "template_id": "kw2-suspend-rory-williams-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_exile_self_grant_and_investigate",
+              "time_counters": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Rory Williams exiles self when cast from anywhere other than exile with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-sinister-concierge",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Sinister Concierge",
+      "face_name": "Sinister Concierge",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature dies, you may exile it and put three time counters on it."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "kw2-suspend-sinister-concierge-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_dies_exile_self_and_creature_grant",
+              "time_counters": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Sinister Concierge exiles self and up to one target creature with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-gandalf-of-the-secret-fire",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Gandalf of the Secret Fire",
+      "face_name": "Gandalf of the Secret Fire",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you cast an instant or sorcery spell from your hand during an opponent's turn,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "kw2-suspend-gandalf-secret-fire-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_exile_resolving_spell_grant",
+              "time_counters": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Gandalf of the Secret Fire exiles instant/sorcery cast from hand on opponent's turn with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-alaundo-the-seer",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Alaundo the Seer",
+      "face_name": "Alaundo the Seer",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{T}: Draw a card, then exile a card from your hand and put a number of time counters on it equal to its mana value."
+          },
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "kw2-suspend-alaundo-seer-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_alaundo_exile_and_tick",
+              "grants_keyword_suspend": false
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Alaundo the Seer exiles card from hand with MV time counters, grants cast trigger, removes 1 time counter from each other exiled card"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-the-eleventh-doctor",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "The Eleventh Doctor",
+      "face_name": "The Eleventh Doctor",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "I. AM. TALKING! \u2014 Whenever The Eleventh Doctor deals combat damage to a player,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt",
+          "template_id": "kw2-suspend-eleventh-doctor-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_exile_hand_mv_grant"
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "The Eleventh Doctor may exile a card from hand with MV time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-sibylline-soothsayer",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Sibylline Soothsayer",
+      "face_name": "Sibylline Soothsayer",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Temporal Foresight \u2014 When this creature enters,"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.change",
+          "template_id": "kw2-suspend-sibylline-soothsayer-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_reveal_until_nonland_mv3_grant",
+              "time_counters": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-external-grant"
+          ],
+          "capability_deps": [
+            "casting.suspend.external_grant",
+            "casting.lifecycle.fixed_public",
+            "casting.lifecycle.fixed_zone_cast",
+            "counter.placement.quantity_replacement",
+            "zone.change.destination_replacement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Sibylline Soothsayer reveals until nonland MV >= 3 and exiles it with 3 time counters and suspend"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-fury-charm",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Fury Charm",
+      "face_name": "Fury Charm",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 3
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm modal header requires external Suspend time-counter manipulation"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Destroy target artifact."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m1-v1",
+          "effects": [
+            {
+              "op": "destroy",
+              "target": "artifact"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 1"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Target creature gets +1/+1 and gains trample"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m2-v1",
+          "effects": [
+            {
+              "op": "pump_and_grant",
+              "power": 1,
+              "toughness": 1,
+              "keyword": "trample"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 2"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-fury-charm-m3-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": -2,
+              "target": "permanent_or_suspended"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Fury Charm mode 3 removes two time counters"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-dust-of-moments",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Dust of Moments",
+      "face_name": "Dust of Moments",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments modal header"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Remove two time counters from each permanent and each suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_all_time_counters",
+              "delta": -2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments mode 1 removes two time counters from each"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Put two time counters on each permanent with a time counter on it and each suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-dust-of-moments-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_all_time_counters",
+              "delta": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Dust of Moments mode 2 puts two time counters on each"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-timecrafting",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Timecrafting",
+      "face_name": "Timecrafting",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Choose one"
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting modal header"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Remove X time counters from target permanent or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": "-X"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting mode 1 removes X time counters"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Put X time counters on target permanent with a time counter on it or suspended card."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "kw2-suspend-timecrafting-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": "+X"
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timecrafting mode 2 puts X time counters"
+        }
+      ]
+    },
+    {
+      "handler_id": "kw2-suspend-timebender",
+      "source": "p2_wire_kw2_suspend",
+      "card_name": "Timebender",
+      "face_name": "Timebender",
+      "nodes": [
+        {
+          "match": {
+            "startswith": "When this creature is turned face up, choose one"
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-header-v1",
+          "effects": [
+            {
+              "op": "kw2_modal_choose_one",
+              "modes": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender turn-face-up modal trigger"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Remove two time counters from target permanent or suspended card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-m1-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": -2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender mode 1 removes two time counters"
+        },
+        {
+          "match": {
+            "startswith": "\u2022 Put two time counters on target permanent with a time counter on it or suspended card."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.turned_face_up",
+          "template_id": "kw2-suspend-timebender-m2-v1",
+          "effects": [
+            {
+              "op": "kw2_suspend_adjust_time_counters",
+              "delta": 2
+            }
+          ],
+          "mechanics": [
+            "suspend-time-counter-manipulation"
+          ],
+          "capability_deps": [
+            "counter.time.external_suspend_manipulation",
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
+          ],
+          "lowerable": false,
+          "preserve_fields": [
+            "cost"
+          ],
+          "reason": "Timebender mode 2 puts two time counters"
+        }
+      ]
+    }
+  ]
+}

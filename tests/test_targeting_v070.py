@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,22 +18,33 @@ class ExactTargetingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int = 701) -> CommanderSession:
+        decks = {"A": self.zimone, "B": self.mishra}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            auto_pass_empty_priority=False,
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.zimone, "B": self.mishra},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                auto_pass_empty_priority=False,
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -140,7 +152,7 @@ class ExactTargetingTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -151,7 +163,6 @@ class ExactTargetingTests(unittest.TestCase):
                 "reason": "Counter the exposed noncreature spell.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(target.ref, session.commands[-1]["payload"]["targets"][0])
         offer_stack_ref = engine.state.stack[-1].ref
         for _ in range(8):
@@ -160,7 +171,7 @@ class ExactTargetingTests(unittest.TestCase):
             ):
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "pass",
@@ -168,7 +179,6 @@ class ExactTargetingTests(unittest.TestCase):
                     "reason": "Pass priority for deterministic resolution.",
                 },
             )
-            self.assertTrue(passed.ok, passed.summary)
 
         self.assertFalse(
             any(item.ref == target.ref for item in engine.state.stack)
@@ -313,6 +323,92 @@ class ExactTargetingTests(unittest.TestCase):
         )
         telemetry = engine.state.players["A"].stats["decision_optimization"]
         self.assertEqual(1, telemetry["targets_became_illegal_on_resolution"])
+
+    def test_stack_self_reference_is_rejected_at_offer_commit_and_resolution(self):
+        engine = self.make_session(seed=712).engine
+        other = self.put_spell_on_stack(engine, "B", "Sol Ring", ref="S-other")
+        item = self.put_spell_on_stack(engine, "A", "An Offer You Can't Refuse", ref="S-self")
+        source = engine.state.cards[item.card_object_id]
+        item.semantic_key = f"{source.oracle_id}:spell:front"
+        program = engine.semantics.get(item.semantic_key)
+        group = TargetGroup.from_mapping({"zones": ["stack"], "categories": ["spell"]})
+        self.assertEqual([other.ref], engine._target_candidates("A", group, source_ref=item.ref))
+        with self.assertRaises(GameRuleError):
+            engine._validate_semantic_targets("A", program, [item.ref], source_ref=item.ref)
+        self.assertEqual([other, item], engine.state.stack)
+        selected, grouped = engine._validate_semantic_targets(
+            "A", program, [other.ref], source_ref=item.ref,
+        )
+        self.assertEqual([other.ref], selected)
+        from quorune.selection.copy_targets import materialize_optional_stack_target_change
+        item.targets = selected
+        item.context.update(
+            target_groups=grouped,
+            target_snapshots={other.ref: engine._target_snapshot(other.ref)},
+        )
+        alternate = self.put_spell_on_stack(engine, "B", "Panharmonicon", ref="S-alternate")
+        effect = {"stack": item.ref}
+        key = f"A:{item.ref}"
+        public, _ = materialize_optional_stack_target_change(engine, effect, None)
+        offered = public[key]["public"]["legal_refs"]
+        self.assertIn(alternate.ref, offered)
+        self.assertNotIn(item.ref, offered)
+        with self.assertRaises(GameRuleError):
+            materialize_optional_stack_target_change(engine, effect, {"targets": [item.ref]})
+        _, changed = materialize_optional_stack_target_change(
+            engine, effect, {"targets": [alternate.ref]},
+        )
+        self.assertEqual([alternate.ref], changed[key]["targets"])
+        self.assertEqual([other.ref], item.targets)
+        engine._counter_stack_item(alternate.ref, as_rule=True, countered_by="B", reason="response")
+        item.targets = [item.ref]
+        item.context.update(
+            target_groups={key: [item.ref] for key in grouped},
+            target_snapshots={item.ref: engine._target_snapshot(item.ref)},
+        )
+        self.assertFalse(engine._revalidate_resolution_targets(item))
+        self.assertEqual("graveyard", source.zone)
+        self.assertEqual([other], engine.state.stack)
+
+    def test_creature_target_zone_and_damage_recipient_limits(self):
+        engine = self.make_session(seed=713).engine
+        creature = next(card for card in engine.state.cards.values()
+                        if card.owner == "B" and card.zone == "library"
+                        and "creature" in engine._type_parts(
+                            engine._effective_card_data(card)["type_line"])[0])
+        ring = self.card(engine, "B", "Sol Ring")
+        engine.move_card(ring.object_id, "battlefield", controller="B")
+        engine.move_card(creature.object_id, "graveyard")
+        plain = TargetGroup.from_mapping({"creature": True})
+        dead = TargetGroup.from_mapping({"creature": True, "zones": ["graveyard"],
+                                         "categories": ["card"]})
+        self.assertNotIn(creature.ref, engine._target_candidates("A", plain))
+        self.assertIn(creature.ref, engine._target_candidates("A", dead))
+        engine.move_card(creature.object_id, "battlefield", controller="B")
+        self.assertIn(creature.ref, engine._target_candidates("A", plain))
+        spell = self.put_spell_on_stack(engine, "B", "Panharmonicon", ref="S-other")
+        damage = TargetGroup.from_mapping({"zones": ["player", "battlefield"],
+                                           "categories": ["player", "permanent"],
+                                           "predicate": "damageable"})
+        refs = engine._target_candidates("A", damage)
+        self.assertTrue({"A", "B", creature.ref}.issubset(refs))
+        self.assertNotIn(ring.ref, refs)
+        self.assertNotIn(spell.ref, refs)
+
+    def test_bestow_label_alone_cannot_save_an_ordinary_spell(self):
+        engine = self.make_session(seed=714).engine
+        target = self.put_spell_on_stack(engine, "B", "Sol Ring", ref="S-target")
+        item = self.put_spell_on_stack(engine, "A", "An Offer You Can't Refuse", ref="S-offer")
+        card = engine.state.cards[item.card_object_id]
+        item.semantic_key = f"{card.oracle_id}:spell:front"
+        item.targets, groups = engine._validate_semantic_targets(
+            "A", engine.semantics.get(item.semantic_key), [target.ref], source_ref=item.ref,
+        )
+        item.context.update(cost_option="bestow", target_groups=groups,
+                            target_snapshots={target.ref: engine._target_snapshot(target.ref)})
+        engine._counter_stack_item(target.ref, as_rule=True, countered_by="B", reason="response")
+        self.assertFalse(engine._revalidate_resolution_targets(item))
+        self.assertEqual("graveyard", card.zone)
 
     def test_all_targets_illegal_counters_by_rules(self):
         session = self.make_session(seed=705)

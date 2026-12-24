@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -20,6 +23,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 import test_resolution_public_conditions as combat_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
@@ -62,7 +66,7 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
         for subject in ('chosen creature', 'creature with flying', 'double-faced creature'):
             self.assertIsNone(_qualified_damage_singular_spec(
                 'Whenever a ' + subject + ' you control deals combat damage to a player, draw a card.'))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.qualified_damage_singular').update(
             status='blocked', blockers=['singular damage authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -71,9 +75,9 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
 
     def test_explicit_trigger_sources_use_canonical_order_independent_of_card_dict_insertion(self):
         from quorune.trigger_discovery import _ordered_event_sources
-        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1')
-        second = SimpleNamespace(zone_timestamp=2, object_id='a', logical_object_id='a@0')
-        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1')
+        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1', zone='battlefield')
+        second = SimpleNamespace(zone_timestamp=2, object_id='c', logical_object_id='c@0', zone='battlefield')
+        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1', zone='battlefield')
         host = SimpleNamespace(state=SimpleNamespace(), _semantic_event_sources=lambda: [second, first, tie])
         expected = [tie, first, second]
         self.assertEqual(expected, _ordered_event_sources(host, None))
@@ -119,7 +123,7 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
                 f'Whenever one or more {subject} you control deal combat damage to a player, draw a card.'))
         with patch('quorune.compiler.fixed_public_action_event_bindings._qualified_damage_batch_spec', return_value=None):
             with self.assertRaises(AssertionError):self.test_qualified_damage_batch_keeps_subtype_and_per_player_aggregation()
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('trigger.event.qualified_damage_batch', 'trigger.event.normalized_damage'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked', blockers=['qualified damage test'])
@@ -266,8 +270,7 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
                 profile='commander_review')['strict_capability_ready'])
         offered = self.ready(session, first, {'U': 1, 'C': 5})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve(session)
         for source in (first, second):
             source.acquired_control_turn_count = -1
@@ -366,10 +369,8 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'aggregate.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/aggregated-zone-event-triggers.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Aggregate zone',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Aggregate zone')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -600,8 +601,7 @@ class NondeathGroupedDepartureNativeTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [live_source.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "targets": [first.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [first.ref]})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.resolve_top(game)
@@ -642,8 +642,7 @@ class NondeathGroupedDepartureNativeTests(InheritedNativeFixture, unittest.TestC
                     self.assert_closed(game, self.add(game.engine, "Leyline of the Void", seat="C"))
                 for card in (source, tokens, wrath):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 3, "W": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 3})
                 self.cast_for(game, "A", tokens, reserve={"C": 2, "W": 2})
                 self.resolve_top(game)
                 self.assertFalse(game.state.stack)
@@ -729,7 +728,7 @@ class CombatSourcePowerCompilerTests(unittest.TestCase):
             with self.subTest(neighboring=neighboring):
                 self.assertNotEqual('exact', compile_oracle_card(query_record(neighboring), capability_registry=registry,
                                                                 capability_profile='commander_review').status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(value for value in raw['capabilities'] if value['id']==ABOVE_BASE_POWER_CAPABILITY).update(
             status='blocked', blockers=['combat source comparison withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=CapabilityRegistry(raw),
@@ -786,32 +785,26 @@ class CombatSourcePowerNativeTests(unittest.TestCase):
     cast = _actions.cast
     assert_closed = _actions.assert_closed
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT/'tests/fixtures'
-        path = Path(cls.temporary.name)/'combat-source-power.sqlite3'
-        build_fixture_database([fixtures/name for name in (
-            'aggregated-zone-event-triggers.json', 'activation-result-views-cards.json',
-            'activation-public-state-cards.json', 'block-capacity-cards.json', 'casualty-cards.json',
-            'fixed-overload-cards.json', 'power-toughness-switch-cards.json',
-        )],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Isamaru, Hound of Konda'
-        cls.deck = DeckDefinition('Combat source power witness',
-            [DeckEntry(commander,1,'commander'), DeckEntry('Plains',30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='combat-source-power.sqlite3',
+        sources=(
+            'aggregated-zone-event-triggers.json',
+            'activation-result-views-cards.json',
+            'activation-public-state-cards.json',
+            'block-capacity-cards.json',
+            'casualty-cards.json',
+            'fixed-overload-cards.json',
+            'power-toughness-switch-cards.json',
+        ),
+        deck_name='Combat source power witness',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def ready_observer(self, game, source, *, active='A', actor='A'):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, active=active, actor=actor, mana={'C':5,'G':5,'W':3,'U':3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor=actor, mana={'C':5,'G':5,'W':3,'U':3})
         if source.zone=='hand':
             self.cast(game, actor, source)
             self.assertIsNone(self.resolve(game))
@@ -830,8 +823,7 @@ class CombatSourcePowerNativeTests(unittest.TestCase):
         before=authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:D',response).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
-        accepted=game.act('pilot:'+actor,response)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, 'pilot:'+actor,response)
 
     def add_attacker(self, game, name='Grizzly Bears', *, ref, seat='A', boosted=False):
         creature=self.add(game.engine,name,seat=seat,ref=ref)

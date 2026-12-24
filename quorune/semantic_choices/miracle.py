@@ -17,6 +17,7 @@ from .model import (
     CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import intent_completion, requested_preparation
 
 
 def _fingerprint(options):
@@ -56,13 +57,11 @@ class MiracleCastChoiceHandler:
         if context.actor != context.stack_controller:
             raise SemanticChoiceError('Miracle choice requires the current trigger controller')
         options = tuple(context.query.authorized_cast_options())
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt='Cast the revealed card for its Miracle cost?',
-                choice=CastOrDeclineChoice(options),
-                public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,
-                                          'card':hand.hand_ref,'cast_options':list(options)}),
-            ),
+        return requested_preparation(
+            prompt='Cast the revealed card for its Miracle cost?',
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,
+                                      'card':hand.hand_ref,'cast_options':list(options)}),
             continuation_effect=FrozenMap({**effect,'_choice_actor':context.actor,
                 '_trigger_ref':context.stack_ref,'_options_fingerprint':_fingerprint(options)}),
         )
@@ -84,10 +83,12 @@ class MiracleCastChoiceHandler:
             raise SemanticChoiceError('Miracle cast submission must be an object')
         cast_response = dict(raw_cast or {})
         cast_response.update({key:value for key,value in response.items() if key not in {'action','cast','choice'}})
-        return SemanticChoiceCompletion(intents=(MiracleCastChoiceIntent(
-            actor=str(effect['_choice_actor']),
-            source=SemanticSourceContext(stack_ref=str(effect['_trigger_ref']),
-                object_id=hand.card_object_id,logical_object_id=hand.hand_logical_object_id,card_ref=hand.hand_ref),
-            hand=hand,choice=choice,options_fingerprint=str(effect['_options_fingerprint']),
-            response=FrozenMap(cast_response),
-        ),))
+        return intent_completion(
+            intent=MiracleCastChoiceIntent(
+                actor=str(effect['_choice_actor']),
+                source=SemanticSourceContext(stack_ref=str(effect['_trigger_ref']),
+                    object_id=hand.card_object_id,logical_object_id=hand.hand_logical_object_id,card_ref=hand.hand_ref),
+                hand=hand,choice=choice,options_fingerprint=str(effect['_options_fingerprint']),
+                response=FrozenMap(cast_response),
+            ),
+        )

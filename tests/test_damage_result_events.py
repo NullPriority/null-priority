@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -63,6 +64,7 @@ from quorune.semantic_runtime.life_replacements import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 def result_effect(
@@ -222,6 +224,37 @@ class DamageResultEventTests(unittest.TestCase):
     def commit(self, engine, *proposals):
         prepared = prepare_damage_batch(engine, proposals)
         return commit_prepared_damage_batch(engine, prepared)
+
+    def test_noncombat_subsets(self):
+        from unittest.mock import patch
+        from quorune.damage import resolve_damage_batch
+
+        engine = self.session(1209001, players=4).engine
+        a = self.token(engine, "A", "First")
+        c = self.token(engine, "C", "Second")
+        rows = [(a, "B", 2), (a, "D", 3), (c, "B", 4)]
+        proposals = tuple(self.proposal(engine, src, dst, n, event_id=f"damage:probe:{i}")
+                          for i, (src, dst, n) in enumerate(rows))
+        seen = []
+        dispatch = type(engine)._dispatch_semantic_event
+
+        def observe(host, event, context, *args, **kwargs):
+            if host is engine and event in ("damage.dealt", "damage.received"):
+                seen.append((event, dict(context)))
+            return dispatch(host, event, context, *args, **kwargs)
+
+        with patch.object(type(engine), "_dispatch_semantic_event", observe):
+            result = resolve_damage_batch(engine, proposals)
+        self.assertCountEqual([(a.ref, "B", 2), (a.ref, "D", 3), (c.ref, "B", 4)],
+                              [(d["source"], d["target"], d["amount"])
+                               for name, d in seen if name == "damage.dealt"])
+        self.assertCountEqual([("B", 6), ("D", 3)],
+                              [(d["target"], d["amount"])
+                               for name, d in seen if name == "damage.received"])
+        for name, d in seen:
+            self.assertEqual(result.event_batch_id, d["event_id"])
+            if name == "damage.dealt":
+                self.assertFalse(d["combat"])
 
     def test_infect_player_damage_is_poison_not_life_loss(self):
         engine = self.session(120_300_001).engine
@@ -1478,7 +1511,7 @@ class DamageResultEventTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -1498,18 +1531,13 @@ class DamageResultEventTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(6, engine.state.players["B"].poison)
         self.assertEqual(39, engine.state.players["B"].life)
         self.assertEqual(44, engine.state.players["A"].life)
         self.assertEqual(2, wither_blocker.counters["-1/-1"])
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "keyword-damage-result-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "keyword-damage-result-record")
         self.assertEqual(1, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1558,8 +1586,7 @@ class DamageResultEventTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
 
         projector = StateProjector(self.db, engine.state)
@@ -1577,22 +1604,17 @@ class DamageResultEventTests(unittest.TestCase):
         self.assertNotIn(source.object_id, serialized)
 
         selected = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(32, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-result-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-result-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

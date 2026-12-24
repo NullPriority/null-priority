@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-49-veronica-dissident-scribe",
+      "card_name": "Veronica, Dissident Scribe",
+      "face_name": "Veronica, Dissident Scribe",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Veronica attacks, you may discard a card. If you do, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks.self",
+          "template_id": "p2-b2-49-veronica-attacks-loot-v1",
+          "effects": [
+            {
+              "op": "p2_b2_49_veronica_attacks_loot",
+              "p2_b2_49_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-49",
+            "cr-508-1a",
+            "cr-508-2a",
+            "cr-603-2",
+            "cr-608-2c",
+            "cr-701-8a",
+            "cr-701-9a"
+          ],
+          "capability_deps": [
+            "trigger.attack.veronica_optional_discard_draw",
+            "choice.affected_player.fixed_discard",
+            "effect.choice.optional_fixed",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VeronicaAttackLootChoiceHandler and execute_p2_b2_49_intent; awaiting trust promotion of trigger.attack.veronica_optional_discard_draw."
+        },
+        {
+          "match": {
+            "startswith": "Whenever you discard one or more nonland cards for the first time each turn, create a Junk token."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card.discarded",
+          "template_id": "p2-b2-49-veronica-first-nonland-discard-junk-v1",
+          "effects": [
+            {
+              "op": "p2_b2_49_veronica_first_nonland_discard_junk",
+              "p2_b2_49_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-49",
+            "cr-111-10",
+            "cr-603-2",
+            "cr-608-2c",
+            "cr-701-8a",
+            "cr-701-9a"
+          ],
+          "capability_deps": [
+            "trigger.discard.veronica_first_nonland_junk_token",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "zone.impulse_access.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VeronicaFirstNonlandDiscardHandler and execute_p2_b2_49_intent; awaiting trust promotion of trigger.discard.veronica_first_nonland_junk_token."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-50-rose-cutthroat-raider",
+      "card_name": "Rose, Cutthroat Raider",
+      "face_name": "Rose, Cutthroat Raider",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "At end of combat on your turn, if you attacked this turn, create a Junk token for each opponent you attacked."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.end_of_combat",
+          "template_id": "p2-b2-50-rose-raid-end-of-combat-junk-v1",
+          "effects": [
+            {
+              "op": "p2_b2_50_rose_raid_junk",
+              "p2_b2_50_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-50",
+            "raid",
+            "cr-111-10",
+            "cr-511-1",
+            "cr-511-2",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.raid.rose_end_of_combat_junk_tokens",
+            "token.creation.fixed_definition",
+            "trigger.effect.fixed_event",
+            "trigger.placement.apnap",
+            "zone.impulse_access.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RoseRaidJunkHandler and execute_p2_b2_49_intent; awaiting trust promotion of trigger.raid.rose_end_of_combat_junk_tokens."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you sacrifice a Junk, add {R}."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.sacrificed",
+          "template_id": "p2-b2-50-rose-sacrifice-junk-add-red-v1",
+          "effects": [
+            {
+              "op": "p2_b2_50_rose_sacrifice_junk_mana",
+              "p2_b2_50_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-50",
+            "cr-106-1a",
+            "cr-603-2",
+            "cr-605-1b",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "trigger.sacrifice.rose_junk_add_red_mana",
+            "mana.production.fixed_resolution",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RoseSacrificeJunkManaHandler and execute_p2_b2_49_intent; awaiting trust promotion of trigger.sacrifice.rose_junk_add_red_mana."
+        }
+      ]
+    }
+  ]
+}

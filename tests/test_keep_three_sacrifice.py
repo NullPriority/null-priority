@@ -1,16 +1,15 @@
 "The original keep-three instructions resolve through one simultaneous sacrifice."
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -20,7 +19,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.keep_three_sacrifice import KEEP_THREE_SACRIFICE_CAPABILITY, KEEP_THREE_SACRIFICE_FIELD
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_controller_creature_keyword_absence import register_card
 
@@ -30,22 +28,16 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     purification = "Razia's Purification"
     profile = "commander_review"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "keep-three.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "event-player-discard-result-cards.json",
-            fixtures / "keep-three-sacrifice-cards.json",
-            fixtures / "opponent-end-step-retention-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Keep three permanents",
-            [DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [ruler])
+    setUpClass = bound_native_database_setup(
+        filename="keep-three.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "event-player-discard-result-cards.json",
+            "keep-three-sacrifice-cards.json",
+            "opponent-end-step-retention-cards.json",
+        ),
+        deck_name="Keep three permanents",
+    )
 
     def lands(self, game, seat, count):
         return [self.add(game.engine, "Island", seat=seat, ref=f"LAND-{seat}-{i}") for i in range(count)]
@@ -85,8 +77,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="PRIVATE-HAND")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="C", active="C", mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 3, "R": 2})
         self.enter_firebombers(game, source, "C")
 
         self.assertIsNotNone(self.resolve(game))
@@ -98,8 +89,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                              ("C", [c[0], c[1], creature]), ("C", [c[0], c[1], a[0]])):
             self.assertFalse(self.choose(game, seat, chosen).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = self.choose(game, "C", c[:3])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, game, "C", c[:3])
         self.places(game, a + b + c + d, "battlefield")
         self.choice(game, "A", a, {"C": c[:3], "D": d})
         game = self.replay(game, load=True)
@@ -115,8 +105,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(self.choose(game, "A", a[:3]).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         with patch.object(game.engine, "move_objects_simultaneously_intent", wraps=move) as movement:
-            result = self.choose(game, "A", a[:3])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self.choose, game, "A", a[:3])
         batch, = [call.args[0] for call in movement.call_args_list
                   if call.args[0].transition_kind is ZoneTransitionKind.SACRIFICE]
         self.assertEqual(tuple(card.ref for card in c[3:] + a[3:]), batch.object_refs)
@@ -136,20 +125,17 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, replacement)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "W": 1})
         self.cast(game, "A", source)
         self.assertIsNotNone(self.resolve(game))
         ctx = self.choice(game, "A", a_lands + [replacement], {})
         self.assertIn("permanents", ctx["prompt"])
         kept = a_lands[:2] + [replacement]
-        result = self.choose(game, "A", kept)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, game, "A", kept)
         self.choice(game, "C", c_lands + [creature], {"A": kept, "B": []})
         self.places(game, [a_lands[-1], creature], "battlefield")
         game = self.replay(game, load=True)
-        result = self.choose(game, "C", c_lands)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose, game, "C", c_lands)
         self.places(game, [a_lands[-1], creature, source], "exile")
         self.places(game, kept + c_lands, "battlefield")
         self.assertEqual([], game.state.stack)
@@ -160,8 +146,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.firebombers, zone="hand", ref="ACTUAL-FIREBOMBERS")
         a, b, c, d = (self.lands(game, player, count) for player, count in zip("ABCD", (3, 0, 1, 2)))
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.enter_firebombers(game, source, "A")
         self.assertIsNone(self.resolve(game))
         self.places(game, a + b + c + d + [source], "battlefield")
@@ -257,8 +242,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
                 move = game.engine.move_objects_simultaneously_intent
                 with patch.object(game.engine, "move_objects_simultaneously_intent", wraps=move) as movement:
-                    result = self.choose(game, "B", creatures[:number])
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, self.choose, game, "B", creatures[:number])
                 batch, = [call.args[0] for call in movement.call_args_list
                           if call.args[0].transition_kind is ZoneTransitionKind.SACRIFICE]
                 self.assertEqual(tuple(sorted(card.ref for card in creatures[number:])), batch.object_refs)
@@ -282,7 +266,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_both_original_programs_reject_scope_changes_and_missing_authority(self):
         registry_path = ROOT / "quorune/rules/capability-registry.json"
-        value = json.loads(registry_path.read_bytes())
+        value = read_capability_registry_document(registry_path)
         owner = next(row for row in value["capabilities"] if row["id"] == KEEP_THREE_SACRIFICE_CAPABILITY)
         owner.update(status="blocked", blockers=["Withdraw keep-three choice authority for this test."])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

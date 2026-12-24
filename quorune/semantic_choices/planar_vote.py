@@ -8,6 +8,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RecordChoiceIntent
 from .model import (ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 OPTIONS = ("planeswalk", "chaos")
 OP = "public_planar_vote"
@@ -54,9 +55,12 @@ class PlanarVoteHandler:
             raise SemanticChoiceError("Wrong voter")
         public = FrozenMap({"stack": context.stack_ref, "operation": OP,
                             "choices": [{"player": p, "choice": v} for p, v in zip(order, votes)]})
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Vote for planeswalk or chaos.", ScalarChoice("choice", OPTIONS), public),
-            FrozenMap({**effect, "_order": order, "_votes": votes}))
+        return requested_preparation(
+            prompt="Vote for planeswalk or chaos.",
+            choice=ScalarChoice("choice", OPTIONS),
+            public_context=public,
+            continuation_effect=FrozenMap({**effect, "_order": order, "_votes": votes}),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -71,10 +75,10 @@ class PlanarVoteHandler:
                                     FrozenMap({"player": actor, "choice": choice}))
         if len(votes) < len(order):
             following = FrozenMap({**effect, "player": order[len(votes)], "_votes": votes})
-            return SemanticChoiceCompletion(intents=(ballot,), prepend_effects=(following,))
+            return intent_completion(intent=ballot, prepend_effects=(following,))
         _, winner = native_planar_vote(order, caster, votes)
         result = RecordChoiceIntent(caster, "planar_vote.result", f"Vote result is {winner}.",
-                                    FrozenMap({"choice": winner, "votes": votes}))
+                                    FrozenMap({"choice": winner, "votes": votes, "voters_v1": order}))
         return SemanticChoiceCompletion(intents=(ballot, result))
 
 
@@ -99,8 +103,11 @@ class RedDiscardHandler:
                 or type(effect["amount"]) is not int or effect["amount"] < 1):
             raise SemanticChoiceError("Invalid committed discard result")
         mana = AddManaIntent(context.actor, "R", effect["amount"], context.actor, context.stack_label)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(mana,),
-            auto_continue=AutoContinue("Apply committed discard mana before drawing."))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=mana,
+            reason="Apply committed discard mana before drawing.",
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError("Committed discard mana has no optional choice")
@@ -129,13 +136,16 @@ class ArtifactReturnHandler:
             raise SemanticChoiceError("Invalid graveyard chooser")
         rows = _creatures(context.query)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No creature cards."))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No creature cards.")
         choices = ObjectChoice("objects", tuple(row.ref for row in rows), zones=("graveyard",))
         public = FrozenMap({"stack": context.stack_ref, "objects": [
             {"id": row.ref, "name": row.printed_name} for row in rows]})
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Choose a creature card from a graveyard.", choices, public),
-            FrozenMap({**effect, "_offers": {row.ref: row.logical_object_id for row in rows}}))
+        return requested_preparation(
+            prompt="Choose a creature card from a graveyard.",
+            choice=choices,
+            public_context=public,
+            continuation_effect=FrozenMap({**effect, "_offers": {row.ref: row.logical_object_id for row in rows}}),
+        )
 
     def complete(self, continuation, response, query):
         from ..rules.artifact_entry import ArtifactReturnIntent
@@ -151,7 +161,7 @@ class ArtifactReturnHandler:
             destination="battlefield", reason="Return as an artifact", required_types=("creature",),
             new_controller=actor, optional_if_missing=True, entry_source_ref=continuation.stack_ref,
             expected_zone_change_counter=int(row.logical_object_id.rpartition("@")[2]))
-        return SemanticChoiceCompletion(intents=(move,))
+        return intent_completion(intent=move)
 
 
 
@@ -183,7 +193,9 @@ def concede_during_vote(host, *, item, continuation, actor, response):
             **saved, "player": order[len(votes)], "_order": order}))
     else:
         _, winner = native_planar_vote(order, caster, votes)
-        completion = SemanticChoiceCompletion(intents=(RecordChoiceIntent(caster, "planar_vote.result",
-            f"Vote result is {winner}.", FrozenMap({"choice": winner, "votes": votes})),))
+        completion = intent_completion(
+            intent=RecordChoiceIntent(caster, "planar_vote.result",
+                f"Vote result is {winner}.", FrozenMap({"choice": winner, "votes": votes, "voters_v1": order})),
+        )
     continue_semantic_completion(host, item=item, continuation=continuation, actor=actor,
                                  response=response, completion=completion)

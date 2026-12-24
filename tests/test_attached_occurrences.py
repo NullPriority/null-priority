@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned attached-object occurrences preserve their source and incarnation."""
 
@@ -6,13 +7,11 @@ from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_external_entry_counters as controls
 import test_classic_flash_casts as stack_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AttachedOccurrenceTests(unittest.TestCase):
@@ -37,11 +36,9 @@ class AttachedOccurrenceTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/attached-occurrence-cards.json',ROOT/'tests/fixtures/entry-copy-cards.json',
             ROOT/'tests/fixtures/classic-flash-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached occurrences',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Attached occurrences')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_full_blight_and_brink_register_complete_originals_before_native_actions(self):
         session=self.session(751800)
@@ -275,7 +272,7 @@ class AttachedOccurrenceTests(unittest.TestCase):
         batches=session.state.pending_trigger_batches;self.assertEqual(1,len(batches));self.assertEqual(1,len(batches[0].items))
         item=batches[0].items[0].to_dict();self.assertEqual('A',item['controller']);self.assertEqual(artifact.ref,item['context']['card'])
         self.assertIn(source.ref,item['context']['attachments']);self.checkpoint(session)
-        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.engine.pump()
+        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.state.priority_player=None;session.state.priority_passes=[];session.engine.pump()
         for _ in range(12):
             if not session.state.pending_trigger_batches:break
             decision=session.state.pending_decision;self.assertIsNotNone(decision)
@@ -312,7 +309,7 @@ class AttachedOccurrenceTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap,names in (('resolution.event_object.fixed_result',('Blight','Brink of Disaster','Relic Putrescence')),
                 ('permanent.destroy.effect',('Blight','Brink of Disaster','Pooling Venom')),

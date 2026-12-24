@@ -1,4 +1,6 @@
 """Resolve the printed all-creature self-damage spells through the canonical batch."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from copy import deepcopy
@@ -25,6 +27,7 @@ from quorune.rules.capabilities import capability_covered_mechanics, load_defaul
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 SOLAR = "Solar Blaze"
@@ -69,16 +72,30 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
 
     @contextmanager
     def damage_events(self, game, creatures):
+        import quorune.damage as damage_mod
+
         seen = []
         dispatch = game.engine._dispatch_semantic_event
+        commit = damage_mod.commit_damage_result_plan
 
         def observe(event, context, **fields):
             if event == "damage.dealt":
-                marks = tuple(game.state.cards[card.object_id].marked_damage for card in creatures)
-                seen.append((dict(context), marks))
+                # CR 120.4b dispatches damage.dealt before marks commit; record
+                # the batch's simultaneous marks right when the batch commits.
+                seen.append((dict(context), ()))
             return dispatch(event, context, **fields)
 
-        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=observe):
+        def observe_commit(host, plan):
+            committed = commit(host, plan)
+            if host is game.engine:
+                marks = tuple(game.state.cards[card.object_id].marked_damage for card in creatures)
+                for index, (item, prior) in enumerate(seen):
+                    if not prior:
+                        seen[index] = (item, marks)
+            return committed
+
+        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=observe), \
+             patch.object(damage_mod, "commit_damage_result_plan", side_effect=observe_commit):
             yield seen
 
     def _assert_single_own_source_batch(self, events, creatures):
@@ -217,8 +234,7 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
                 self.assertFalse(game.act("pilot:D", command).ok)
                 self.assertFalse(game.act("pilot:" + seat, {**command, "replacement": "unissued"}).ok)
                 self.assertEqual(unchanged, authoritative_state_hash(game.state))
-                chosen = game.act("pilot:" + seat, command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             self.assertIsNone(self.resolve(game))
         self._assert_single_own_source_batch(events, (bear, enlightened))
         amounts = {event["source_controller"]: (event["assigned_amount"], event["amount"]) for event, _marks in events}
@@ -244,7 +260,7 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)
@@ -430,17 +446,11 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(part)
         path = folder / "created-token-fights.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Created token fights", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 25),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Created token fights", land_count=25)
 
     def start(self, game):
         source = self.add(game.engine, "Ezuri's Predation", zone="hand", ref="predation-spell")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "G": 3})
         self.cast(game, "A", source)
         self.assertEqual([], game.state.stack[-1].targets)
         return source
@@ -452,8 +462,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_predation_pairs_original_tokens_in_one_fight_batch(self):
@@ -512,8 +521,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
         refs = [row["id"] for row in ctx["triggers"]]
         self.assertEqual(6, len(refs))
-        ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(46, game.state.players["A"].life)
         self.replay(game, load=True)
@@ -550,8 +558,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
         fighters = self.beasts(game)
         self.assertEqual(2, len(fighters))
         pairs = dict(zip((card.ref for card in fighters), (left.ref, right.ref), strict=True))
-        chosen = game.act("pilot:A", {"action_id": "choose", "fight_pairs": pairs})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "fight_pairs": pairs})
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
         watched = [left, right, *fighters]
@@ -569,8 +576,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(2, len(options))
                 command = {"action_id": "choose", "replacement": options[0]["id"]}
                 self.reject(game, "D", command)
-                chosen = game.act("pilot:" + seat, command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
             self.assertIsNone(self.resolve(game))
         self.assertCountEqual(["A", "A", "B", "C"], actors)
         self.assertEqual(4, len(events))

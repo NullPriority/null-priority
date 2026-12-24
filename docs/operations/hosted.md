@@ -230,3 +230,30 @@ policy on the public hostname. Verify the expected build, browser assets and
 an authenticated game stream after changing the route. If verification fails,
 restore the prior `http://127.0.0.1:8000` service and its origin parameters.
 The application stays on the same runtime and data in either case.
+
+## Public search discovery
+
+The static lobby at `/` and the JavaScript-free player guide at `/guide.html`
+are the public pages listed in `web/public/sitemap.xml`. The static
+`/llms.txt` overview links to the same pages. Update these files and the
+homepage metadata together when the public host or game scope changes.
+The server adds `X-Robots-Tag: noindex` to other browser shell paths and
+query-bearing shell URLs. Crawler directives do not enforce access control.
+
+After a release, check that the public origin serves the sitemap as XML and
+`/robots.txt` and `/llms.txt` as plain text. Confirm that the edge allows
+public search crawlers and that the guide opens without a session. Submit the
+sitemap to the site’s verified search consoles and inspect the two URLs.
+
+## Seller verification
+
+The static file `web/public/ads.txt` declares the authorized Google seller for
+`nullpriority.com`. Verify its [public response](https://nullpriority.com/ads.txt)
+as plain text after deploying. A successful response does not mean that Google
+has approved the site. No advertising scripts run in the game.
+
+Before enabling a unit, verify rights for the content, ad category restrictions,
+privacy disclosures and consent requirements for the regions served. Keep
+automatic placement off gameplay, private views, player choices and navigation.
+Review the [Wizards policy](https://company.wizards.com/en/legal/fancontentpolicy)
+and [Google game page guidance](https://support.google.com/adsense/answer/2768340).

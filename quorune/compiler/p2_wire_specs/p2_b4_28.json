@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-28-ever-after",
+      "card_name": "Ever After",
+      "face_name": "Ever After",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return up to two target creature cards from your graveyard to the battlefield. Each of those creatures is a black Zombie in addition to its other colors and types. Put Ever After on the bottom of its owner's library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-28-ever-after-v1",
+          "effects": [
+            {
+              "op": "p2_b4_28_ever_after",
+              "p2_b4_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-28",
+            "cr-105-1",
+            "cr-205-1b",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-608-2m",
+            "cr-613-1d",
+            "cr-613-1e"
+          ],
+          "capability_deps": [
+            "spell.ever_after.return_two_black_zombies_self_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EverAfterChoiceHandler and EverAfterIntent: returns up to two target creature cards from your graveyard to the battlefield, makes each a black Zombie in addition to its other colors and types (Layers 4/5 with CR 400.7-aware riders on PlayerState.stats), and puts Ever After on the bottom of its owner's library."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-28-nascent-metamorph",
+      "card_name": "Nascent Metamorph",
+      "face_name": "Nascent Metamorph",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks or blocks, target opponent reveals cards from the top of their library until they reveal a creature card. This creature becomes a copy of that card until end of turn. Then that player puts all cards revealed this way on the bottom of their library in a random order."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b4-28-nascent-metamorph-v1",
+          "effects": [
+            {
+              "op": "p2_b4_28_nascent_metamorph",
+              "p2_b4_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-28",
+            "cr-400-7",
+            "cr-508-1m",
+            "cr-509-1h",
+            "cr-603-2",
+            "cr-613-1a",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.nascent_metamorph.attack_or_block_reveal_copy_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NascentMetamorphChoiceHandler and NascentMetamorphIntent: when Nascent Metamorph attacks or blocks, target opponent reveals cards from the top of their library until a creature card is revealed, Nascent Metamorph becomes a copy of that card until end of turn (Layer 1 with CR 400.7-aware riders on PlayerState.stats), and all revealed cards are put on the bottom of that player's library in a deterministic random order."
+        }
+      ]
+    }
+  ]
+}

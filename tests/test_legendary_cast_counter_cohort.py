@@ -1,5 +1,7 @@
 """Both cast colors use the retained legendary creature cohort."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,21 +29,17 @@ PROFILE = 'commander_review'
 
 
 class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'legendary-cast-counter-cohort.sqlite3'
-        fixtures = ROOT / 'tests/fixtures'
-        build_fixture_database([fixtures / name for name in (
-            'bound-effect-program-cards.json', 'ardbert-cards.json', 'counter-prohibition-cards.json',
-            'state-qualified-zone-cards.json', 'all-player-turn-rule-cards.json',
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Legendary cast counter cohort', [
-            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='legendary-cast-counter-cohort.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'ardbert-cards.json',
+            'counter-prohibition-cards.json',
+            'state-qualified-zone-cards.json',
+            'all-player-turn-rule-cards.json',
+        ),
+        deck_name='Legendary cast counter cohort',
+    )
 
     def test_two_exact_cast_and_keyword_pairs_require_the_new_typed_authority(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -98,8 +96,7 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = 'trusted_only'
                 game.state.players['B'].mana_pool['U'] = 2
-                self.prepare(game, mana={'W': 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'W': 2})
                 self.cast_for(game, 'A', guildmage)
                 decision = game.state.pending_decision
                 self.assertEqual(('trigger.order', ['A']), (decision.kind, decision.actors))
@@ -111,8 +108,7 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act('pilot:B', command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', command)
                 observers = [item for item in game.state.stack if item.source_object_id == ardbert.object_id]
                 self.assertEqual(2, len(observers))
                 self.assertEqual({'W', 'B'}, set(observers[0].context['colors']))
@@ -191,8 +187,7 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool["U"] = 1
         game.state.players["C"].mana_pool["U"] = 1
-        self.prepare(game, mana={"W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "B": 1})
         self.cast_for(game, "A", original)
         original_item, = [item for item in game.state.stack if item.kind == "spell"]
         observer, = [item for item in game.state.stack if item.source_object_id == source.object_id]
@@ -222,10 +217,7 @@ class OriginalCastColorCounterTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, "Loomsmith")
         colorless = self.add(game.engine, "Fading Lantern", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, colorless)
-        self.prepare(game, mana={"W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, colorless, mana={"W": 1, "B": 1})
         self.cast_for(game, "A", colorless)
         self.assertEqual(1, self.trigger_count(game, source))
         self.resolve_top(game)

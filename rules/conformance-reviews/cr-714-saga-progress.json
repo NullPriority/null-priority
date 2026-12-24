@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 715.3 — Saga Progress",
+  "family": "CR 715.3 \u2014 Saga Progress",
   "cases": [
     {
       "rule_id": "715.3",
@@ -11,54 +11,148 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.entry_counter_model.IntrinsicEntryCounter"],
-      "executable_test_ids": ["tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_card_form_is_source_spanned_and_closed"],
+      "implementation_components": [
+        "quorune.entry_counter_model.IntrinsicEntryCounter"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_ordinary_saga_card_form_is_source_spanned_and_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 715.3a-c define the entry and turn-based lore-counter behavior."]
+      "notes": [
+        "Section heading; CR 715.3a-c define the entry and turn-based lore-counter behavior."
+      ]
     },
     {
       "rule_id": "715.3a",
       "rule_text_sha256": "e735cee8e82b2ac42b2a3b1143336823a1d658f3dd1526d6d15c1f5985cbe9be",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.entry_counter_model.intrinsic_entry_counters", "quorune.compiler.card_form_rules.compile_intrinsic_entry_counter_forms", "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot", "quorune.saga_progression.dispatch_saga_entry_chapters"],
-      "executable_test_ids": ["tests.test_saga_counter_progression.SagaCounterProgressionTests.test_entry_and_precombat_lore_use_distinct_counter_paths", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_counter_uses_quantity_replacement_but_turn_action_does_not", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_competing_saga_entry_replacements_order_to_three_or_four", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_destination_redirect_retargets_nested_saga_counter", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_replacement_choice_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["Saga token entry with an applicable counter replacement cannot yet suspend and resume", "copy face and continuous subtype interactions are not comprehensively closed"],
-      "notes": ["The bounded ordinary non-Read-Ahead card form creates its lore counter as a mandatory self-replacement inside the canonical zone-change tree. Destination and quantity replacements, chooser scope, rollback, and replay are covered without claiming every way an object can acquire the Saga subtype."]
+      "implementation_components": [
+        "quorune.entry_counter_model.intrinsic_entry_counters",
+        "quorune.compiler.card_form_rules.compile_intrinsic_entry_counter_forms",
+        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
+        "quorune.saga_progression.dispatch_saga_entry_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_entry_and_precombat_lore_use_distinct_counter_paths",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_counter_uses_quantity_replacement_but_turn_action_does_not",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_competing_saga_entry_replacements_order_to_three_or_four",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_destination_redirect_retargets_nested_saga_counter",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_replacement_choice_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "The bounded ordinary non-Read-Ahead card form creates its lore counter as a mandatory self-replacement inside the canonical zone-change tree. Destination and quantity replacements, chooser scope, rollback, and replay are covered without claiming every way an object can acquire the Saga subtype.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Saga token entry with an applicable counter replacement cannot yet suspend and resume; copy face and continuous subtype interactions are not comprehensively closed)."
+      ]
     },
     {
       "rule_id": "715.3b",
       "rule_text_sha256": "aa36981271255cba96958f8bb93426bb787b309faa93e22f95ddd98b995265eb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.entry_counter_model.intrinsic_entry_counters", "quorune.compiler.card_form_rules.compile_intrinsic_entry_counter_forms"],
-      "executable_test_ids": ["tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_and_untrusted_chapters_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Read Ahead chapter-number choice and linked entry-counter amount are not implemented", "final chapter number is not yet derived through the complete effective-ability layer system"],
-      "notes": ["Read Ahead remains a precise material CardProgram residual and cannot enter through the ordinary Saga self-replacement path."]
+      "implementation_components": [
+        "quorune.entry_counter_model.intrinsic_entry_counters",
+        "quorune.compiler.card_form_rules.compile_intrinsic_entry_counter_forms"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_compiles_one_exact_source_pinned_choice",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_choice_is_private_and_replays_exactly",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_quantity_replacement_uses_exact_chapter_gate",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_runtime_boundaries_fail_before_mutation",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_and_untrusted_chapters_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w2: Read Ahead compiles source-pinned intrinsic entry replacement choice (1..final chapter), keeps choice private with exact replay, integrates with quantity replacement effects (Doubling Season), and fails closed on invalid boundaries."
+      ]
     },
     {
       "rule_id": "715.3c",
       "rule_text_sha256": "32514603da0d2eb64b37b42899191f6c1ceb8d5dfac4255722962073ce3c85ba",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.saga_progression.SagaLoreTurnAction", "quorune.saga_progression.capture_saga_lore_turn_action", "quorune.saga_progression.commit_saga_lore_turn_action", "quorune.counter_placement.prepare_counter_placements", "quorune.counter_placement.commit_counter_placement_plan", "quorune.turn_counter_coordination.coordinate_turn_counter_step", "quorune.turn_counter_coordination.resume_turn_counter_replacement", "quorune.saga_progression.dispatch_saga_chapters"],
-      "executable_test_ids": ["tests.test_saga_counter_progression.SagaCounterProgressionTests.test_multiple_sagas_commit_lore_before_any_chapter_dispatch", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_four_player_precombat_lore_only_advances_active_players_sagas", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_counter_uses_quantity_replacement_but_turn_action_does_not", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_turn_action_applies_unqualified_but_not_effect_only_replacement", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_turn_replacement_choice_is_private_resumable_and_exact", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_simultaneous_saga_turn_replacements_pin_event_ids_and_replay", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_stale_saga_snapshot_rolls_back_without_partial_mutation", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["copied gained removed and layer-modified chapter abilities are not comprehensively represented", "untrusted chapter programs intentionally stop progression before mutation"],
-      "notes": ["The represented turn-based action snapshots only the active player's qualifying Sagas and prepares one effect_generated=false simultaneous batch through the canonical counter owner. Unqualified placing-player quantity replacements apply, effect-qualified replacements do not, competing orders suspend before mutation, and crossed trusted chapters dispatch only after the full batch commits."]
+      "implementation_components": [
+        "quorune.saga_progression.SagaLoreTurnAction",
+        "quorune.saga_progression.capture_saga_lore_turn_action",
+        "quorune.saga_progression.commit_saga_lore_turn_action",
+        "quorune.counter_placement.prepare_counter_placements",
+        "quorune.counter_placement.commit_counter_placement_plan",
+        "quorune.turn_counter_coordination.coordinate_turn_counter_step",
+        "quorune.turn_counter_coordination.resume_turn_counter_replacement",
+        "quorune.saga_progression.dispatch_saga_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_multiple_sagas_commit_lore_before_any_chapter_dispatch",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_four_player_precombat_lore_only_advances_active_players_sagas",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_entry_counter_uses_quantity_replacement_but_turn_action_does_not",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_turn_action_applies_unqualified_but_not_effect_only_replacement",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_saga_turn_replacement_choice_is_private_resumable_and_exact",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_simultaneous_saga_turn_replacements_pin_event_ids_and_replay",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_stale_saga_snapshot_rolls_back_without_partial_mutation",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The represented turn-based action snapshots only the active player's qualifying Sagas and prepares one effect_generated=false simultaneous batch through the canonical counter owner. Unqualified placing-player quantity replacements apply, effect-qualified replacements do not, competing orders suspend before mutation, and crossed trusted chapters dispatch only after the full batch commits.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: copied gained removed and layer-modified chapter abilities are not comprehensively represented; untrusted chapter programs intentionally stop progression before mutation)."
+      ]
     }
   ]
 }

@@ -11,9 +11,9 @@ from ..rules.linked_clue_copy import (
 from ..rules.linked_exile_copy import linked_exile_copy_candidates
 from ..rules.temporary_copy_subject import copy_subject_object_reference
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def linked_clue_copy_candidates(host, item, actor, effect):
@@ -52,17 +52,15 @@ def prepare_linked_clue_copy(effect, context):
     }
     receiver = context.query.object(context.source_ref, zones=("battlefield",))
     if not offered or receiver is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No current linked creature can supply the copy"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No current linked creature can supply the copy",
         )
     saved = FrozenMap({**effect, "receiver": copy_subject_object_reference(receiver), "offered": offered})
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a linked exiled creature card to copy, or decline.",
-            choice=ObjectChoice("cards", tuple(offered), ("exile",), minimum=0, maximum=1, optional=True),
-            public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref}),
-        ),
+    return requested_preparation(
+        prompt="Choose a linked exiled creature card to copy, or decline.",
+        choice=ObjectChoice("cards", tuple(offered), ("exile",), minimum=0, maximum=1, optional=True),
+        public_context=FrozenMap({"operation": effect["op"], "stack": context.stack_ref}),
         continuation_effect=saved,
     )
 

@@ -1,4 +1,5 @@
 """Pinned CR111.10i/701.53: defined faces are distinct copiable values."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -8,6 +9,7 @@ from quorune.defined_token_faces import (
     DEFINED_TOKEN_FACES_FIELD, DEFINED_TOKEN_ACTIVE_FACE_FIELD, DEFINED_TOKEN_TRANSFORM_KEY,
     DefinedTokenFace, DefinedTransformingToken, INCUBATOR_TRANSFORM_PROFILE, incubator_definition,
 )
+from native_database_fixture import native_database_teardown
 
 
 class DefinedTokenFaceTests(unittest.TestCase):
@@ -24,7 +26,7 @@ class DefinedTokenFaceTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         card=replace(query_record("Create a token that's a copy of target creature you control."),type_line='Instant')
         self.assertEqual('exact',compile_oracle_card(card,capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for capability in ('token.creation.defined_transforming','permanent.transform.face_change'):
@@ -479,7 +481,7 @@ class IncubateProducerTests(unittest.TestCase):
         node=ir.faces[0].nodes[0]
         self.assertEqual(source.oracle_text[node.span.start:node.span.end],node.text)
         self.assertEqual((self.effect(),),node.effects)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in INCUBATE_DEPENDENCIES:
             changed=deepcopy(raw)
             cap=next(row for row in changed['capabilities'] if row['id']==dependency)
@@ -534,9 +536,7 @@ class DefinedTokenNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Defined tokens',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests

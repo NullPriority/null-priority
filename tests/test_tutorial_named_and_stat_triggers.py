@@ -1,26 +1,22 @@
 """CR 603.4 and 701 search contracts for pinned tutorial creatures."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_library_search_model import (
     CREATURE_STAT_LIBRARY_SEARCH_CAPABILITY, QualifiedLibrarySearchSpec,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.named_creature_entry_condition import (
     NAMED_CREATURE_ENTRY_CAPABILITIES, NamedCreatureEntryCondition,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,23 +26,16 @@ PROFILE = "commander_review"
 
 
 class TutorialNamedAndStatTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tutorial-triggers.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "tutorial-named-and-stat-trigger-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "cast-power-discover-cards.json",
-            fixtures / "entry-number-cast-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Tutorial triggers", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="tutorial-triggers.sqlite3",
+        sources=(
+            "tutorial-named-and-stat-trigger-cards.json",
+            "bound-effect-program-cards.json",
+            "cast-power-discover-cards.json",
+            "entry-number-cast-cards.json",
+        ),
+        deck_name="Tutorial triggers",
+    )
 
     def test_pinned_triggers_are_exact_and_reject_changed_contracts(self):
         cases = (
@@ -121,10 +110,7 @@ class TutorialNamedAndStatTriggerTests(InheritedNativeFixture, unittest.TestCase
                     )
                 }
                 foreign = self.add(game.engine, "Craw Wurm", zone="library", ref="foreign-library-wurm")
-                self.assert_closed(game, yew)
-                self.assert_closed(game, murder)
-                self.prepare(game, mana={"B": 2, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, yew, murder, mana={"B": 2, "C": 1})
                 actor = "pilot:B"
                 before_shuffle = game.state.players["B"].stats.get("shuffle_count", 0)
                 foreign_library = tuple(game.state.players["A"].zones["library"])
@@ -183,9 +169,7 @@ class TutorialNamedAndStatTriggerTests(InheritedNativeFixture, unittest.TestCase
                     )
                 bounce = self.add(game.engine, "Unsummon", zone="hand")
                 secret = self.add(game.engine, "Air Elemental", zone="library", ref="private-faerie-draw")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"U": 2})
                 self.cast(game, "A", source)
                 self.resolve_top(game)
                 self.assertEqual("battlefield", game.state.cards[source.object_id].zone)

@@ -1,4 +1,6 @@
 """Native and authoring evidence for exact third-resolution activated abilities."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -155,8 +157,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "pay": "manual", "payment": payment}
         if target is not None:
             command["targets"] = [target]
-        outcome = game.act(f"pilot:{actor}", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
         item = game.state.stack[-1]
         self.assertEqual(("activated_ability", actor, source.object_id), (item.kind, item.controller, item.source_object_id))
         return item
@@ -174,8 +175,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 other = self.add(game.engine, FLAMEKIN, ref="other-flamekin")
                 copier = self.add(game.engine, LITHOFORM)
                 opposing = self.add(game.engine, "Walking Corpse", seat="B")
-                self.prepare(game, mana={"C": 12})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 12})
 
                 self._activate(game, "A", source, {"C": 2}, opposing.ref)
                 self.assertEqual([], self._events(game, source))
@@ -203,14 +203,14 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("semantic.choice", optional.kind)
                 self.assertEqual(["A"], list(optional.actors))
                 self.assertIsNone(game.packet("pilot:B", full=True).get("decision"))
-                self.assertEqual(3, len(self._events(game, source)))
+                self.assertEqual(2, len(self._events(game, source)))
                 self.assertEqual(0, game.state.players["A"].mana_pool["R"])
                 command = {"action_id": "choose", "choice": choice}
                 self._reject(game, "B", command)
                 self._reject(game, "A", {"action_id": "choose", "choice": "forged"})
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
+                self.assertEqual(3, len(self._events(game, source)))
                 expected_red = 8 if choice == "apply" else 0
                 self.assertEqual(expected_red, game.state.players["A"].mana_pool["R"])
                 self.assertEqual(0, game.state.players["B"].mana_pool["R"])
@@ -239,8 +239,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(any("behold_cards" not in row.get("choice_schema", {}) for row in offer["cost_options"]))
         command = {"action_id": offer["id"], "cost_option": behold["id"], "behold_cards": [elemental.ref], "pay": "auto"}
         self._reject(game, "B", command)
-        outcome = game.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
         red = game.state.players["A"].mana_pool["R"]
@@ -336,7 +335,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability, denied in ((HISTORY, set(ORIGINALS)), (MANA, {FLAMEKIN, SEEKER}), (OPTIONAL, {FLAMEKIN})):

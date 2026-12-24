@@ -1,19 +1,15 @@
 """Exercise the outgoing combat shield and its one target's mana value."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,17 +17,11 @@ ORIGINAL = "Subdue"
 
 
 class TargetCombatPreventionAndManaValueToughnessTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-combat-mana-value.sqlite3"
-        fixture = ROOT / "tests/fixtures/target-combat-prevention-and-mana-value-toughness-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target mana-value witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-combat-mana-value.sqlite3",
+        sources=("target-combat-prevention-and-mana-value-toughness-cards.json",),
+        deck_name="Target mana-value witness",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -94,9 +84,7 @@ class TargetCombatPreventionAndManaValueToughnessTests(InheritedNativeFixture, u
         blocker = self.add(engine, "Hill Giant")
         spell = self.add(engine, ORIGINAL, zone="hand")
         self.add(engine, "Forest")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="B", active="B")
         self.attack_from_b(game, target, other)
         life = game.state.players["A"].life
         self.cast_for(game, "A", spell, [target.ref])
@@ -120,9 +108,7 @@ class TargetCombatPreventionAndManaValueToughnessTests(InheritedNativeFixture, u
         target = self.add(engine, "Memnite", seat="B")
         spell = self.add(engine, ORIGINAL, zone="hand")
         self.add(engine, "Forest")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="B", active="B")
         self.attack_from_b(game, target)
         life = game.state.players["A"].life
         self.cast_for(game, "A", spell, [target.ref])

@@ -1,26 +1,22 @@
 """The original Season resolves two non-targeted choices before its draw."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.pawprint_modes import PAWPRINT_CAPABILITY
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS, COUNTER_KEYWORDS_CAPABILITY, TYPE_DESTRUCTION_CAPABILITY,
     permanent_type_destruction_result,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,23 +25,16 @@ PROFILE = "commander_review"
 
 
 class GatheringResolutionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "gathering.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "grouped-choose-one-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-            fixtures / "gathering-resolution-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Gathering native proof", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="gathering.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "grouped-choose-one-cards.json",
+            "counter-prohibition-cards.json",
+            "gathering-resolution-cards.json",
+        ),
+        deck_name="Gathering native proof",
+    )
 
     def test_original_and_separate_choices_have_exact_owned_shapes(self):
         card = self.db.lookup(GATHERING, fuzzy=False)
@@ -88,18 +77,15 @@ class GatheringResolutionTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def submit(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         previous = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(previous, authoritative_state_hash(game.state))
 
     def cast_modes(self, game, source, aliases, submitted):
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
         offer = self.action(game, "A", source)
         option, = [row for row in offer["cost_options"] if row["id"] == "normal+pawprint:" + ",".join(aliases)]
         mode_schemas = option["target_schema"]["mode_schemas"]

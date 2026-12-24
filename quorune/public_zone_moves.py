@@ -17,7 +17,7 @@ from .rules.different_name_graveyard_return import (
     CHOSEN_MOVE_VERSION as PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION, PERMANENT_QUERY,
     chosen_permanents_have_different_names, graveyard_front_faces,
 )
-from .object_query import ObjectQueryResult, query_objects
+from .object_query import ObjectDescription, ObjectDomain, ObjectQueryResult, query_objects
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .rules.committed_quantity_followups import CommittedQuantityFollowup
 from .rules.public_exile_result_model import PublicExileFollowup
@@ -315,6 +315,7 @@ PUBLIC_GRAVEYARD_POWER_RETURN_VERSION = 4
 PUBLIC_SAME_NAME_MOVE_VERSION = 6
 PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION = 12
 PUBLIC_LOYALTY_COLORED_EXILE_VERSION = 13
+PUBLIC_NEGATIVE_POWER_EXILE_VERSION = 18
 LOYALTY_COLORED_EXILE_QUERY = ObjectQuerySpec(zones=("battlefield",), colors_any=tuple("WUBRG"))
 NONHISTORIC_NONLAND_RETURN_CAPABILITY = "zone.move.nonhistoric_nonland_to_owner_hand"
 PUBLIC_SAME_NAME_MOVE_TARGET_FIELD = "same_name_target"
@@ -485,7 +486,7 @@ class PublicZoneMoveSetSpec:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_SAME_NAME_MOVE_VERSION,
             PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION,
-            TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+            TARGET_PLAYER_GRAVEYARD_EXILE_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
         }:
             raise PublicZoneMoveError(
                 "Unsupported public zone-move set schema version"
@@ -582,7 +583,24 @@ class PublicZoneMoveSetSpec:
                 "Historical public zone-move sets cannot carry entry policies"
             )
         if self.seat_relation is PublicZoneSeatRelation.TARGET_PLAYER:
-            _nonempty(self.target_seat, field="Public zone-move target seat")
+            from .target_controller_information import target_owner_reference
+            from .replacement.immutable import thaw_value
+
+            if isinstance(self.target_seat, Mapping):
+                if (
+                    thaw_value(self.target_seat) != target_owner_reference(0)
+                    or self.schema_version != 1
+                    or self.origin is not PublicZoneOrigin.GRAVEYARD
+                    or self.destination is not PublicZoneDestination.EXILE
+                    or self.relation_axis is not PublicZoneRelationAxis.OWNER
+                    or self.query != ObjectQuerySpec(zones=("graveyard",))
+                    or self.exclude_source
+                ):
+                    raise PublicZoneMoveError(
+                        "Target-owner public zone-move seat requires an ordinary graveyard exile set"
+                    )
+            else:
+                _nonempty(self.target_seat, field="Public zone-move target seat")
         elif self.target_seat is not None:
             raise PublicZoneMoveError(
                 "Only target-player sets accept a target seat"
@@ -609,6 +627,13 @@ class PublicZoneMoveSetSpec:
                     or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
                     or self.seat_relation is not PublicZoneSeatRelation.ANY or self.exclude_source):
                 raise PublicZoneMoveError("Nonhistoric return requires the complete untargeted nonland battlefield set")
+        if self.schema_version == PUBLIC_NEGATIVE_POWER_EXILE_VERSION:
+            if (self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+                    or self.origin is not PublicZoneOrigin.BATTLEFIELD
+                    or self.destination is not PublicZoneDestination.EXILE
+                    or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
+                    or self.seat_relation is not PublicZoneSeatRelation.ANY or self.exclude_source):
+                raise PublicZoneMoveError("Negative-power exile requires the complete untargeted battlefield creature set")
         if self.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and (
             self.query != ARTIFACT_HASTE_RETURN_QUERY or self.origin is not PublicZoneOrigin.GRAVEYARD
             or self.destination is not PublicZoneDestination.BATTLEFIELD
@@ -859,7 +884,11 @@ class PublicZoneMoveSetSpec:
             (frozenset(value) == _SET_FIELDS_CHOSEN_RETURN)
             != (value["schema_version"] in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS)
         ) or (
-            value["schema_version"] in (PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, TARGET_PLAYER_GRAVEYARD_EXILE_VERSION)
+            value["schema_version"] in (
+                PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+                TARGET_PLAYER_GRAVEYARD_EXILE_VERSION,
+                PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
+            )
             and frozenset(value) != _SET_FIELDS_V1
         ) or (
             value["schema_version"] == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION and frozenset(value) != _SET_FIELDS_V2
@@ -942,12 +971,14 @@ class PublicZoneMoveObject:
 
     @classmethod
     def from_row(cls, row):
-        return cls(row.object_id, row.logical_object_id, row.ref, row.owner, row.controller)
+        from .object_query import requested_controller
+        return cls(row.object_id, row.logical_object_id, row.ref, row.owner, requested_controller(row))
 
     def matches_row(self, row):
+        from .object_query import requested_controller
         return (
             row is not None and row.object_id == self.object_id and row.logical_object_id == self.logical_object_id
-            and row.ref == self.ref and row.owner == self.owner and row.controller == self.controller
+            and row.ref == self.ref and row.owner == self.owner and requested_controller(row) == self.controller
         )
 
 
@@ -1073,11 +1104,14 @@ def select_public_zone_move_objects(
     if spec.exclude_source:
         _nonempty(source_ref, field="Public zone-move source")
     order_index = {seat: index for index, seat in enumerate(order)}
-    selected = tuple(
-        row
-        for row in query_objects(tuple(rows), spec.query)
-        if row.zone == spec.origin.value
+    # The closed set already requires query.zones to equal its origin. A
+    # graveyard card needs a physical card row, while permanents include tokens.
+    predicate = (
+        ObjectDescription(spec.query, ObjectDomain.CARD)
+        if spec.origin is PublicZoneOrigin.GRAVEYARD
+        else spec.query
     )
+    selected = query_objects(tuple(rows), predicate)
     if spec.seat_relation is PublicZoneSeatRelation.ACTOR:
         selected = tuple(
             row for row in selected if _relation_seat(row, spec) == actor
@@ -1108,6 +1142,10 @@ def select_public_zone_move_objects(
         selected = tuple(row for row in selected if row.ref != source_ref)
     if spec.announced_mana_value_max is not None:
         selected = tuple(row for row in selected if row.mana_value <= spec.announced_mana_value_max)
+    if spec.schema_version == PUBLIC_NEGATIVE_POWER_EXILE_VERSION:
+        if any(type(row.effective_power) is not int for row in selected):
+            raise PublicZoneMoveError("Negative-power exile requires exact current creature power")
+        selected = tuple(row for row in selected if row.effective_power < 0)
     if spec.graveyard_power is not None:
         if any(type(row.effective_power) is not int for row in selected):
             raise PublicZoneMoveError("Graveyard power return requires exact current creature-card power")
@@ -1181,13 +1219,7 @@ def snapshot_public_zone_move_set(
     return PublicZoneMoveSnapshot(
         spec=spec,
         objects=tuple(
-            PublicZoneMoveObject(
-                object_id=row.object_id,
-                logical_object_id=row.logical_object_id,
-                ref=row.ref,
-                owner=row.owner,
-                controller=row.controller,
-            )
+            PublicZoneMoveObject.from_row(row)
             for row in selected
         ),
     )
@@ -1349,6 +1381,7 @@ def resolve_public_zone_move_set(
     snapshot = snapshot_public_zone_move_set(
         host, actor=actor, spec=spec, source_ref=source_ref, object_rows=rows,
     )
+    from .object_query import requested_controller
     for value in snapshot.objects:
         card = host.state.cards.get(value.object_id)
         if (
@@ -1356,7 +1389,7 @@ def resolve_public_zone_move_set(
             or card.logical_object_id != value.logical_object_id
             or card.ref != value.ref
             or card.owner != value.owner
-            or card.controller != value.controller
+            or requested_controller(card) != value.controller
             or card.zone != spec.origin.value
             or card.phased_out
             or (
@@ -1388,6 +1421,11 @@ def resolve_public_zone_move_set(
         putters = None if controllers is None else (
             controllers if spec.cast_spell_names is not None else dict.fromkeys(controllers, actor)
         )
+        exiling = (
+            {value.object_id: actor for value in snapshot.objects}
+            if spec.destination is PublicZoneDestination.EXILE
+            else None
+        )
         moved = ZoneTransitionOwner(host).move_cards_simultaneously(
             tuple(
                 (value.object_id, spec.destination.value)
@@ -1402,6 +1440,7 @@ def resolve_public_zone_move_set(
             ),
             destination_controllers=controllers,
             putting_players=putters,
+            exiling_controllers=exiling,
             **({"triggered_movement_cause": triggered_movement_cause} if triggered_movement_cause is not None else {}),
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
             **({"entry_faces": front_faces} if front_faces else {}),

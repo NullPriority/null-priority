@@ -1,22 +1,17 @@
 """Original Pendant entry control and ordered private activation witnesses."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from scripts.build_test_database import build_fixture_database
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import ENTRY_CONTROL_OPPONENT_CAPABILITY, LINKED_ENTRY_OPPONENT_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ordered_source_owner_hand_entry import CAPABILITY, FIELD
 
 
@@ -25,20 +20,15 @@ LAND = "Generic Bound Plains"
 
 
 class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "pendant.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/external-entry-tapped-cards.json",
-            ROOT / "tests/fixtures/pendant-of-prosperity-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Pendant opponents", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry(LAND, 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='pendant.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'external-entry-tapped-cards.json',
+            'pendant-of-prosperity-cards.json',
+        ),
+        deck_name='Pendant opponents',
+    )
 
     def test_original_two_compiler_owners_withdraw_independently(self):
         card = self.db.lookup(PENDANT)
@@ -79,8 +69,7 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, seat)
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
-        accepted = game.act("pilot:" + seat, {"action_id": action, "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action, "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
 
@@ -104,8 +93,7 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "replacement": selected}
         self.assertFalse(game.act("pilot:C", command).ok)
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def test_original_enters_under_opponent_then_orders_both_private_choices_and_replays(self):
@@ -132,15 +120,13 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(library["A"], len(game.state.players["A"].zones["library"]))
         command = self._private_entry(game, "B", controller_land, foreign="A")
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(("battlefield", "B"), (game.state.cards[controller_land.object_id].zone,
                                                 game.state.cards[controller_land.object_id].controller))
         self.assertEqual(library["A"] - 1, len(game.state.players["A"].zones["library"]))
         command = self._private_entry(game, "A", owner_land, foreign="B")
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("battlefield", "A"), (game.state.cards[owner_land.object_id].zone,
                                                 game.state.cards[owner_land.object_id].controller))
@@ -150,20 +136,16 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(19461602)
         source = self.add(game.engine, PENDANT)
         land = self.add(game.engine, LAND, zone="hand", ref="private-both-role-land")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         before = len(game.state.players["A"].zones["library"])
         self._activate(game, "A", source)
         self.assertEqual(before - 1, len(game.state.players["A"].zones["library"]))
         self._private_entry(game, "A", land, foreign="B")
-        accepted = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         self.assertEqual(before - 2, len(game.state.players["A"].zones["library"]))
         command = self._private_entry(game, "A", land, foreign="B")
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.replay(game, load=True)
@@ -174,10 +156,7 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(19461611 + tapped)
                 source = self.add(game.engine, PENDANT, zone="hand")
                 taxation = self.add(game.engine, "Blind Obedience", seat="B")
-                self.assert_closed(game, source)
-                self.assert_closed(game, taxation)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, taxation, mana={"C": 3})
                 game = self._give(game, source, recipient)
                 current = game.state.cards[source.object_id]
                 self.assertEqual(("battlefield", "A", recipient, tapped),

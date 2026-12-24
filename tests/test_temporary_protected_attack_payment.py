@@ -1,45 +1,37 @@
 """Native paid declarations under the original temporary defender tax."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.protected_attack_payment_model import CAPABILITY, ResolvedProtectedAttackPayment
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "protected-attack-payment.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "shared-type-library-cards.json",
-            fixtures / "attached-stat-activation-prohibition-cards.json",
-            fixtures / "temporary-protected-attack-payment-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Temporary attack payment", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = bound_native_database_setup(
+        filename="protected-attack-payment.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "shared-type-library-cards.json",
+            "attached-stat-activation-prohibition-cards.json",
+            "temporary-protected-attack-payment-cards.json",
+        ),
+        deck_name="Temporary attack payment",
+    )
 
     def advance(self, game, *, seat, kind):
         for _ in range(500):
@@ -61,8 +53,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
                 command = {"action_id": "discard", "cards": [row["id"] for row in context["hand"][:context["count"]]]}
             else:
                 self.fail(f"Unexpected real turn decision {decision.kind}")
-            completed = game.act(game.pending_principals()[0], command)
-            self.assertTrue(completed.ok, completed.summary)
+            completed = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("The requested real turn did not arrive")
 
     def test_annex_static_declares_only_its_exact_phyrexian_scope(self):
@@ -149,8 +140,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
 
     def annex_reject(self, game, command, *, principal='pilot:B'):
         state = authoritative_state_hash(game.state)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(state, authoritative_state_hash(game.state))
 
     def test_annex_actual_cast_and_two_sources_tax_player_and_walker_per_attacker(self):
@@ -169,9 +159,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
         battle, = engine.create_token('C', name='Annex Excluded Battle', battle_protector='A',
             characteristics={'type_line': 'Token Battle — Siege', 'defense': '3'})
         game.state.players['B'].life = 6
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={'C': 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={'C': 3})
         before_life = game.state.players['A'].life
         rows = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         quoted = next(row for row in rows if row['id'] == 'cast:' + spell.ref)
@@ -208,8 +196,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
         unselected = next(row['id'] for row in costs if row not in selected)
         self.annex_reject(game, {**command, 'phyrexian_payments': {**methods, unselected: 'life'}})
         self.assertTrue(all(not game.state.cards[land.object_id].tapped for land in lands))
-        result = game.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:B', command)
         self.assertEqual(2, game.state.players['B'].life)
         self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
         event = next(row for row in reversed(game.state.events) if row.code == 'combat.attack' and row.actor == 'B')
@@ -225,9 +212,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
         body = self.add(game.engine, 'Grizzly Bears', seat='B', ref='ANNEX-LOW-LIFE-ATTACKER')
         land = self.add(game.engine, 'Plains', seat='B', ref='ANNEX-LOW-LIFE-WHITE')
         game.state.players['B'].life = 1
-        self.assert_closed(game, annex)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, annex, mana={})
         self.advance(game, seat='B', kind='combat.attackers')
         cost, = game.packet('pilot:B', full=True)['decision']['ctx']['declaration_costs']
         self.assertEqual(['mana'], cost['methods'])
@@ -253,8 +238,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
         for card in (source, bounce):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "W": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2, "U": 1})
         self.cast_for(game, "A", source, reserve={"U": 1})
         self.assertIsNone(self.resolve(game))
         rule, = [effect for effect in game.state.continuous_effects
@@ -278,8 +262,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertTrue(all(not game.state.cards[land.object_id].tapped for land in lands))
         split = {**attempt, "atk": {attackers[0].ref: walkers[0], attackers[1].ref: walkers[1]}}
-        result = game.act("pilot:B", split)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", split)
         self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
         self.assertIsNotNone(game.state.cards[attackers[0].object_id].attacking)
         self.assertIsNotNone(game.state.cards[attackers[1].object_id].attacking)
@@ -301,7 +284,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
                          ("When this creature enters", "Whenever this creature attacks")):
             altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_card(altered).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         selected.update(status="blocked", blockers=["Withdraw the protected-defender payment authority."])
         registry = CapabilityRegistry(raw)

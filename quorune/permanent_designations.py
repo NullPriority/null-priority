@@ -8,7 +8,10 @@ and phasing, and are cleared only by the canonical zone-change owner.
 """
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
+
+if TYPE_CHECKING:
+    from .semantics import SemanticProgram
 
 
 HARNESS_CAPABILITY = "permanent.designation.harnessed"
@@ -72,7 +75,120 @@ def harness_effect():
 
 
 def current_harnessed(source) -> bool:
-    return source.zone == "battlefield" and not source.phased_out and source.harnessed
+    return (source.zone == "battlefield" and source.phased_out is False
+            and source.face_down is False and source.harnessed is True)
+
+
+_SOLVED_KEY = "case_solved_incarnation"
+
+
+def case_face_available(source) -> bool:
+    """Printed Case abilities are unavailable face down. Pending triggers remain independent."""
+    return (source is not None and source.zone == "battlefield" and source.phased_out is False
+            and getattr(source, "face_down", False) is False)
+
+
+def current_solved(source) -> bool:
+    """Public designation belongs to the permanent even when it loses all abilities."""
+    return (
+        source is not None and source.zone == "battlefield" and source.phased_out is False
+        and type(source.logical_object_id) is str and bool(source.logical_object_id)
+        and source.annotations.get(_SOLVED_KEY) == source.logical_object_id
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class CaseTrigger:
+    """CR 720.3a, the supported life threshold. Retain the trigger controller."""
+
+    logical_object_id: str
+    controller: str
+
+    def __post_init__(self):
+        if any(type(v) is not str or not v for v in (self.logical_object_id, self.controller)):
+            raise PermanentDesignationError("Case trigger requires source and controller")
+
+    def _intervening_if(self, source, players) -> bool:
+        controller = players.get(self.controller)
+        return (
+            controller is not None and controller.in_game is True
+            and source is not None and source.zone == "battlefield"
+            and source.phased_out is False and source.logical_object_id == self.logical_object_id
+            # A serialized copy can carry a different incarnation's marker.
+            # It confers no abilities and cannot prevent this Case solving.
+            and not current_solved(source)
+            and type(controller.life) is int and controller.life >= 20
+        )
+
+    @classmethod
+    def discover(cls, source, active_player: str, *, players) -> CaseTrigger | None:
+        if not case_face_available(source) or source.controller != active_player:
+            return None
+        pending = cls(source.logical_object_id, active_player)
+        return pending if pending._intervening_if(source, players) else None
+
+    def resolve(self, source, *, players) -> bool:
+        if not self._intervening_if(source, players):
+            return False
+        source.annotations[_SOLVED_KEY] = self.logical_object_id
+        return True
+
+
+@dataclass(frozen=True, slots=True)
+class InfinityGrant:
+    """CR 702.186. Static provider of one validated, separately resolving child."""
+
+    child: SemanticProgram
+
+    def __post_init__(self) -> None:
+        from .rules.suspect_shapes import harness_infinity_runtime_dependencies
+        from .semantics import SemanticProgram
+
+        if not isinstance(self.child, SemanticProgram) or not self.is_candidate(self.child):
+            raise PermanentDesignationError("Infinity requires a typed trigger body")
+        # Reuse the original binding contract for both step schedules. A marker
+        # alone, a price, or a trigger with the wrong result cannot be granted.
+        required = harness_infinity_runtime_dependencies(self.child)
+        if not required or not set(required).issubset(self.child.capability_dependencies):
+            raise PermanentDesignationError("Infinity requires the complete child dependencies")
+
+    @staticmethod
+    def is_candidate(program: SemanticProgram) -> bool:
+        from .rules.suspect_shapes import _mentions_infinity
+
+        # A missing capability must not turn the serialized subscription
+        # into a permanently available ordinary trigger.
+        return (INFINITY_UPKEEP_CAPABILITY in program.capability_dependencies
+                or INFINITY_END_STEP_BLINK_CAPABILITY in program.capability_dependencies
+                or (program.event == "step.begin" and _mentions_infinity(program.event_condition)))
+
+    @staticmethod
+    def condition_holds(source, condition: Mapping[str, Any], *, context=None) -> bool:
+        """Compatibility leaf in previously serialized step subscriptions."""
+        if (set(condition) != {"field", "op", "value"}
+                or condition["field"] != INFINITY_SOURCE_FIELD
+                or condition["op"] != "truthy" or condition["value"] is not True):
+            raise PermanentDesignationError("Malformed Infinity availability condition")
+        if (context is not None and "source_logical_object_id" in context
+                and context["source_logical_object_id"] != source.logical_object_id):
+            return False
+        return current_harnessed(source)
+
+    def effective_children(self, source) -> tuple[SemanticProgram, ...]:
+        return (self.child,) if current_harnessed(source) else ()
+
+
+def effective_infinity_programs(
+    source, programs: Sequence[SemanticProgram],
+) -> list[SemanticProgram]:
+    """Filter the selected face's programs at discovery, never pending stack items."""
+    result = []
+    for program in programs:
+        if InfinityGrant.is_candidate(program):
+            result.extend(InfinityGrant(program).effective_children(source))
+        else:
+            result.append(program)
+    return result
 
 
 def apply_harness_designation(host: PermanentDesignationHost, intent: HarnessIntent) -> bool:
@@ -214,10 +330,33 @@ def current_class_level(card: Any) -> int:
     return value
 
 
+def monstrosity_x(source: Any) -> int | None:
+    """CR 701.37c. Read the first designation, including zero, never current counters."""
+    value = getattr(source, "monstrous_value", None)
+    if value is not None and (type(value) is not int or value < 0):
+        raise PermanentDesignationError(
+            "The permanent's monstrous designation is malformed"
+        )
+    return value
+
+
+def current_monstrosity_x(source, logical_id) -> int | None:
+    """Bind dependent reads to the permanent whose designation they reference."""
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or type(logical_id) is not str or not logical_id
+            or logical_id != source.logical_object_id):
+        return None
+    return monstrosity_x(source)
+
+
 def permanent_numeric_designations(card: Any) -> dict[str, int]:
     """Expose typed public numeric designations to shared applicability."""
 
-    return {"class_level": current_class_level(card)}
+    result = {"class_level": current_class_level(card)}
+    value = monstrosity_x(card)
+    if value is not None:
+        result["monstrosity_x"] = value
+    return result
 
 
 def apply_suspect_designation(host: Any, request):
@@ -232,7 +371,10 @@ def apply_suspect_designation(host: Any, request):
         return ()
     else:
         try:
-            cards = (host._resolve_object(request.actor, request.card_ref, zones={"battlefield"}),)
+            card = host._resolve_object(request.actor, request.card_ref, zones={"battlefield"})
+            if card.ref != request.card_ref or card.phased_out:
+                return ()
+            cards = (card,)
         except GameRuleError:
             return ()
     suspected = not request.clear_creatures
@@ -344,18 +486,12 @@ def become_monstrous(
             value=None,
             changed=False,
         )
-    if card.monstrous_value is not None:
-        if (
-            type(card.monstrous_value) is not int
-            or card.monstrous_value < 0
-        ):
-            raise PermanentDesignationError(
-                "The permanent's monstrous designation is malformed"
-            )
+    prior = monstrosity_x(card)
+    if prior is not None:
         return MonstrousDesignationResult(
             object_ref=card.ref,
             logical_object_id=card.logical_object_id,
-            value=card.monstrous_value,
+            value=prior,
             changed=False,
         )
 
@@ -476,5 +612,9 @@ __all__ = [
     "become_monstrous",
     "become_renowned",
     "current_class_level",
+    "current_monstrosity_x",
+    "InfinityGrant",
+    "effective_infinity_programs",
+    "monstrosity_x",
     "permanent_numeric_designations",
 ]

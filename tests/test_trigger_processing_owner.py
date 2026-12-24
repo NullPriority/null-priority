@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
@@ -59,6 +63,8 @@ from quorune.trigger_processing import collect_ward_occurrences
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class StaticTriggerParticipationTests(unittest.TestCase):
@@ -167,9 +173,7 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_artifact_creature_enter_multiplier_compiles_with_precise_span(self):
         result = static_trigger_multiplier_handler(
@@ -274,6 +278,13 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
         for source in (
             "Ward—Discard a card at random.",
             "Ward—Pay life equal to this creature's power.",
+        ):
+            with self.subTest(closed_source=source):
+                supported = lower_ability_keyword_fragments(source, ("ward",))
+                self.assertIsNone(supported.residual_kind)
+                self.assertTrue(supported.handlers)
+
+        for source in (
             "Ward—Sacrifice two creatures with different powers.",
             "Ward—{2}, Pay life equal to this creature's power.",
         ):
@@ -298,7 +309,7 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
             fixtures, start=1
         ):
             with self.subTest(card=name):
-                record = CardRecord(
+                record = minimal_card_record(
                     oracle_id=f"00000000-0000-4000-8000-{index:012d}",
                     name=name,
                     mana_cost="{2}",
@@ -307,17 +318,7 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
                     oracle_text=oracle_text,
                     power="2" if "Creature" in type_line else None,
                     toughness="2" if "Creature" in type_line else None,
-                    loyalty=None,
-                    defense=None,
-                    colors=(),
-                    color_identity=(),
                     keywords=keywords,
-                    produced_mana=(),
-                    layout="normal",
-                    released_at="2026-01-01",
-                    legalities={"commander": "legal"},
-                    faces=(),
-                    raw={},
                 )
                 oracle_ir = compile_oracle_card(
                     record,
@@ -339,9 +340,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -456,8 +455,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         engine._grant_priority("A")
         engine._issue_priority("A")
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         decision = engine.state.pending_decision
         self.assertIsNotNone(decision)
         assert decision is not None
@@ -738,22 +736,17 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "order", "triggers": trigger_refs},
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "trigger-multiplier-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "trigger-multiplier-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger(self):
         unsupported = lower_ability_keyword_fragments(
-            "Ward—Discard a card at random.", ("ward",)
+            "Ward—Sacrifice two creatures with different powers.", ("ward",)
         )
         self.assertEqual("unsupported_ward_cost", unsupported.residual_kind)
 
@@ -877,8 +870,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            passed = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
         pending = engine.state.pending_decision
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
@@ -889,15 +881,10 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         command = {"action_id": "choose", "pay": True, "plan": "auto"}
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(start, authoritative_state_hash(engine.state))
-        paid = session.act("pilot:B", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertEqual(0, engine.state.players["B"].mana_pool["C"])
         self.assertIn(targeted, engine.state.stack)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "affordable-ward"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "affordable-ward")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_ward_occurrence_replays_exactly(self):
@@ -918,10 +905,9 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -930,15 +916,10 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "Preserve mana.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertNotIn(targeted, engine.state.stack)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "ward-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_life_and_discard_ward_payments_use_typed_intents(self):
@@ -957,7 +938,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
             life_target,
             WardSpec(life_payment=3),
         )
-        result = life_session.act(
+        result = scenario.accepted_action(self, life_session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -966,7 +947,6 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "Keep the targeting ability on the stack.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(life_before - 3, life_engine.state.players["B"].life)
         self.assertIn(targeted, life_engine.state.stack)
 
@@ -987,7 +967,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
             insufficient_target,
             WardSpec(life_payment=3),
         )
-        rejected = insufficient.act(
+        rejected = scenario.rejected_action_without_message(self, insufficient.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -996,10 +976,9 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "Prove the stale payment is rolled back.",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(2, insufficient_engine.state.players["B"].life)
         self.assertIn(stale_targeted, insufficient_engine.state.stack)
-        declined = insufficient.act(
+        declined = scenario.accepted_action(self, insufficient.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1008,7 +987,6 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "The fixed life cost is unaffordable.",
             },
         )
-        self.assertTrue(declined.ok, declined.summary)
         self.assertNotIn(stale_targeted, insufficient_engine.state.stack)
 
     def test_discard_ward_is_private_and_replays_exactly(self):
@@ -1045,7 +1023,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1054,16 +1032,11 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "Pay the actor-private discard-one Ward cost.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", payment.zone)
         self.assertIn(targeted, engine.state.stack)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "discard-ward-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "discard-ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_discard_ward_rejects_a_stale_card_incarnation(self):
@@ -1086,7 +1059,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         engine.move_card(payment.object_id, "graveyard", log=False)
         engine.move_card(payment.object_id, "hand", log=False)
         before_hash = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -1095,7 +1068,6 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
                 "reason": "The offered card is a new incarnation.",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before_hash, authoritative_state_hash(engine.state))
         self.assertIn(targeted, engine.state.stack)
         self.assertEqual("hand", payment.zone)
@@ -1186,9 +1158,7 @@ class WardManaAndLifeNativeTests(unittest.TestCase):
                            encoding="utf-8")
         database = cls.folder / "original-ward-fixture.sqlite3"
         build_fixture_database(catalog, database)
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
+        native_fixture.finish_native_database(cls, database, cleanup_database=True)
 
     def _game(self, tag, *, mana=1, life=6):
         semantic = SemanticRegistry(include_builtin_packs=False)
@@ -1249,8 +1219,7 @@ class WardManaAndLifeNativeTests(unittest.TestCase):
         return loaded
 
     def _accept(self, game, seat, payload):
-        result = game.act(f"pilot:{seat}", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", payload)
 
     def _advance(self, game, until):
         for _ in range(24):
@@ -1263,8 +1232,7 @@ class WardManaAndLifeNativeTests(unittest.TestCase):
 
     def _denied(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        rejected = game.act(f"pilot:{seat}", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         return rejected.summary
 
@@ -1461,7 +1429,7 @@ class ExperienceWardNativeTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
 
         registry = Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"
-        without_authority = json.loads(registry.read_bytes())
+        without_authority = read_capability_registry_document(registry)
         without_authority["capabilities"] = [
             row for row in without_authority["capabilities"] if row["id"] != WARD_EXPERIENCE_CAPABILITY
         ]

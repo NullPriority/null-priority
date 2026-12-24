@@ -22,6 +22,7 @@ from quorune.record import (
 )
 from quorune.model import Event
 from quorune.report import _semantic_coverage, derive_review
+from native_database_fixture import native_database_teardown
 
 
 class RecordLifecycleAndTypedToolTests(unittest.TestCase):
@@ -29,9 +30,7 @@ class RecordLifecycleAndTypedToolTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def _identity(seat: str):

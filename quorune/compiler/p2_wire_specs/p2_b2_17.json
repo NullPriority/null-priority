@@ -1,0 +1,237 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-17-the-curse-of-fenric",
+      "card_name": "The Curse of Fenric",
+      "face_name": "The Curse of Fenric",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — For each player, destroy up to one target creature that player controls. For each creature destroyed this way, its controller creates a 3/3 green Mutant creature token with deathtouch."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "distinct_controllers": true, "retain_controller": true, "count_parameter": {"schema_version": 2, "selection": "up_to", "parameter": "any_number"}},
+          "template_id": "p2-b2-17-curse-of-fenric-ch1-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_curse_of_fenric_ch1",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-701-8-destroy",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "target.revalidate_resolution",
+            "target.set.one_per_player",
+            "target.cardinality.any_number",
+            "permanent.destroy.effect",
+            "saga.curse_of_fenric.ch1_destroy_up_to_one_each_player_mutant_tokens",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Curse of Fenric chapter I destroys up to one target creature per player and creates a 3/3 green Mutant token with deathtouch under the controller of each creature actually destroyed."
+        },
+        {
+          "match": {
+            "exact_material": "II — Target nontoken creature becomes a 6/6 legendary Horror creature named Fenric and loses all abilities."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "token": false},
+          "template_id": "p2-b2-17-curse-of-fenric-ch2-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_curse_of_fenric_ch2",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-613-interaction-of-continuous-effects",
+            "cr-205-1b-type-change"
+          ],
+          "capability_deps": [
+            "target.revalidate_resolution",
+            "saga.curse_of_fenric.ch2_transform_target_to_fenric_horror",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Curse of Fenric chapter II applies indefinite Layer 3/4/6/7b continuous effects making target nontoken creature a 6/6 legendary Horror creature named Fenric with no abilities."
+        },
+        {
+          "match": {
+            "exact_material": "III — Target Mutant fights another target creature named Fenric."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "target_schema": {"globally_distinct": true, "groups": [{"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "id": "mutant", "subtypes_any": ["mutant"]}, {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "id": "named", "required_rules_name": "Fenric"}]},
+          "template_id": "p2-b2-17-curse-of-fenric-ch3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_curse_of_fenric_ch3",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-701-12-fight"
+          ],
+          "capability_deps": [
+            "target.revalidate_resolution",
+            "saga.curse_of_fenric.ch3_mutant_fights_other_fenric",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Curse of Fenric chapter III causes a target Mutant to fight a distinct target creature named Fenric through resolve_damage_batch."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-17-the-day-of-the-doctor",
+      "card_name": "The Day of the Doctor",
+      "face_name": "The Day of the Doctor",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I, II, III — Exile cards from the top of your library until you exile a legendary card. You may play that card for as long as this Saga remains on the battlefield. Put the rest of those exiled cards on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b2-17-day-of-the-doctor-ch123-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_day_of_doctor_ch123",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-406-exile",
+            "cr-610-3-duration"
+          ],
+          "capability_deps": [
+            "saga.day_of_the_doctor.ch123_exile_until_legendary_play_while_present",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Day of the Doctor chapters I, II, and III exile from the top until a legendary card, allow playing it while this Saga remains on the battlefield, and put the rest on the bottom in a random order. Chapters II and III are registered via ensure_day_of_the_doctor_chapter_programs."
+        },
+        {
+          "match": {
+            "exact_material": "IV — Choose up to three Doctors. You may exile all other creatures. If you do, this Saga deals 13 damage to you."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.4",
+          "template_id": "p2-b2-17-day-of-the-doctor-ch4-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_day_of_doctor_ch4",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-406-exile",
+            "cr-120-damage"
+          ],
+          "capability_deps": [
+            "saga.day_of_the_doctor.ch4_choose_doctors_exile_others_deal_13",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Day of the Doctor chapter IV chooses up to three Doctors (without targeting), optionally exiles all other creatures (even if zero Doctors were chosen), and if chosen deals 13 damage to controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-17-the-fifth-doctor",
+      "card_name": "The Fifth Doctor",
+      "face_name": "The Fifth Doctor",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Peaceful Coexistence — At the beginning of your end step, put a +1/+1 counter on each creature you control that didn't attack or enter this turn. Untap those creatures."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b2-17-fifth-doctor-end-step-v1",
+          "effects": [
+            {
+              "op": "p2_b2_17_fifth_doctor_end_step",
+              "p2_b2_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-17",
+            "cr-513-end-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "trigger.end_step.fifth_doctor_counter_and_untap_idle_creatures",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "The Fifth Doctor puts a +1/+1 counter on and untaps each controlled creature that neither attacked nor entered the battlefield this turn."
+        }
+      ]
+    }
+  ]
+}

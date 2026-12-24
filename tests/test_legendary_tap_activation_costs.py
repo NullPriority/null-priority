@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 205.4/302.6/602.2/605.3: selected taps are not tap symbols."""
 
@@ -16,13 +17,13 @@ from quorune.rules.activation_costs import FixedTapActivationCost
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE = ROOT / "tests/fixtures/legendary-tap-activation-costs.json"
 CAPABILITY = "activation.selected_tap.fixed_legendary"
@@ -114,7 +115,7 @@ class LegendaryTapCompilerTests(unittest.TestCase):
                     self.assertEqual(3,node.cost["choices"][0]["tap_schema_version"])
                     self.assertEqual(node.text,card.oracle_text[node.span.start:node.span.end])
                     self.assertEqual("mana_ability" if name=="Relic of Legends" else "activated_ability",node.kind)
-                    raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                    raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
                     next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status="blocked",blockers=["new qualifier withdrawn"])
                     blocked=CapabilityRegistry(raw);blocked.mark_evidence_verified(registry.evidence_fingerprint)
                     self.assertNotEqual("exact",compile_oracle_card(card,capability_registry=blocked,capability_profile="commander_review").status)
@@ -136,11 +137,9 @@ class LegendaryTapRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/"legendary-tap.sqlite3"
         build_fixture_database([ROOT/"tests/fixtures/bound-effect-program-cards.json",FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition("Legendary selected taps",[DeckEntry("Generic Bound Commander",1,"commander"),DeckEntry("Generic Bound Plains",30)],["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Legendary selected taps")
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self,seed,name,*,mana=None,source_tapped=False):
         session=self.session(seed);source=self.add(session.engine,name)

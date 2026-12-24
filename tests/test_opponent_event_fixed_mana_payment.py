@@ -1,24 +1,22 @@
 """Original opposing payers and controller-owned unpaid results through real actions."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_event_mana_payment import (
     OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY, opponent_event_mana_payment_program_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,33 +24,24 @@ PROFILE = "commander_review"
 
 
 class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-event-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-event-fixed-mana-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent mana payment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-event-mana.sqlite3",
+        sources=("opponent-event-fixed-mana-payment-cards.json",),
+        deck_name="Opponent mana payment",
+    )
 
     def start(self, game, *cards, actor="B", active="B", mana=None):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def act_ok(self, game, seat, command):
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def pay_offer(self, game, actor, amount, payable=True, *, automatic_decline=False):
@@ -108,7 +97,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
                                 for face in card.faces))
                 self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry,
                     capability_profile=PROFILE).status)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"]==OPPONENT_SOURCE_POWER_MANA_CAPABILITY).update(
             status="blocked", blockers=["Source-power price owner withdrawn"])
         withdrawn = CapabilityRegistry(raw)
@@ -336,8 +325,7 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
         archived = game.engine.semantics.programs_for_oracle(source.oracle_id)
         self.assertEqual(1, sum(any(effect.get("op") == "remora_tax" for effect in program.effects)
                                 for program in archived))
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
         self.cast(game, "B", shock, ["A"])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))
@@ -454,3 +442,118 @@ class OpponentEventFixedManaPaymentTests(InheritedNativeFixture, unittest.TestCa
             self.assertNotEqual("exact", compile_oracle_card(
                 source, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
+
+    def test_prw2_isolation_cell_life_loss_payment_and_fail_closed(self):
+        from quorune.carddb import CardRecord
+        from quorune.rules.opponent_event_mana_payment import (
+            opponent_event_mana_payment_capabilities,
+            opponent_event_mana_payment_effect,
+            opponent_event_payment_conditions_match,
+            resolved_opponent_event_mana_payment,
+        )
+
+        isolation = minimal_card_record(
+            oracle_id="prw2-isolation-cell",
+            name="Isolation Cell",
+            mana_cost="{4}",
+            mana_value=4.0,
+            type_line="Artifact",
+            oracle_text="Whenever an opponent casts a creature spell, that player loses 2 life unless they pay {2}.",
+            released_at="2011-05-13",
+            legalities={},
+        )
+        compiled = compile_oracle_card(isolation, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        node, = compiled.faces[0].nodes
+        self.assertEqual("spell.cast", node.event)
+        self.assertIsNone(node.target_schema)
+        self.assertIn(OPPONENT_EVENT_MANA_PAYMENT_CAPABILITY, node.capability_dependencies)
+        self.assertIn("life.change.effect", node.capability_dependencies)
+
+        effect, = node.effects
+        self.assertEqual(
+            {"op": "lose_life", "player": "$context.controller", "amount": 2},
+            effect["declined_effects"][0],
+        )
+        self.assertIn("life.change.effect", opponent_event_mana_payment_capabilities(effect))
+
+        # Resolved payer binding matches the exact actor seat and rejects mismatched player/amount/event.
+        resolved_effect = {
+            **effect,
+            "player": "B",
+            "beneficiary": "A",
+            "declined_effects": ({"op": "lose_life", "player": "B", "amount": 2},),
+        }
+        _, children = resolved_opponent_event_mana_payment(resolved_effect, "B", "A")
+        self.assertEqual(1, len(children))
+
+        bad_child = opponent_event_mana_payment_effect(
+            2, {"op": "lose_life", "player": "$context.controller", "amount": 11},
+        )
+        with self.assertRaises(ValueError):
+            opponent_event_mana_payment_capabilities(bad_child)
+        with self.assertRaises(ValueError):
+            resolved_opponent_event_mana_payment(
+                {
+                    **effect,
+                    "player": "B",
+                    "beneficiary": "A",
+                    "declined_effects": ({"op": "lose_life", "player": "A", "amount": 2},),
+                },
+                "B", "A",
+            )
+        self.assertFalse(
+            opponent_event_payment_conditions_match(
+                "card.drawn",
+                {"field": "player", "op": "ne", "value": "$source.controller"},
+                {"op": "lose_life", "player": "$context.controller", "amount": 2},
+            )
+        )
+        self.assertTrue(
+            opponent_event_payment_conditions_match(
+                "card.drawn",
+                {"field": "player", "op": "ne", "value": "$source.controller"},
+                {"op": "lose_life", "player": "$context.player", "amount": 2},
+            )
+        )
+
+    def test_prw2_mukotai_soulripper_fixed_payment_source_sequence(self):
+        from _quorune_rules_native import FixedPaymentShapes
+
+        effects = (
+            {
+                "op": "place_counters",
+                "card": "$source.zone_object",
+                "counter": "+1/+1",
+                "amount": 1,
+                "source": "$source",
+            },
+            {
+                "op": "grant_keyword_until_end_of_turn",
+                "card": "$source.zone_object",
+                "keyword": "Menace",
+            },
+        )
+        caps = FixedPaymentShapes.result(
+            effects,
+            None,
+            ("fixed-optional-mana-payment", "fixed-source-effect-sequence", "cr-122-counters", "cr-611-continuous-effects", "menace"),
+        )
+        self.assertTrue(caps, "FixedPaymentShapes.result must accept fixed source counter+keyword sequence")
+        self.assertIn("resolution.effect_sequence.fixed_source", caps)
+        self.assertEqual(
+            (),
+            FixedPaymentShapes.result(
+                effects,
+                None,
+                ("fixed-optional-mana-payment", "fixed-source-effect-sequence", "cr-122-counters", "cr-611-continuous-effects"),
+            ),
+        )
+        self.assertEqual(
+            (),
+            FixedPaymentShapes.result(
+                effects,
+                None,
+                ("fixed-optional-mana-payment", "cr-122-counters", "cr-611-continuous-effects", "menace"),
+            ),
+        )

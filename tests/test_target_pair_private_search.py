@@ -1,5 +1,7 @@
 """Actual targeted private searching, APNAP commits and Game Record v3."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,12 +11,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_exile import current_opponent_library_exile_play_permission
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.targeted_search_round import CAPABILITY, target_pair_search_schema
 from scripts.build_test_database import build_fixture_database
 
@@ -45,11 +44,7 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
         database = folder / "target-pair-search.sqlite3"
         build_fixture_database([support, effects, fixtures / "target-pair-private-search-cards.json",
                                 fixtures / "entry-x-result-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private library search targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Private library search targets')
 
     def scene(self, seed, *, markers="ABCD"):
         game = self.session(seed)
@@ -63,8 +58,7 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
         return game, source, found
 
     def prepare_cast(self, game):
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
 
     def snapshot(self, game):
         return {

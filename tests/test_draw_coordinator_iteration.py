@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -20,6 +19,8 @@ from quorune.replacement import (
     ReplacementClass,
     ReplacementEffect,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _PermissionSink:
@@ -102,7 +103,7 @@ class DrawCoordinatorIterationTests(unittest.TestCase):
         return DrawPermission(player=seat, drawn_this_turn=0)
 
     def _patch_coordinator(self, host, *, effects=()):
-        effect_source = effects if callable(effects) else lambda *_: effects
+        effect_source = effects if callable(effects) else lambda *_, permission=None: effects
         return (
             mock.patch.object(
                 coordinator,
@@ -191,7 +192,8 @@ class DrawCoordinatorIterationTests(unittest.TestCase):
             label="Replace the midpoint draw",
         )
 
-        def effects(current_host, _seat, _excluded_effect_ids=()):
+        def effects(current_host, _seat, _excluded_effect_ids=(), *, permission=None):
+            del permission
             library = current_host.state.players["A"].zones["library"]
             return (effect,) if len(library) == 1500 else ()
 
@@ -245,9 +247,7 @@ class DrawCoordinatorReplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_draw_past_library_records_each_empty_attempt(self):
         session = make_session(
@@ -334,7 +334,7 @@ class DrawCoordinatorReplayTests(unittest.TestCase):
         session.decisions.clear()
         hand_before = len(engine.state.players["B"].zones["hand"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -342,8 +342,6 @@ class DrawCoordinatorReplayTests(unittest.TestCase):
                 "reason": "Use the replacement, then resume every remaining draw.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertNotEqual(
             "draw.replacement",
             engine.state.pending_decision.kind,
@@ -352,11 +350,7 @@ class DrawCoordinatorReplayTests(unittest.TestCase):
             hand_before + 32,
             len(engine.state.players["B"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "iterative-draw-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "iterative-draw-replay")
         self.assertEqual(1, replay["commands"])
 
 

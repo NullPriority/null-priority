@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .replacement.immutable import FrozenMap, thaw_value
 
@@ -38,11 +38,7 @@ class LegendCandidateSnapshot:
             raise StateBasedLegendError('Legend candidate identity must be complete')
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is LegendCandidateSnapshot:
-            native = _generated_wire("wire_legend_candidate_snapshot", self)
-            if native is not None:
-                return native
-        return {'object_id': self.object_id, 'logical_object_id': self.logical_object_id, 'ref': self.ref}
+        return _native_codecs.wire_legend_candidate_snapshot(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> LegendCandidateSnapshot:
@@ -119,53 +115,76 @@ class LegendChoicePlan:
                 or not isinstance(self.kept, tuple)):
             raise StateBasedLegendError('Legend choice plan requires immutable groups and choices')
         rows = _frame_rows(self.frame, self.player_order)
-        keys = [(group.controller, group.name) for group in self.groups]
-        candidates = [(candidate, index) for index, group in enumerate(self.groups) for candidate in group.candidates]
-        if len(set(keys)) != len(keys) or len({c.object_id for c, _ in candidates}) != len(candidates):
-            raise StateBasedLegendError('Legend plan repeats a conflict or physical candidate')
-        if len({c.ref for c, _ in candidates}) != len(candidates):
-            raise StateBasedLegendError('Legend plan repeats a public reference')
+        from .card_printing import normalized_printing_name
+
+        keys = [(group.controller, normalized_printing_name(group.name)) for group in self.groups]
+        if len(set(keys)) != len(keys):
+            raise StateBasedLegendError('Legend plan repeats a conflict')
+        identities = {}
+        refs = {}
         for index, group in enumerate(self.groups):
             if group.controller not in self.player_order:
                 raise StateBasedLegendError('Legend conflict controller is not a live participant')
             for candidate in group.candidates:
+                if (identities.setdefault(candidate.object_id, candidate) != candidate
+                        or refs.setdefault(candidate.ref, candidate) != candidate):
+                    raise StateBasedLegendError('Legend plan has inconsistent public identities')
                 row = rows.get(candidate.object_id, {})
+                names = row.get('rules_names', (row.get('name'),))
                 if (row.get('logical_object_id') != candidate.logical_object_id
-                        or row.get('controller') != group.controller or row.get('name') != group.name
+                        or row.get('controller') != group.controller or not isinstance(names, tuple)
+                        or not all(_text(name) for name in names)
+                        or keys[index][1] not in {normalized_printing_name(name) for name in names}
                         or row.get('phased_out') is not False
                         or 'legendary' not in str(row.get('type_line') or '').casefold()):
                     raise StateBasedLegendError('Legend candidate does not match its current public frame')
-        lookup = {candidate.object_id: index for candidate, index in candidates}
-        selected = set()
-        for object_id in self.kept:
-            if not _text(object_id):
-                raise StateBasedLegendError('Legend keeps must identify physical objects')
-            index = lookup.get(object_id)
-            actor = next((seat for seat in self.player_order
-                          if any(i not in selected and g.controller == seat for i, g in enumerate(self.groups))), None)
-            if index is None or index in selected or self.groups[index].controller != actor:
+        for index, object_id in enumerate(self.kept):
+            _, _, legal = self._remaining(self.kept[:index])
+            if not _text(object_id) or object_id not in legal:
                 raise StateBasedLegendError('Legend keeps violate group ownership or APNAP order')
-            selected.add(index)
+
+    @property
+    def outcomes(self):
+        """Each keep eliminates its direct competitors once, never their other namesakes."""
+        moved = set()
+        results = []
+        for object_id in self.kept:
+            conflicts = [g for g in self.groups if any(c.object_id == object_id for c in g.candidates)]
+            members = {c.object_id: c for group in conflicts for c in group.candidates}
+            winner = members.pop(object_id)
+            results.append((winner, tuple(c for key, c in members.items() if key not in moved)))
+            moved.update(members)
+        return tuple(results)
+
+    def _remaining(self, kept):
+        eliminated = {c.object_id for group in self.groups
+                      if any(c.object_id in kept for c in group.candidates)
+                      for c in group.candidates if c.object_id not in kept}
+        resolved = set()
+        choices = {}
+        for index, group in enumerate(self.groups):
+            live = [c for c in group.candidates if c.object_id not in eliminated]
+            if len(live) < 2:
+                resolved.add(index)
+            else:
+                choices.setdefault(group.controller, {}).update((c.object_id, c) for c in live)
+        actor = next((seat for seat in self.player_order if seat in choices), None)
+        return frozenset(resolved), actor, choices.get(actor, {})
 
     @property
     def selected_groups(self) -> frozenset[int]:
-        return frozenset(index for index, group in enumerate(self.groups)
-                         if any(candidate.object_id in self.kept for candidate in group.candidates))
+        return self._remaining(self.kept)[0]
 
     @property
     def actor(self) -> str | None:
-        return next((seat for seat in self.player_order if any(
-            index not in self.selected_groups and group.controller == seat
-            for index, group in enumerate(self.groups))), None)
+        return self._remaining(self.kept)[1]
 
     @property
     def complete(self) -> bool:
         return self.actor is None
 
     def legal_candidates(self) -> tuple[LegendCandidateSnapshot, ...]:
-        return tuple(candidate for index, group in enumerate(self.groups)
-                     if index not in self.selected_groups and group.controller == self.actor
-                     for candidate in group.candidates)
+        return tuple(self._remaining(self.kept)[2].values())
 
     def choose(self, actor: str, ref: str) -> LegendChoicePlan:
         matches = [candidate for candidate in self.legal_candidates() if candidate.ref == ref]

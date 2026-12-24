@@ -9,9 +9,9 @@ from ..rules.opponent_greatest_power_destruction import (
 )
 from ..semantic_runtime.intents import DestroyPermanentTargetsIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 GREATEST_POWER_DESTRUCTION_SELECTIONS = "_greatest_power_destruction_selections"
@@ -63,20 +63,19 @@ def prepare_greatest_power_destruction(effect, context):
     if not rows:
         refs = tuple(ref for _, ref, _ in selections)
         intents = (DestroyPermanentTargetsIntent(actor=actor, object_refs=refs, reason=context.stack_label),) if refs else ()
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="Finish the simultaneous destruction of the chosen creatures."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Finish the simultaneous destruction of the chosen creatures.",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose a greatest-power creature for one remaining opponent.",
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
-                                zones=("battlefield",), controller_relation="opponent"),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-            }),
-        ),
+    return requested_preparation(
+        prompt="Choose a greatest-power creature for one remaining opponent.",
+        choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
+                            zones=("battlefield",), controller_relation="opponent"),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+        }),
         continuation_effect=FrozenMap({
             **dict(effect),
             GREATEST_POWER_DESTRUCTION_SELECTIONS: selections,

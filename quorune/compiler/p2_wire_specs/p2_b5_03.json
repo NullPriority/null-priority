@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-03-chain-lightning",
+      "card_name": "Chain Lightning",
+      "face_name": "Chain Lightning",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Chain Lightning deals 3 damage to any target. Then that player or that permanent's controller may pay {R}{R}. If the player does, they may copy this spell and may choose a new target for that copy."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-03-chain-lightning-v1",
+          "effects": [
+            {
+              "op": "p2_b5_03_chain_lightning",
+              "p2_b5_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-03",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-707-10",
+            "cr-707-10c",
+            "cr-707-10e"
+          ],
+          "capability_deps": [
+            "spell.chain_lightning.damage_and_pay_rr_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChainLightningChoiceHandler, ChainLightningIntent, ChainLightningCopyChoiceHandler, and ChainLightningCopyIntent: deals 3 damage to any target (in-game player, creature, planeswalker, or battle); then that player or that permanent's controller may pay {R}{R} and, if they do, may copy Chain Lightning onto the stack and choose a new target for the copy."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-03-edge-of-autumn",
+      "card_name": "Edge of Autumn",
+      "face_name": "Edge of Autumn",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If you control four or fewer lands, search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-03-edge-of-autumn-v1",
+          "effects": [
+            {
+              "op": "p2_b5_03_edge_of_autumn",
+              "p2_b5_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-03",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-19b",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.edge_of_autumn.conditional_ramp_basic_land"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EdgeOfAutumnChoiceHandler and EdgeOfAutumnIntent: if controller controls four or fewer lands, searches their library for a basic land card (may fail to find per CR 701.19b), puts it onto the battlefield tapped, and shuffles their library."
+        },
+        {
+          "match": {
+            "exact_material": "Cycling\u2014Sacrifice a land."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "hand",
+          "event": "activate",
+          "template_id": "p2-b5-03-edge-of-autumn-cycling-v1",
+          "effects": [
+            {
+              "op": "p2_b5_03_edge_of_autumn_cycling",
+              "p2_b5_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-03",
+            "cr-701-17",
+            "cr-702-29",
+            "cr-702-29a",
+            "cr-702-29b"
+          ],
+          "capability_deps": [
+            "activated.cycling.sacrifice_land_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EdgeOfAutumnCyclingChoiceHandler and EdgeOfAutumnCyclingIntent: sacrifices a land controlled by the player, discards Edge of Autumn from hand to graveyard, and draws a card."
+        }
+      ]
+    }
+  ]
+}

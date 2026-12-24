@@ -1,4 +1,6 @@
 """Resolve the original's single public reveal and mandatory destination."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,14 +10,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.one_revealed_card_placement import (
     OneRevealedCardPlacement, REVEALED_LAND_OR_HAND_CAPABILITY, REVEALED_LAND_OR_HAND_VERSION,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Coiling Oracle"
@@ -39,11 +40,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "coiling-oracle-placement-cards.json",
             maze_fixture,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Revealed land or hand", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Revealed land or hand")
 
     def test_original_exact_version_and_removed_authority_fail_closed(self):
         def compile_with(registry):
@@ -68,7 +65,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.revealed_library_top_templates._native.native_public_reveal_template",
                    return_value=None):
             self.assertNotEqual("exact", compile_with(self.registry).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(entry for entry in raw["capabilities"] if entry["id"] == REVEALED_LAND_OR_HAND_CAPABILITY)
         row.update(status="blocked", blockers=["Withdraw the exact land-or-hand placement"])
         unresolved = compile_with(CapabilityRegistry(raw))
@@ -116,8 +113,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     hidden = self.add(game.engine, "Generic Bound Plains", zone="library", ref="coiling-private-next")
                     top = self.add(game.engine, "Generic Bound Body", zone="library", ref="coiling-known-hand")
-                self.prepare(game, mana={"G": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "U": 1})
                 draws = len(game.engine._current_turn_history("card_drawn"))
                 self.cast(game, "A", oracle)
                 self.assertIsNone(self.resolve(game))

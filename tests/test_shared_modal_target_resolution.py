@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -8,12 +9,9 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class BoundTargetMutationIdentityTests(unittest.TestCase):
@@ -74,12 +72,9 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'shared-modal-target.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/spree-mode-cost-cards.json',ROOT/'tests/fixtures/fixed-nonrepeating-modal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Shared modal target',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Shared modal target')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def target(self,engine,*,creature=False,shield=0):
         values={'type_line':'Artifact Creature' if creature else 'Artifact Enchantment'}
@@ -96,8 +91,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
                 source=self.add(engine,'Requisition Raid',zone='hand')
                 target=self.target(engine,shield=shield)
                 private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='shared-private')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':2,'W':1})
                 action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
                 targets=[target.ref,target.ref]
                 self.reject(session,action['id'],'C',modes=['mode_1','mode_2'],targets=targets,pay='auto')
@@ -115,8 +109,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         session=self.session(60802412);engine=session.engine
         source=self.add(engine,"Kolaghan's Command",zone='hand')
         target=self.target(engine,creature=True)
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':1,'B':1,'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':1,'B':1,'R':1})
         life={seat:player.life for seat,player in session.state.players.items()}
         action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         result=session.act('pilot:A',{'action_id':action['id'],'modes':['mode_3','mode_4'],'targets':[target.ref,target.ref],'pay':'auto'})
@@ -133,8 +126,7 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         session=self.session(60802413);engine=session.engine
         source=self.add(engine,'Requisition Raid',zone='hand')
         ref=engine.create_token('B',name='Artifact only',characteristics={'type_line':'Artifact'})[0]
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':2,'W':1})
         action=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='cast:'+source.ref)
         for targets in ([ref,ref],['missing-shared-target','missing-shared-target']):
             self.reject(session,action['id'],modes=['mode_1','mode_2'],targets=targets,pay='auto')

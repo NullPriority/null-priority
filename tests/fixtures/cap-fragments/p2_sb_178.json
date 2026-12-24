@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-178",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b4_58.json",
+  "capabilities": [
+    "spell.lash_out.damage_clash_controller_damage",
+    "trigger.ltb.martyrs_bond_each_opponent_sacrifice_shared_type"
+  ],
+  "cards": [
+    {
+      "name": "Lash Out",
+      "oracle_id": "398d57bb-4653-4652-aa42-7cea4317be0a",
+      "capabilities": [
+        "spell.lash_out.damage_clash_controller_damage"
+      ]
+    },
+    {
+      "name": "Martyr's Bond",
+      "oracle_id": "7de8ffa5-f6e5-4987-b3f8-6d6fc83f8fa8",
+      "capabilities": [
+        "trigger.ltb.martyrs_bond_each_opponent_sacrifice_shared_type"
+      ]
+    }
+  ]
+}

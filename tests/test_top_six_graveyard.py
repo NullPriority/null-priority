@@ -1,4 +1,5 @@
 """Public reveal of six, optional destinations and owner-ordered graveyard."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -7,14 +8,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_library_selection_templates import fixed_library_selection_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import REVEALED_PERMANENT_COUNTER_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 ENTRY = "b8add484-8ed1-4a1c-aff9-dec65d60e4b1"
@@ -39,10 +38,7 @@ class TopSixGraveyardTests(InheritedNativeFixture, unittest.TestCase):
         database = root / "top-six.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
                                 ROOT / "tests/fixtures/precons-wave2-cards.json", control], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reveal six", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Reveal six")
 
     def _start(self, oracle, *, short=False):
         game = self.session(674801)
@@ -163,7 +159,7 @@ class TopSixGraveyardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == capability)
         entry.update(status="blocked", blockers=["Test withdraws reviewed authority"])
         withheld = CapabilityRegistry(raw)

@@ -6,7 +6,9 @@ from ..next_spell_cost_model import MECHANIC as NEXT_COST_MECHANIC, next_turn_sp
 from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC, other_blue_permanent_draw_effect
 from ..rules.conditional_artifact_results import UNTAP_MECHANICS, untap_artifact_creature_result
 from ..rules.captured_counter_keyword_grant import (
-    CAPTURED_COUNTER_FLYING_MECHANICS, CAPTURED_COUNTER_FLYING_VERSION, captured_counter_keyword_instruction,
+    CAPTURED_COUNTER_FLYING_MECHANICS, CAPTURED_COUNTER_FLYING_VERSION,
+    CAPTURED_COUNTER_TRAMPLE_MECHANICS, CAPTURED_COUNTER_TRAMPLE_VERSION,
+    captured_counter_keyword_instruction,
 )
 from ..rules.loyalty_spell_results import (
     CAPABILITY, COLORED_EXILE_TEXT, COUNTER_SUBTYPE_KEYWORD_MECHANICS, DRAW_EMPTY_LIBRARY_WIN_MECHANICS,
@@ -56,6 +58,10 @@ def fixed_loyalty_spell_result(ability, *, source_name, text, public_timing):
             "put a +1/+1 counter on each creature you control. those creatures gain flying until your next turn."):
         effect = captured_counter_keyword_instruction(version=CAPTURED_COUNTER_FLYING_VERSION)
         result = ("loyalty-captured-counter-flying-v1", (effect,), None, (MECHANIC, *CAPTURED_COUNTER_FLYING_MECHANICS))
+    elif (delta == -8 and normalized.casefold() ==
+            "put three +1/+1 counters on each creature you control. those creatures gain trample until end of turn."):
+        effect = captured_counter_keyword_instruction(version=CAPTURED_COUNTER_TRAMPLE_VERSION)
+        result = ("loyalty-captured-counter-trample-v1", (effect,), None, (MECHANIC, *CAPTURED_COUNTER_TRAMPLE_MECHANICS))
     elif delta == 0 and normalized.casefold() == LOYALTY_IMPULSE_TEXT.casefold():
         result = ("loyalty-committed-counter-removal-impulse-v1", (loyalty_impulse_choice(),), None, (MECHANIC,))
     elif delta == 1 and normalized.casefold() == "until your next turn, instant and sorcery spells you cast cost {1} less to cast.":

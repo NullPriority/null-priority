@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.activation_condition_model import (
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
 )
@@ -35,6 +37,8 @@ from quorune.semantic_runtime.entry_state import (
     FixedEntryConditionReplacementHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -50,26 +54,14 @@ def _record(
     name: str = "Fixed Entry Condition",
     suffix: int = 1,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{614120000 + suffix:012d}",
         name=name,
         mana_cost="",
         mana_value=0,
         type_line="Land",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
         produced_mana=("C",),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -383,10 +375,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -621,15 +610,10 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertFalse(land.tapped)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "fixed-entry-condition"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-entry-condition")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_planeswalker_entry_uses_prospective_controller_and_replays(self):
@@ -678,8 +662,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             session.initial_checkpoint = checkpoint_envelope(engine.state)
             session.commands.clear()
             session.decisions.clear()
-            accepted = session.act("pilot:A", {"action_id": action["id"]})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
 
         metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS.value
         with (
@@ -708,11 +691,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             play_native(replay_session, replay_land)
             self.assertFalse(replay_engine.state.cards[replay_land.object_id].tapped)
             expected = authoritative_state_hash(replay_engine.state)
-            with tempfile.TemporaryDirectory() as temporary:
-                record = Path(temporary) / "planeswalker-entry"
-                replay_session.save(record)
-                replay = replay_record(record, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
+            replay = assert_saved_fixture_replay(self, replay_session, "planeswalker-entry")
             self.assertEqual(expected, replay["final_state_hash"])
 
     def test_equipment_entry_reads_effective_subtype_and_controller(self):
@@ -776,8 +755,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                     if item.get("action") == "play_land" and item.get("card") == land.ref
                 )
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
-                accepted = session.act("pilot:A", {"action_id": action["id"]})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
                 self.assertEqual(turns_begun > 3, engine.state.cards[land.object_id].tapped)
                 expected = authoritative_state_hash(engine.state)
                 with tempfile.TemporaryDirectory() as temporary:
@@ -891,10 +869,7 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Entry library targets',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session
@@ -932,8 +907,7 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
                 session.state.phase_index=TURN_STEPS.index(('precombat_main','main'))
                 action=self.ready(session,source,{'U':3,'B':1,'C':2})
                 self.checkpoint(session)
-                accepted=session.act('pilot:A',{'action_id':action['id']})
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
                 self.assertEqual(count<3,source.tapped)
                 # Target choice is made on trigger placement, before priority.
                 for _ in range(8):

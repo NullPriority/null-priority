@@ -1,20 +1,16 @@
 """Native evidence for linked received damage and exact source self-damage."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,16 +18,11 @@ ORIGINAL = "Stuffy Doll"
 
 
 class EntryChosenPlayerReceivedDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-chosen-player-received-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-chosen-player-received-damage-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked received damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-chosen-player-received-damage.sqlite3",
+        sources=("entry-chosen-player-received-damage-cards.json",),
+        deck_name="Linked received damage",
+    )
 
     def programs(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -97,18 +88,14 @@ class EntryChosenPlayerReceivedDamageTests(InheritedNativeFixture, unittest.Test
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
         self.assertFalse(action.get("target_schema"))
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def test_actual_tap_ability_is_self_damage_and_reflects_once_to_the_chosen_player(self):
         game = self.session(60724010)
         source = self.add(game.engine, ORIGINAL, zone="hand")
         haste = self.add(game.engine, "Fervor")
-        self.assert_closed(game, source)
-        self.assert_closed(game, haste)
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, haste, mana={"C": 5})
         game = self.cast_doll(game, source, "B")
         self.tap_to_damage(game, source)
         self.resolve_top(game)
@@ -162,10 +149,7 @@ class EntryChosenPlayerReceivedDamageTests(InheritedNativeFixture, unittest.Test
         source = self.add(game.engine, ORIGINAL, zone="hand")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         self.add(game.engine, "Fervor")
-        self.assert_closed(game, source)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"C": 5, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, blink, mana={"C": 5, "W": 1})
         game = self.cast_doll(game, source, "B", reserve={"W": 1})
         self.tap_to_damage(game, source)
         self.cast_for(game, "A", blink, [source.ref])
@@ -191,8 +175,7 @@ class EntryChosenPlayerReceivedDamageTests(InheritedNativeFixture, unittest.Test
         self.cast_for(game, "C", bolt, [source.ref])
         self.resolve_top(game)
         self.priority(game, "B")
-        result = game.act("pilot:B", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["B"].in_game)
         game = self.replay(game, load=True)
         self.resolve_top(game)

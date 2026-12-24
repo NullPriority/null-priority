@@ -1,5 +1,7 @@
 """Native qualification, source cost and direct library casting for a paid activation."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,7 @@ from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.qualified_library_cast import QualifiedLibraryCastSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _SPENT_COLORS_SEARCH = (
@@ -53,10 +56,7 @@ class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             "cards": [*support.values(), *({**generic, **row} for row in cards)], "rulings": []}), encoding="utf-8")
         database = folder / "spent-colors.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private survey", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Private survey', land='Generic Bound Plains')
 
     def test_paid_colors_library_window_exile_shuffle_and_optional_cast_replay(self):
         for choice in ("cast", "decline", "fail_to_find"):
@@ -65,8 +65,7 @@ class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(game.engine, "Festival of Signals", zone="hand")
                 eligible = self.add(game.engine, "Map Courier", zone="library", ref="eligible-map-courier")
                 too_large = self.add(game.engine, "Map Colossus", zone="library", ref="private-map-colossus")
-                self.prepare(game, mana={"W": 1, "U": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1, "U": 1, "C": 1})
                 self.cast(game, "A", spell)
                 self.assertEqual(("U", "W"), tuple(sorted(game.state.stack[-1].mana_colors_spent)))
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -80,8 +79,7 @@ class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
                 if choice != "fail_to_find":
                     command["card"] = eligible.ref
                 with patch.object(game.engine, "shuffle_library", wraps=game.engine.shuffle_library) as shuffle:
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual(["A"], [call.args[0] for call in shuffle.call_args_list])
                 if choice == "fail_to_find":
                     self.assertEqual("library", game.state.cards[eligible.object_id].zone)
@@ -93,8 +91,7 @@ class SpentColorsLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
                         packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
                         option, = packet["cast_options"]
                         command["cast"] = {"card": eligible.ref, "cost_option": option["id"]}
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual("stack" if choice == "cast" else "exile", game.state.cards[eligible.object_id].zone)
                 self.replay(game, load=True)
 
@@ -109,9 +106,7 @@ class QualifiedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
                                   [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
                                   ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_exact_sunforger_cost_is_fully_admitted_by_deck_preflight(self):
         from quorune.preflight import semantic_preflight
@@ -161,13 +156,11 @@ class QualifiedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, principal, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def accept(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def save_replay(self, game, label):
         root = os.environ.get("QUORUNE_SUNFORGER_RECORDS")
@@ -192,9 +185,7 @@ class QualifiedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         if attached:
             attach_objects(game.state.cards, source, receiver, source_timestamp=source.zone_timestamp,
                            players=game.state.players)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "W": 1})
         return game, source, receiver, bolt, (wrong_color, wrong_type, too_large)
 
     def activation(self, game, source):

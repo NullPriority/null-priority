@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-19-experimental-overload",
+      "card_name": "Experimental Overload",
+      "face_name": "Experimental Overload",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create an X/X blue and red Weird creature token, where X is the number of instant and sorcery cards in your graveyard. Then you may return an instant or sorcery card from your graveyard to your hand. Exile Experimental Overload."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-19-experimental-overload-v1",
+          "effects": [
+            {
+              "op": "p2_b7_19_experimental_overload",
+              "p2_b7_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-19",
+            "cr-111-3",
+            "cr-404-1",
+            "cr-406-1",
+            "cr-608-2",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.experimental_overload.weird_token_return_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ExperimentalOverloadChoiceHandler: create an X/X blue and red Weird creature token where X is the number of instant and sorcery cards in your graveyard, optionally return an instant or sorcery card from your graveyard to your hand, and exile Experimental Overload."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-19-pollywog-symbiote",
+      "card_name": "Pollywog Symbiote",
+      "face_name": "Pollywog Symbiote",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each creature spell you cast costs {1} less to cast if it has mutate."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "static",
+          "template_id": "p2-b7-19-pollywog-symbiote-cost-reduction-v1",
+          "effects": [
+            {
+              "op": "p2_b7_19_pollywog_symbiote_cost_reduction",
+              "p2_b7_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-19",
+            "cr-601-2f",
+            "cr-702-140a"
+          ],
+          "capability_deps": [
+            "static.pollywog_symbiote.mutate_creature_cost_reduction"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PollywogSymbioteCostReductionChoiceHandler: each creature spell you cast costs {1} less to cast if it has mutate."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you cast a creature spell, if it has mutate, draw a card, then discard a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "spell_controller": "$controller",
+            "spell_type_any": [
+              "creature"
+            ],
+            "has_keyword": "mutate"
+          },
+          "template_id": "p2-b7-19-pollywog-symbiote-loot-v1",
+          "effects": [
+            {
+              "op": "p2_b7_19_pollywog_symbiote_loot",
+              "p2_b7_19_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-19",
+            "cr-121-1",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-701-8",
+            "cr-702-140a"
+          ],
+          "capability_deps": [
+            "trigger.pollywog_symbiote.mutate_creature_cast_loot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PollywogSymbioteLootChoiceHandler and PollywogSymbioteDiscardChoiceHandler: whenever you cast a creature spell, if it has mutate, draw a card, then discard a card."
+        }
+      ]
+    }
+  ]
+}

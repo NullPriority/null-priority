@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from quorune.record import (
     authoritative_state_hash,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
 
 
 class ConcessionRuleTests(unittest.TestCase):
@@ -17,9 +19,7 @@ class ConcessionRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_duel(self):
         session = make_session(
@@ -53,33 +53,28 @@ class ConcessionRuleTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         decision_id = session.state.pending_decision.decision_id
 
-        missing = session.act("pilot:A", {"action_id": "concede"})
-
-        self.assertFalse(missing.ok)
+        missing = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": "concede"})
         self.assertIn("explicit confirmation", missing.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(decision_id, session.state.pending_decision.decision_id)
         self.assertFalse(session.state.game_over)
 
-        declined = session.act(
+        declined = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "concede",
                 "choices": {"confirm_concede": False},
             },
         )
-        self.assertFalse(declined.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "concede",
                 "choices": {"confirm_concede": True},
             },
         )
-
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertTrue(session.state.game_over)
         self.assertFalse(session.state.players["A"].in_game)
         self.assertEqual("B", session.state.winner)

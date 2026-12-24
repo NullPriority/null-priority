@@ -1,4 +1,5 @@
 """CR118.7a/601.2f: locked next-eligible-spell discounts, never preview consumption."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -10,8 +11,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import CardInstance
 from quorune.characteristic_evaluation import type_parts
 from quorune.object_predicate import ObjectQuerySpec
@@ -21,8 +20,8 @@ from quorune.next_spell_cost_model import ResolvedNextSpellCostReduction,validat
 from quorune.next_spell_costs import matching_next_spell_cost_reductions,active_next_spell_cost_reductions,consume_next_spell_rules
 from quorune.compiler.next_spell_cost_templates import next_spell_cost_reduction_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class NextSpellCostModelTests(unittest.TestCase):
@@ -90,7 +89,7 @@ class NextSpellCostModelTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         for owner in ('casting.cost.next_eligible_spell_reduction','casting.cost.modifier.fixed_query'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['next-cost owner withdrawn'])
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
                 declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -106,9 +105,7 @@ class NextSpellCostNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'next-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/next-spell-cost-reduction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Next spell cost',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Next spell cost')
 
     @staticmethod
     def pending(session):

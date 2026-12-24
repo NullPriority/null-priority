@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -8,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from common import assert_fixture_replays
 from inherited_composition_fixture import InheritedNativeFixture
@@ -19,7 +23,6 @@ from quorune.compiler.modal_templates import (
 from quorune.compiler.modal_program_closure import (
     is_closed_fixed_modal_program,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import (
@@ -30,6 +33,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -39,7 +43,7 @@ FIXTURE_PATH = (
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -64,10 +68,7 @@ class FixedNonrepeatingModalCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = current_capabilities()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str, *, registry=None):
         return compile_oracle_card(
@@ -223,7 +224,7 @@ class FixedNonrepeatingModalCompilerTests(unittest.TestCase):
                 )
 
     def test_modal_dependency_and_compiler_mutations_fail_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in value["capabilities"]
@@ -291,10 +292,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_replacement(
         self,
@@ -318,14 +316,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):
@@ -403,7 +394,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             (["mode_2", "mode_3", "mode_4"], [artifact.ref, creature.ref]),
             (["mode_3", "unknown"], [artifact.ref, creature.ref]),
         ):
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A",
                 {
                     "action_id": action["id"],
@@ -413,13 +404,12 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                     "payment": {"C": 1, "B": 1, "R": 1},
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         source = engine.state.cards[source.object_id]
         artifact = engine.state.cards[artifact.object_id]
         creature = engine.state.cards[creature.object_id]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -429,7 +419,6 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "B": 1, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(["mode_3", "mode_4"], engine.state.stack[-1].modes)
         self.pass_stack(session)
         self.assertEqual("graveyard", artifact.zone)
@@ -475,11 +464,10 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             "state.commander_zone",
             engine.state.pending_decision.kind,
         )
-        remained = session.act(
+        remained = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "choose", "choice": "remain"},
         )
-        self.assertTrue(remained.ok, remained.summary)
         self.assertEqual("graveyard", commander.zone)
         engine.state.pending_decision = None
         engine.state.priority_player = None
@@ -495,7 +483,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
             row for row in actions if row["id"] == f"cast:{source.ref}"
         )
         self.assertIn("mode_1", action["target_schema"]["legal_modes"])
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -505,7 +493,6 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "B": 1, "R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
 
         replacement_seen = False
         while engine.state.stack:
@@ -523,14 +510,13 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                     for option in projected["ctx"]["options"]
                     if not option.get("decline")
                 )
-                accepted = session.act(
+                accepted = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "choose",
                         "replacement": selected["id"],
                     },
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 continue
             pass_current(session)
 
@@ -574,7 +560,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
         )
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -582,12 +568,11 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "targets": [artifact.ref],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         source = engine.state.cards[source.object_id]
         life_before = engine.state.players["A"].life
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -595,7 +580,6 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "targets": [],
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", source.zone)
         self.pass_stack(session)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
@@ -646,7 +630,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -654,11 +638,10 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "targets": [source.ref],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         enchantment = engine.state.cards[enchantment.object_id]
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -666,7 +649,6 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
                 "targets": [enchantment.ref],
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
         self.assertEqual("graveyard", enchantment.zone)
         self.assert_replays(session, "fixed-modal-entry-trigger")
@@ -724,26 +706,20 @@ class MeldFrontModalCompilerTests(unittest.TestCase):
 
 
 class MeldFrontModalNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "meld-front-modal.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Meld front", [DeckEntry("Sliver Hivelord", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Sliver Hivelord"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='meld-front-modal.sqlite3',
+        sources=('scryfall-exact-lists.json', 'fixed-qualified-stack-copy-cards.json'),
+        deck_name='Meld front',
+        commander='Sliver Hivelord',
+        land='Generic Bound Plains',
+    )
 
     def choose_mode(self, session, mode, targets=()):
         command = {"action_id": "choose", "modes": [mode], "targets": list(targets)}
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def activate_for(self, session, source, targets=()):
         self.priority(session, "A")
@@ -756,9 +732,7 @@ class MeldFrontModalNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_native_draw_is_the_only_mode_without_creatures_and_remains_private(self):
         session = self.session(951026)
         rock = self.add(session.engine, "The Mightstone and Weakstone", zone="hand")
-        self.assert_closed(session, rock)
-        self.prepare(session, mana={"C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, rock, mana={"C": 5})
         self.cast(session, "A", rock)
         self.resolve_top(session)
 
@@ -792,9 +766,7 @@ class MeldFrontModalNativeTests(InheritedNativeFixture, unittest.TestCase):
                 sundial = self.add(session.engine, "Sundial of the Infinite")
                 removal = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                 self.add(session.engine, "Island", seat="B")
-                self.assert_closed(session, rock)
-                self.prepare(session, mana={"C": 6})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, rock, mana={"C": 6})
                 self.cast_for(session, "A", rock, reserve={"C": 1})
                 self.resolve_top(session)
 
@@ -823,13 +795,10 @@ class MeldFrontModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(951050)
         self.add(session.engine, "Mishra, Eminent One")
         rock = self.add(session.engine, "The Mightstone and Weakstone")
-        self.assert_closed(session, rock)
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, rock, mana={})
         self.until(session, lambda game: game.state.pending_decision is not None
                    and game.state.pending_decision.kind == "semantic.target")
-        target = session.act("pilot:A", {"action_id": "choose", "targets": [rock.ref]})
-        self.assertTrue(target.ok, target.summary)
+        target = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [rock.ref]})
         self.assertEqual("semantic.target", self.resolve(session).kind)
 
         token, = (card for card in session.state.cards.values()
@@ -851,9 +820,7 @@ class MeldFrontModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         creature = self.add(session.engine, "Colossal Dreadmaw")
         artifact = self.add(session.engine, "Sol Ring", zone="hand")
         nonartifact = self.add(session.engine, "Disenchant", zone="hand")
-        self.assert_closed(session, rock)
-        self.prepare(session, mana={"C": 5, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, rock, mana={"C": 5, "W": 1})
         self.cast_for(session, "A", rock, reserve={"W": 1})
         self.resolve_top(session)
         self.choose_mode(session, "mode_1")

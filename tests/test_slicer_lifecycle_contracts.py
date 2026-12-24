@@ -93,7 +93,10 @@ class SlicerLifecycleContractTests(unittest.TestCase):
         effect = ResolvedSacrificeProhibition("prohibition:resolution", 1, ContinuousObjectIdentity(
             subject.object_id, subject.logical_object_id,
         ))
-        state = SimpleNamespace(continuous_effects=[ResolvedSacrificeProhibition.from_dict(effect.to_dict())])
+        state = SimpleNamespace(
+            continuous_effects=[ResolvedSacrificeProhibition.from_dict(effect.to_dict())],
+            players={},
+        )
         self.assertTrue(sacrifice_is_prohibited(state, subject))
         self.assertFalse(sacrifice_is_prohibited(state, another))
         self.assertEqual(1, expire_end_of_turn_continuous_effects(state))

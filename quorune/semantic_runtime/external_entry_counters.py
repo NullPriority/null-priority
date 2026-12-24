@@ -11,7 +11,8 @@ from ..external_entry_counter_model import (
     EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY, EXTERNAL_NONTOKEN_ENTRY_COUNTER_HANDLER,
     EXTERNAL_DEATH_COUNT_AMOUNT, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_DEATH_COUNT_ENTRY_COUNTER_HANDLER,
     EXTERNAL_SUBTYPE_COUNT_AMOUNT, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_CAPABILITY, EXTERNAL_SUBTYPE_COUNT_ENTRY_COUNTER_HANDLER,
-    EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
+    EXTERNAL_COLORLESS_COLORS, EXTERNAL_COLORLESS_FIXED_TWO_VERSION,
+    EXTERNAL_PLANESWALKER_LOYALTY_VERSION, EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION,
 )
 from ..replacement import ReplacementClass,ReplacementEffect
 from ..replacement.operations import AddAffectedObjectCounter,GrantAffectedObjectSubtype
@@ -43,6 +44,10 @@ class ExternalEntryCounterHandler:
             raise SemanticNodeError("Controlled subtype-count entry counters require their exact amount handler")
         if spec.schema_version == EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION and self.handler_id != EXTERNAL_ENTRY_COUNTER_HANDLER:
             raise SemanticNodeError("Subtype-only entry counters require the base entry-counter handler")
+        if spec.schema_version == EXTERNAL_COLORLESS_FIXED_TWO_VERSION and self.handler_id != EXTERNAL_ENTRY_COUNTER_HANDLER:
+            raise SemanticNodeError("Colorless entry counters require the base entry-counter handler")
+        if spec.schema_version == EXTERNAL_PLANESWALKER_LOYALTY_VERSION and self.handler_id != EXTERNAL_ENTRY_COUNTER_HANDLER:
+            raise SemanticNodeError("Planeswalker loyalty entry counters require the base entry-counter handler")
         return spec
 
     def _spec_with_source(self, spec, source_context):
@@ -56,6 +61,10 @@ class ExternalEntryCounterHandler:
             raise SemanticNodeError('External entry counters require current source and component identities')
         if spec.amount_source=='fixed_one' and source_context.amount!=1:
             raise SemanticNodeError('Fixed-one entry counter source snapshot has an inconsistent amount')
+        if spec.amount_source=='fixed_two' and source_context.amount!=2:
+            raise SemanticNodeError('Fixed-two entry counter source snapshot has an inconsistent amount')
+        if spec.amount_source=='fixed_one_loyalty' and source_context.amount!=1:
+            raise SemanticNodeError('Fixed-one loyalty entry counter source snapshot has an inconsistent amount')
         spec = self._spec_with_source(spec, source_context)
         if spec is None:
             return None
@@ -63,17 +72,22 @@ class ExternalEntryCounterHandler:
         if amount==0 and not spec.add_mutant:return None
         subtype_only = (spec.schema_version == EXTERNAL_SUBTYPE_ONLY_ENTRY_COUNTER_VERSION
                         or spec.amount_source == EXTERNAL_SUBTYPE_COUNT_AMOUNT)
-        types = [] if subtype_only else ["creature"]
+        planeswalker_loyalty = spec.schema_version == EXTERNAL_PLANESWALKER_LOYALTY_VERSION
+        types = ["planeswalker"] if planeswalker_loyalty else ([] if subtype_only else ["creature"])
+        counter_kind = "loyalty" if planeswalker_loyalty else "+1/+1"
         if spec.required_subtype:
             types.append(spec.required_subtype)
         predicate = {"contains_all": types}
         if spec.excluded_subtype:predicate['contains_none']=[spec.excluded_subtype]
+        conditions={'destination':{'eq':'battlefield'},'destination_controller':{'eq':source_controller},
+            'object_ref':{'not_in':[source_ref]},'object_types':predicate}
+        if spec.schema_version == EXTERNAL_COLORLESS_FIXED_TWO_VERSION:
+            conditions['object_colors'] = {'contains_none': list(EXTERNAL_COLORLESS_COLORS)}
         return ReplacementEffect(effect_id=f'{self.handler_id}:{source_ref}:{component_id}',source_id=source_ref,
             event_kind='zone.change',replacement_class=ReplacementClass.OTHER,
-            conditions={'destination':{'eq':'battlefield'},'destination_controller':{'eq':source_controller},
-                'object_ref':{'not_in':[source_ref]},'object_types':predicate},
+            conditions=conditions,
             operations=((*((GrantAffectedObjectSubtype('mutant'),) if spec.add_mutant else ()),
-                *((AddAffectedObjectCounter('+1/+1',amount,source_controller,source_ref),) if amount>0 else ()))),
+                *((AddAffectedObjectCounter(counter_kind,amount,source_controller,source_ref),) if amount>0 else ()))),
             label=f'{source_ref}: enter with additional +1/+1 counters')
 
 

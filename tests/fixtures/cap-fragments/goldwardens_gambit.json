@@ -1,0 +1,90 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "re-using the same Equipment on multiple created tokens during one resolution",
+          "attaching Equipment not controlled by the resolving spell's controller",
+          "attaching non-Equipment permanents or phased-out Equipment"
+        ],
+        "inputs": [
+          "resolving controller of Goldwardens' Gambit",
+          "optional mapping of created Rebel token index or ref to distinct Equipment permanent controlled by that player"
+        ],
+        "outputs": [
+          "five 2/2 red Rebel creature tokens with haste until end of turn",
+          "simultaneous attachment of all chosen distinct Equipment to their assigned Rebel tokens"
+        ],
+        "summary": "Goldwardens' Gambit (ONC): Affinity for Equipment (reused from typed-affinity-effective-query-v2) plus creating five 2/2 red Rebel creature tokens that gain haste until end of turn, with optional simultaneous attachment of distinct controlled Equipment per token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "effect.choice.optional_fixed"
+      ],
+      "dependency_fail_closed_rationale": "Goldwardens' Gambit carries residual when spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment or its token/choice dependencies are absent or untrusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment",
+      "implementation_components": [
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.GoldwardensGambitChoiceHandler",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.GoldwardensGambitIntent",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.bind_goldwardens_gambit_effect",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.eligible_equipment_refs",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.execute_goldwardens_gambit",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.resolve_goldwardens_gambit",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.validate_attachment_choices"
+      ],
+      "implementation_mutation_rationale": "Dedicated unit tests cover compiler exactness under fragment cap, fail-closed gating without cap, Affinity sibling exactness, creating five 2/2 red Rebel tokens with haste until EOT, optional 0/partial/full distinct attachments, rejecting duplicate Equipment reuse per 2023-02-04 ruling, simultaneous detachment from prior hosts, and rejecting opponent/non-Equipment/phased-out/invalid choices.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_simultaneous_detach_from_prior_hosts_and_attach",
+        "test_affinity_for_equipment_sibling_exact"
+      ],
+      "multiplayer_tests": [
+        "test_rejects_opponent_controlled_equipment"
+      ],
+      "negative_tests": [
+        "test_compiler_fail_closed_without_fragment_cap",
+        "test_rejects_reusing_same_equipment_on_multiple_tokens",
+        "test_rejects_non_equipment_and_phased_out_and_bad_token_keys",
+        "test_handler_validate_rejects_invalid_descriptors"
+      ],
+      "official_rules": [
+        "111.1",
+        "301.5",
+        "608.2",
+        "611.2a",
+        "701.3a",
+        "702.10",
+        "702.41"
+      ],
+      "positive_tests": [
+        "test_compiler_exact_with_fragment_cap",
+        "test_creates_five_rebel_tokens_with_haste_and_optional_attachments",
+        "test_eligible_equipment_refs_filters_correctly",
+        "test_handler_validate_lower_and_stack_binding"
+      ],
+      "privacy_tests": [
+        "test_describe_resolution_event_uses_entity_event"
+      ],
+      "replay_tests": [
+        "test_resolution_records_deterministic_summary"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

@@ -1,24 +1,20 @@
 """The current turn gates both original Gruul Spellbreaker recipients."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.conditional_continuous import FixedPublicStateCharacteristicsHandler
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.player_target_protection import ControllerTurnPlayerHexproofHandler
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -27,16 +23,11 @@ PROFILE = "commander_review"
 
 
 class ControllerTurnPlayerAndSourceHexproofTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-turn-hexproof.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-turn-player-and-source-hexproof-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current turn and source Hexproof", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controller-turn-hexproof.sqlite3",
+        sources=("controller-turn-player-and-source-hexproof-cards.json",),
+        deck_name="Current turn and source Hexproof",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -101,8 +92,7 @@ class ControllerTurnPlayerAndSourceHexproofTests(InheritedNativeFixture, unittes
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         current = game.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)
@@ -137,8 +127,7 @@ class ControllerTurnPlayerAndSourceHexproofTests(InheritedNativeFixture, unittes
         self.add(engine, "Mountain", seat="C", ref="turn-hexproof-c-land")
         for card in (source, borrow, b_shock):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1, "G": 1})
         self.riot_entry(game, source, haste=True)
         self.target_offer(game, "B", b_shock, available=("C", "D", other.ref), protected=("A", source.ref))
 
@@ -173,7 +162,5 @@ class ControllerTurnPlayerAndSourceHexproofTests(InheritedNativeFixture, unittes
     def test_actual_riot_counter_entry_keeps_the_independent_paid_branch(self):
         game = self.session(70211040)
         source = self.add(game.engine, NAME, zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1, "G": 1})
         self.riot_entry(game, source, haste=False)

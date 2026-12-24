@@ -1,39 +1,26 @@
 """Replicating Ring uses the resolved night count and a native snow-token ability."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from attachment_damage_fixture import AttachmentDamageFixture
-from common import ROOT
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_token_release import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceCounterTokenReleaseTests(AttachmentDamageFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-night-counter-release.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-counter-token-release-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Night-counter release witnesses', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-night-counter-release.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-counter-token-release-cards.json'),
+        deck_name='Night-counter release witnesses',
+        land='Generic Bound Plains',
+    )
 
     def ring(self, game, count):
         ring = self.add(game.engine, 'Replicating Ring')
@@ -147,11 +134,9 @@ class SourceCounterTokenReleaseTests(AttachmentDamageFixture, unittest.TestCase)
         actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action, = (row for row in actions if row['id'].startswith(f'activate:{bastion.ref}:')
                    and 'proliferate' in row['label'].casefold())
-        result = game.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual('semantic.choice', self.resolve(game).kind)
-        result = game.act('pilot:A', {'action_id': 'choose', 'objects': [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'objects': [source.ref]})
         self.assertEqual({'night': 8}, dict(game.state.cards[source.object_id].counters))
         self.assertFalse(self.tokens(game))
         self.cast(game, 'A', blink, [source.ref])

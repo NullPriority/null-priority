@@ -75,8 +75,14 @@ def _trigger_contract_error(node, text):
         if (node.trigger_limit or {}).get("kind") != "once_per_turn":
             return "lost its once-per-turn limit"
     if re.search(r"(?:^|[—|] )whenever you attack,", text):
-        if (node.event != "creature.attacks" or "one_or_more_event_batch" not in node.runtime_coverage
-                or not _requires(condition, "controller", "$source.controller")):
+        # CR 508.3c. The declaration producer dispatches once for a nonempty
+        # set of assignments. Per-creature subscriptions must explicitly batch.
+        from quorune.rules.attack_declaration_mana import EVENT as declaration
+
+        by_player = node.event == declaration and _requires(condition, "player", "$source.controller")
+        by_creature = (node.event == "creature.attacks" and "one_or_more_event_batch" in node.runtime_coverage
+                       and _requires(condition, "controller", "$source.controller"))
+        if not (by_player or by_creature):
             return "must trigger once for the controller's attack declaration"
     received = _CONTROLLER_DAMAGE.match(text)
     if received or _DEALER_DAMAGE.match(text):
@@ -140,9 +146,8 @@ def _generate(database: Path, *, frontier_dir: Path | None = None) -> dict[str, 
         if frontier_dir is not None else None
     )
     with CardDatabase(database) as db:
-        commander_ids = {record.oracle_id for record in db.iter_cards(commander_legal_only=True)}
         for record in db.iter_cards():
-            scopes = (False, True) if record.oracle_id in commander_ids else (False,)
+            scopes = (False, True) if record.legalities.get("commander") == "legal" else (False,)
             try:
                 ir = compile_oracle_card(
                     record, capability_registry=capabilities, capability_profile="commander_review",
@@ -307,6 +312,33 @@ def validate_reports(reports: Mapping[str, Mapping[str, Any]]) -> None:
     ]["total_oracle_ids"]:
         raise CompilerCorpusCoverageError(
             "Commander corpus cannot exceed the full corpus"
+        )
+
+
+def validate_commander_zero_failures(
+    program_commander: Mapping[str, Any],
+) -> None:
+    """Reject any Commander CardProgram compilation failure in a census report."""
+    status_counts = program_commander.get("status_counts")
+    commander_failed = (
+        status_counts.get("failed", 0)
+        if isinstance(status_counts, Mapping)
+        else 0
+    )
+    commander_failures = program_commander.get("failures")
+    if commander_failed or commander_failures:
+        failed_ids = (
+            [
+                f"{row.get('card_name')} ({row.get('oracle_id')})"
+                for row in commander_failures
+                if isinstance(row, Mapping)
+            ]
+            if isinstance(commander_failures, list)
+            else []
+        )
+        detail = f": {', '.join(failed_ids)}" if failed_ids else ""
+        raise CompilerCorpusCoverageError(
+            f"Commander CardProgram compilation failed for {commander_failed or len(failed_ids)} card(s){detail}"
         )
 
 

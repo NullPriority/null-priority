@@ -1,33 +1,23 @@
 """Thryx lowers the qualifying price and protects that committed cast."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Thryx, the Sudden Storm"
 
 
 class ManaValueCastReductionProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mana-value-cast-reduction-protection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/mana-value-cast-reduction-protection-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Mana-value cast protection", [DeckEntry(commander, 1, "commander"),
-                                                                 DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="mana-value-cast-reduction-protection.sqlite3",
+        sources=("mana-value-cast-reduction-protection-cards.json",),
+        deck_name="Mana-value cast protection",
+    )
 
     def test_complete_native_line_has_independent_price_and_counter_components(self):
         record = self.db.lookup(CARD, fuzzy=False)

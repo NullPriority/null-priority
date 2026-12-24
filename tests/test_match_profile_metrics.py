@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from contextlib import closing
 import hashlib
 import json
@@ -11,11 +13,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.persistence import initialize_sqlite
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from server import match_profile_metrics as metrics
 from server.profile_metrics import ProfileMetrics
@@ -307,12 +306,7 @@ class SavedMetricsNativeRecordTests(InheritedNativeFixture, unittest.TestCase):
         path = directory / "profile-metrics.sqlite3"
         build_fixture_database([fixtures / "announced-destruction-controller-tokens-cards.json",
                                 directory / "bolt.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Metrics record", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Metrics record')
 
     def test_complete_native_record_reduces_replayed_casts_damage_and_replaced_tokens(self):
         game = self.session(14431003)
@@ -321,8 +315,7 @@ class SavedMetricsNativeRecordTests(InheritedNativeFixture, unittest.TestCase):
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         coup = self.add(game.engine, "Martial Coup", zone="hand")
         self.add(game.engine, "Parallel Lives")
-        self.prepare(game, mana={"C": 5, "G": 1, "R": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1, "R": 1, "W": 2})
 
         self.cast(game, "A", bears)
         self.assertIsNone(self.resolve(game))

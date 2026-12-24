@@ -1,0 +1,279 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "escalate-stat-modifiers-borrowed-grace",
+      "card_name": "Borrowed Grace",
+      "face_name": "Borrowed Grace",
+      "source": "escalate_stat_modifiers",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Escalate {1}{W}"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-grace-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_grace",
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-202-3",
+            "cr-601-2b",
+            "cr-601-2f",
+            "cr-611-2a",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-702-120a"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "spell.escalate.borrowed_grace_team_pump"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_grace_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Choose one or both —"
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-grace-choose-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_grace_modes",
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-700-2a",
+            "cr-700-2b"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "spell.escalate.borrowed_grace_team_pump"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_grace_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Creatures you control get +2/+0 until end of turn."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-grace-mode-1-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_grace_mode_power",
+              "controller": "$controller",
+              "power_delta": 2,
+              "toughness_delta": 0
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-514-2",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "spell.escalate.borrowed_grace_team_pump"
+          ],
+          "lowerable": true,
+          "reason": "Borrowed Grace mode 1 gives creatures you control +2/+0 until end of turn."
+        },
+        {
+          "match": {
+            "exact_material": "• Creatures you control get +0/+2 until end of turn."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-grace-mode-2-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_grace_mode_toughness",
+              "controller": "$controller",
+              "power_delta": 0,
+              "toughness_delta": 2
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-514-2",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "spell.escalate.borrowed_grace_team_pump"
+          ],
+          "lowerable": true,
+          "reason": "Borrowed Grace mode 2 gives creatures you control +0/+2 until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "escalate-stat-modifiers-borrowed-malevolence",
+      "card_name": "Borrowed Malevolence",
+      "face_name": "Borrowed Malevolence",
+      "source": "escalate_stat_modifiers",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Escalate {2}"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-malevolence-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_malevolence",
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-202-3",
+            "cr-601-2b",
+            "cr-601-2f",
+            "cr-608-2b",
+            "cr-613-4c",
+            "cr-700-2",
+            "cr-702-120a"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "target.revalidate_resolution",
+            "spell.escalate.borrowed_malevolence_target_mod"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_malevolence_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Choose one or both —"
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-malevolence-choose-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_malevolence_modes",
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-700-2a",
+            "cr-700-2b"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "target.revalidate_resolution",
+            "spell.escalate.borrowed_malevolence_target_mod"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_malevolence_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "• Target creature gets +1/+1 until end of turn."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-malevolence-mode-1-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_malevolence_mode_pump",
+              "controller": "$controller",
+              "power_delta": 1,
+              "toughness_delta": 1
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "target.revalidate_resolution",
+            "spell.escalate.borrowed_malevolence_target_mod"
+          ],
+          "lowerable": true,
+          "reason": "Borrowed Malevolence mode 1 gives target creature +1/+1 until end of turn."
+        },
+        {
+          "match": {
+            "exact_material": "• Target creature gets -1/-1 until end of turn."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "escalate-borrowed-malevolence-mode-2-v1",
+          "effects": [
+            {
+              "op": "escalate_borrowed_malevolence_mode_shrink",
+              "controller": "$controller",
+              "power_delta": -1,
+              "toughness_delta": -1
+            }
+          ],
+          "mechanics": [
+            "escalate",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "casting.escalate.fixed_mana",
+            "choice.modal.fixed_nonrepeating",
+            "target.revalidate_resolution",
+            "spell.escalate.borrowed_malevolence_target_mod"
+          ],
+          "lowerable": true,
+          "reason": "Borrowed Malevolence mode 2 gives target creature -1/-1 until end of turn."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 """Completed creature exploration is distinct from reveal, counters and new objects."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -16,6 +18,7 @@ from quorune.semantic_runtime.intents import ExploreCompletedIntent
 from quorune.semantic_runtime.context import SemanticSourceContext
 import quorune.semantic_runtime.explore as owner
 from test_explore_rules import _context, _row
+from native_database_fixture import native_database_teardown
 
 
 class ExploreEventOwnerTests(unittest.TestCase):
@@ -39,11 +42,13 @@ class ExploreEventOwnerTests(unittest.TestCase):
                     self.assertEqual(('creature',), completed[0].explorer_types)
 
     def source_host(self):
+        from quorune.model import StackItem
         from quorune.target_source import TargetingSourceBinding, TARGETING_SOURCE_CONTEXT
         source = SimpleNamespace(object_id='object:P1',ref='P1',logical_object_id='new-incarnation',
             zone='battlefield',controller='A',owner='A',annotations={})
         binding = TargetingSourceBinding('object:P1','P1','old-incarnation','battlefield','B','Creature — Scout',('G',))
-        item = SimpleNamespace(kind='triggered_ability',source_object_id=source.object_id,card_object_id=None,
+        item = StackItem(stack_id='stack:1',ref='S1',kind='triggered_ability',controller='A',label='Explore',
+            source_object_id=source.object_id,card_object_id=None,
             context={'source_logical_object_id':'old-incarnation', TARGETING_SOURCE_CONTEXT:binding.to_dict()})
         host = SimpleNamespace(state=SimpleNamespace(cards={source.object_id:source}),
             _effective_card_data=lambda card:{'type_line':'Land — Forest','colors':[]})
@@ -128,7 +133,7 @@ class ExploreEventOwnerTests(unittest.TestCase):
         registry = load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record(line,'Creature — Human'),
             capability_registry=registry,capability_profile='commander_review').status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (CREATURE_EXPLORE_CAPABILITY,'keyword_action.explore.single','target.ability_source.current_or_lki'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==capability).update(status='blocked',blockers=['explore event owner withdrawn'])
@@ -198,10 +203,7 @@ class ExploreEventNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Explore completion observers',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions
@@ -224,8 +226,7 @@ class ExploreEventNativeTests(unittest.TestCase):
         for _ in range(40):
             if not any(item.ref == top for item in session.state.stack):return
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result = session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Explore witness top did not resolve')
 
     def settle(self,session,*,target=None):
@@ -248,8 +249,7 @@ class ExploreEventNativeTests(unittest.TestCase):
                 command = {'action_id':'choose','targets':[target]}
             elif decision.kind == 'semantic.choice':return session
             else:self.fail('Unexpected explore event decision '+decision.kind)
-            result = session.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,command)
         self.fail('Explore observer results did not settle')
 
     def observers(self,session):
@@ -390,3 +390,132 @@ class ExploreEventNativeTests(unittest.TestCase):
         self.assertEqual((1,0),tuple(session.state.cards[c.object_id].counters.get('+1/+1',0) for c in walkers))
         self.assertEqual(3,sum(e.code=='explore.complete' for e in session.state.events))
         self.replay(session,load=True)
+
+    def test_lieutenant_hikaru_sulu_tap_explore_and_replay(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.rules.source_references import SourceReferenceSpec
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        # SourceReferenceSpec: closed military-rank prefix + surname only.
+        spec = SourceReferenceSpec("Lieutenant Hikaru Sulu")
+        self.assertTrue(spec.matches("Lieutenant Hikaru Sulu"))
+        self.assertTrue(spec.matches("Lieutenant Sulu"))
+        self.assertFalse(spec.matches("Lieutenant"))
+        self.assertFalse(spec.matches("Hikaru Sulu"))
+        self.assertFalse(spec.matches("Sulu"))
+        self.assertFalse(SourceReferenceSpec("Major Hikaru Sulu").matches("Major Sulu"))
+
+        registry = load_default_capability_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "sulu.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Lieutenant Hikaru Sulu witness",
+                "cards": [
+                    {
+                        "oracle_id": "fixture:lieutenant-hikaru-sulu",
+                        "name": "Lieutenant Hikaru Sulu",
+                        "mana_cost": "{2}{G}", "cmc": 3.0,
+                        "type_line": "Legendary Creature — Human Pilot",
+                        "oracle_text": (
+                            "Whenever Lieutenant Sulu becomes tapped, he explores. "
+                            "(Reveal the top card of your library. Put that card into your hand if it's a land. "
+                            "Otherwise, put a +1/+1 counter on this creature, then put the card back or put it into your graveyard.)\n"
+                            "{2}{U}: Target creature can't be blocked this turn."
+                        ),
+                        "power": "3", "toughness": "3", "loyalty": None, "defense": None,
+                        "colors": ["G"], "color_identity": ["G", "U"], "keywords": ["Explore"],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2026-01-01",
+                    },
+                    {
+                        "oracle_id": "fixture:test-tap-creature",
+                        "name": "Test Tap Creature",
+                        "mana_cost": "{U}", "cmc": 1.0,
+                        "type_line": "Instant",
+                        "oracle_text": "Tap target creature.",
+                        "power": None, "toughness": None, "loyalty": None, "defense": None,
+                        "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2024-01-01",
+                    },
+                    {
+                        "oracle_id": "fixture:test-explore-nonland",
+                        "name": "Test Explore Nonland",
+                        "mana_cost": "{1}", "cmc": 1.0,
+                        "type_line": "Artifact",
+                        "oracle_text": "",
+                        "power": None, "toughness": None, "loyalty": None, "defense": None,
+                        "colors": [], "color_identity": [], "keywords": [],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2024-01-01",
+                    },
+                ],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "sulu.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                class NoRulings:
+                    def rulings(self, card): return ()
+                rec = db.lookup("Lieutenant Hikaru Sulu", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                trigger, = (a for a in program.abilities if a.event == "permanent.tap")
+                self.assertEqual("explore", trigger.effects[0]["op"])
+                self.assertEqual("$source.zone_object", trigger.effects[0]["card"])
+
+                # Negative: wrong shortened reference fails closed.
+                bad = replace(rec, oracle_text="Whenever Sulu becomes tapped, he explores.")
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=registry, capability_profile="commander_review").status,
+                )
+
+                # Runtime: tapping Sulu triggers explore, puts +1/+1 counter on Sulu, replay matches.
+                saved = (self.db, self.deck, self.registry)
+                try:
+                    self.db = db
+                    self.registry = registry
+                    self.deck = DeckDefinition("Sulu witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94827530)
+                    sulu = self.add(s.engine, "Lieutenant Hikaru Sulu", seat="A", ref="sulu-a")
+                    tapper = self.add(s.engine, "Test Tap Creature", seat="A", zone="hand", ref="tap-sulu")
+                    top = self.add(s.engine, "Test Explore Nonland", seat="A", zone="library", ref="sulu-top")
+                    self.assert_closed(s, sulu)
+                    self.assert_closed(s, tapper)
+                    self.start(s)
+                    s.state.players["A"].mana_pool["U"] = 1
+                    self.checkpoint(s)
+                    res = s.act("pilot:A", {"action_id": f"cast:{tapper.ref}", "targets": [sulu.ref], "pay": "auto"})
+                    self.assertTrue(res.ok, res.summary)
+                    pending = self.resolve(s)
+                    self.assertEqual("semantic.choice", pending.kind)
+                    self.assertTrue(s.state.cards[sulu.object_id].tapped)
+                    self.assertEqual(1, s.state.cards[sulu.object_id].counters.get("+1/+1", 0))
+                    s = self.replay(s, load=True)
+                    res = s.act("pilot:A", {"action_id": "choose", "choice": "graveyard"})
+                    self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("graveyard", s.state.cards[top.object_id].zone)
+                    self.assertEqual(1, sum(e.code == "explore.complete" for e in s.state.events))
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck, self.registry = saved
+            finally:
+                db.close()

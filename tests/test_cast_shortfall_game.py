@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -8,9 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_cast_events import SHORTFALL_CAPABILITY, SHORTFALL_LAST_VALUE
 from scripts.build_test_database import build_fixture_database
 
@@ -34,13 +33,9 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
         })
         fixture = root / "witness.json"
         fixture.write_text(json.dumps(cards), encoding="utf-8")
-        build_fixture_database([fixture], root / "witness.sqlite3")
-        cls.db = CardDatabase(root / "witness.sqlite3")
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Shortfall witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        database_path = root / "witness.sqlite3"
+        build_fixture_database([fixture], database_path)
+        native_fixture.finish_native_database(cls, database_path, deck_name='Shortfall witness')
 
     def position(self, name="Ancient Cellarspawn"):
         game = self.session(92060475)
@@ -51,8 +46,7 @@ class ShortfallGameTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="D", zone="hand", ref="hidden-shortfall-witness")
         self.assert_closed(game, source)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2})
         return game, source, spell, counter
 
     def witness(self, countered):

@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -39,6 +42,7 @@ from quorune.replacement.model import COUNTER_REPLACEMENT_GENERATED_FIELD
 from quorune.replacement_effects import ReplacementEffectError
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,10 +78,7 @@ class FixedCounterAdditionalCostCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str):
         return compile_oracle_card(
@@ -195,7 +196,7 @@ class FixedCounterAdditionalCostCompilerTests(unittest.TestCase):
             "As an additional cost to cast this spell, put a -1/-1 counter "
             "on a creature you control.\nDraw two cards."
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -269,26 +270,13 @@ class CounterCostReplacementChainTests(unittest.TestCase):
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "counter-replacement-chain.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-prohibition-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter replacement chain", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='counter-replacement-chain.sqlite3',
+        sources=('bound-effect-program-cards.json', 'counter-prohibition-cards.json', 'counter-replacement-cards.json'),
+        deck_name='Counter replacement chain',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_normal_admission(self, session, card):
         from quorune.card_programs import bind_card_program_runtime
@@ -332,8 +320,7 @@ class CounterCostReplacementChainTests(unittest.TestCase):
         self.checkpoint(session)
         command = {"action_id": offered["id"], "cost_option": price["id"], "targets": [target.ref],
                    "counter_cost_card": payer.ref, "pay": "auto"}
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assert_unpaid(session, spell, payer, target)
         first = self.replacement_options(session)
         self.assertEqual(2, len(first))
@@ -386,10 +373,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -546,7 +530,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -554,7 +538,6 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
                 "counter_cost_card": creature.ref,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         spell = engine.state.cards[spell.object_id]
         creature = engine.state.cards[creature.object_id]
@@ -600,11 +583,10 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
                 )
             restarted_selection = restarted_packet["ctx"]["options"][0]["id"]
             self.assertEqual(selected, restarted_selection)
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {"a": "choose", "replacement": restarted_selection},
             )
-            self.assertTrue(result.ok, result.summary)
             current_creature = restarted.engine.state.cards[
                 creature.object_id
             ]

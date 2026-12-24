@@ -1,4 +1,6 @@
 """Native Food production from rounded sealed entry X and optional attack payment."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,13 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_x_amount_model import ENTRY_HALF_X_FOOD_CAPABILITY, EntryXAmountSpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
@@ -22,20 +22,12 @@ class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
         cls.temp = TemporaryDirectory()
         path = Path(cls.temp.name) / "rounded-entry-food.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/rounded-entry-food-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entry Food", [DeckEntry(commander, 1, "commander"),
-                                                 DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Entry Food')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -91,8 +83,7 @@ class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
         source.counters["+1/+1"] = 3
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         previous = source.logical_object_id
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast(game, "A", blink, [source.ref])
         self.resolve_top(game)
         self.assertNotEqual(previous, game.state.cards[source.object_id].logical_object_id)
@@ -113,8 +104,7 @@ class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
                 wrong = self.add(game.engine, "Gingerbrute", seat="D", ref="entry-food-foreign")
                 game.engine.change_control(food.object_id, "A", reason="Seed borrowed Food")
                 surprise = self.add(game.engine, "Mountain", zone="library", ref="entry-food-private-top")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, "C")])
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 game = self.replay(game, load=True)

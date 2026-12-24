@@ -1,26 +1,22 @@
 """An actual graveyard cast makes two independently retargetable stack copies."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import GRAVEYARD_CAST_COPY_REPLACEMENT_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.graveyard_cast_reanimation_copy import (
     GRAVEYARD_REANIMATION_COPY_CAPABILITY, GRAVEYARD_REANIMATION_COPY_VERSION,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -28,16 +24,11 @@ RECLAMATION = "Sevinne's Reclamation"
 
 
 class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-cast-stack-copies.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-cast-stack-copies-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Two real stack copies", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="graveyard-cast-stack-copies.sqlite3",
+        sources=("graveyard-cast-stack-copies-cards.json",),
+        deck_name="Two real stack copies",
+    )
 
     def test_complete_original_keeps_the_same_announced_target_and_separate_flashback(self):
         admitted, semantics = register_card(self.db, self.registry, "Increasing Vengeance")
@@ -69,17 +60,15 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def use_flashback(self, game, spell, target):
         self.priority(game, "A")
         offer = self.action(game, "A", spell)
         self.assertIn(FLASHBACK_CAST_OPTION_ID, {value["id"] for value in offer["cost_options"]})
-        accepted = game.act("pilot:A", {"action_id": offer["id"], "from": "graveyard",
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "from": "graveyard",
                                         "cost_option": FLASHBACK_CAST_OPTION_ID, "pay": "auto", "targets": [target]})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", game.state.stack[-1].context["cast_origin"])
 
     def choose_copy_target(self, game, original, default, chosen):
@@ -91,8 +80,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([default], list(packet["default_targets"]))
         command = {"action_id": "choose", "targets": [chosen]}
         self.reject(game, "B", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_hand_cast_makes_one_copy_and_rejects_an_opposing_spell_target(self):
         game = self.session(70710071)
@@ -125,8 +113,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         for card in (vengeance, bolt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 3})
         self.cast_for(game, "A", bolt, ["B"], reserve={"C": 3, "R": 2})
         original = game.state.stack[-1].ref
         self.use_flashback(game, vengeance, original)
@@ -174,8 +161,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         hostile = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="foreign-reclamation-target")
         for card in (spell, original_target):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 1})
         return game, spell, original_target, other_target, expensive, hostile
 
     def choose_reclamation_copy(self, game, choice):
@@ -185,8 +171,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("offer_optional_effect", context["operation"])
         command = {"action_id": "choose", "choice": choice}
         self.reject(game, "B", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_reclamation_original_bind_preserves_flashback_and_rejects_forged_copy_scope(self):
         admission, semantics = register_card(self.db, self.registry, RECLAMATION)
@@ -233,8 +218,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         for forbidden in (expensive.ref, hostile.ref):
             self.reject(game, "A", {"action_id": "choose", "targets": [forbidden]})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
         copied, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertEqual([other.ref], list(copied.targets))
         self.assertEqual("triggered_ability", game.state.stack[-1].kind)
@@ -272,8 +256,7 @@ class GraveyardCastStackCopiesTests(InheritedNativeFixture, unittest.TestCase):
         self.use_flashback(game, spell, original.ref)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.choose_reclamation_copy(game, "apply")
-        decision = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(decision.ok, decision.summary)
+        decision = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         copied, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertEqual([original.ref], list(copied.targets))
         self.assertIsNone(self.resolve(game))

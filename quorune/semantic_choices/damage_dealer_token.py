@@ -6,6 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.subtype_damage_controller import CAPABILITY, CHOICE_OPERATION, subtype_damage_dependencies
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 
 def _validate(effect, player):
@@ -33,11 +34,12 @@ class DamageDealerTokenChoiceHandler:
         _validate(effect, context.actor)
         frozen = FrozenMap(effect)
         if context.actor not in context.query.active_seats:
-            return SemanticChoicePreparation(None, frozen, auto_continue=AutoContinue("The player left the game."))
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest(f"Create a {effect['token']['name']}?",
-                ScalarChoice("choice", ("create", "decline")), FrozenMap({"stack": context.stack_ref})),
-            frozen,
+            return automatic_preparation(continuation_effect=frozen, reason="The player left the game.")
+        return requested_preparation(
+            prompt=f"Create a {effect['token']['name']}?",
+            choice=ScalarChoice("choice", ("create", "decline")),
+            public_context=FrozenMap({"stack": context.stack_ref}),
+            continuation_effect=frozen,
         )
 
     def complete(self, continuation, response, query):

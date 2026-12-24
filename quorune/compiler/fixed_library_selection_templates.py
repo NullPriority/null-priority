@@ -53,7 +53,7 @@ LIBRARY_SELECTION_SUBTYPES = (CREATURE_SUBTYPES | DIRECT_NONCREATURE_SUBTYPES
 
 _START = re.compile(
     rf"(?P<verb>look at|reveal) the top "
-    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library\.",
+    rf"(?P<count>{FIXED_COUNT_PATTERN}) cards? of your library(?:\.|,\s+then\b)",
     re.IGNORECASE,
 )
 _REMAINDER = re.compile(
@@ -168,9 +168,9 @@ def _selector_alternatives(
         if len(set(excluded)) == len(excluded) and all(value in _CARD_TYPES for value in excluded):
             return (_query(excluded_types=excluded),)
         return None
-    separators = r",\s*(?:or\s+)?|\s+(?:or|and/or)\s+"
+    separators = r",\s*(?:(?:or|and/or)\s+)?|\s+(?:or|and/or)\s+"
     if allow_and:
-        separators = r",\s*(?:or\s+)?|\s+(?:or|and/or|and)\s+"
+        separators = r",\s*(?:(?:or|and/or|and)\s+)?|\s+(?:or|and/or|and)\s+"
     terms = tuple(
         term for term in re.split(separators, normalized) if term
     )
@@ -473,6 +473,8 @@ class PrivateTopLandOrGoblinEffectTemplate:
 @dataclass(frozen=True, slots=True)
 class RevealedTopHandLifeEffectTemplate:
     repeat: bool = False
+    saddled_opponent_branch: bool = False
+    gain: bool = False
 
     def compiled(self):
         from ..rules.repeat_top_hand_life import REPEAT_TOP_HAND_LIFE_MECHANIC, repeat_top_hand_life_effect
@@ -482,7 +484,11 @@ class RevealedTopHandLifeEffectTemplate:
                     (FIXED_LIBRARY_SELECTION_MECHANIC, REPEAT_TOP_HAND_LIFE_MECHANIC))
         from ..rules.library_selection_capability_shapes import revealed_top_hand_life_effect
 
-        return ("revealed-top-hand-life-v1", (revealed_top_hand_life_effect(),), None,
+        if self.saddled_opponent_branch:
+            return ("revealed-top-hand-life-saddled-branch-v1",
+                    (revealed_top_hand_life_effect(saddled_opponent_branch=True, gain=self.gain),), None,
+                    (FIXED_LIBRARY_SELECTION_MECHANIC,))
+        return ("revealed-top-hand-life-v1", (revealed_top_hand_life_effect(gain=self.gain),), None,
                 (FIXED_LIBRARY_SELECTION_MECHANIC,))
 
 
@@ -680,11 +686,22 @@ def _normalized_top_selection(
         "you lose life equal to its mana value. you may repeat this process any number of times."
     ):
         return RevealedTopHandLifeEffectTemplate(repeat=True)
+    if normalized_top == (
+        "reveal the top card of your library and put it into your hand. "
+        "you lose life equal to that card's mana value if this creature isn't saddled. "
+        "otherwise, each opponent loses that much life."
+    ):
+        return RevealedTopHandLifeEffectTemplate(saddled_opponent_branch=True)
     if normalized_top in (
         hand_reveal + "you lose life equal to its mana value.",
         hand_reveal + "you lose life equal to that card's mana value.",
     ):
         return RevealedTopHandLifeEffectTemplate()
+    if normalized_top in (
+        hand_reveal + "you gain life equal to its mana value.",
+        hand_reveal + "you gain life equal to that card's mana value.",
+    ):
+        return RevealedTopHandLifeEffectTemplate(gain=True)
     if normalized_top == top_land:
         return PrivateTopLandEntryEffectTemplate()
     if normalized_top in (

@@ -1,23 +1,19 @@
 """The chosen opponent's current creatures determine one prepared entry."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import COUNTED_ENTRY_OPPONENT_DEPENDENCIES, LINKED_ENTRY_OPPONENT_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import entry_designations
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,16 +21,11 @@ NAME = "Canker Abomination"
 
 
 class ChosenOpponentEntryCreatureCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "chosen-opponent-entry-count.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/chosen-opponent-entry-creature-count-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Selected opponent entry count", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="chosen-opponent-entry-count.sqlite3",
+        sources=("chosen-opponent-entry-creature-count-cards.json",),
+        deck_name="Selected opponent entry count",
+    )
 
     def test_complete_original_has_one_closed_nontargeted_entry_replacement(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -92,8 +83,7 @@ class ChosenOpponentEntryCreatureCountTests(InheritedNativeFixture, unittest.Tes
         invalid = choices[seat].rsplit(":", 1)[0] + ":A"
         self.assertFalse(game.act("pilot:A", {**command, "choices": {"replacement": invalid}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
 
     def stats(self, game, card):
@@ -116,8 +106,7 @@ class ChosenOpponentEntryCreatureCountTests(InheritedNativeFixture, unittest.Tes
         secret = self.add(engine, "Counterspell", seat="D", zone="hand", ref="canker-private-hand")
         for card in (source, season, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2})
         self.cast_for(game, "A", source)
         self.cast_for(game, "B", bounce, [moved.ref])
         self.resolve_top(game)
@@ -150,9 +139,7 @@ class ChosenOpponentEntryCreatureCountTests(InheritedNativeFixture, unittest.Tes
         self.add(engine, "Grizzly Bears", seat="B")
         self.add(engine, "Ornithopter", seat="C")
         self.add(engine, "Sol Ring", seat="D")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 2})
         self.cast_for(game, "A", source)
         self.select(game, source, "D")
         current = game.state.cards[source.object_id]

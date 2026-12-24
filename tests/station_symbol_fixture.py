@@ -1,4 +1,6 @@
 """Original Station cards cross thresholds through real Station activations."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 from common import ROOT
@@ -18,8 +20,7 @@ class StationSymbolFixture(actions.OptionalResultFollowupFixture):
         foreign = 'D' if seat != 'D' else 'C'
         self.assertFalse(s.act('pilot:' + foreign, command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        r = s.act('pilot:' + seat, command)
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:' + seat, command)
 
     def animate(self, s, source, workers, minimum, stats, keywords=('flying',)):
         for worker in workers:
@@ -31,16 +32,12 @@ class StationSymbolFixture(actions.OptionalResultFollowupFixture):
         self.assertEqual(stats, tuple(s.engine._numeric_stat(source.object_id, stat) for stat in ('power', 'toughness')))
         self.assertTrue(set(keywords) <= s.engine._combat_keywords(s.state.cards[source.object_id]))
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'station-symbols.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/station-symbol-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Station symbols', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='station-symbols.sqlite3',
+        sources=('bound-effect-program-cards.json', 'station-symbol-cards.json'),
+        deck_name='Station symbols',
+        land='Generic Bound Plains',
+    )
 
     def station(self, s, source, creature, *, pending=False):
         self.priority(s, 'A')
@@ -55,8 +52,7 @@ class StationSymbolFixture(actions.OptionalResultFollowupFixture):
         self.assertEqual(before, authoritative_state_hash(s.state))
         self.assertFalse(s.act('pilot:A', {'action_id': identifier, 'cost_cards': [source.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        r = s.act('pilot:A', command)
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertTrue(s.state.cards[creature.object_id].tapped)
         if not pending:
             self.settle(s)

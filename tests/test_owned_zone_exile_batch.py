@@ -1,5 +1,6 @@
 """One owned-zone exile occurrence from actual attack, payment and cascade paths."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -61,9 +62,7 @@ class OwnedZoneExileBatchTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60311044)
         source = self.add(game.engine, CARD)
         top = self.add(game.engine, BASIC, zone="library", ref="laelia-attack-top")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertEqual(1, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -83,17 +82,13 @@ class OwnedZoneExileBatchTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Gurmag Angler", zone="hand")
         paid = [self.add(game.engine, BASIC, zone="graveyard", ref=f"delve-{index}") for index in range(6)]
         foreign = self.add(game.engine, BASIC, seat="B", zone="graveyard", ref="foreign-delve")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, mana={"B": 1})
         option = self.action(game, "A", spell)
         response = {"action_id": option["id"], "pay": "auto", "delve_cards": [card.ref for card in paid]}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**response, "delve_cards": [foreign.ref, *response["delve_cards"][1:]]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual(1, len(self.counter_items(game, source)))
         self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in paid))
         self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
@@ -108,17 +103,13 @@ class OwnedZoneExileBatchTests(InheritedNativeFixture, unittest.TestCase):
         cascade = self.add(game.engine, "Maelstrom Colossus", zone="hand")
         candidate = self.add(game.engine, "Generic Bound Body", zone="library", ref="cascade-stop")
         lands = [self.add(game.engine, BASIC, zone="library", ref=f"cascade-land-{index}") for index in range(2)]
-        self.assert_closed(game, source)
-        self.assert_closed(game, cascade)
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, cascade, mana={"C": 8})
         self.cast_for(game, "A", cascade)
         pending = self.resolve(game)
         self.assertEqual("selection.exile_cast", pending.kind)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in (candidate, *lands)))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "decline"})
         self.until(game, lambda current: not current.state.stack and self.counters(current, source) == 3)
         self.assertEqual({card.object_id for card in (candidate, *lands)}, set(game.state.players["A"].zones["library"][:3]))
         self.replay(game, load=True)
@@ -146,6 +137,7 @@ class OwnedZoneExileBatchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.counter_items(game, source))
         self.assertEqual("A", exact.controller)
         self.assertFalse(any(ref in str(exact.event_facts) for ref in (library.ref, grave.ref, hand.ref, other.ref)))
+        game.engine._stabilize()
         self.checkpoint(game)
         self.until(game, lambda current: self.counters(current, source) >= 1)
         self.assertEqual(1, self.counters(game, source))

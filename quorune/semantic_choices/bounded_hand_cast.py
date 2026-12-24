@@ -3,14 +3,14 @@ from __future__ import annotations
 """A principal-private choice to cast one current hand spell or decline."""
 
 from collections.abc import Mapping
-from ..bounded_hand_cast_model import COMBAT_COMMANDER_VERSION, BoundedHandCastSpec, ResolveBoundedHandCastIntent
+from ..bounded_hand_cast_model import COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION, BoundedHandCastSpec, ResolveBoundedHandCastIntent
 from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..rules.hand_inspection import InspectHandIntent
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _inspected_hand(query, owner):
@@ -19,6 +19,18 @@ def _inspected_hand(query, owner):
 
 def _hand_identities(rows):
     return tuple((row.ref, row.logical_object_id) for row in rows)
+
+
+def _land_fallback(spec, actor):
+    if spec.schema_version == NONHAND_PERMANENT_VERSION:
+        from ..object_predicate import ObjectQuerySpec
+
+        return (FrozenMap({
+            "op": "put_card_from_hand", "player": actor, "tapped": False,
+            "query": ObjectQuerySpec(zones=("hand",), types_all=("land",)).canonical_dict(),
+            "prompt": "You may put a land card from your hand onto the battlefield.",
+        }),)
+    return ()
 
 
 def prepare_bounded_hand_cast(effect, context):
@@ -48,13 +60,19 @@ def prepare_bounded_hand_cast(effect, context):
         )
         prompt = f"Cast one eligible spell from {owner}'s hand without paying its mana cost?"
     if not options:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason='The current hand offers no legal free cast.'),
-            preparation_intents=preparation)
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
-        prompt=prompt, choice=CastOrDeclineChoice(options), public_context=FrozenMap(private_context)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason='The current hand offers no legal free cast.',
+            prepend_effects=_land_fallback(spec, context.actor),
+            intents=preparation,
+        )
+    return requested_preparation(
+        prompt=prompt,
+        choice=CastOrDeclineChoice(options),
+        public_context=FrozenMap(private_context),
         continuation_effect=FrozenMap({**continuation, '_options_fingerprint': discover_options_fingerprint(options)}),
-        preparation_intents=preparation)
+        preparation_intents=preparation,
+    )
 
 
 def _submitted_cast(response):
@@ -91,4 +109,7 @@ def complete_bounded_hand_cast(continuation, response, query):
         intent = ResolveBoundedHandCastIntent(actor, continuation.stack_ref, spec, fingerprint, _submitted_cast(response))
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(
+        intent=intent,
+        prepend_effects=_land_fallback(spec, actor) if intent.response is None else (),
+    )

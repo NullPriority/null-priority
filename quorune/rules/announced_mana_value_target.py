@@ -38,6 +38,10 @@ _OWN_GRAVEYARD_X_LIMIT = {"schema_version": 2, "parameter": "x", "comparison": "
                           "scope": "own_graveyard_creature"}
 _ACTIVATION_X_EQUAL = {"schema_version": 3, "parameter": "x", "comparison": "equal",
                        "scope": "noncreature_artifact"}
+_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL = {
+    "schema_version": 9, "parameter": "x", "comparison": "equal",
+    "scope": "artifact_or_creature",
+}
 _DISTINCT_OWN_GRAVEYARD_X_LIMIT = {
     "schema_version": 4, "parameter": "x", "comparison": "at_most",
     "scope": "distinct_own_graveyard_creatures",
@@ -104,6 +108,7 @@ def has_energy_reanimation_target(schema) -> bool:
 
 def has_activation_mana_value_equality(schema) -> bool:
     return (AnnouncedManaValueTargets.is_scope(schema, "_ACTIVATION_X_EQUAL")
+            or AnnouncedManaValueTargets.is_scope(schema, "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL")
             or AnnouncedManaValueTargets.is_scope(schema, "ENERGY_REANIMATION_X_EQUAL"))
 
 
@@ -155,6 +160,10 @@ def declare_activation_mana_value_equality(fixed_schema: Mapping[str, Any]) -> d
     return AnnouncedManaValueTargets.declare(fixed_schema, "_ACTIVATION_X_EQUAL")
 
 
+def declare_activation_artifact_or_creature_mana_value_equality(fixed_schema: Mapping[str, Any]) -> dict[str, Any]:
+    return AnnouncedManaValueTargets.declare(fixed_schema, "_ACTIVATION_ARTIFACT_OR_CREATURE_X_EQUAL")
+
+
 def has_announced_mana_value_limit(schema: Any) -> bool:
     return AnnouncedManaValueTargets.has(schema)
 
@@ -168,6 +177,19 @@ def distinct_graveyard_reanimation_effect() -> dict[str, Any]:
 
 
 def uses_distinct_graveyard_reanimation(effect: Mapping[str, Any]) -> bool:
+    from ..query_effect_amount_model import CastXAmountSpec
+
+    if (
+        effect.get("op") == "reanimate_targets"
+        and type(effect.get("schema_version")) is int
+        and effect.get("schema_version") == 2
+        and effect.get("announced_target_count") is True
+        and effect.get("battlefield_controller") == "actor"
+        and effect.get("battlefield_tapped") is False
+        and isinstance(effect.get("maximum_targets"), Mapping)
+        and dict(effect["maximum_targets"]) == CastXAmountSpec().to_dict()
+    ):
+        return False
     return AnnouncedManaValueTargets.uses_distinct(effect)
 
 

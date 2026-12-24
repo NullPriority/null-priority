@@ -3,7 +3,7 @@ from __future__ import annotations
 """Python model boundaries for native zone-entry and retained copy results."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, Sequence
 
 from _quorune_rules_native import EntryCharacteristicPlans, EntryCopyIdentity, EntryTransitionResults
 
@@ -12,6 +12,60 @@ from .entry_keyword_grants import EntryKeywordGrant
 
 if TYPE_CHECKING:
     from .continuous_effect_state import ResolutionEffectSource
+
+
+@dataclass(frozen=True, slots=True)
+class EntryFacePlan:
+    """CR 712.11. A None destination leaves the current incarnation untouched."""
+
+    destination: Literal["battlefield", "graveyard"] | None
+    face: str | None = None
+
+
+def prohibited_entry_type(types: set[str]) -> bool:
+    """CR 400.4a applies to the prospective face, including batch arrivals."""
+    return bool(types.intersection({"instant", "sorcery"}))
+
+
+def plan_entry_face(
+    record: Any, *, origin: str, face: str | None = None,
+    instruction: Literal["transformed", "converted"] | None = None,
+) -> EntryFacePlan:
+    """Resolve physical face-up entry before replacements, independently of targeting.
+
+    The stack caller supplies the spell's selected face. Graveyard uses the
+    ordinary owner-zone move. Neither failure outcome schedules an ETB.
+    """
+    from .characteristic_evaluation import type_parts
+    from .external_entry_state_model import PERMANENT_CARD_TYPES
+
+    stay = EntryFacePlan(None)
+    if getattr(record, "layout", None) not in {"transform", "modal_dfc"}:
+        return stay if instruction is not None else EntryFacePlan("battlefield", face)
+
+    faces = getattr(record, "faces", None)
+    if not isinstance(faces, (tuple, list)) or len(faces) != 2:
+        return stay
+    if not all(isinstance(row, Mapping) for row in faces):
+        return stay
+    names = tuple(row.get("name") for row in faces)
+    if not all(type(name) is str and name.strip() for name in names) or names[0] == names[1]:
+        return stay
+    if instruction is not None:
+        if instruction not in ("transformed", "converted") or face is not None:
+            return stay
+        face = names[1]
+    elif face is None and origin != "stack":
+        face = names[0]
+    if face not in names:
+        return stay
+    line = faces[names.index(face)].get("type_line")
+    if type(line) is not str:
+        return stay
+    types = type_parts(line)[0]
+    if prohibited_entry_type(types):
+        return EntryFacePlan("graveyard") if origin == "stack" else stay
+    return EntryFacePlan("battlefield", face) if types & PERMANENT_CARD_TYPES else stay
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +152,13 @@ def install_copy_history(card, history):
 
 def begin_face_status_copy(card, values):
     EntryCopyIdentity.begin(card, values)
+
+
+def temporary_copy_timestamp(host, recipients: Sequence[Any]) -> int:
+    """Allocate a single timestamp for the whole resolving copy instruction."""
+    if any(EntryCopyIdentity.requires_temporary_timestamp(card) for card in recipients):
+        return host._next_zone_timestamp()
+    return 0
 
 
 def record_temporary_copy(card, values, *, timestamp=0):

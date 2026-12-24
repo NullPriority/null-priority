@@ -1,39 +1,25 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.trigger_processing import enqueue_trigger_batch
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Summon: Knights of Round"
 
 
 class CreatureSagaStatCounterSetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-saga-stat-counter.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "creature-saga-stat-counter-set-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Final Saga creature set", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='creature-saga-stat-counter.sqlite3',
+        sources=('bound-effect-program-cards.json', 'creature-saga-stat-counter-set-cards.json'),
+        deck_name='Final Saga creature set',
+    )
 
     def arrange_final_chapter(self, seed, *, prevent=False, exile=False):
         game = self.session(seed)
@@ -107,9 +93,7 @@ class CreatureSagaStatCounterSetTests(InheritedNativeFixture, unittest.TestCase)
     def test_original_first_chapter_uses_the_existing_knight_creation_owner(self):
         game = self.session(648105)
         card = self.add(game.engine, CARD, zone="hand")
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 12, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"C": 12, "W": 3})
         self.cast(game, "A", card)
         self.assertIsNone(self.resolve(game))
         knights = [token for token in game.state.cards.values() if token.is_token and token.controller == "A"]

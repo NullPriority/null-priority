@@ -36,8 +36,5 @@ def commander_companion_role_node(*, record, node_id, line, material_line, span,
     return OracleNode(
         node_id=node_id, kind="keyword_ability", text=line, span=span, active_zone="all",
         event=COMPANION_ROLE_EVENT, lowerable=True, exact=not residual_ids, template_id=COMPANION_ROLE_TEMPLATE,
-        mechanics=("companion",), residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        mechanics=("companion",), residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),
     )

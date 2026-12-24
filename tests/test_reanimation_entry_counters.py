@@ -1,4 +1,6 @@
 """Entry counters are part of the original graveyard-to-battlefield proposal."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
@@ -48,7 +50,7 @@ class ReanimationEntryCounterCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='zone.reanimate.entry_counters').update(status='blocked',blockers=['Entry counter authority withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
@@ -151,3 +153,134 @@ class ReanimationEntryCounterNativeTests(InheritedNativeFixture,unittest.TestCas
         self.cast(s,'A',fight,[target.ref,other.ref]);self.assertIsNone(self.resolve(s))
         self.assertEqual(41,s.state.players['A'].life);self.assertEqual(1,s.state.cards[other.object_id].marked_damage)
         self.replay(s,load=True)
+
+    def test_nurgles_conscription_reanimates_and_exiles_owner_graveyard(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.public_zone_moves import (
+            PublicZoneDestination, PublicZoneMoveError, PublicZoneMoveSetSpec,
+            PublicZoneOrigin, PublicZoneRelationAxis, PublicZoneSeatRelation,
+        )
+        from quorune.semantics import SemanticRegistry
+        from quorune.target_controller_information import target_owner_reference
+        from scripts.build_test_database import build_fixture_database
+
+        # Negative model guards: target_owner_reference(0) only permitted for ordinary graveyard exile.
+        for bad_kwargs in (
+            dict(destination=PublicZoneDestination.BATTLEFIELD),
+            dict(exclude_source=True),
+            dict(target_seat=target_owner_reference(1)),
+            dict(query=ObjectQuerySpec(zones=("graveyard",), types_all=("creature",))),
+        ):
+            with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(PublicZoneMoveError):
+                PublicZoneMoveSetSpec(**{
+                    "query": ObjectQuerySpec(zones=("graveyard",)),
+                    "origin": PublicZoneOrigin.GRAVEYARD,
+                    "destination": PublicZoneDestination.EXILE,
+                    "relation_axis": PublicZoneRelationAxis.OWNER,
+                    "seat_relation": PublicZoneSeatRelation.TARGET_PLAYER,
+                    "target_seat": target_owner_reference(0),
+                    "exclude_source": False,
+                    **bad_kwargs,
+                })
+
+        cards = [
+            {
+                "oracle_id": "fixture:nurgles-conscription",
+                "name": "Nurgle's Conscription",
+                "mana_cost": "{4}{B}", "cmc": 5.0,
+                "type_line": "Sorcery",
+                "oracle_text": (
+                    "Put target creature card from an opponent's graveyard onto the battlefield "
+                    "tapped under your control, then exile that player's graveyard."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2022-10-07",
+            },
+            {
+                "oracle_id": "fixture:test-dead-creature",
+                "name": "Test Dead Creature",
+                "mana_cost": "{1}{G}", "cmc": 2.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "nurgles_conscription.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Nurgle's Conscription witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "nurgles_conscription.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                class NoRulings:
+                    def rulings(self, card): return ()
+                rec = db.lookup("Nurgle's Conscription", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                node, = ir.faces[0].nodes
+                self.assertEqual(2, len(node.effects))
+                self.assertEqual("reanimate", node.effects[0]["op"])
+                self.assertEqual("move_public_zone_set", node.effects[1]["op"])
+                self.assertEqual(target_owner_reference(0), node.effects[1]["set"]["target_seat"])
+
+                # Negative compiler guards.
+                for bad_text in (
+                    "Put target creature card from your graveyard onto the battlefield tapped under your control, then exile that player's graveyard.",
+                    "Put target creature card from an opponent's graveyard onto the battlefield tapped under your control, then exile that player's library.",
+                ):
+                    with self.subTest(bad_text=bad_text):
+                        self.assertNotEqual(
+                            "exact",
+                            compile_oracle_card(replace(rec, oracle_text=bad_text),
+                                                capability_registry=self.registry,
+                                                capability_profile="commander_review").status,
+                        )
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Nurgle's Conscription witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94827710)
+                    spell = self.add(s.engine, "Nurgle's Conscription", seat="A", zone="hand", ref="nc-a")
+                    victim = self.add(s.engine, "Test Dead Creature", seat="B", zone="graveyard", ref="dead-b1")
+                    other_b = self.add(s.engine, "Test Dead Creature", seat="B", zone="graveyard", ref="dead-b2")
+                    safe_c = self.add(s.engine, "Test Dead Creature", seat="C", zone="graveyard", ref="dead-c1")
+                    scenario.prepare_checkpoint(self, s, spell, mana={"B": 1, "C": 4})
+                    self.cast(s, "A", spell, [victim.ref])
+                    s = self.replay(s, load=True)
+                    self.assertIsNone(self.resolve(s))
+                    reanimated = s.state.cards[victim.object_id]
+                    self.assertEqual(("battlefield", "A", "B", True),
+                                     (reanimated.zone, reanimated.controller, reanimated.owner, reanimated.tapped))
+                    self.assertEqual("exile", s.state.cards[other_b.object_id].zone)
+                    self.assertEqual("graveyard", s.state.cards[safe_c.object_id].zone)
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

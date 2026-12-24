@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -14,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Slime Molding','Spoils of Blood','Miming Slime','Kin-Tree Invocation','Seed Guardian','Wurmcalling',
     'Oviya Pashiri, Sage Lifecrafter','Ominous Seas','Tumbleweed Rising','Flesh Carver','Formless Genesis','Abzan Monument')
@@ -43,11 +45,9 @@ class TokenArticleCompositionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'token-article.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/token-article-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Exact singular token amounts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Exact singular token amounts')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def tokens(self,s,seat='A'):
         return [c for c in s.state.cards.values() if c.is_token and c.zone=='battlefield' and c.controller==seat]
@@ -123,8 +123,7 @@ class TokenArticleCompositionTests(unittest.TestCase):
         self.assertIn('stack.counter.mana_value_followup', node.capability_dependencies)
         other = compile_oracle_card(self.db.lookup('Grove of the Guardian'),
                                     capability_registry=self.registry, capability_profile='commander_review')
-        self.assertNotEqual('exact', other.status)
-        self.assertTrue(other.material_residuals)
+        self.assertEqual('exact', other.status, other.material_residuals)
 
     def test_actual_announced_x_creates_fixed_base_body_including_real_zero_token(self):
         for size in (0,1,3):
@@ -238,7 +237,7 @@ class TokenArticleCompositionTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn token definition'],dependency_fail_closed_status='not_run')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn token definition'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         ir=compile_oracle_card(self.db.lookup('Slime Molding'),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]

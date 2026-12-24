@@ -1,4 +1,6 @@
 """Mana-value set predicates preserve zero, source LKI and announced X."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import unittest
@@ -108,7 +110,7 @@ class ManaValueDestructionModelTests(unittest.TestCase):
         self.assertIn(CAST_SPELL_MANA_VALUE_FILTER_CAPABILITY, typed_result_amount_runtime_dependencies(effect))
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == CAST_SPELL_MANA_VALUE_FILTER_CAPABILITY)
         capability.update(status="blocked", blockers=["The committed cast value filter was withheld"])
@@ -151,7 +153,7 @@ class ManaValueDestructionModelTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==MANA_VALUE_FILTER_CAPABILITY).update(status='blocked',blockers=['filter authority withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -271,8 +273,7 @@ class ManaValueDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         cast = {"action_id": action["id"], "pay": "auto", "x": value}
         self.reject(game, "D", cast)
         self.reject(game, "A", {**cast, "x": True})
-        result = game.act("pilot:A", cast)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", cast)
         original, = (item for item in game.state.stack if item.card_object_id == sources["spell"].object_id)
         trigger, = (item for item in game.state.stack if item.source_object_id == observer.object_id)
         self.assertEqual(value, original.x_value)
@@ -447,8 +448,7 @@ class ManaValueDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.priority(s,'A')
         row=next(r for r in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                  if r['id'].startswith('activate:'+source.ref+':') and 'destroy ' in r['label'].casefold())
-        result=s.act('pilot:A',{'action_id':row['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':row['id'],'pay':'auto'})
         s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
         self.assert_board(s,board,bound=1,comparison='equal')
         self.finish(s,private)
@@ -538,8 +538,7 @@ class ManaValueDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.priority(s,'B')
                 row=next(r for r in s.packet('pilot:B',full=True)['decision']['ctx']['legal']['actions']
                          if r['id'].startswith('activate:'+extra['skeleton'].ref+':'))
-                result=s.act('pilot:B',{'action_id':row['id'],'pay':'auto'})
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, s.act, 'pilot:B',{'action_id':row['id'],'pay':'auto'})
                 self.resolve_top(s)
                 s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
                 self.assertEqual(expected,s.state.cards[extra['skeleton'].object_id].zone)

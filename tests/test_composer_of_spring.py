@@ -1,5 +1,6 @@
 """Composer chooses the tapped private-entry domain from current enchantments."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +9,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -46,11 +44,7 @@ class ComposerOfSpringTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "composer-of-spring.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(COMPOSER, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Composer of Spring', land='Generic Bound Plains')
 
     def test_composer_uses_current_enchantments_before_an_optional_tapped_private_choice(self):
         for starting, respond in ((4, False), (5, False), (5, True)):

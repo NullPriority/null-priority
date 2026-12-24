@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -64,6 +65,31 @@ class DocumentationPolicyTests(unittest.TestCase):
             failures = MODULE.stale_claim_failures(root, [path], policy)
         self.assertTrue(any("test or case count" in item for item in failures))
         self.assertTrue(any("grouped numerical metric" in item for item in failures))
+
+    def test_index_distinguishes_downloaded_reports_from_repository_docs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            (root / "platform").mkdir()
+            (root / "docs").mkdir()
+            index = root / "docs/index.md"
+            index.write_text("# Documentation", encoding="utf-8")
+            manifest = {"generators": [
+                {"storage": "artifact", "outputs": ["docs/report.md"]},
+                {"storage": "tracked", "outputs": ["docs/tracked.md"]},
+            ]}
+            (root / "platform/generated-artifacts.json").write_text(
+                json.dumps(manifest), encoding="utf-8",
+            )
+            paths = [index]
+            self.assertEqual([], MODULE.index_failures(root, paths))
+            for name in ("report", "tracked", "unlisted"):
+                path = root / f"docs/{name}.md"
+                path.write_text("---\nstatus: generated\n---\n", encoding="utf-8")
+                paths.append(path)
+            self.assertEqual([
+                "docs/index.md: unindexed document docs/tracked.md",
+                "docs/index.md: unindexed document docs/unlisted.md",
+            ], MODULE.index_failures(root, paths))
 
     def test_generated_numeric_status_is_allowed(self) -> None:
         policy = MODULE.load_policy()

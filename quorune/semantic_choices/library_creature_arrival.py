@@ -9,9 +9,9 @@ from ..rules.library_creature_arrival import DEPENDENCIES, LAND_DEPENDENCIES, LA
 from ..semantic_runtime.intents import ZoneMoveIntent
 from ..semantic_runtime.zone_move_intent import GroupedLibraryLandReturnIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _current_candidates(effect, actor, query, operation=OPERATION):
@@ -73,19 +73,22 @@ class LibraryCreatureArrivalChoiceHandler:
         if len(options) <= 1:
             intents = tuple(_move(context.actor,ref,counter,context.stack_label)
                             for ref,(_row,counter) in options.items())
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-                auto_continue=AutoContinue(reason="Apply the only surviving original creature arrival."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=intents,
+                reason="Apply the only surviving original creature arrival.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose one of the creature cards that arrived in your graveyard.",
-                choice=ObjectChoice(field_name="card",legal_refs=tuple(options),zones=("graveyard",),
-                                    minimum=1,maximum=1,owner_relation="actor"),
-                public_context=FrozenMap({"stack":context.stack_ref,"objects":[
-                    {"id":ref,"name":row.printed_name} for ref,(row,_) in options.items()
-                ]}),
+        return requested_preparation(
+            prompt="Choose one of the creature cards that arrived in your graveyard.",
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=tuple(options),
+                zones=("graveyard",),
+                owner_relation="actor",
             ),
+            public_context=FrozenMap({"stack":context.stack_ref,"objects":[
+                {"id":ref,"name":row.printed_name} for ref,(row,_) in options.items()
+            ]}),
             continuation_effect=FrozenMap({**effect,"_stack_label":context.stack_label}),
         )
 
@@ -96,7 +99,7 @@ class LibraryCreatureArrivalChoiceHandler:
         chosen=response.get("card")
         if type(chosen) is not str or chosen not in options:
             raise SemanticChoiceError("Choose a still-present creature arrival from this occurrence")
-        return SemanticChoiceCompletion(intents=(_move(actor,chosen,options[chosen][1],effect["_stack_label"]),))
+        return intent_completion(intent=_move(actor,chosen,options[chosen][1],effect["_stack_label"]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,9 +128,10 @@ class LibraryLandArrivalReturnHandler:
                 destination="battlefield", reason=context.stack_label, graveyard_owner=effect["graveyard_owner"],
                 battlefield_controller=PublicBattlefieldController.ACTOR, battlefield_tapped=True,
             ),)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="Return the surviving original land arrivals."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Return the surviving original land arrivals.",
         )
 
     def complete(self, continuation, response, query):

@@ -39,7 +39,6 @@ from ..public_zone_moves import (
     OWNER_LIBRARY_POSITION_CAPABILITY, OWNER_LIBRARY_POSITION_MECHANIC, OWNER_LIBRARY_POSITION_OPERATION,
     GRAVEYARD_LIBRARY_TARGET_CAPABILITY,
     GRAVEYARD_LIBRARY_TARGET_FIELD,
-    PublicZoneMoveError,
     PublicZoneDestination,
     PublicZoneMoveSetSpec,
     PublicZoneOrigin,
@@ -129,96 +128,45 @@ def is_closed_selected_graveyards_draw(program):
 
 
 _PLAYER_TARGETS = (
-    {
-        "zones": ["player"],
-        "categories": ["player"],
-        "count": 1,
-        "player_relation": "any",
-    },
-    {
-        "zones": ["player"],
-        "categories": ["player"],
-        "count": 1,
-        "player_relation": "opponent",
-    },
+    {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "any"},
+    {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"},
 )
+
+_ALLOWED_TARGET_DESTINATIONS = {
+    ("graveyard",): ("library",),
+    ("exile",): ("graveyard",),
+    ("battlefield",): ("hand", "library"),
+}
+
+
+def _char_form(types_all=(), subtypes_any=(), supertypes_any=()) -> dict[str, list[str]]:
+    return {
+        "types_all": list(types_all),
+        "subtypes_any": list(subtypes_any),
+        "supertypes_any": list(supertypes_any),
+    }
 
 
 def _target_schema_values() -> frozenset[str]:
-    base = {
-        "zones": ["battlefield"],
-        "categories": ["permanent"],
-        "count": 1,
-    }
+    base = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
     schemas = [base]
     for values in (
-        ("artifact",),
-        ("artifact", "creature"),
-        ("artifact", "enchantment"),
-        ("artifact", "creature", "enchantment"),
-        ("creature",),
-        ("creature", "land"),
-        ("enchantment",),
-        ("land",),
+        ("artifact",), ("artifact", "creature"), ("artifact", "enchantment"),
+        ("artifact", "creature", "enchantment"), ("creature",), ("creature", "land"),
+        ("enchantment",), ("land",),
     ):
         schemas.append({**base, "types_any": list(values)})
-    schemas.extend(
-        (
-            {
-                **base,
-                "characteristic_forms_any": [
-                    {
-                        "types_all": ["creature"],
-                        "subtypes_any": [],
-                        "supertypes_any": [],
-                    },
-                    {
-                        "types_all": [],
-                        "subtypes_any": ["vehicle"],
-                        "supertypes_any": [],
-                    },
-                ],
-            },
-            {
-                **base,
-                "types_none": ["land"],
-                "characteristic_forms_any": [
-                    {
-                        "types_all": ["artifact"],
-                        "subtypes_any": [],
-                        "supertypes_any": [],
-                    },
-                    {
-                        "types_all": [],
-                        "subtypes_any": [],
-                        "supertypes_any": ["legendary"],
-                    },
-                    {
-                        "types_all": [],
-                        "subtypes_any": ["saga"],
-                        "supertypes_any": [],
-                    },
-                ],
-            },
-            {
-                "zones": ["graveyard"],
-                "categories": ["card"],
-                "count": 1,
-            },
-            {
-                "zones": ["graveyard"],
-                "categories": ["card"],
-                "types_any": ["artifact", "instant", "sorcery"],
-                "count": 1,
-            },
-            {
-                "zones": ["exile"],
-                "categories": ["card"],
-                "face_down": False,
-                "count": 1,
-            },
-        )
-    )
+    schemas.extend((
+        {**base, "characteristic_forms_any": [_char_form(types_all=("creature",)), _char_form(subtypes_any=("vehicle",))]},
+        {**base, "types_none": ["land"], "characteristic_forms_any": [
+            _char_form(types_all=("artifact",)),
+            _char_form(supertypes_any=("legendary",)),
+            _char_form(subtypes_any=("saga",)),
+        ]},
+        {"zones": ["graveyard"], "categories": ["card"], "count": 1},
+        {"zones": ["graveyard"], "categories": ["card"], "types_any": ["artifact", "instant", "sorcery"], "count": 1},
+        {"zones": ["exile"], "categories": ["card"], "face_down": False, "count": 1},
+    ))
     return frozenset(stable_json(value) for value in schemas)
 
 
@@ -229,55 +177,43 @@ def fixed_owner_zone_move_covered_mechanics(
     capability_ids: Iterable[str],
 ) -> tuple[str, ...]:
     supplied = set(capability_ids)
-    covered: set[str] = set()
     from .public_exile_result_model import (
         ATTACKING_EXILE_SEARCH_CAPABILITY, ATTACKING_EXILE_SEARCH_MECHANIC,
         CREATURE_EXILE_INCUBATE_CAPABILITY, CREATURE_EXILE_INCUBATE_MECHANIC,
     )
-    if CREATURE_EXILE_INCUBATE_CAPABILITY in supplied:
-        covered.add(CREATURE_EXILE_INCUBATE_MECHANIC)
-
     from ..event_card_return import EVENT_HAND_RETURN_CAPABILITY, EVENT_HAND_RETURN_MECHANIC
 
-    if EVENT_HAND_RETURN_CAPABILITY in supplied:
-        covered.add(EVENT_HAND_RETURN_MECHANIC)
-    if ATTACKING_EXILE_SEARCH_CAPABILITY in supplied:
-        covered.add(ATTACKING_EXILE_SEARCH_MECHANIC)
-    if LINKED_EXILE_RETURN_CAPABILITY in supplied:
-        covered.update((LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets"))
-    if OWNER_LIBRARY_POSITION_CAPABILITY in supplied:
-        covered.add(OWNER_LIBRARY_POSITION_MECHANIC)
-    if FIXED_OWNER_ZONE_MOVE_CAPABILITY in supplied:
-        covered.update(
-            {
-                FIXED_OWNER_ZONE_MOVE_MECHANIC,
-                "fixed-public-zone-move",
-                "return-to-owner-hand",
-            }
-        )
-    if "zone.move.fixed_private_hand_choice" in supplied:
-        covered.update({"fixed-private-hand-entry", "fixed-public-zone-move"})
-    if "permanent.tap_state.fixed_set" in supplied:
-        covered.update({"fixed-public-tap-state-set", "tap-and-untap"})
+    covered: set[str] = set()
+    for capability, mechanics in (
+        (CREATURE_EXILE_INCUBATE_CAPABILITY, (CREATURE_EXILE_INCUBATE_MECHANIC,)),
+        (EVENT_HAND_RETURN_CAPABILITY, (EVENT_HAND_RETURN_MECHANIC,)),
+        (ATTACKING_EXILE_SEARCH_CAPABILITY, (ATTACKING_EXILE_SEARCH_MECHANIC,)),
+        (LINKED_EXILE_RETURN_CAPABILITY, (LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets")),
+        (OWNER_LIBRARY_POSITION_CAPABILITY, (OWNER_LIBRARY_POSITION_MECHANIC,)),
+        (FIXED_OWNER_ZONE_MOVE_CAPABILITY, (FIXED_OWNER_ZONE_MOVE_MECHANIC, "fixed-public-zone-move", "return-to-owner-hand")),
+        ("zone.move.fixed_private_hand_choice", ("fixed-private-hand-entry", "fixed-public-zone-move")),
+        ("permanent.tap_state.fixed_set", ("fixed-public-tap-state-set", "tap-and-untap")),
+    ):
+        if capability in supplied:
+            covered.update(mechanics)
     return tuple(sorted(covered))
 
 
-def creature_owner_shuffle_is_closed(effect, target_schema):
+def _battlefield_owner_shuffle_is_closed(effect, target_schema, types_any):
     return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
             and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
             and thaw_value(target_schema) == {
                 "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
-                "types_any": ["creature"],
+                "types_any": types_any,
             })
+
+
+def creature_owner_shuffle_is_closed(effect, target_schema):
+    return _battlefield_owner_shuffle_is_closed(effect, target_schema, ["creature"])
 
 
 def artifact_enchantment_owner_shuffle_is_closed(effect, target_schema):
-    return (dict(effect) == {"op": "shuffle_into_library", "card": "$target.0"}
-            and isinstance(target_schema, Mapping) and type(target_schema.get("count")) is int
-            and thaw_value(target_schema) == {
-                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
-                "types_any": ["artifact", "enchantment"],
-            })
+    return _battlefield_owner_shuffle_is_closed(effect, target_schema, ["artifact", "enchantment"])
 
 
 def face_up_exile_owner_shuffle_is_closed(effect, target_schema):
@@ -479,14 +415,8 @@ def fixed_owner_zone_move_node_capabilities(
             return ()
         if targeted and isinstance(target_schema, Mapping):
             zones = target_schema.get("zones")
-            if (
-                zones == ["graveyard"]
-                and destination != "library"
-                or zones == ["exile"]
-                and destination != "graveyard"
-                or zones == ["battlefield"]
-                and destination not in {"hand", "library"}
-            ):
+            allowed = _ALLOWED_TARGET_DESTINATIONS.get(tuple(zones)) if isinstance(zones, (list, tuple)) else None
+            if allowed is not None and destination not in allowed:
                 return ()
     return (
         FIXED_OWNER_ZONE_MOVE_CAPABILITY,
@@ -601,7 +531,7 @@ def _mixed_zone_exile_payload_dependencies(value: Mapping[str, Any]) -> tuple[st
 
 
 def artifact_haste_return_program_dependencies(program):
-    from ..public_zone_moves import ARTIFACT_HASTE_RETURN_CAPABILITY, PUBLIC_ARTIFACT_HASTE_RETURN_VERSION
+    from ..public_zone_moves import ARTIFACT_HASTE_RETURN_CAPABILITY
     from .effect_shape_walkers import nested_effects
 
     values = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
@@ -627,7 +557,7 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
     spec = PublicZoneMoveSetSpec.from_dict(value["set"])
     from ..public_zone_moves import (
         ARTIFACT_HASTE_RETURN_CAPABILITY, NONHISTORIC_NONLAND_RETURN_CAPABILITY,
-        PUBLIC_ARTIFACT_HASTE_RETURN_VERSION, PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+        PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
     )
 
     if spec.schema_version == PUBLIC_ARTIFACT_HASTE_RETURN_VERSION:
@@ -648,11 +578,14 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
     )
+    from ..target_controller_information import TARGET_OWNER_INFORMATION_CAPABILITY
+
     return (
         "zone.move.fixed_public_set",
         *history,
         *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
+        *((TARGET_OWNER_INFORMATION_CAPABILITY,) if isinstance(spec.target_seat, Mapping) else ()),
         *((CAST_NAME_RETURN_CAPABILITY,) if spec.schema_version == CAST_NAME_RETURN_VERSION else ()),
         *((PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY,)
           if spec.schema_version == PUBLIC_GRAVEYARD_POWER_RETURN_VERSION else ()),
@@ -668,6 +601,10 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
 
     if ISLAND_TOUGHNESS in value:
         return island_dependencies(value)
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+
+    if HAND_SIZE_POWER_EXILE in value:
+        return hand_size_power_dependencies(value)
     raw = value["set"]
     from ..public_zone_moves import is_mixed_zone_exile_spec
 
@@ -695,10 +632,11 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
     spec = PublicZoneMoveSetSpec.from_dict(raw)
     if spec.schema_version in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS:
         raise ValueError("Chosen graveyard return is generated only by its original public choice")
-    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
+    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION
 
     return public_zone_move_set_payload_dependencies(value) if spec.schema_version in {
-        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
+        PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
     } else ()
 
 
@@ -858,6 +796,13 @@ def _targeted_same_turn_return_capabilities(spec, target_schema, mechanics, depe
     return (*dependencies, "target.revalidate_resolution")
 
 
+def _untargeted_payload_deps(effect, target_schema, loader):
+    try:
+        return loader(effect) if target_schema is None else ()
+    except (TypeError, ValueError):
+        return ()
+
+
 def fixed_public_zone_move_set_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -875,24 +820,15 @@ def fixed_public_zone_move_set_node_capabilities(
         except (ValueError, TypeError, KeyError):
             return ()
     mechanic_ids = tuple(mechanic_ids)
-    stack_exile = stack_spell_exile_node_capabilities(
-        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
-    )
-    if stack_exile:
-        return stack_exile
     from .private_hand_entry_shapes import private_hand_collection_node_capabilities
-    collection = private_hand_collection_node_capabilities(
-        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
-    )
-    if collection:
-        return collection
-    private_hand = fixed_private_hand_entry_node_capabilities(
-        effects=effects,
-        target_schema=target_schema,
-        mechanic_ids=mechanic_ids,
-    )
-    if private_hand:
-        return private_hand
+    for resolver in (
+        stack_spell_exile_node_capabilities,
+        private_hand_collection_node_capabilities,
+        fixed_private_hand_entry_node_capabilities,
+    ):
+        owned = resolver(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+        if owned:
+            return owned
     if len(effects) == 1 and CHOSEN_TYPE_TAP_STATE_FIELD in effects[0]:
         return chosen_type_tap_state_capabilities(effects[0], target_schema, mechanic_ids)
     public_tap_state = fixed_public_tap_state_set_node_capabilities(
@@ -915,12 +851,11 @@ def fixed_public_zone_move_set_node_capabilities(
             return ()
         return (OWNER_BOTTOM_CAPABILITY, "zone.change.destination_replacement", "zone.move.fixed_public_set")
     from .island_toughness_return import FIELD as ISLAND_TOUGHNESS, payload_dependencies as island_dependencies
-
     if ISLAND_TOUGHNESS in effect:
-        try:
-            return island_dependencies(effect) if target_schema is None else ()
-        except (TypeError, ValueError):
-            return ()
+        return _untargeted_payload_deps(effect, target_schema, island_dependencies)
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+    if HAND_SIZE_POWER_EXILE in effect:
+        return _untargeted_payload_deps(effect, target_schema, hand_size_power_dependencies)
     if effect.get("op") == "choose_option":
         color_return = chosen_color_permanent_return_capabilities(effect, target_schema, mechanics)
         if color_return:
@@ -967,14 +902,16 @@ def fixed_public_zone_move_set_node_capabilities(
         if has_followup:
             followup = PublicExileFollowup.from_dict(effect["followup"])
             followup.validate_move(spec)
-            if followup.schema_version == 2:
-                if supplied_followup != {ATTACKING_EXILE_SEARCH_MECHANIC} or dict(target_schema or {}) != _PLAYER_TARGETS[0]:
-                    return ()
-            elif followup.schema_version == 3:
-                if supplied_followup != {EXILE_LAND_SEARCH_MECHANIC} or target_schema is not None:
-                    return ()
-            elif followup.schema_version == 4:
-                if supplied_followup != {CREATURE_EXILE_INCUBATE_MECHANIC} or target_schema is not None:
+            followup_rules = {
+                2: (ATTACKING_EXILE_SEARCH_MECHANIC, _PLAYER_TARGETS[0]),
+                3: (EXILE_LAND_SEARCH_MECHANIC, None),
+                4: (CREATURE_EXILE_INCUBATE_MECHANIC, None),
+            }
+            if followup.schema_version in followup_rules:
+                expected_mechanic, expected_target = followup_rules[followup.schema_version]
+                target_ok = (target_schema is None if expected_target is None
+                             else dict(target_schema or {}) == expected_target)
+                if supplied_followup != {expected_mechanic} or not target_ok:
                     return ()
             elif supplied_followup != {PUBLIC_EXILE_RESULT_MECHANIC}:
                 return ()
@@ -1081,25 +1018,27 @@ def fixed_public_tap_state_set_node_capabilities(
     ):
         return ()
     from ..affected_permanents import COMBAT_PLAYER_LAND_TAP_FIELD, decode_combat_player_land_tap
+    from .opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_FIELD,
+        decode_opponent_mana_tap_lands,
+    )
 
-    if COMBAT_PLAYER_LAND_TAP_FIELD in effects[0]:
-        if target_schema is not None or "cr-115-targets" in mechanics:
-            return ()
-        try:
-            group = decode_combat_player_land_tap(effects[0])
-        except (TypeError, ValueError):
-            return ()
-        return ("permanent.tap_state.fixed_set", "trigger.event.normalized_damage",
-                *object_query_capabilities(group.query))
-    if DEFENDING_PLAYER_UNTAP_SET_FIELD in effects[0]:
-        if target_schema is not None or "cr-115-targets" in mechanics:
-            return ()
-        try:
-            group = decode_defending_player_creature_untap(effects[0])
-        except (TypeError, ValueError, KeyError):
-            return ()
-        return ("permanent.tap_state.fixed_set", "trigger.event.normalized_self_attack",
-            *object_query_capabilities(group.query))
+    for field, decoder, exceptions, event_cap in (
+        (OPPONENT_MANA_TAP_LANDS_FIELD, decode_opponent_mana_tap_lands, (TypeError, ValueError),
+         "trigger.event.normalized_public_action"),
+        (COMBAT_PLAYER_LAND_TAP_FIELD, decode_combat_player_land_tap, (TypeError, ValueError),
+         "trigger.event.normalized_damage"),
+        (DEFENDING_PLAYER_UNTAP_SET_FIELD, decode_defending_player_creature_untap, (TypeError, ValueError, KeyError),
+         "trigger.event.normalized_self_attack"),
+    ):
+        if field in effects[0]:
+            if target_schema is not None or "cr-115-targets" in mechanics:
+                return ()
+            try:
+                group = decoder(effects[0])
+            except exceptions:
+                return ()
+            return ("permanent.tap_state.fixed_set", event_cap, *object_query_capabilities(group.query))
 
     from ..affected_permanents import (
         TARGET_UNSPENT_MANA_FIELD, decode_target_unspent_mana_tap, target_unspent_mana_target_schema,
@@ -1108,26 +1047,22 @@ def fixed_public_tap_state_set_node_capabilities(
     if TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effects[0]:
         from .tap_state_capability_shapes import opponent_nonland_tap_capabilities
         return opponent_nonland_tap_capabilities(effects[0], target_schema, mechanics)
-    if TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD in effects[0]:
-        if ("cr-115-targets" not in mechanics or type((target_schema or {}).get("count")) is not int
-                or target_schema != target_player_creature_snapshot_target_schema()):
-            return ()
-        try:
-            spec = decode_target_player_creature_untap_snapshot(effects[0])
-        except (TypeError, AffectedPermanentSetError):
-            return ()
-        return ("permanent.tap_state.fixed_set", "target.revalidate_resolution",
-                "untap.step.prohibit_next_controller", *object_query_capabilities(spec.query))
-    if TARGET_UNSPENT_MANA_FIELD in effects[0]:
-        if ("cr-115-targets" not in mechanics or type((target_schema or {}).get("count")) is not int
-                or target_schema != target_unspent_mana_target_schema()):
-            return ()
-        try:
-            spec = decode_target_unspent_mana_tap(effects[0])
-        except (TypeError, AffectedPermanentSetError):
-            return ()
-        return ("permanent.tap_state.fixed_set", "target.revalidate_resolution",
-                *object_query_capabilities(spec.query))
+    for field, schema_fn, decoder, extra_caps in (
+        (TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD, target_player_creature_snapshot_target_schema,
+         decode_target_player_creature_untap_snapshot, ("untap.step.prohibit_next_controller",)),
+        (TARGET_UNSPENT_MANA_FIELD, target_unspent_mana_target_schema,
+         decode_target_unspent_mana_tap, ()),
+    ):
+        if field in effects[0]:
+            if ("cr-115-targets" not in mechanics or type((target_schema or {}).get("count")) is not int
+                    or target_schema != schema_fn()):
+                return ()
+            try:
+                spec = decoder(effects[0])
+            except (TypeError, AffectedPermanentSetError):
+                return ()
+            return ("permanent.tap_state.fixed_set", "target.revalidate_resolution",
+                    *extra_caps, *object_query_capabilities(spec.query))
 
     from ..source_tap_effect import SOURCE_TAP_UNTAP_CAPABILITY, split_source_tap_untap_restraint
     try:

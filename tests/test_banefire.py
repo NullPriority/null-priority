@@ -1,32 +1,22 @@
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.announced_x_damage_protection import CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class BanefireTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "banefire.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "banefire-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Banefire", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="banefire.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "banefire-cards.json",
+        ),
+        deck_name="Banefire",
+    )
 
     def test_banefire_announced_x_protects_the_spell_and_its_damage(self):
         for x, counter in ((4, True), (4, False), (5, True)):
@@ -39,9 +29,7 @@ class BanefireTests(InheritedNativeFixture, unittest.TestCase):
                     counterspell = self.add(game.engine, "Counterspell", seat="B", zone="hand")
                     for i in range(2):
                         self.add(game.engine, "Island", seat="B", ref=f"banefire-counter-mana-{i}")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": x, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": x, "R": 1})
                 self.priority(game, "A")
                 result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "x": x, "targets": ["B"], "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)

@@ -1,5 +1,6 @@
 """CR105.2/611.2c/611.3: current negative colors and locked resolution sets."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import itertools
@@ -10,8 +11,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.object_predicate import ObjectQueryError,ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.record import authoritative_state_hash
@@ -21,11 +20,12 @@ from quorune.oracle_ir import compile_oracle_card
 from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicNegativeColorModelTests(unittest.TestCase):
     def test_withdrawn_negative_color_query_capability_keeps_original_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='state_query.permanent.negative_color').update(
             status='blocked',blockers=['withdrawn current negative-color authority'])
         ir=compile_oracle_card(record('Nonwhite creatures get -1/-1.','Enchantment'),
@@ -103,12 +103,9 @@ class PublicNegativeColorRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'negative-color.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-negative-color-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Negative color',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Negative color', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def board(self,session,*,colorless_seat='C'):
         return [self.add(session.engine,'Generic Negative '+color,seat=seat)

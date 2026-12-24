@@ -1,4 +1,5 @@
 """Declared optional prices qualify source-linked generic discounts before payment."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
 import json
@@ -38,7 +39,7 @@ class BargainReductionCompilerTests(unittest.TestCase):
             DeclaredCostReductionSpec.from_dict(spec.to_dict() | {'condition':spec.condition.to_dict() | {'schema_version':True}})
         for field,value in (('schema_version',True),('requires_complete_card_program',False),('unknown',True)):
             with self.assertRaises(SemanticNodeError):DeclaredCostReductionHandler().validate(dict(descriptor) | {field:value})
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('casting.cost.self_public_reduction','casting.additional_cost.declared_instance','casting.additional_cost.bargain'):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['discount owner withdrawn'])

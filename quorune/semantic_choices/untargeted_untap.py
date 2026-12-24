@@ -9,9 +9,9 @@ from ..untargeted_untap_model import (
     FixedLandUntapChoiceSpec, UNTARGETED_UNTAP_OPERATION, UNTARGETED_UNTAP_CAPABILITY,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _LOCAL_FIELDS = {'_choice_actor', '_legal_objects', '_stack_label'}
@@ -62,22 +62,20 @@ class FixedLandUntapChoiceHandler:
             key=lambda row: row.ref,
         ))
         if not rows:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='no eligible lands'),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='no eligible lands',
             )
         if any(not row.logical_object_id for row in rows):
             raise SemanticChoiceError('A land lacks a current incarnation')
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Untap a land you control." if spec.scheduled else f"Untap up to {spec.maximum} lands.",
-                choice=ObjectChoice(
-                    field_name="objects", legal_refs=refs, zones=("battlefield",),
-                    minimum=1 if spec.scheduled else 0, maximum=min(spec.maximum, len(refs)), optional=not spec.scheduled,
-                ),
-                public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation, 'objects': [{'id': row.ref, 'name': row.printed_name} for row in rows]}),
+        return requested_preparation(
+            prompt="Untap a land you control." if spec.scheduled else f"Untap up to {spec.maximum} lands.",
+            choice=ObjectChoice(
+                field_name="objects", legal_refs=refs, zones=("battlefield",),
+                minimum=1 if spec.scheduled else 0, maximum=min(spec.maximum, len(refs)), optional=not spec.scheduled,
             ),
+            public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation, 'objects': [{'id': row.ref, 'name': row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({
                 **dict(effect), '_choice_actor': context.actor, '_stack_label': context.stack_label,
                 '_legal_objects': {row.ref: row.logical_object_id for row in rows},
@@ -152,19 +150,20 @@ class MandatoryControlledCreatureUntapHandler:
         rows = sorted((row for row in context.query.objects(zones=("battlefield",))
                        if _eligible_controlled_creature(row, context.actor)), key=lambda row: row.ref)
         if not rows:
-            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No controlled creatures."))
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No controlled creatures.")
         if any(not row.logical_object_id for row in rows):
             raise SemanticChoiceError("A creature lacks a current incarnation")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Untap a creature you control.",
-                choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
-                                    zones=("battlefield",), minimum=1, maximum=1, optional=False),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref, "operation": self.operation,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-                }),
+        return requested_preparation(
+            prompt="Untap a creature you control.",
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=tuple(row.ref for row in rows),
+                zones=("battlefield",),
             ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref, "operation": self.operation,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+            }),
             continuation_effect=FrozenMap({
                 **effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
                 "_legal_objects": {row.ref: row.logical_object_id for row in rows},

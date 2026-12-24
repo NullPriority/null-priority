@@ -141,6 +141,7 @@ from quorune.semantic_runtime.life_replacements import (
 )
 from quorune.targets import PUBLIC_TARGET_ZONES, TargetGroup
 from quorune.zone_trigger_events import ZoneChangeOccurrence
+from native_database_fixture import native_database_teardown
 
 
 class PatchTargetIntegrityTests(unittest.TestCase):
@@ -237,9 +238,7 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_target_validation_mutant_is_killed(self):
         def assert_hidden_target_rejected() -> None:
@@ -2550,6 +2549,8 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             )
             keep_all(session)
             engine = session.engine
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine.state.active_player = "A"
             engine.state.phase = "precombat_main"
             engine.state.step = "main"

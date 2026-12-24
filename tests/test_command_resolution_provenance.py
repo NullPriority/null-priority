@@ -1,5 +1,6 @@
 """Execution evidence follows actual resolutions, including command-born spells."""
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace, MappingProxyType
 from copy import deepcopy
 from pathlib import Path
@@ -13,13 +14,11 @@ from quorune.stack_resolution_inputs import (
 )
 from common import ROOT, keep_all
 from quorune import GameConfig
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ResolutionCaptureModelTests(unittest.TestCase):
@@ -149,16 +148,9 @@ class ResolutionCaptureRuntimeTests(unittest.TestCase):
         base_path.write_text(json.dumps(base, ensure_ascii=False), encoding='utf-8', newline='\n')
         path = Path(cls.temporary.name)/'resolution-capture.sqlite3'
         build_fixture_database([base_path, ROOT/'tests/fixtures/command-resolution-provenance-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Command resolution provenance', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Command resolution provenance')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def run_case(self, name, automatic, seed):
         session = CommanderSession.create(self.db, {seat:self.deck for seat in 'ABCD'},
@@ -172,8 +164,7 @@ class ResolutionCaptureRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Grizzly Bears', seat='B') if name=='Giant Growth' else None
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1})
         before = len(session.commands)
         self.assertFalse(session.state.stack)
         self.cast(session, source, (target.ref,) if target is not None else ())

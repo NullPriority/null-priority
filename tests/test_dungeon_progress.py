@@ -1,5 +1,6 @@
 """CR 309 and 701.49: source-pinned dungeon paths and completion timing."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import sha256
 import json
@@ -535,8 +536,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                                                         DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
     def _choose(self, session, **response):
-        result = session.act("pilot:A", {"action_id": "choose", **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **response})
 
     def _room_options(self, session):
         self.assertEqual("semantic.choice", session.state.pending_decision.kind)
@@ -552,16 +552,14 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = session.state.to_dict()
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, session.state.to_dict())
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def _activate_map(self, session, card):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [action for action in actions if action["id"].startswith(f"activate:{card.ref}:")
                    and not action.get("mana_ability")]
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_bar_the_gate_requires_a_legal_target_to_venture(self):
         for target_removed in (False, True):
@@ -573,8 +571,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(session, gate)
                 session.state.players["A"].mana_pool.update({"C": 2, "U": 1})
                 session.state.players["C"].mana_pool["U"] = 2
-                self.prepare(session, actor="B", active="B", mana={"C": 1, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C": 1, "G": 1})
                 self.cast_for(session, "B", creature)
                 target = session.state.stack[-1].ref
                 self.cast_for(session, "A", gate, [target])
@@ -595,9 +592,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_fates_reversal_ventures_with_zero_announced_targets(self):
         session = self.session(701492)
         reversal = self.add(session.engine, "Fates' Reversal", zone="hand")
-        self.assert_closed(session, reversal)
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, reversal, mana={"C": 1, "B": 1})
         self.cast_for(session, "A", reversal)
         self.assertEqual([], session.state.stack[-1].targets)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -650,8 +645,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + DUNGEON_VENTURE_CAPABILITY, binding["blockers"])
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         self.cast_for(session, "A", veteran)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(("lost_mine:0", "mad_mage:0", "tomb:0"), self._room_options(session))
@@ -755,9 +749,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Mountain", ref="venture-reunion-mountain")
         self.add(session.engine, "Generic Bound Plains", ref="venture-reunion-plains")
         warp = self.add(session.engine, "Time Warp", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "R": 2, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "R": 2, "U": 2})
 
         def cast_reunion(index):
             self.priority(session, "A")
@@ -768,9 +760,8 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                 land = next(session.state.cards[object_id] for object_id in session.state.players["A"].zones["hand"]
                             if session.state.cards[object_id].printed_name == "Generic Bound Plains")
                 discarded = (creatures[index + 1], land)
-            result = session.act("pilot:A", {"action_id": action["id"],
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"],
                                              "discard_cards": [card.ref for card in discarded], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
             self.assertTrue(all(session.state.cards[card.object_id].zone == "graveyard" for card in discarded))
 
         cast_reunion(0)
@@ -811,8 +802,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         maps = tuple(self.add(session.engine, "Dungeon Map", ref=f"sentry-map-{i}") for i in range(3))
         for card in (source, blank, disenchant, bounce, initiative, maps[0]):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 15, "U": 3, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 15, "U": 3, "W": 1})
         versions = format_state_versions(session.state)
         self.assertEqual(1, versions["venture_history_version"])
         with self.assertRaises(ValueError):
@@ -881,8 +871,7 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:D", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self._order_triggers(session, 5 if direct else 2)
                 direct_players = 2 if direct else 1
                 self.assertEqual(int(direct), self.trigger_count(session, loot))
@@ -998,14 +987,17 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
         binding = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")
         self.assertIn("capability:undeclared_runtime_dependency:" + TAKE_INITIATIVE_CAPABILITY, binding["blockers"])
-        self.prepare(session, mana={"C": 10, "U": 3, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 10, "U": 3, "B": 1})
         self.cast_for(session, "A", sneak)
         self.assertEqual("semantic.search", self.resolve(session).kind)
         self.assertEqual("A", session.state.initiative)
         self.assertEqual("A", session.packet("spectator", full=True)["state"]["game"]["initiative"])
         first = session.state.players["A"].dungeon_journey.active
         self.assertEqual(DungeonVisit(DungeonRoomRef(DungeonId.UNDERCITY, 0), 1), first)
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            player = session.packet(viewer, full=True)["state"]["players"]["A"]
+            self.assertEqual({"dungeon": "Undercity", "room": "Secret Entrance", "exits": ["Forge", "Lost Well"]},
+                             player["dungeon_room_v1"])
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
         self._choose(session, cards=[])
         self.assertIsNone(self.resolve(session))
@@ -1070,7 +1062,6 @@ class DungeonVentureNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([INHERENT_INITIATIVE_VENTURE], [item.semantic_key for item in session.state.stack])
         decision = self.resolve(session)
         self.assertEqual(("semantic.search", ("B",)), (decision.kind, tuple(decision.actors)))
-        result = session.act("pilot:B", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "cards": []})
         self.assertIsNone(self.resolve(session))
         self.replay(session)

@@ -1,4 +1,6 @@
 """Pinned end-step, current Decayed and intervening-if contracts."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -153,9 +155,7 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
         source = self.add(session.engine, JADAR, zone='hand')
         timing = self.add(session.engine, 'Vedalken Orrery')
         lands = [self.add(session.engine, 'Swamp', ref=f'foreign-step-jadar-payment-{n}') for n in range(2)]
-        self.assert_closed(session, timing)
-        self.prepare(session, active='D', actor='D')
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, timing, active='D', actor='D')
         self.pay_for_jadar(session, source)
         self.assertTrue(all(session.state.cards[land.object_id].tapped for land in lands))
 
@@ -175,8 +175,7 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
         self.add(session.engine, 'Grizzly Bears')
         for spell in (opponent_token, removal):
             self.assert_closed(session, spell)
-        self.prepare(session, mana={'B': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 1, 'C': 1})
         self.pay_for_jadar(session, source)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.cast(session, 'B', opponent_token, [])
@@ -213,8 +212,7 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
                     self.add(session.engine, 'Plains', seat='B', ref='keyword-absence-humble-first')
                     self.add(session.engine, 'Plains', seat='B', ref='keyword-absence-humble-second')
                     self.assert_closed(session, layer_removal)
-                self.prepare(session, mana={'B': 2, 'C': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 1})
                 self.pay_for_jadar(session, source)
                 self.cast(session, 'A', maker, [])
                 self.assertIsNone(self.resolve(session))
@@ -237,9 +235,7 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
         response = self.add(session.engine, 'Rotten Reunion', zone='hand')
         land = self.add(session.engine, 'Swamp')
         private = self.add(session.engine, 'Humble', seat='D', zone='hand', ref='decayed-response-secret')
-        self.assert_closed(session, response)
-        self.prepare(session, mana={'B': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, response, mana={'B': 1, 'C': 1})
         self.pay_for_jadar(session, source)
         self.end_step(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -299,7 +295,7 @@ class ControllerCreatureKeywordAbsenceNativeTests(InheritedNativeFixture, unitte
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
 

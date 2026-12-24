@@ -1,35 +1,26 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_whole_hand_redraw import DAMAGE_CAPABILITY, TABLE_REDRAW_THEN_DAMAGE_VERSION
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalRedrawDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-redraw-damage.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/optional-redraw-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional hand redraw with opposing damage", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="optional-redraw-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "optional-redraw-damage-cards.json",
+        ),
+        deck_name="Optional hand redraw with opposing damage",
+        land="Generic Bound Plains",
+    )
 
     def test_native_original_keeps_exact_redraw_damage_and_flashback_siblings(self):
         record = self.db.lookup("Snort", fuzzy=False)
@@ -52,9 +43,7 @@ class OptionalRedrawDamageTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Snort", zone="hand")
         for object_id in tuple(game.state.players["B"].zones["hand"]):
             game.engine.move_card(object_id, "library", position="bottom", log=False, semantic_events=False)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 7, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 7, "R": 3})
         life = {seat: game.state.players[seat].life for seat in "ABCD"}
         hand = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
 
@@ -69,8 +58,7 @@ class OptionalRedrawDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
             if seat == "D":
                 game = self.replay(game, load=True)
-            result = game.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         for seat in ("A", "D"):
             order = self.resolve(game)
             self.assertEqual(("semantic.choice", [seat]), (order.kind, order.actors))

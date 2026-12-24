@@ -1,5 +1,6 @@
 """CR 404.3 and 614.6. Order applies to actual, replacement-aware arrivals."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -140,8 +141,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
                     if ability.loyalty_delta == delta)
         command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "targets": list(targets)}
         self.reject(game, "B", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def dihada_choice(self, game):
         decision = game.state.pending_decision
@@ -163,8 +163,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
         land, creature, spell, legendary = top
         outside = self.add(game.engine, "Isamaru, Hound of Konda", zone="graveyard", ref="old-legend")
         hidden = self.add(game.engine, "Plains", seat="C", zone="hand", ref="unrevealed-foreign-hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.dihada_activate(game, source, -3)
         self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -201,8 +200,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
                 names = (("Isamaru, Hound of Konda", "legend-one"), ("Isamaru, Hound of Konda", "legend-two"))
                 replaced = () if take_all else (("Rest in Peace", "B"), ("Leyline of the Void", "C"))
                 game, source, top = self.dihada_scene(60603502 + take_all, names, replacement=replaced)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.dihada_activate(game, source, -3)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.assertEqual({card.ref for card in top}, set(self.dihada_choice(game)["legal_refs"]))
@@ -236,8 +234,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
 
         game, source, _top = self.dihada_scene(60603511, ())
         legendary = self.add(game.engine, "Isamaru, Hound of Konda", ref="loyalty-legendary-creature")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.dihada_activate(game, source, 2, targets=[legendary.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(7, game.state.cards[source.object_id].counters["loyalty"])
@@ -250,8 +247,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
         land = self.add(game.engine, "Plains", seat="B", ref="ultimate-land")
         for card in (creature, ring, land):
             card.tapped = True
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.dihada_activate(game, source, -11)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.cards[source.object_id].counters["loyalty"])

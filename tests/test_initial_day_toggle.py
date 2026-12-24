@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,14 +8,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.day_night import set_day_night_designation
 from quorune.day_night_model import DAY_ENTRY_CAPABILITY, DAY_TOGGLE_COUNTER_CAPABILITY, DAY_TOGGLE_EVENT
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Vadrik, Astral Archmage"
@@ -30,20 +29,14 @@ class InitialDayToggleTests(InheritedNativeFixture, unittest.TestCase):
             "fixed-spell-cost-reduction-cards", "next-spell-cost-reduction-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Initial day and toggles", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Initial day and toggles")
 
     def test_actual_entry_establishes_day_without_counter_and_preserves_the_colored_floor(self):
         game = self.session(73110101)
         source = self.add(game.engine, CARD, zone="hand")
         draw = self.add(game.engine, "Divination", zone="hand")
         hidden = self.add(game.engine, "Plains", seat="C", zone="hand", ref="vadrik-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "U": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "U": 2, "R": 1})
         self.assertIsNone(game.state.day_night)
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))

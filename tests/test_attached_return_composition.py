@@ -1,5 +1,6 @@
 """Pinned attachment returns and land animation through shared rules owners."""
 
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_granted_skulk import record
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
@@ -85,22 +87,16 @@ class AttachedReturnCompilerTests(unittest.TestCase):
 
 
 class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-return-composition.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attached-return-composition-cards.json",
-            ROOT / "tests/fixtures/typed-token-ability-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Attached returns",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="attached-return-composition.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "attached-return-composition-cards.json",
+            "typed-token-ability-program-cards.json",
+        ),
+        deck_name="Attached returns",
+        land="Generic Bound Plains",
+    )
 
     def test_angelic_destiny_returns_only_its_original_aura_incarnation_after_a_death(self):
         for scenario in ("attached", "exiled", "before_entry"):
@@ -188,8 +184,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                     forged = game.act("pilot:A", {**command, "targets": [victim.ref]})
                     self.assertFalse(forged.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                 self.cast(game, "B", murder, [victim.ref])
                 self.resolve_top(game)
@@ -237,9 +232,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(session, aura)
             attach_objects(session.state.cards, aura, body, players=session.state.players,
                            source_timestamp=session.engine._next_zone_timestamp())
-        self.assert_closed(session, removal)
-        self.prepare(session, mana={"C": 1, "B": 2})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, removal, mana={"C": 1, "B": 2})
         counter_before = body.zone_change_counter
         self.cast(session, "A", removal, [body.ref])
         self.resolve_top(session)
@@ -271,8 +264,7 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         sweep = self.add(session.engine, "Akroma's Vengeance", zone="hand")
         for spell in (aura, sweep):
             self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 4, "U": 1, "W": 2})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 4, "U": 1, "W": 2})
         self.cast_for(session, "A", aura, [land.ref], reserve={"C": 4, "W": 2})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(land.object_id, session.state.cards[aura.object_id].attached_to)
@@ -298,3 +290,115 @@ class AttachedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[other_creature.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[other_land.object_id].zone)
         self.replay(session, load=True)
+
+    def test_nurgles_rot_returns_aura_to_hand_and_creates_demon_token(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        class NoRulings:
+            def rulings(self, card): return ()
+
+        cards = [
+            {
+                "oracle_id": "fixture:nurgles-rot",
+                "name": "Nurgle's Rot",
+                "mana_cost": "{B}", "cmc": 1.0,
+                "type_line": "Enchantment — Aura",
+                "oracle_text": (
+                    "Enchant creature an opponent controls\n"
+                    "When enchanted creature dies, return this card to its owner's hand "
+                    "and you create a 1/3 black Demon creature token named Plaguebearer of Nurgle."
+                ),
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": ["Enchant"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2022-10-07",
+            },
+            {
+                "oracle_id": "fixture:test-destroy-creature",
+                "name": "Test Destroy Creature",
+                "mana_cost": "{B}", "cmc": 1.0,
+                "type_line": "Instant",
+                "oracle_text": "Destroy target creature.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "nurgles_rot.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Nurgle's Rot witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "nurgles_rot.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/attached-return-composition-cards.json",
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Nurgle's Rot", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                trigger, = (a for a in program.abilities if a.event == "creature.dies")
+                self.assertEqual(2, len(trigger.effects))
+                self.assertEqual("create_token", trigger.effects[1]["op"])
+                self.assertEqual("Plaguebearer of Nurgle", trigger.effects[1]["name"])
+
+                # Negative: non-hand return + token fails closed.
+                bad = replace(
+                    rec,
+                    oracle_text=(
+                        "Enchant creature an opponent controls\n"
+                        "When enchanted creature dies, return this card to the battlefield "
+                        "and you create a 1/3 black Demon creature token named Plaguebearer of Nurgle."
+                    ),
+                )
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status,
+                )
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Nurgle's Rot witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94827610)
+                    rot = self.add(s.engine, "Nurgle's Rot", seat="A", zone="hand", ref="rot-a")
+                    victim = self.add(s.engine, "Grizzly Bears", seat="B", ref="victim-b")
+                    kill = self.add(s.engine, "Test Destroy Creature", seat="A", zone="hand", ref="kill-b")
+                    scenario_fixture.prepare_checkpoint(self, s, rot, kill, mana={"B": 2})
+                    self.cast_for(s, "A", rot, [victim.ref], reserve={"B": 1})
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(victim.object_id, s.state.cards[rot.object_id].attached_to)
+                    self.cast(s, "A", kill, [victim.ref])
+                    self.resolve_top(s)
+                    self.assertEqual("graveyard", s.state.cards[victim.object_id].zone)
+                    self.assertEqual("graveyard", s.state.cards[rot.object_id].zone)
+                    s = self.replay(s, load=True)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("hand", s.state.cards[rot.object_id].zone)
+                    tokens = [
+                        c for c in s.state.cards.values()
+                        if c.zone == "battlefield" and c.owner == "A" and c.printed_name == "Plaguebearer of Nurgle"
+                    ]
+                    self.assertEqual(1, len(tokens))
+                    self.assertEqual((1, 3), tuple(s.engine._numeric_stat(tokens[0].object_id, stat) for stat in ("power", "toughness")))
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

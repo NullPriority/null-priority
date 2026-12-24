@@ -1,5 +1,7 @@
 """Unctus adds its artifact type and blue color without replacing printed values."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,12 +10,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import TARGET_CARD_TYPE_ADDITION_VERSION, fixed_resolution_characteristic_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -43,11 +42,7 @@ class UnctusGrandMetatectTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "unctus-grand-metatect.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(UNCTUS, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Unctus, Grand Metatect', land='Generic Bound Plains')
 
     def test_unctus_preserves_original_type_and_color_and_grants_the_actual_tap_trigger(self):
         for life_payment in (False, True):
@@ -57,9 +52,7 @@ class UnctusGrandMetatectTests(InheritedNativeFixture, unittest.TestCase):
                 recipient = self.add(game.engine, "Grizzly Bears", ref="unctus-target")
                 foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="unctus-forbidden-target")
                 recipient.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offered, = (action for action in actions if action["id"].startswith("activate:" + source.ref + ":"))
@@ -71,8 +64,7 @@ class UnctusGrandMetatectTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 life = game.state.players["A"].life
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(life - (2 if life_payment else 0), game.state.players["A"].life)
                 self.assertEqual(int(life_payment), game.state.players["A"].mana_pool.get("U", 0))
                 self.settle(game)

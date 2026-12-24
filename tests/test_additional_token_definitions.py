@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 from copy import deepcopy
@@ -7,14 +9,12 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_static_player_restrictions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='token.creation.additional_replacement'
 NAMES=('Donatello, the Brains','Quina, Qu Gourmet','Queen Allenal of Ruadach','Stridehangar Automaton')
@@ -45,11 +45,9 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             fixtures / "additional-token-definition-cards.json",
             fixtures / "prevention-composition-cards.json",
         ], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional token definitions',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Additional token definitions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def tokens(self,s,name,seat='A'):
         return [c for c in s.state.cards.values() if c.is_token and c.zone=='battlefield' and c.controller==seat and c.printed_name==name]
@@ -90,8 +88,7 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             bound = self.binding(session, card)
             self.assertTrue(bound["strict_capability_ready"], (card.printed_name, bound["blockers"]))
 
-        self.prepare(session, mana={"C": 2, "U": 3, "W": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 3, "W": 1, "R": 1})
         self.cast(session, evidence, payment={"U": 1})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, len(self.tokens(session, "Crab Token")))
@@ -238,7 +235,7 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.semantic_runtime.token_replacements import GenericAdditionalTokenReplacementHandler
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn fixed additional token authority'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         ir=compile_oracle_card(self.db.lookup(NAMES[0]),capability_registry=registry,capability_profile='commander_review');blockers=[b for r in ir.material_residuals for b in r.blockers]

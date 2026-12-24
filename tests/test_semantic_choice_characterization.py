@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 import uuid
@@ -10,6 +11,8 @@ from quorune.engine import CommanderEngine
 from quorune.model import DelayedTrigger, StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class SemanticChoiceCharacterizationTests(unittest.TestCase):
@@ -17,9 +20,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int = 68001):
         session = make_session(
@@ -127,7 +128,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
             decision.continuation["handler_id"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -136,7 +137,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose the required green mana.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.players["A"].mana_pool["G"])
         self.assertFalse(session.state.stack)
 
@@ -190,7 +190,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         }
         self.assertIn(chosen.ref, offered)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -199,7 +199,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Prevent damage from the selected public source.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
         self.assertEqual(chosen.object_id, shield.chosen_source.object_id)
@@ -210,11 +209,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertEqual(3, shield.chosen_source.snapshot_version)
         self.assertTrue(shield.chosen_source.predicate.known_to_actor)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "damage-source-choice"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-source-choice")
 
     def test_damage_source_provenance_includes_typed_stack_and_delayed_refs(self):
         session = self._session(68021)
@@ -358,7 +353,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
             {"op": "choose_card_name", "player": "A"},
         )
         before = session.state.to_dict()
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -367,11 +362,10 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Exercise strict card-name validation.",
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertNotIn("chosen_name", card.annotations)
         self.assertEqual(before, session.state.to_dict())
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -380,13 +374,39 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose a canonical card name.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         event = next(
             event
             for event in session.state.events
             if event.code == "card.name.chosen"
         )
         self.assertEqual("Sol Ring", event.details["card_name"])
+
+    def test_ordinary_creature_type_rejects_unknown_and_ambiguous_choices_without_mutation(self):
+        from quorune.creature_subtypes import CREATURE_SUBTYPES
+
+        session = self._session(68031)
+        self._begin_choice(session, {"op": "choose_creature_type", "player": "A"})
+        payload = session.state.pending_decision.payload_by_actor["A"]
+        self.assertEqual(sorted(value.title() for value in CREATURE_SUBTYPES),
+                         payload["legal_actions"][0]["choice_schema"]["legal_values"])
+        before = session.state.to_dict()
+        self.assertFalse(session.act("pilot:B", {"action_id": "choose", "choice": "Elf"}).ok)
+        self.assertEqual(before, session.state.to_dict())
+        for response in ({"creature_type": "Made-Up"}, {"choice": "Time"},
+                         {"creature_type": "Elf", "choice": "Goblin"},
+                         {"creature_type": "Jem\ufffdHadar"}):
+            with self.subTest(response=response):
+                result = session.act("pilot:A", {"action_id": "choose", **response})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, session.state.to_dict())
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "Jem’Hadar"})
+        chosen, = [e for e in session.state.events if e.code == "creature_type.chosen"]
+        self.assertEqual("Jem'Hadar", chosen.details["creature_type"])
+        with tempfile.TemporaryDirectory() as temporary:
+            record = Path(temporary) / "creature-type"
+            session.save(record)
+            replay = replay_record(record, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
 
     def test_creature_type_choice_survives_checkpoint_restart(self):
         session = self._session(68003)
@@ -461,7 +481,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "choice_schema"
             ]["legal_values"],
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -470,7 +490,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Choose blue for the test.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(1, session.state.players["A"].mana_pool["U"])
         events = [
             event
@@ -499,7 +518,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertIn(land.ref, legal)
         self.assertNotIn(land.ref, str(session.packet("pilot:B", full=True)))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -508,7 +527,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Put the selected land onto the battlefield.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         current = session.state.cards[land.object_id]
         self.assertEqual("battlefield", current.zone)
         event = next(
@@ -553,7 +571,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertEqual("library_bottom", schema["destination"])
         self.assertNotIn(expected[0], str(session.packet("pilot:B", full=True)))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -562,7 +580,6 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
                 "reason": "Put the first looked-at card on the bottom.",
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         bottom = engine.state.cards[
             session.state.players["A"].zones["library"][0]
         ].ref

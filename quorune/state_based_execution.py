@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from functools import wraps
 from typing import Any, Mapping, Protocol, Sequence, TYPE_CHECKING
 from .characteristic_read_frames import (
@@ -38,7 +38,6 @@ from .keyword_abilities import normalized_characteristic_keywords
 from .native_rules import native as _native
 from .ability_fragments import counter_maximum_values
 from .saga_progression import saga_final_chapter_snapshot
-from .zone_trigger_events import ZoneTransitionKind
 from .util import unique_preserving_order
 from .semantic_runtime.zone_replacement_model import PreparedZoneChange
 if TYPE_CHECKING:
@@ -61,6 +60,11 @@ _OBJECT_FRONTIER = ContextVar("state_based_object_frontier", default=None)
 def state_based_object_read_scope(stabilize):
     @wraps(stabilize)
     def scoped(host, *args, **kwargs):
+        # Resolution can suspend for a choice with the resolving item
+        # below another spell. Defer the entire priority check, including
+        # control synchronization and player losses, until it has left.
+        if any(item.context.get("currently_resolving") for item in host.state.stack):
+            return True
         token = _OBJECT_FRONTIER.set(_ObjectStateBasedFrontier(host))
         try:
             return stabilize(host, *args, **kwargs)
@@ -127,12 +131,22 @@ def _read_world_timestamp_changes(host) -> WorldTimestampChanges:
 
 
 def _read_state_based_action_inputs(host) -> StateBasedActionRead:
+    from .rules.influence_snapshot import influence_snapshot
     from .state_based_legend_choices import read_state_based_legend_inputs
 
+    permanents = tuple(host._permanent_sba_snapshots())
     batch = evaluate_state_based_actions(
-        permanents=host._permanent_sba_snapshots(),
+        permanents=permanents,
+        influence=influence_snapshot(getattr(host, 'state', None)),
         objects=host._object_sba_snapshots(),
     )
+    # The shared detector reports raw lethal candidates. Remove impossible
+    # destruction before choosing replacements, preserving zero toughness,
+    # counter cancellation and deathtouch bookkeeping in this same pass.
+    if batch.destroy:
+        immune = {item.object_id for item in permanents if item.indestructible}
+        if immune:
+            batch = replace(batch, destroy=tuple(key for key in batch.destroy if key not in immune))
     pending, groups = read_state_based_legend_inputs(host)
     return StateBasedActionRead(batch, pending, groups)
 
@@ -167,9 +181,14 @@ def prepare_state_based_pass(host) -> tuple[StateBasedActionBatch, StateBasedExe
         if observe_public_state_triggers(host):
             invalidate_characteristic_reads(host)
         inputs = _read_state_based_action_inputs(host)
-        if inputs.batch.changed or inputs.legend_groups:
-            return prepare_state_based_execution_or_choice(host, inputs)
-    return prepare_state_based_execution_or_choice(host, inputs)
+        # Freeze principal and permanent inputs in one read frame. Choices
+        # suspend the entire pass and force a new joint read on resumption.
+        principal = prepare_principal_pass(host)
+        prepared = prepare_state_based_execution_or_choice(host, inputs)
+    batch, execution = prepared
+    if execution is None or principal.outcome is None:
+        return prepared
+    return batch, replace(execution, principal=principal)
 
 
 class StateBasedSnapshotHost(Protocol):
@@ -183,9 +202,20 @@ class StateBasedSnapshotHost(Protocol):
     def _attachment_is_legal(self, card: Any, *, subtypes: set[str]) -> bool: ...
 
 
+def _other_zone_attachment_controller(host, card):
+    if card.attached_to is None:
+        return None
+    recipient = host.state.cards.get(card.attached_to)
+    if recipient is None or recipient.zone in ("outside", "battlefield"):
+        return None
+    from .rules.influence_snapshot import object_controller
+    return object_controller(recipient)
+
+
 @characteristic_read_method
 def permanent_sba_snapshots(host: StateBasedSnapshotHost) -> list[PermanentSnapshot]:
     """Capture one current public view before any state-based mutation."""
+    from .characteristic_evaluation import LiveCharacteristics
     from .sacrifice_prohibition_model import sacrifice_is_prohibited
 
     snapshots: list[PermanentSnapshot] = []
@@ -211,6 +241,7 @@ def permanent_sba_snapshots(host: StateBasedSnapshotHost) -> list[PermanentSnaps
             card_types, subtypes, supertypes = host._type_parts(
                 str(data.get("type_line") or "")
             )
+            live = LiveCharacteristics.battlefield(card, card_types)
             keywords = normalized_characteristic_keywords(data)
             snapshots.append(
                 PermanentSnapshot(
@@ -231,27 +262,8 @@ def permanent_sba_snapshots(host: StateBasedSnapshotHost) -> list[PermanentSnaps
                     marked_damage=card.marked_damage,
                     deathtouch_damage=card.deathtouch_damage,
                     indestructible="indestructible" in keywords,
-                    loyalty=(
-                        int(card.counters.get("loyalty", 0))
-                        if (
-                            "planeswalker" in card_types
-                            and (
-                                "loyalty" in card.counters
-                                or card.annotations.get(
-                                    "loyalty_initialized"
-                                )
-                                or card.counters.get(
-                                    "loyalty_initialized"
-                                )
-                            )
-                        )
-                        else None
-                    ),
-                    defense=(
-                        int(card.counters.get("defense", 0))
-                        if "battle" in card_types
-                        else None
-                    ),
+                    loyalty=live.loyalty,
+                    defense=live.defense,
                     battle_trigger_pending=(
                         host._battle_trigger_pending(card)
                         if "battle" in card_types
@@ -260,6 +272,8 @@ def permanent_sba_snapshots(host: StateBasedSnapshotHost) -> list[PermanentSnaps
                     saga=(None if sacrifice_is_prohibited(host.state, card)
                           else saga_final_chapter_snapshot(host, card)),
                     attached_to=card.attached_to,
+                    other_zone_attachment_controller=_other_zone_attachment_controller(host, card),
+                    battle_protector=card.battle_protector,
                     attachment_legal=(
                         host._attachment_is_legal(
                             card,
@@ -285,44 +299,431 @@ class StateBasedPrincipalHost(ControlEffectHost, Protocol):
     def _eliminate_players(self, seats: list[str], *, reason: str) -> None: ...
 
 
-def commit_state_based_principal_changes(host: StateBasedPrincipalHost) -> bool:
-    """Settle layer-two custody before testing the current loss conditions."""
-    if synchronize_control_effects(host, reason="control effect changed"):
-        return True
+@dataclass(frozen=True, slots=True)
+class OutcomeBatch:
+    """Public seat identities in frozen turn order, including departed partners."""
+
+    losses: tuple[str, ...]
+    draws: tuple[str, ...]
+    winners: tuple[str, ...]
+    lost_teams: tuple[tuple[str, ...], ...]
+    drawn_teams: tuple[tuple[str, ...], ...]
+    game_draw: bool
+
+
+def outcome_seats(values: Sequence[str]) -> tuple[str, ...]:
+    # A single seat identifier must never expand into several participants.
+    if isinstance(values, (str, bytes, Mapping)):
+        raise StateBasedExecutionError("Expected a collection of outcome seats")
+    try:
+        seats = tuple(values)
+    except TypeError as exc:
+        raise StateBasedExecutionError("Expected a collection of outcome seats") from exc
+    if any(type(seat) is not str or not seat for seat in seats):
+        raise StateBasedExecutionError("Invalid outcome participant")
+    return seats
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeRoster:
+    seats: tuple[str, ...]
+    active: tuple[str, ...]
+    teams: tuple[tuple[str, ...], ...] = ()
+    emperors: frozenset[str] = frozenset()
+    # Each row is (controller, in-range seats other than controller).
+    ranges: tuple[tuple[str, frozenset[str]], ...] | None = None
+    giant: bool = False
+    # Remember which constraints came from live state. A removed constraint
+    # must invalidate a captured roster just as a changed one does. Explicit
+    # supplemental scopes remain possible when no live scope ever existed.
+    _scope_marker: str | None = field(default=None, compare=False, repr=False, kw_only=True)
+    _live_scope: bool = field(default=False, compare=False, repr=False, kw_only=True)
+    _live_teams: bool = field(default=False, compare=False, repr=False, kw_only=True)
+
+    def __post_init__(self) -> None:
+        # A caller may be iterating live state. Retain no mutable references.
+        object.__setattr__(self, "seats", tuple(self.seats))
+        object.__setattr__(self, "active", tuple(self.active))
+        object.__setattr__(self, "teams", tuple(tuple(g) for g in self.teams))
+        object.__setattr__(self, "emperors", frozenset(self.emperors))
+        if self.ranges is not None:
+            object.__setattr__(self, "ranges", tuple(
+                (s, frozenset(outcome_seats(scope))) for s, scope in self.ranges
+            ))
+
+    @classmethod
+    def current(cls, host) -> OutcomeRoster:
+        from .team import TeamLedger
+
+        from .rules.influence_snapshot import influence_snapshot
+
+        snapshot = influence_snapshot(host.state)
+        ledger = TeamLedger.read(host.state)
+        pairs = ledger.pairs
+        active = tuple(host.active_seats)
+        seats = tuple(host.state.turn_order)
+        ranges = None
+        if snapshot is not None:
+            if not set(snapshot.seats) <= set(seats):
+                raise StateBasedExecutionError("Foreign seat in influence snapshot")
+            # Never compress the frozen ring after an earlier departure.
+            ranges = tuple(
+                (seat, frozenset(snapshot.participants(seat, active)) - {seat})
+                for seat in active
+            )
+        marker = getattr(snapshot, "turn_marker", None)
+        archenemy = getattr(ledger, "archenemy", None)
+        config = getattr(host.state, "config", None)
+        setup = getattr(config, "emperor_roster", None)
+        spec = getattr(config, "multiplayer", None)
+        if spec is not None:
+            from .rules.variant_spec import Variant
+
+            # TeamLedger already validated the sealed topology. Keep original
+            # sides and roles even after the first partner has departed.
+            emperor = spec.variant is Variant.EMPEROR
+            if setup is not None or (
+                str(getattr(config, "format_name", "")).strip().casefold() == "emperor"
+                and not emperor
+            ):
+                raise StateBasedExecutionError("Conflicting Emperor setup")
+            roles = frozenset(spec.starting_candidates) if emperor else frozenset()
+            return cls(seats, active, ledger.alliances, roles, ranges,
+                       _scope_marker=marker, _live_scope=snapshot is not None, _live_teams=True)
+        if str(getattr(config, "format_name", "")).strip().casefold() == "emperor":
+            if (type(setup) is not cls or setup.seats != seats or setup.active != seats
+                    or setup.giant or not setup.emperors or setup.ranges is not None
+                    or len(setup.teams) < 2 or pairs or archenemy is not None):
+                raise StateBasedExecutionError("Expected frozen Emperor membership")
+            setup.resolve()
+            return cls(seats, active, setup.teams, setup.emperors, ranges,
+                       _scope_marker=marker, _live_scope=snapshot is not None, _live_teams=True)
+        if setup is not None:
+            raise StateBasedExecutionError("Unexpected Emperor roster")
+        if archenemy is not None:
+            allies = tuple(s for s in seats if ledger.are_opponents(archenemy, s))
+            return cls(seats, active, ((archenemy,), allies), ranges=ranges,
+                       _scope_marker=marker, _live_scope=snapshot is not None, _live_teams=True)
+        return cls(seats, active, pairs, ranges=ranges, giant=bool(pairs),
+                   _scope_marker=marker, _live_scope=snapshot is not None, _live_teams=bool(pairs))
+
+    def resolve(
+        self, *, wins: Sequence[str] = (), losses: Sequence[str] = (),
+        draw_controllers: Sequence[str] = (), protected: Sequence[str] = (),
+        win_prohibited: Sequence[str] = (),
+    ) -> OutcomeBatch:
+        """Reduce one simultaneous event. Do not combine later SBAs with spell results."""
+        wins, losses, draw_controllers, protected = map(
+            outcome_seats, (wins, losses, draw_controllers, protected)
+        )
+        blocked = outcome_seats(win_prohibited)
+        # Validate the original instruction before replacements or prevention
+        # can hide an invalid participant or a disjoint mixed outcome.
+        if draw_controllers and (wins or losses):
+            raise StateBasedExecutionError("Mixed draw and win/loss instruction")
+        active = set(self.active)
+        seats = set(self.seats)
+        if (not active or len(active) != len(self.active) or len(seats) != len(self.seats)
+                or not active <= seats or any(type(s) is not str or not s for s in seats)):
+            raise StateBasedExecutionError("Invalid outcome roster")
+        groups = self.teams or tuple((s,) for s in self.seats)
+        members = {seat: group for group in groups for seat in group}
+        if (set(members) != seats or any(not group for group in groups)
+                or sum(map(len, groups)) != len(seats)):
+            raise StateBasedExecutionError("Outcome teams must partition the entire roster")
+        if self.giant and (self.emperors or self.ranges is not None or len(groups) != 2
+                           or any(len(group) != 2 for group in groups)):
+            raise StateBasedExecutionError("Invalid shared pair outcome")
+        if self.emperors and (not self.teams or not self.emperors <= seats
+                              or any(len(self.emperors.intersection(g)) != 1 for g in groups)):
+            raise StateBasedExecutionError("Expected one emperor per team")
+        if not set().union(wins, losses, draw_controllers, protected, blocked) <= active:
+            raise StateBasedExecutionError("Outcome names an inactive player")
+        scopes = None
+        if self.ranges is not None:
+            scopes = dict(self.ranges)
+            if (set(scopes) != active or len(scopes) != len(self.ranges)
+                    or any(not scope <= active - {s} for s, scope in scopes.items())):
+                raise StateBasedExecutionError("Incomplete or stale influence snapshot")
+
+        def ordered(collection):
+            return tuple(s for s in self.seats if s in collection)
+
+        def expand(players):
+            return {partner for s in players for partner in members[s]}
+
+        denied = expand(protected) if self.giant else set(protected)
+        losing = set(losses) - denied
+        drawing: set[str] = set()
+        # A prohibited win never creates in-range losses. Expand team
+        # prevention before the range replacement, then apply 104.3f to
+        # surviving win instructions after simultaneous team losses.
+        barred = expand(blocked) if self.giant else set(blocked)
+        winning = set(wins).difference(barred)
+        if scopes is not None:
+            # Replacement applies to every win before any player leaves.
+            for s in winning:
+                losing.update(scopes[s].difference(members[s], denied))
+            winning.clear()
+            for controller in draw_controllers:
+                drawing.update(scopes[controller])
+                drawing.add(controller)
+        elif draw_controllers:
+            drawing.update(active)
+
+        if self.giant:
+            losing = expand(losing) & active
+            winning = expand(winning) & active
+        losing.update(expand(self.emperors & losing) & active)
+        drawing.update(expand(self.emperors & drawing) & active)
+        winning.difference_update(losing)
+        if drawing & (losing | winning):
+            raise StateBasedExecutionError("Conflicting simultaneous draw outcomes")
+        remaining = active - losing - drawing
+        surviving = {members[s] for s in remaining}
+        if len(surviving) == 1:
+            winning = set(next(iter(surviving)))
+        elif winning:
+            winning.update(expand(self.emperors & winning))
+            if len({members[s] for s in winning}) != 1:
+                raise StateBasedExecutionError("Multiple winning sides require adjudication")
+
+        def eliminated_by(cohort):
+            if not self.teams:
+                return ()
+            completed = {g for g in groups if active.intersection(g)
+                         and active.intersection(g) <= cohort}
+            return tuple(
+                ordered(members[s]) for s in self.seats
+                if members[s] in completed and s == ordered(members[s])[0]
+            )
+
+        return OutcomeBatch(
+            ordered(losing), ordered(drawing), ordered(winning),
+            eliminated_by(losing), eliminated_by(drawing), not remaining,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PrincipalPass:
+    outcome: OutcomeBatch | None
+    prevented: tuple[str, ...] = ()
+    roster: OutcomeRoster | None = None
+    candidates: tuple[str, ...] = ()
+    protected: tuple[str, ...] = ()
+
+
+def synchronize_principal_state(host: StateBasedPrincipalHost) -> bool:
+    return synchronize_control_effects(host, reason="control effect changed")
+
+
+def prepare_principal_pass(host: StateBasedPrincipalHost) -> PrincipalPass:
     losers = player_loss_seats(host.state, host.active_seats)
-    if losers:
-        from .drawing.transaction import consume_prevented_empty_draws
-        from .rules.match_outcome_restrictions import current_match_outcome_restrictions
-
-        prohibited = current_match_outcome_restrictions(host).loss_prohibited
-        consume_prevented_empty_draws(host.state, tuple(seat for seat in losers if seat in prohibited))
-        losers = tuple(seat for seat in losers if seat not in prohibited)
-    from .rules.player_speed_state import start_player_speeds
-
-    # A departing owner can remove another controller's qualifying permanent.
-    speed_started = start_player_speeds(host)
     if not losers:
-        return speed_started
-    host._eliminate_players(losers, reason="state-based loss")
+        return PrincipalPass(None)
+    from .rules.match_outcome_restrictions import current_match_outcome_restrictions
+
+    prohibited = current_match_outcome_restrictions(host).loss_prohibited
+    roster = OutcomeRoster.current(host)
+    protected = tuple(seat for seat in roster.active if seat in prohibited)
+    if set(protected) != set(prohibited):
+        raise StateBasedExecutionError("Inactive loss protection")
+    batch = roster.resolve(losses=losers, protected=protected)
+    return PrincipalPass(batch, tuple(seat for seat in losers if seat not in batch.losses),
+                         roster, tuple(losers), protected)
+
+
+def commit_principal_pass(host: StateBasedPrincipalHost, plan: PrincipalPass) -> bool:
+    # Protection stays frozen through simultaneous object changes. Membership
+    # and scope must still belong to this pass before consuming draw flags.
+    if plan.outcome is not None or plan.prevented or plan.candidates or plan.protected:
+        if plan.roster is None:
+            raise StateBasedExecutionError("Missing principal roster")
+        _require_current_roster(host, plan.roster)
+        # Object departures can change protection. Reconstruct from the
+        # frozen read, never the post-departure battlefield.
+        for cohort in (plan.candidates, plan.protected):
+            if type(cohort) is not tuple or len(set(outcome_seats(cohort))) != len(cohort):
+                raise StateBasedExecutionError("Invalid frozen principal cohort")
+        expected = plan.roster.resolve(losses=plan.candidates, protected=plan.protected)
+        prevented = tuple(s for s in plan.candidates if s not in expected.losses)
+        if not plan.candidates or plan.outcome != expected or plan.prevented != prevented:
+            raise StateBasedExecutionError("Inconsistent simultaneous loss plan")
+    if plan.prevented:
+        from .drawing.transaction import consume_prevented_empty_draws
+        consume_prevented_empty_draws(host.state, plan.prevented)
+    if plan.outcome is None or not plan.outcome.losses:
+        return False
+    _commit_outcome_batch(host, plan.outcome, reason="state-based loss")
     return True
 
 
-def commit_game_win(host, seat: str) -> None:
-    """Close the match through the shared terminal outcome boundary."""
+def commit_state_based_principal_changes(host: StateBasedPrincipalHost) -> bool:
+    """Standalone principal check for callers without an object pass."""
+    if synchronize_principal_state(host):
+        return True
+    plan = prepare_principal_pass(host)
+    from .rules.player_speed_state import start_player_speeds
+
+    speed_started = start_player_speeds(host)
+    return commit_principal_pass(host, plan) or speed_started
+
+
+# _eliminate_players calls commit_game_win synchronously for one surviving
+# seat. Keep that callback bound to this event's pre-departure membership.
+_DEPARTURE_RESULT = ContextVar("state_based_departure_result", default=None)
+
+
+_DRAW_REASON = ContextVar("outcome_draw_reason", default=None)
+
+
+def current_draw_reason() -> str | None:
+    """Supply the original effect explanation during terminal cleanup."""
+    return _DRAW_REASON.get()
+
+
+def _commit_outcome_batch(host, batch: OutcomeBatch, *, reason: str) -> None:
+    from .player_result_events import PlayerDepartureReason
+
+    if batch.losses and not batch.draws and reason == PlayerDepartureReason.DRAW:
+        raise StateBasedExecutionError("Draw reason cannot suppress a loss event")
+    if batch.draws:
+        if batch.losses:
+            raise StateBasedExecutionError("Departure publisher requires one reason per batch")
+        # Even terminal draws require normal departure cleanup (104.5).
+        departure_reason = PlayerDepartureReason.DRAW.value
+        # A scoped draw changes the legal actions even for a surviving
+        # priority holder. Retire the old offer before its actor disappears.
+        # Engine departure moves the cursor and normal advancement issues
+        # the next offer after resolution and stabilization.
+        pending = getattr(host.state, "pending_decision", None)
+        if pending is not None and pending.kind == "priority":
+            host.permissions.invalidate_current()
+            host.state.priority_passes = []
+    else:
+        departure_reason = reason
+    if batch.draws and batch.game_draw:
+        _commit_terminal(host, (), reason=reason, departing=batch.draws)
+        return
+    departures = batch.draws or batch.losses
+    if departures:
+        token = _DEPARTURE_RESULT.set((host, batch))
+        explanation = _DRAW_REASON.set(reason if batch.draws and batch.game_draw else None)
+        try:
+            host._eliminate_players(list(departures), reason=departure_reason)
+        finally:
+            _DRAW_REASON.reset(explanation)
+            _DEPARTURE_RESULT.reset(token)
+        if batch.draws and batch.game_draw and not host.state.game_over:
+            _commit_terminal(host, (), reason=reason)
+    # Existing departure cleanup closes zero/one-seat games. A surviving
+    # pair can also win without either partner leaving.
+    if batch.winners and not host.state.game_over:
+        _commit_terminal(host, batch.winners, reason="")
+
+
+def _commit_terminal(
+    host,
+    winners: tuple[str, ...],
+    *,
+    reason: str,
+    departing: tuple[str, ...] | None = None,
+) -> None:
+    if host.state.game_over:
+        return
+    active = set(host.active_seats)
+    representative = next((s for s in winners if s in active), None)
+    if winners and representative is None:
+        raise StateBasedExecutionError("No active winner")
     host.state.game_over = True
-    host.state.winner = seat
+    host.state.winner = representative
+    host.state.draw = not winners
     host.state.priority_player = None
+    host.state.priority_passes = []
+    # Invalidation needs the pending decision ID to consume its capabilities.
     host.permissions.invalidate_current()
-    host._log(seat, "game.win", f"{seat} won the game.", importance=3, changed_players=[seat])
+    host.state.pending_decision = None
+    if not winners:
+        eliminated = getattr(host.state, "eliminated_players", None)
+        players = getattr(host.state, "players", None)
+        for seat in tuple(host.active_seats):
+            if players is not None and seat in players and hasattr(players[seat], "in_game"):
+                players[seat].in_game = False
+            if isinstance(eliminated, list) and seat not in eliminated:
+                eliminated.append(seat)
+        watch = getattr(host.state, "mandatory_linked_loop", None)
+        if watch is not None:
+            host.state.mandatory_linked_loop = watch.cleared()
+    from .rules.staged_cast_lifecycles import reveal_foretold_cards
+
+    from .face_down_characteristics_model import reveal_face_down_results
+
+    reveal_face_down_results(host, departing=departing)
+    reveal_foretold_cards(host, departing=None)
+    if not winners:
+        host._log(None, "game.draw", reason, importance=3)
+    elif len(winners) == 1:
+        host._log(representative, "game.win", f"{representative} won the game.",
+                  importance=3, changed_players=list(winners))
+    else:
+        host._log(representative, "game.win", f"{', '.join(winners)} won the game.",
+                  {"winners": list(winners)}, importance=3, changed_players=list(winners))
+
+
+def _require_current_roster(host, roster: OutcomeRoster) -> None:
+    if (host.state.game_over or roster.seats != tuple(host.state.turn_order)
+            or roster.active != tuple(host.active_seats)):
+        raise StateBasedExecutionError("Stale outcome roster")
+    current = OutcomeRoster.current(host)
+    # A new turn may produce exactly the same range rows. Do not commit a
+    # certified loop or effect against a different turn's frozen ring.
+    if (current._live_scope or roster._live_scope) and (
+            current.ranges != roster.ranges or current._scope_marker != roster._scope_marker):
+        raise StateBasedExecutionError("Changed influence snapshot")
+    if (current._live_teams or current.teams or roster._live_teams or roster.giant) and current != roster:
+        raise StateBasedExecutionError("Changed shared team assignment")
+
+
+def commit_effect_outcomes(
+    host, roster: OutcomeRoster, *, wins: Sequence[str] = (), losses: Sequence[str] = (),
+    draw_controllers: Sequence[str] = (), reason: str,
+) -> OutcomeBatch:
+    """Commit one resolved effect in the caller's transaction, before subsequent SBAs."""
+    from .rules.match_outcome_restrictions import current_match_outcome_restrictions
+
+    _require_current_roster(host, roster)
+    restrictions = current_match_outcome_restrictions(host)
+    batch = roster.resolve(
+        wins=wins, losses=losses, win_prohibited=tuple(restrictions.win_prohibited),
+        draw_controllers=draw_controllers, protected=tuple(restrictions.loss_prohibited),
+    )
+    _commit_outcome_batch(host, batch, reason=reason)
+    return batch
+
+
+def commit_game_win(host, seat: str) -> None:
+    """Unscoped win effect or unconditional last survivor after departure."""
+    if host.state.game_over:
+        raise StateBasedExecutionError("Cannot win a finished game")
+    roster = OutcomeRoster.current(host)
+    # CR 104.2c applies even if multiple teammates remain and an
+    # effect prohibits a win. Keep the pending event's original roster.
+    if seat in roster.active and roster.resolve().winners:
+        pending = _DEPARTURE_RESULT.get()
+        if pending is not None and pending[0] is host:
+            batch = pending[1]
+            if seat not in batch.winners:
+                raise StateBasedExecutionError("Survivor disagrees with departure plan")
+        else:
+            batch = roster.resolve(wins=(seat,))
+        _commit_terminal(host, batch.winners, reason="")
+    else:
+        commit_effect_outcomes(host, roster, wins=(seat,), reason="win effect")
 
 
 def commit_game_draw(host, *, reason: str) -> None:
-    """Close the match through the shared terminal outcome boundary."""
-    host.state.game_over = True
-    host.state.draw = True
-    host.state.priority_player = None
-    host.permissions.invalidate_current()
-    host._log(None, "game.draw", reason, importance=3)
+    """Global draw, including simultaneous loss of every remaining player."""
+    _commit_terminal(host, (), reason=reason)
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,6 +777,7 @@ class StateBasedExecutionPlan:
     composition_departure_batch: PreparedCompositionDepartureBatch | None = None
     resolved_batch: StateBasedActionBatch | None = None
     dungeon_completions: tuple[DungeonCompletion, ...] = ()
+    principal: PrincipalPass = PrincipalPass(None)
 
 
 def _prepare_counter_removals(
@@ -642,15 +1044,13 @@ def _commit_state_based_zone_changes(
             "State-based commit requires a typed execution plan"
         )
     from .dungeon_runtime import commit_dungeon_completions, publish_dungeon_completions
+    from .state_based_replacement_coordination import saga_transition_kinds
     completed_dungeons = commit_dungeon_completions(host, plan.dungeon_completions)
     commit_destruction_plan(
         host,
         plan.destruction,
         companion_changes=plan.destruction_companions,
-        companion_transition_kinds={
-            object_id: ZoneTransitionKind.SACRIFICE
-            for object_id in plan.saga_sacrifices
-        },
+        companion_transition_kinds=saga_transition_kinds(plan.saga_sacrifices),
         prepared_zone_replacements=dict(plan.zone_replacements),
     )
     log_saga_sacrifices(host, plan.saga_sacrifices)

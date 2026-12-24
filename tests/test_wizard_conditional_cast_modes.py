@@ -1,36 +1,26 @@
 """Native casting, independent targets and replay for Wizard-conditioned modes."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.modal_selection import WIZARD_CAST_TWO_MODES_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class WizardConditionalCastModesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "wizard-modes.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/wizard-conditional-cast-mode-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Wizard mode condition", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="wizard-modes.sqlite3",
+        sources=("wizard-conditional-cast-mode-cards.json",),
+        deck_name="Wizard mode condition",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -87,9 +77,7 @@ class WizardConditionalCastModesTests(InheritedNativeFixture, unittest.TestCase)
         if bounce is not None:
             self.add(game.engine, "Island", seat="C")
             self.assert_closed(game, bounce)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "U": 1, "R": 1})
         return game, spell, your_wizard, artifact, creature, bounce
 
     def offer(self, game, spell):

@@ -1,23 +1,19 @@
 """Nyxathid applies one original selected player's live hand size in layer 7c."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import CharacteristicQuantitySpec, CharacteristicQuantityScope
 from quorune.entry_designations import ENTRY_DESIGNATION_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,16 +21,11 @@ NAME = "Nyxathid"
 
 
 class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-opponent-hand.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-opponent-live-hand-modifier-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original selected opponent", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-opponent-hand.sqlite3",
+        sources=("linked-opponent-live-hand-modifier-cards.json",),
+        deck_name="Original selected opponent",
+    )
 
     def test_complete_original_binds_entry_choice_and_exact_current_hand_modifier(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -89,8 +80,7 @@ class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "choices": {"replacement": offered[seat]}}
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
 
     def test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early(self):
@@ -109,8 +99,7 @@ class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestC
         for card in (source, donate, brainstorm):
             self.assert_closed(game, card)
         self.assertEqual(6, len(player.zones["hand"]))
-        self.prepare(game, mana={"C": 3, "B": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2, "U": 1})
         self.cast_for(game, "A", source, reserve={"C": 2, "U": 1})
         self.select(game, source, "B")
         self.assertEqual((1, 1), self.stats(game, source), "The original selected opponent's hand supplies the count")
@@ -135,8 +124,7 @@ class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(6, len(game.state.players["B"].zones["hand"]))
         self.assertEqual(("battlefield", (1, 1)), (game.state.cards[source.object_id].zone, self.stats(game, source)))
 
@@ -161,9 +149,7 @@ class LinkedOpponentLiveHandModifierTests(InheritedNativeFixture, unittest.TestC
         player = game.state.players["B"]
         for object_id in tuple(player.zones["hand"])[3:]:
             engine.move_card(object_id, "library", log=False)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "B": 2})
         self.cast_for(game, "A", source)
         self.select(game, source, "B")
         self.assertEqual((4, 4), self.stats(game, source))

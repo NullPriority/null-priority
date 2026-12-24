@@ -1,4 +1,5 @@
 """Original multiplayer occurrence witness for combat-recipient goad."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,11 +8,9 @@ from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -34,10 +33,7 @@ class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "combat-recipient-goad.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Two damaged players", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Two damaged players")
 
     def test_each_damage_occurrence_goads_only_its_players_current_creatures_and_replays(self):
         game = self.session(903134)
@@ -51,9 +47,7 @@ class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
             card.acquired_control_turn_count = -1
         for card in (b_creature, c_creature):
             card.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(first, "B"), (second, "C")])
         self.until(game, lambda s: self.trigger_count(s, source) == 2)
         game = self.replay(game, load=True)
@@ -90,9 +84,7 @@ class CombatRecipientGoadWitnesses(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Wildcourt Runner", seat="C", ref="OTHER")
         attacker.acquired_control_turn_count = -1
         target.tapped = True
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda session: self.trigger_count(session, source) == 1)
         game.engine.move_card(source.object_id, "graveyard", reason="Remove the original trigger source")

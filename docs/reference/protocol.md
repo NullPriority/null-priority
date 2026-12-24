@@ -15,7 +15,7 @@ uses the same projected-state and capability-command boundary. A client can
 render richer presentation or strategy, but it cannot select its principal,
 read authoritative state, or mutate game fields directly.
 
-The generated [protocol inventory](protocol-inventory.md) lists the current
+The generated [protocol inventory](../development/ci-pipeline.md#generated-reports) lists the current
 OpenAPI operations and versioned JSON schemas. Generate it from the application
 and schema files rather than copying a route table into hand-maintained prose.
 
@@ -137,6 +137,40 @@ that dropped within the grace window.
 descending ID order. An omitted `before` starts at the latest event.
 Each page returns an exclusive `next_before` and `has_more` for earlier
 pages. The forward `/events` cursor remains available to existing readers.
+
+Public live and history rows can include
+[`result_v1`](../../schemas/outcome-v1.schema.json). The event ID is unique
+within the game and current rewind timeline. Reset buffers when the game,
+principal or timeline changes. Duplicate IDs represent one delivery. Group
+only adjacent results from the same instruction and revision. Legacy singleton
+receipts stand alone. Use the event summary when no recognized result exists.
+Run `npm run generate:types` in `web` after changing the schema.
+
+The projector reads the durable journal after checking the public audience.
+Die results are effective values. Only explicitly public natural faces and
+modifiers accompany them. Ignored samples and random witnesses stay private.
+A win-only flip omits the call and face. Public vote outcomes come from the
+rules owner, including ties. Older planar ballots can have empty seat labels.
+Secret numbers appear as decimal text only on collective reveal. Older
+canonicalized receipts cannot recover leading zeroes. New journal details
+use optional `display_choices_v1`, `voters_v1` and multi-die `batch_v1` to
+preserve submitted digits, voter order and the first event ID in a roll.
+For a grouped die roll, `first_event_id` repeats the public group start on
+each authorized member. If the log begins inside a group, the result tray
+labels it partial and pages back toward that event without replaying motion.
+No group size is inferred from event ID differences.
+
+A public modified die may include `paid_adjustment_v1` in the journal.
+The projected `payment.delta` is already included in the net modifier.
+`payment.life_paid` is the price. A complete `secret_vote` receipt is
+separate from public ballots and number commitments. A null vote is an
+abstention. The rules owner supplies the winning references and outcome.
+
+For an active dungeon visit the public player projection pairs
+`dungeon_journey` with `dungeon_room_v1`. The latter gives the pinned dungeon
+and room names plus outgoing room labels. Those labels describe the map.
+Only a current issued decision supplies selectable destinations and their IDs.
+
 Match lifecycle responses can include the host-configured turn clock readout
 for the committed turn.
 
@@ -281,6 +315,21 @@ preserves commander designations and includes the starting count and
 construction issues. The separate primer operation returns piloting Markdown.
 Both operations recheck their permissions and leave the draft and saved
 versions intact.
+
+The artwork recipe queue accepts an optional one-based `copy_number` on each
+member of `faces` and `source_printings`. Numbered jobs report the same field
+in queue previews, status and draft records. A source printing must match the
+requested Oracle ID, face and copy. The server uses each candidate’s stored
+destination when applying `PUT /selection/ready-drafts` and rejects duplicate
+destinations atomically. The Design cards bulk confirmation sends
+`override_manual_review: true`. Revision, attempt, ownership and face digest
+checks still apply.
+
+For duplicate cards, an optional one-based `copy_number` on `PUT /selection/face`
+assigns a reviewed candidate to one copy. A null candidate removes that override.
+The match server resolves the registered copy only after authorizing the visible
+reference. Personalized faces skip the shared face preload. The default applies
+to remaining copies. No registration ordinal is returned to opponents.
 
 The saved-deck artwork workspace addresses each card by Oracle ID and face
 index. A saved token resolves through its explicit Oracle ID or its exact
@@ -832,6 +881,62 @@ automatic pass still submits the ordinary server-issued `pass` action, and
 automatic mana still selects from authoritative mana modes. The engine
 revalidates the result; presentation code never predicts legality.
 
+For an ordered graveyard batch, submit all issued references as `cards`
+from bottom to top. Private scheme supplements request `order` from nearest
+the top to bottom. A nomination uses the issued action ID with empty choices.
+The nominee then receives a separate target decision.
+
+Use the opaque `pile_id` option value for an exile-pile selection. The browser receives
+positional options even for older journals with source-derived keys. Counts and positions distinguish piles
+without disclosing a source object or membership. The engine resolves the
+option against its persisted pile list and performs any required sampling.
+
+A replacement selector can scope other fields through `by_replacement`.
+Only the selected branch supplies its card name or object bounds. The first
+creature in an ordered copy pair supplies the copy, the second supplies
+power. Switching to decline removes those answers. A public face-up permanent
+can display its current `chosen_name`. Never recover a hidden or stale
+designation from an old log row.
+
+For optional Myriad copies, the browser maps each offered opponent slot
+to the issued `create` or `decline` value. The subsequent destination map
+uses separate keys. Intersect the issued destination options with the
+per-opponent `ctx.destinations` list. Never reconstruct missing slots or
+submit a destination in the optional stage.
+
+The `offer_draw` operation can carry a Treasure offer. Inspect the issued
+choice values to distinguish `accept` from `draw`. Only project earlier
+answers from the current public `previous_choices` list. A restored public
+search or shuffle summary uses the acting seat and public count without
+reading card names or order from private search details.
+
+The actor’s `ctx.attacker_previews` maps issued slot keys to display-only
+token faces. Generated tokens may include an `art_key` for their exact
+characteristics. A copy can reference its public, face-up battlefield source
+using `copy_of` and `cid`. Use the source only for artwork. Read the
+preview’s own power and toughness and omit unavailable details. The
+preview’s `tap` flag comes from the planned entry, independently of the
+source’s orientation. Hidden and
+departed sources have no preview. The command still contains only the
+issued `attacking` assignments.
+
+For a replacement order, `options_by_event` limits the effect selector
+to the chosen event. A required `prevention_allocation` branch uses
+`quantity_map` with an exact total and per-hit maximums. Unpreventable hits
+and effects with automatic allocations have no allocation inputs. Emit
+integer amounts keyed by the issued event IDs. Discard inactive answers
+when the selected shield or event changes.
+
+A `fight_pairs` object map specifies both bounds and `distinct_options`.
+This restriction belongs to the fight decision. A separate choice of
+permanents to keep can legitimately select the same object at two successive
+role decisions. An optional Myriad copy is also a separate map contract.
+
+An adjusted roll’s public die event can include the retained natural face
+and signed modifier, plus the amounts paid for that die. Ignored samples
+and tie-break indices remain private. A receipt containing only a final
+result still uses the effective-only display.
+
 ## Primer and friendship visibility
 
 Owners manage a deck primer on its saved lineage. Public deck detail can
@@ -896,6 +1001,25 @@ and uses the bundled `web/src/artwork-recipe-catalog.json` otherwise. Replace a
 runtime file atomically with valid catalog JSON to update open artwork screens
 without restarting the server. Matching template jobs compile current catalog
 directions and saved template settings when queued.
+
+Creator templates are separate from the curated catalog. An authenticated
+`POST /api/v1/me/decks/{deck_id}/artwork/templates` requires the deck revision,
+name, complete brief, explicit public boolean, Oracle face, image SHA-256
+and either a ready candidate or an applied revision with optional copy number.
+The server verifies ownership and recipe identity and saves a WebP preview.
+The deck and its original assets remain private to their existing audience.
+
+`GET /api/v1/public/artwork/templates` lists published samples.
+`GET /api/v1/me/artwork/templates` lists the caller's own templates.
+Both accept `q`, `offset` and an optional exact `template` ID, and return
+up to 12 rows plus `has_more`. Owner-only `PUT` and `DELETE` on
+`/api/v1/me/artwork/templates/{template}` change visibility or delete a
+template. Responses are not cacheable.
+
+A new lobby list may carry `import_visibility` with `public`, `private` or
+`session`. Library saves return a separate `saved_deck_id`. Session-only
+submissions remain room-scoped and have no editable library ID. Existing
+saved-deck selectors cannot set import visibility.
 
 The public template gallery reads `GET /api/v1/artwork/templates` for recipe edits and
 approved preview hashes. The administration routes require `artwork.manage_templates`.

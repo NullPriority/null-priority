@@ -1,4 +1,5 @@
 """Delegated blocking chooser and independent defender payment."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Whenever a creature you control attacks, defending player loses 1 life and you gain 1 life.\n'
       '{3}{R/W}{R/W}: Creatures your opponents control block this turn if able, and you choose how those creatures block.')
@@ -34,9 +36,7 @@ class OpponentBlockControlTests(InheritedNativeFixture,unittest.TestCase):
         cards.append(row(2, "Block Payment Relic", "Artifact", "{T}, Sacrifice this artifact: Add {C}."))
         fixture=folder/'block-control.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'block-control.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Delegated blockers',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Delegated blockers')
 
     def test_original_hybrid_activation_and_native_grammar(self):
         source=self.db.lookup('Brutal Hordechief',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}
@@ -111,8 +111,7 @@ class OpponentBlockControlTests(InheritedNativeFixture,unittest.TestCase):
         self.assertTrue(opened.ok, opened.summary)
         self.assertEqual(("combat.block_payment", ["B"]),
                          (game.state.pending_decision.kind, game.state.pending_decision.actors))
-        accepted = game.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
         pending = game.state.pending_decision
         self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
         self.assertEqual("battlefield", game.state.cards[relic.object_id].zone)
@@ -125,8 +124,7 @@ class OpponentBlockControlTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        committed = game.act("pilot:B", response)
-        self.assertTrue(committed.ok, committed.summary)
+        committed = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertEqual("exile", game.state.cards[relic.object_id].zone)
         self.assertIn(blocker.object_id, game.state.combat.blockers[attacker.object_id])
         self.replay(game, load=True)

@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Oracle records from candidate287",
+  "cards": [
+    {
+      "oracle_id": "521a63cf-5e83-4649-9800-c62b2fc474d6",
+      "name": "The Legend of Yangchen // Avatar Yangchen",
+      "mana_cost": "{3}{W}{W} // ",
+      "mana_value": 5.0,
+      "type_line": "Enchantment \u2014 Saga // Legendary Creature \u2014 Avatar",
+      "oracle_text": "The Legend of Yangchen: (As this Saga enters and after your draw step, add a lore counter.)\nI \u2014 Starting with you, each player chooses up to one permanent with mana value 3 or greater from among permanents your opponents control. Exile those permanents.\nII \u2014 You may have target opponent draw three cards. If you do, draw three cards.\nIII \u2014 Exile this Saga, then return it to the battlefield transformed under your control.\n//\nAvatar Yangchen: Flying\nWhenever you cast your second spell each turn, airbend up to one other target nonland permanent. (Exile it. While it's exiled, its owner may cast it for {2} rather than its mana cost.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Flying",
+        "Airbend",
+        "Transform"
+      ],
+      "produced_mana": [],
+      "layout": "transform",
+      "released_at": "2025-11-21",
+      "faces": [
+        {
+          "colors": [
+            "W"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{3}{W}{W}",
+          "name": "The Legend of Yangchen",
+          "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\nI \u2014 Starting with you, each player chooses up to one permanent with mana value 3 or greater from among permanents your opponents control. Exile those permanents.\nII \u2014 You may have target opponent draw three cards. If you do, draw three cards.\nIII \u2014 Exile this Saga, then return it to the battlefield transformed under your control.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Enchantment \u2014 Saga"
+        },
+        {
+          "colors": [],
+          "colors_explicit": true,
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Avatar Yangchen",
+          "oracle_text": "Flying\nWhenever you cast your second spell each turn, airbend up to one other target nonland permanent. (Exile it. While it's exiled, its owner may cast it for {2} rather than its mana cost.)",
+          "power": "4",
+          "toughness": "5",
+          "type_line": "Legendary Creature \u2014 Avatar"
+        }
+      ],
+      "card_faces": [
+        {
+          "colors": [
+            "W"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{3}{W}{W}",
+          "name": "The Legend of Yangchen",
+          "oracle_text": "(As this Saga enters and after your draw step, add a lore counter.)\nI \u2014 Starting with you, each player chooses up to one permanent with mana value 3 or greater from among permanents your opponents control. Exile those permanents.\nII \u2014 You may have target opponent draw three cards. If you do, draw three cards.\nIII \u2014 Exile this Saga, then return it to the battlefield transformed under your control.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Enchantment \u2014 Saga"
+        },
+        {
+          "colors": [],
+          "colors_explicit": true,
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Avatar Yangchen",
+          "oracle_text": "Flying\nWhenever you cast your second spell each turn, airbend up to one other target nonland permanent. (Exile it. While it's exiled, its owner may cast it for {2} rather than its mana cost.)",
+          "power": "4",
+          "toughness": "5",
+          "type_line": "Legendary Creature \u2014 Avatar"
+        }
+      ]
+    },
+    {
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "name": "Isamaru, Hound of Konda",
+      "mana_cost": "{W}",
+      "mana_value": 1.0,
+      "type_line": "Legendary Creature \u2014 Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2020-03-13",
+      "faces": []
+    },
+    {
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "name": "Plains",
+      "mana_cost": "",
+      "mana_value": 0.0,
+      "type_line": "Basic Land \u2014 Plains",
+      "oracle_text": "({T}: Add {W}.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [
+        "W"
+      ],
+      "layout": "normal",
+      "released_at": "2017-06-09",
+      "faces": []
+    },
+    {
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "name": "Grizzly Bears",
+      "mana_cost": "{1}{G}",
+      "mana_value": 2.0,
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "1999-04-21",
+      "faces": []
+    },
+    {
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "name": "Hill Giant",
+      "mana_cost": "{3}{R}",
+      "mana_value": 4.0,
+      "type_line": "Creature \u2014 Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2001-04-11",
+      "faces": []
+    },
+    {
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "name": "Opt",
+      "mana_cost": "{U}",
+      "mana_value": 1.0,
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Scry"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2023-09-08",
+      "faces": []
+    }
+  ]
+}

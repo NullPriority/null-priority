@@ -60,18 +60,12 @@ def fixed_myriad_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Fixed Myriad lacks trusted trigger/token closure",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Fixed Myriad lacks trusted trigger/token closure",
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -103,16 +97,7 @@ def fixed_myriad_keyword_node(
         ),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

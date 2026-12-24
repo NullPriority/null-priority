@@ -1,5 +1,6 @@
 """Committed noncombat damage excess and its locked resolution follow-up."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ from quorune.excess_damage import EXCESS_TRAMPLE_CAPABILITY, committed_recipient
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Overwhelming Victory"
@@ -33,10 +35,7 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(command, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [command])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_excess_instruction_rejects_wrong_target_or_result(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -73,6 +72,54 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
         event.target_logical_object_id = "recipient@0"
         with self.assertRaises(ValueError):
             committed_recipient_excess(host, (event,))
+
+    def test_defense_loyalty_excess_after_prevention(self):
+        card = SimpleNamespace(object_id="x", logical_object_id="x@1", zone="battlefield",
+                               counters={"loyalty": 4, "defense": 2})
+        types = {"planeswalker", "battle"}
+        host = SimpleNamespace(state=SimpleNamespace(cards={"x": card}),
+                               _effective_card_data=lambda _: {"type_line": "Planeswalker Battle"},
+                               _type_parts=lambda _: (types, set(), set()))
+
+        def excess(prevented):
+            hits = tuple(SimpleNamespace(
+                target_kind="permanent", target_object_id="x", target_logical_object_id="x@1",
+                source_logical_object_id=source, source_keywords=(), dealt_amount=amount,
+            ) for source, amount in (("a", 3), ("b", 3 - prevented)))
+            result, = committed_recipient_excess(host, hits)
+            return result.amount
+
+        self.assertEqual((4, 2), (excess(0), excess(2)))
+        types.remove("battle")
+        self.assertEqual((2, 0), (excess(0), excess(2)))
+        self.assertEqual({"loyalty": 4, "defense": 2}, card.counters)
+
+
+    def test_defense_and_prevented_deathtouch_in_simultaneous_damage(self):
+        types = {"creature", "planeswalker", "battle"}
+        card = SimpleNamespace(object_id="x", logical_object_id="x@1", zone="battlefield",
+                       counters={"loyalty": 4, "defense": 2}, marked_damage=1,
+                       deathtouch_damage=False)
+        host = SimpleNamespace(state=SimpleNamespace(cards={"x": card}),
+                       _effective_card_data=lambda _: {"type_line": "Creature Planeswalker Battle"},
+                       _type_parts=lambda _: (types, set(), set()),
+                       _numeric_stat=lambda *_: 6)
+
+        def event(source, amount, keywords=()):
+            return SimpleNamespace(target_kind="permanent", target_object_id="x",
+                  target_logical_object_id="x@1", source_logical_object_id=source,
+                  dealt_amount=amount, source_keywords=keywords)
+
+        for second, keywords, expected in (
+            (0, ("deathtouch",), 0), (3, (), 3), (3, ("deathtouch",), 4)
+        ):
+            batch = (event("a", 2), event("b", second, keywords))
+            for order in (batch, batch[::-1]):
+                with self.subTest(order=order):
+                    rows = committed_recipient_excess(host, order)
+                    self.assertEqual([(r.logical_object_id, r.amount) for r in rows],
+                                     [("x@1", expected)])
+        self.assertEqual(card.counters, {"loyalty": 4, "defense": 2})
 
     def test_simultaneous_final_amounts_use_one_threshold_per_recipient(self):
         from unittest.mock import patch
@@ -139,9 +186,7 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
                 target.marked_damage = 1
                 if shield:
                     target.counters["shield"] = 1
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 4, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "R": 1})
                 self.cast_for(game, "A", spell, [target.ref])
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))

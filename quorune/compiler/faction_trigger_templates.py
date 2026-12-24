@@ -128,10 +128,7 @@ def faction_trigger_node(*, node_id, line, span, capability_registry, capability
         lowerable=True, exact=not residual, template_id=f"entry-faction-{choice.casefold()}-v1",
         effects=faction_effects(choice), target_schema=None,
         mechanics=("cr-603-handling-triggered-abilities",),
-        residual_ids=residual, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        residual_ids=residual, **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

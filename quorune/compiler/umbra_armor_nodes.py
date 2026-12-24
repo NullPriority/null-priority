@@ -22,11 +22,10 @@ def umbra_armor_keyword_node(
         (UMBRA_ARMOR_CAPABILITY, UMBRA_ARMOR_FRAGMENT_CAPABILITY),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Umbra armor requires closed coupled destruction and affected-controller replacement choices",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     return OracleNode(
         node_id=node_id, kind="static_ability", text=line, span=span,
         active_zone="battlefield", event="characteristics.evaluate", lowerable=True,
@@ -35,8 +34,5 @@ def umbra_armor_keyword_node(
                    "event": "characteristics.evaluate", "fragment": ability_fragment_to_dict(UmbraArmorSpec())},),
         mechanics=mechanics, residual_ids=residual_ids,
         runtime_coverage=("umbra_armor_source_fragment",),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     )

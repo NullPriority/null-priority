@@ -1,4 +1,6 @@
 """CR700.14: actual paid spell mana crosses a per-player current-turn threshold."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
@@ -21,6 +23,7 @@ from quorune.rules.casting.spell_mana_payments import current_spell_mana_paid,ca
 from quorune.rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD, ManaPoolAllocation, PoolManaUnit
 from quorune.turn_history import reset_turn_history,roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 TEXT='Whenever you expend 4, draw a card.'
 
@@ -95,7 +98,7 @@ class ExpendModelCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['paid threshold owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['paid threshold owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         for text in (TEXT,'When this enchantment enters and whenever you expend 4, draw a card.'):
@@ -127,8 +130,7 @@ class ExpendNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Expend',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def paid(self,session,seat):return current_spell_mana_paid(session.state.turn_history,turn_sequence=session.state.turn_sequence,player=seat)
 
@@ -202,18 +204,16 @@ class ExpendNativeTests(unittest.TestCase):
                 session.engine._add_mana_to_pool("A", {"C": 1}, snow_source=True)
                 session.engine._add_mana_to_pool("A", {"C": 1}, retention=retained.retention)
                 session.engine._add_mana_to_pool("A", {"C": 1}, restriction=forbidden.restriction)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 offered = self.action(session, "A", spell)
                 with patch("quorune.rules.casting.spell_mana_payments.capture_spell_mana_payment",
                            wraps=capture_spell_mana_payment) as capture:
                     if explicit:
                         before = authoritative_state_hash(session.state)
                         bad = {forbidden.key: 1, ordinary.key: 1, snow.key: 1, red.key: 1}
-                        rejected = session.act("pilot:A", {
+                        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
                             "action_id": offered["id"], MANA_POOL_PAYMENT_FIELD: bad,
                         })
-                        self.assertFalse(rejected.ok)
                         self.assertEqual(before, authoritative_state_hash(session.state))
                         capture.assert_not_called()
                         expected = {restricted: 1, snow: 1, retained: 1, red: 1}

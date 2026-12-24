@@ -9,9 +9,9 @@ from ..rules.temporary_occurrence_copy import (
 )
 from ..rules.temporary_copy_subject import copy_subject_object_reference
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _current_receiver(effect, query):
@@ -43,16 +43,16 @@ class TemporaryOccurrenceCopyChoiceHandler:
             validate_bound_temporary_occurrence_copy(effect, context.actor)
             retained = FrozenMap(effect)
             if not _current_receiver(retained, context.query):
-                return SemanticChoicePreparation(request=None, continuation_effect=retained,
-                    auto_continue=AutoContinue(reason="The original copy receiver is unavailable"))
+                return automatic_preparation(
+                    continuation_effect=retained,
+                    reason="The original copy receiver is unavailable",
+                )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Become a copy of the creature that entered?",
-                choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
-                public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref}),
-            ),
+        return requested_preparation(
+            prompt="Become a copy of the creature that entered?",
+            choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
+            public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref}),
             continuation_effect=retained,
         )
 

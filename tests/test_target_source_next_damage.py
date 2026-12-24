@@ -1,4 +1,6 @@
 """Pinned CR 615.8: life on resolution and one subsequent damage instance."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -246,8 +248,7 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:D", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:D", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["D"].life)
         for seat, life in (("A", 40), ("C", 39)):
@@ -265,9 +266,7 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
         self.add(game.engine, "Fervor", seat="B")
         self.add(game.engine, "Plains", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
         self.cast_for(game, "A", spell, [pinger.ref])
         invalid = self.replay(game, load=True)
         self.cast_for(invalid, "B", blink, [pinger.ref])
@@ -326,7 +325,7 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Target source next damage withdrawn"])
         registry = CapabilityRegistry(raw)

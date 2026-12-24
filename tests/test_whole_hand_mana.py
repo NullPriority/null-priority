@@ -1,4 +1,6 @@
 """Native instant-timed whole hand and source sacrifice payment."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -8,17 +10,15 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.whole_zone_cost_frame import WHOLE_ZONE_COST_FRAME_FIELD
 from quorune.rules.whole_hand_mana import CAPABILITY, HANDLER_ID
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 NAME = "Lion's Eye Diamond"
@@ -30,20 +30,12 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
         cls.temp = TemporaryDirectory()
         path = Path(cls.temp.name) / "whole-hand-mana.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/whole-hand-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Whole-hand mana test", [DeckEntry(commander, 1, "commander"),
-                                                          DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Whole-hand mana test')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -110,8 +102,7 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_diamond_accepts_an_empty_hand_and_produces_one_color(self):
         game, source = self.scene(3045003)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = self.offer(game, source)
         modes = {tuple(row["value"].items()) for row in action["choice_schema"]["mana_output"]["options"]}
         self.assertEqual({((color, 3),) for color in "WUBRG"}, modes)
@@ -169,8 +160,7 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
         card = self.add(game.engine, "Plains", zone="hand")
         self.add(game.engine, "Rest in Peace", seat="B")
         self.add(game.engine, "Leyline of the Void", seat="B")
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row.get("source") == source.ref)
         self.accepted(game, "A", {"action_id": action["id"], "pay": "auto"})
@@ -191,8 +181,7 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
         cards = [self.add(game.engine, "Plains", zone="hand", ref=f"whole-private-{index}") for index in range(2)]
         self.add(game.engine, "Rest in Peace", seat="B")
         self.add(game.engine, "Leyline of the Void", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action = self.offer(game, source)
         self.accepted(game, "A", {"action_id": action["id"], "mana_output": {"B": 3}, "pay": "auto"})
         phases = set()

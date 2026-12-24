@@ -22,7 +22,7 @@ def row(ref, *, types=('creature',), subtypes=(), attached=None, seat='A', phase
 class AttachmentDestructionModelTests(unittest.TestCase):
     def test_explicit_new_codec_is_immutable_and_preserves_all_four_scopes(self):
         for scope in Scope:
-            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
+            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
             self.assertEqual(spec,Spec.from_dict(json.loads(json.dumps(spec.to_dict()))))
             self.assertEqual(spec,AffectedPermanentSetSpec.from_dict(spec.to_dict()))
             self.assertIsInstance(spec,AffectedPermanentSetSpec)
@@ -35,7 +35,7 @@ class AttachmentDestructionModelTests(unittest.TestCase):
         for changed in ({'schema_version':True},{'schema_version':2},{'scope':'unknown'},
                 {'target_ref':'unrequested'},{'selection_kind':'unknown'},{'owner':'B'}):
             with self.assertRaises(ValueError):Spec.from_dict({**raw,**changed})
-        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
+        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
             with self.assertRaises(ValueError):Spec(scope)
         with self.assertRaises(ValueError):Spec.from_dict({k:v for k,v in raw.items() if k!='target_ref'})
     def test_simultaneous_union_uses_all_creatures_and_all_direct_attachments_once(self):
@@ -76,9 +76,9 @@ class AttachmentDestructionModelTests(unittest.TestCase):
         self.assertEqual((),select((replace(body,phased_out=True),aura),spec,actor='A'))
         self.assertEqual((),select((replace(body,zone='graveyard'),aura),spec,actor='A'))
     def test_reciprocal_object_and_player_projection_is_new_scope_local_and_fail_closed(self):
-        body=SimpleNamespace(object_id='object:body',logical_object_id='logical:body',ref='body',zone='battlefield',attachments=['object:aura'])
-        aura=SimpleNamespace(object_id='object:aura',logical_object_id='logical:aura',ref='aura',zone='battlefield',attachments=[],attached_to='object:body')
-        curse=SimpleNamespace(object_id='object:curse',logical_object_id='logical:curse',ref='curse',zone='battlefield',attachments=[],attached_to='player:A')
+        body=SimpleNamespace(object_id='object:body',logical_object_id='logical:body',ref='body',zone='battlefield',phased_out=False,attachments=['object:aura'])
+        aura=SimpleNamespace(object_id='object:aura',logical_object_id='logical:aura',ref='aura',zone='battlefield',phased_out=False,attachments=[],attached_to='object:body')
+        curse=SimpleNamespace(object_id='object:curse',logical_object_id='logical:curse',ref='curse',zone='battlefield',phased_out=False,attachments=[],attached_to='player:A')
         body.attached_to=None
         host=SimpleNamespace(state=SimpleNamespace(cards={x.object_id:x for x in (body,aura,curse)},players={'A':SimpleNamespace(seat='A',attachments=['object:curse'])}))
         rows=(row('body'),row('aura',types=('enchantment',),subtypes=('aura',)),row('curse',types=('enchantment',),subtypes=('aura','curse')))
@@ -136,7 +136,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.attachments import attach_objects, attach_to_player
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -144,6 +143,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/attached-destruction-set-cards.json'
 CANDIDATES=('End Hostilities','Strip Bare','Witchbane Orb','Street Sweeper')
@@ -187,10 +187,8 @@ class AttachmentDestructionGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'attached-destruction.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached destruction',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Attached destruction')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card)
         self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']))

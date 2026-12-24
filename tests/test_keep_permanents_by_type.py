@@ -1,5 +1,6 @@
 """Exact public printed type choices precede a simultaneous sacrifice."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -24,23 +26,16 @@ PROFILE = "commander_review"
 
 
 class KeepPermanentsByTypeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "keep-permanents-by-type.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/keep-permanents-by-type-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Keep by permanent type", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="keep-permanents-by-type.sqlite3",
+        sources=("keep-permanents-by-type-cards.json",),
+        deck_name="Keep by permanent type",
+    )
 
     def start(self, game, source, *, mana):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast(game, "A", source)
 
     def zone(self, game, card):
@@ -63,8 +58,7 @@ class KeepPermanentsByTypeTests(InheritedNativeFixture, unittest.TestCase):
         return context["prior_public_choices"]
 
     def keep(self, game, chooser, ref):
-        result = game.act("pilot:" + chooser, {"action_id": "choose", "cards": [ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + chooser, {"action_id": "choose", "cards": [ref]})
 
     def test_actual_gearhulk_same_permanent_fills_two_slots_and_lands_never_enter_the_domains(self):
         game = self.session(76301501)
@@ -104,8 +98,7 @@ class KeepPermanentsByTypeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, blink)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="B", mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"W": 1})
         self.cast(game, "A", blink, [source.ref])
         self.resolve_top(game)
         self.assertEqual([], self.choice(game, "B", "B", "creature", [creature.ref]))
@@ -202,21 +195,14 @@ class OpponentKeepByTypeTests(InheritedNativeFixture, unittest.TestCase):
     zone = KeepPermanentsByTypeTests.zone
     reject = KeepPermanentsByTypeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-keep-by-type.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "keep-permanents-by-type-cards.json",
-            fixtures / "opponent-keep-permanents-by-type-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Keep one by permanent type", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-keep-by-type.sqlite3",
+        sources=(
+            "keep-permanents-by-type-cards.json",
+            "opponent-keep-permanents-by-type-cards.json",
+        ),
+        deck_name="Keep one by permanent type",
+    )
 
     def activate(self, game, source, delta):
         self.priority(game, "A")
@@ -225,8 +211,7 @@ class OpponentKeepByTypeTests(InheritedNativeFixture, unittest.TestCase):
                        if ability.loyalty_delta == delta)
         action, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row.get("source") == current.ref and row.get("ability") == ability.ability_id)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def choose_type(self, game, seat, category, expected, *, reject=None):
         pending = self.resolve(game)
@@ -241,8 +226,7 @@ class OpponentKeepByTypeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:" + reject, request).ok)
             self.assertFalse(game.act("pilot:" + seat, {**request, "choice": "legendary"}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, request)
 
     def test_liliana_ultimate_retains_one_per_existing_type_then_sacrifices_in_one_batch(self):
         game = self.session(701_219)
@@ -261,8 +245,7 @@ class OpponentKeepByTypeTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Plains", seat="D", zone="hand", ref="liliana-private-hand")
         self.assert_closed(game, liliana)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.activate(game, liliana, -9)
         self.assertEqual(1, game.state.cards[liliana.object_id].counters["loyalty"])
@@ -311,8 +294,7 @@ class OpponentKeepByTypeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("create_token", "Zombie Token", 1), (creation["op"], creation["name"], creation["quantity"]))
         stats = creation["characteristics"]
         self.assertEqual(("2", "2", ("B",)), (stats["power"], stats["toughness"], tuple(stats["colors"])))
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         start_hand = len(game.state.players["A"].zones["hand"])
         self.activate(game, liliana, -4)
         for actor, card in (("A", own), ("B", another)):

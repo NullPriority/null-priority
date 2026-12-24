@@ -1,4 +1,6 @@
 """A separate reflexive stat result reads its public count at resolution."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -100,9 +102,7 @@ class ReflexiveLiveCountStatNativeTests(InheritedNativeFixture, unittest.TestCas
         recipe, = recipes
         game.engine.create_token('B', name=recipe['name'], characteristics=recipe['characteristics'],
             quantity=recipe['quantity'])
-        self.assert_closed(game, provider)
-        self.prepare(game, mana={'C': 4, 'W': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, provider, mana={'C': 4, 'W': 1})
         self.cast(game, 'A', provider)
         self.resolve_top(game)
         parent, = game.state.stack
@@ -119,8 +119,7 @@ class ReflexiveLiveCountStatNativeTests(InheritedNativeFixture, unittest.TestCas
         return game, food, target, foreign, private
 
     def select_target(self, game, target):
-        result = game.act('pilot:A', {'action_id': 'choose', 'targets': [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'targets': [target.ref]})
 
     def finish_private(self, game, private):
         for seat in 'ABC':
@@ -145,8 +144,7 @@ class ReflexiveLiveCountStatNativeTests(InheritedNativeFixture, unittest.TestCas
         self.priority(game, 'A')
         actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offered = next(action for action in actions if action['id'].startswith('activate:' + food.ref + ':'))
-        activated = game.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.resolve_top(game)
         self.assertEqual(43, game.state.players['A'].life)
         self.assertEqual('outside', game.state.cards[food.object_id].zone)
@@ -169,7 +167,7 @@ class ReflexiveLiveCountStatNativeTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
 

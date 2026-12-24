@@ -10,8 +10,8 @@ from ..replacement.immutable import FrozenMap
 from ..target_controller_information import TARGET_OWNER_INFORMATION_CAPABILITY
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import requested_preparation
 
 
 _INSTRUCTION_FIELDS = {"op", "schema_version", "card", "player"}
@@ -55,15 +55,13 @@ class OwnerLibraryPositionChoiceHandler:
                 or effect["player"] != context.actor):
             raise SemanticChoiceError("Library position requires the targeted object's owner")
         card = _current_target(context.query, effect["card"], context.actor)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose where to put this permanent in your library.",
-                choice=ScalarChoice("choice", ("top", "bottom")),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref, "card": card.ref,
-                    "options": [{"id": "top", "label": "On top"}, {"id": "bottom", "label": "On the bottom"}],
-                }),
-            ),
+        return requested_preparation(
+            prompt="Choose where to put this permanent in your library.",
+            choice=ScalarChoice("choice", ("top", "bottom")),
+            public_context=FrozenMap({
+                "stack": context.stack_ref, "card": card.ref,
+                "options": [{"id": "top", "label": "On top"}, {"id": "bottom", "label": "On the bottom"}],
+            }),
             continuation_effect=FrozenMap({
                 **effect, "target_object_id": card.object_id,
                 "target_logical_object_id": card.logical_object_id, "controller": context.stack_controller,

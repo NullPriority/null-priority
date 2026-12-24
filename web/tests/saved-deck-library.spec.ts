@@ -193,6 +193,7 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await expect(visibility).not.toBeChecked();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page).toHaveURL(/\/decks\/[0-9a-f]{32}$/);
   const ownedUrl = page.url();
   const railSearch = library.getByRole("searchbox");
@@ -256,8 +257,15 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   expect(deckWrites).toBe(0);
   await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Committed name");
+  await visibility.check();
   await page.getByRole("link", { name: "Games", exact: true }).click();
   await guard.getByRole("button", { name: "Save and leave" }).click();
+  const confirmation = page.getByRole("dialog", { name: "Who can see this deck?" });
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(guard).toBeVisible();
+  expect(deckWrites).toBe(0);
+  await guard.getByRole("button", { name: "Save and leave" }).click();
+  await confirmation.getByRole("button", { name: "Save as private" }).click();
   await expect(page).toHaveURL(/#\/public$/);
   expect(deckWrites).toBe(1);
   await page.goBack();

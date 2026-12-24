@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 import tempfile
 from pathlib import Path
@@ -21,6 +22,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
 
 
 class _Host:
@@ -111,9 +113,7 @@ class AerialBlockingIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -180,18 +180,16 @@ class AerialBlockingIntegrationTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {ground.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {reach.ref: attacker.ref}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         current_reach = engine._resolve_object(
             "B", reach.ref, zones={"battlefield"}
         )

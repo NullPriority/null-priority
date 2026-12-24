@@ -75,5 +75,23 @@ def bargain_entry_trigger_node(*, bargain_spec, node_id, line, material_line, sp
     return OracleNode(node_id=node_id, kind='triggered_ability', text=line, span=span, active_zone='battlefield', event='permanent.enter.self',
         event_condition={'field': 'declared_cast_cost_instances', 'op': 'contains_any', 'value': [bargain_spec.instance_id]},
         effects=effects, target_schema=schema, mechanics=mechanics, template_id='linked-declared-cast-cost-entry-v1', lowerable=True, exact=not ids,
-        residual_ids=ids, capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=ids, **gate.node_capabilities(),)
+
+
+def bargain_target_binding(spec, conditional_schema, *, prefix_schema=None, distinct=False):
+    """Compile one fixed additional role. This alone grants no result admission."""
+    from copy import deepcopy
+    from ..declared_cast_cost_model import DeclaredCastCostKind
+    from ..declared_cost_conditions import DeclaredCastCostCondition, bargain_target_schema
+
+    if not isinstance(spec, FixedBargainSpec) or type(distinct) is not bool:
+        raise ValueError('Expected a printed Bargain instance and fixed target relation')
+    groups = []
+    if prefix_schema is not None:
+        groups.append({'id': 'target_0', 'schema': deepcopy(prefix_schema), 'different_from_groups': []})
+    groups.append({'id': 'target_1', 'schema': deepcopy(conditional_schema),
+                   'different_from_groups': ['target_0'] if distinct else []})
+    binding = {'schema_version': 1, 'groups': groups, 'conditional_group': 'target_1'}
+    # Parse all roles even for declines so no hidden-zone schema bypasses validation.
+    bargain_target_schema(binding, True)
+    return DeclaredCastCostCondition(DeclaredCastCostKind.BARGAIN, spec.instance_id), binding

@@ -6,25 +6,23 @@ from ..replacement.immutable import FrozenMap
 from ..rules.cast_source_spell_copy import source_cast_copy_effect
 from ..semantic_runtime.intents import CopyStackItemIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def prepare_source_cast_copy(effect, context):
     target_ref = effect["stack"]
     schema = context.query.stack_target_schema(target_ref, actor=context.actor)
     if schema is None:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The indicated creature is unavailable as a copy target"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The indicated creature is unavailable as a copy target",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Copy the spell targeting this creature?",
-            choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "target_stack": target_ref}),
-        ),
+    return requested_preparation(
+        prompt="Copy the spell targeting this creature?",
+        choice=ScalarChoice(field_name="choice", legal_values=("apply", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "target_stack": target_ref}),
         continuation_effect=FrozenMap({
             **{name: effect[name] for name in source_cast_copy_effect()},
             "_choice_actor": context.actor, "_stack_label": context.stack_label,
@@ -47,9 +45,11 @@ def complete_source_cast_copy(effect, response, query):
     targets, groups = query.validate_stack_targets(
         target_ref, None, actor=actor, target_schema=schema["authoritative"],
     )
-    return SemanticChoiceCompletion(intents=(CopyStackItemIntent(
-        actor=actor, controller=actor, target_stack_ref=target_ref,
-        targets=targets, target_groups=FrozenMap(groups), reason=effect["_stack_label"],
-        target_snapshots=FrozenMap(query.copied_target_snapshots(target_ref, actor=actor)),
-        copy_source=target.copy_source,
-    ),))
+    return intent_completion(
+        intent=CopyStackItemIntent(
+            actor=actor, controller=actor, target_stack_ref=target_ref,
+            targets=targets, target_groups=FrozenMap(groups), reason=effect["_stack_label"],
+            target_snapshots=FrozenMap(query.copied_target_snapshots(target_ref, actor=actor)),
+            copy_source=target.copy_source,
+        ),
+    )

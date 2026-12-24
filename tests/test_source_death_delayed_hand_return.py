@@ -1,4 +1,6 @@
 """Native source-death timing and exact owner-hand return."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -83,8 +85,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Unexpected step decision {pending.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("The required step did not begin")
 
     def _activate(self, game, source, target):
@@ -107,7 +108,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual((source_death_hand_return_effect(),), node.effects)
         with patch("quorune.compiler.source_self_effect_templates.source_death_hand_return_template", return_value=None):
             self.assertNotEqual("exact", compile_with(self.registry).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         declaration = next(row for row in raw["capabilities"] if row["id"] == SOURCE_DEATH_HAND_CAPABILITY)
         declaration.update(status="blocked", blockers=["Withdraw the exact delayed owner-hand result"])
         denied = compile_with(CapabilityRegistry(raw))
@@ -159,8 +160,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
                 for index in range(3):
                     self.add(game.engine, "Swamp", seat="B", ref=f"late-swamp-{index}")
                 crypt = self.add(game.engine, "Tormod's Crypt") if exile else None
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self._advance(game, lambda state: state.phase == "ending" and state.step == "end_step")
                 turn = game.state.turn_sequence
                 self.cast(game, "B", murder, [source.ref])
@@ -386,7 +386,7 @@ class ControlledDeathDelayedReturnTests(InheritedNativeFixture, unittest.TestCas
         granted, = [node for node in compiled.faces[0].nodes if OTHER_DEATH_HAND_CAPABILITY in node.capability_dependencies]
         self.assertIsNone(granted.target_schema)
         self.assertEqual((source_death_hand_return_effect(),), granted.effects)
-        payload = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        payload = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         declaration = next(item for item in payload["capabilities"] if item["id"] == OTHER_DEATH_HAND_CAPABILITY)
         declaration.update(status="blocked", blockers=["Independent owner hand return withdrawn"])
         denied = compile_with(row, CapabilityRegistry(payload))
@@ -454,7 +454,7 @@ class MulticoloredDeathOwnerHandTests(InheritedNativeFixture, unittest.TestCase)
                 result = compile_oracle_card(replace(row, oracle_text=variant), **options)
                 self.assertFalse(any(MULTICOLOR_DEATH_HAND_CAPABILITY in n.capability_dependencies
                                      for face in result.faces for n in face.nodes))
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != MULTICOLOR_DEATH_HAND_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

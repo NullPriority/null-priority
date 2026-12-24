@@ -139,6 +139,10 @@ STACK_TARGET_EFFECT_RESOLVERS = (
 
 
 def single_stack_target_change_runtime_dependencies(program):
+    from .chefs_kiss import dependencies as random_copy_dependencies
+
+    if owned := random_copy_dependencies(program):
+        return owned
     if source_redirect := source_directed_redirect_runtime_dependencies(program):
         return source_redirect
     schema = program.target_schema
@@ -165,6 +169,13 @@ def single_stack_target_change_runtime_dependencies(program):
 
 
 def single_stack_target_change_program_is_closed(program):
+    from .chefs_kiss import dependencies as random_copy_dependencies
+
+    try:
+        if owned := random_copy_dependencies(program):
+            return set(owned) <= set(program.capability_dependencies)
+    except (KeyError, TypeError, ValueError):
+        return False
     if source_directed_redirect_program_is_closed(program):
         return True
     from ..card_programs.admission import program_has_declared_complete_source_admission

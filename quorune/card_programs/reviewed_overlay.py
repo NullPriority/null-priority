@@ -449,10 +449,13 @@ def _current_entry_choice_programs(record, generated, reviewed):
 
 def _has_complete_entry_choice_program(record, current, capability_registry, capability_profile, oracle_ir):
     from .binding import bind_semantic_program_runtime
-    from ..oracle_ir import compile_oracle_card
 
-    ir = oracle_ir or compile_oracle_card(record, capability_registry=capability_registry,
-                                          capability_profile=capability_profile)
+    if oracle_ir is None:
+        from ..oracle_ir import compile_oracle_card
+
+        oracle_ir = compile_oracle_card(record, capability_registry=capability_registry,
+                                        capability_profile=capability_profile)
+    ir = oracle_ir
     if ir.oracle_id != record.oracle_id or ir.status != "exact" or len(ir.faces) != 1:
         return False
     for node in ir.faces[0].nodes:
@@ -645,11 +648,12 @@ def shadowed_reviewed_program_keys(
 
 
 def retire_reviewed_programs(record, generated_programs, registry, *,
-        capability_registry=None, capability_profile='traditional') -> set[str]:
+        capability_registry=None, capability_profile='traditional', oracle_ir=None) -> set[str]:
     """Commit the shared precedence decision through the registry's own port."""
     keys=shadowed_reviewed_program_keys(record,generated_programs,
         registry.programs_for_oracle(record.oracle_id),
-        capability_registry=capability_registry,capability_profile=capability_profile)
+        capability_registry=capability_registry,capability_profile=capability_profile,
+        oracle_ir=oracle_ir)
     for key in sorted(keys):registry.remove(key)
     return keys
 

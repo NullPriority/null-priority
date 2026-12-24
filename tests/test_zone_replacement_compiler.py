@@ -4,12 +4,14 @@ from dataclasses import replace
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.zone_templates import (
     static_zone_destination_replacement_handler,
 )
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 ORACLE_TEXT = (
@@ -19,26 +21,15 @@ ORACLE_TEXT = (
 
 
 def _replacement_fixture(text: str = ORACLE_TEXT) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000400600",
         name="Generic Destination Replacement Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Enchantment",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -48,9 +39,7 @@ class ZoneReplacementCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_family_lowers_to_capability_closed_card_program(self):
         compiled = static_zone_destination_replacement_handler(ORACLE_TEXT)

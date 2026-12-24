@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -14,6 +15,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GraveyardCopyCompilerTests(unittest.TestCase):
@@ -41,7 +43,7 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
         self.assertIn('Zombie',result['type_line']);self.assertIn('Cat',result['type_line']);self.assertEqual('{3}{G}',printed['mana_cost'])
 
     def test_copy_dependency_omission_and_unsupported_sibling_fail_closed(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in value['capabilities'] if r['id']=='token.creation.fixed_copy');row['status']='blocked';row['blockers']=['omitted-copy-owner']
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Embalm {W}'),keywords=('Embalm',)),capability_registry=registry).status)
@@ -63,14 +65,14 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
         for changes in ({'schema_version':True},{'requires_complete_card_program':False},{'keyword':[]},{'event':'continuous'},{'source':'forged'}):
             with self.assertRaises(SemanticNodeError):handler.validate({**value,**changes})
         from types import SimpleNamespace
-        host=SimpleNamespace(_require_seat=lambda *args,**kwargs:None)
+        host=SimpleNamespace(_require_seat=lambda *args,**kwargs:None,state=SimpleNamespace(players={}))
         with self.assertRaisesRegex(TokenCreationError,'pinned snapshot'):create_tokens(host,'A',name='',copy_of='missing',copy_source_zone='graveyard')
 
     def test_omitting_no_mana_cost_exception_mutant_is_killed(self):
         from quorune import token_copy_recipes
         original=token_copy_recipes.apply_copy_exception
-        def omitted(characteristics,exception):return original(characteristics,replace(exception,remove_mana_cost=False))
-        with patch('test_graveyard_copy_keywords.apply_copy_exception',side_effect=omitted):
+        def omitted(characteristics,exception):return original(characteristics,replace(exception,remove_mana_cost=False,schema_version=1))
+        with patch(f'{__name__}.apply_copy_exception',side_effect=omitted):
             with self.assertRaises(AssertionError):self.test_copy_exception_preserves_v1_bytes_and_rejects_forged_versions()
 
 
@@ -79,10 +81,8 @@ class GraveyardCopyRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'graveyard-copy.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/graveyard-copy-keyword-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Graveyard copy',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Graveyard copy')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

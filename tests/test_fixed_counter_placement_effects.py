@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -45,6 +47,8 @@ from quorune.turn_step_owner import TURN_STEPS
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -92,10 +96,7 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -526,7 +527,7 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
                         mechanic_ids=template.mechanics,
                     )
                 )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -602,7 +603,7 @@ class FixedCounterPlacementCompilerTests(unittest.TestCase):
             self.assertIn(required, node.capability_dependencies)
             with self.assertRaises(ValueError):
                 paired_planeswalker_loyalty_dependencies({**stored, PAIRED_PLANESWALKER_LOYALTY_FIELD: True})
-        raw = json.loads(REGISTRY_PATH.read_bytes())
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(item for item in raw["capabilities"] if item["id"] == PAIRED_ALL_PLANESWALKERS_CAPABILITY)
         capability.update(status="blocked", blockers=["Withdraw all-planeswalker member scope"])
         scoped_registry = CapabilityRegistry(raw)
@@ -621,10 +622,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -701,14 +699,13 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             packet = StateProjector(self.db, session.state)._decision("pilot:A")
             self.assertIsNotNone(packet)
             selected = packet["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Replacement sequence did not converge")
 
     def stage_replacement(
@@ -976,8 +973,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projector = StateProjector(self.db, engine.state)
         projected = projector._decision("pilot:A")
@@ -986,22 +982,17 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         self.assertNotIn(target.object_id, json.dumps(projected, sort_keys=True))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         self.assertGreater(target.counters["charge"], 1)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-replay")
         self.assertEqual(5, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1039,8 +1030,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             ]["legal"]["actions"]
         }
         self.assertIn(action_id, actions)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None
@@ -1057,11 +1047,7 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
 
         self.assertGreater(source.counters["fire"], 1)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "vehicle-self-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "vehicle-self-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_controller_turn_once_per_turn_counter_activation_is_authoritative(
@@ -1091,11 +1077,10 @@ class FixedCounterPlacementRuntimeTests(unittest.TestCase):
             session.engine._ability_availability("A", source, ability),
         )
         life_before_activation = session.state.players["A"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: source.counters.get("+1/+1") == 3)
         self.assertEqual(
             life_before_activation - 5,

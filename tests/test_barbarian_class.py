@@ -1,5 +1,7 @@
 """Barbarian Class uses real retained dice and ordinary Class level ownership."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,10 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.retained_die_roll import CLASS_DICE_TARGET_TEMPLATE, RETAINED_EVENT
 from scripts.build_test_database import build_fixture_database
 
@@ -43,11 +42,7 @@ class BarbarianClassTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "barbarian-class.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(BARBARIAN, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Barbarian Class', land='Generic Bound Plains')
 
     def _gain_level(self, game, original, level):
         current = game.state.cards[original.object_id]
@@ -55,8 +50,7 @@ class BarbarianClassTests(InheritedNativeFixture, unittest.TestCase):
         ability, = (row for row in game.engine._activated_abilities(current)
                     if row.effect_text == f"Level {level}")
         action_id = f"activate:{current.ref}:{ability.ability_id}"
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.settle(game)
         self.assertEqual(level, game.state.cards[original.object_id].class_level)
 
@@ -66,10 +60,7 @@ class BarbarianClassTests(InheritedNativeFixture, unittest.TestCase):
         roller = self.add(game.engine, "Hoarding Ogre", ref="barbarian-class-roller")
         recipient = self.add(game.engine, "Grizzly Bears", ref="barbarian-class-buff-target")
         foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="barbarian-class-foreign-creature")
-        self.assert_closed(game, source)
-        self.assert_closed(game, roller)
-        self.prepare(game, mana={"C": 3, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, roller, mana={"C": 3, "R": 3})
         self.cast_for(game, "A", source, reserve={"C": 3, "R": 2})
         self.settle(game)
         self.assertNotIn("haste", game.engine._combat_keywords(game.state.cards[roller.object_id]))
@@ -84,8 +75,7 @@ class BarbarianClassTests(InheritedNativeFixture, unittest.TestCase):
         if decision.kind == "semantic.choice":
             options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             retained = next(option["id"] for option in options if option["id"].startswith("die:"))
-            result = game.act("pilot:A", {"action_id": "choose", "choice": retained})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": retained})
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
         self.target(game, "A", [recipient.ref])

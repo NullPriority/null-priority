@@ -11,40 +11,95 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/shroud.json"],
-      "executable_test_ids": ["tests.test_shroud_targeting.ShroudCompilerTests.test_shroud_compiles_source_spanned_and_capability_closed"],
+      "implementation_components": [
+        "mechanics/contracts/shroud.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_shroud_targeting.ShroudCompilerTests.test_shroud_compiles_source_spanned_and_capability_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; ordinary permanent behavior is capability-closed separately from unsupported player Shroud and targeting-exception effects."]
+      "notes": [
+        "Keyword heading; ordinary permanent behavior is capability-closed separately from unsupported player Shroud and targeting-exception effects."
+      ]
     },
     {
       "rule_id": "702.18a",
       "rule_text_sha256": "f53769f49fdfb357e8de8ec0403eece246119cd01d702faaf59567dcd60cdb6c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.target_protection.TargetProtectionSnapshot", "quorune.target_protection.target_protection_verdict", "quorune.target_protection_engine_adapter.target_protection_verdict_for_row", "quorune.engine.CommanderEngine._target_row_matches"],
-      "executable_test_ids": ["tests.test_shroud_targeting.ShroudTargetProtectionTests.test_shroud_blocks_every_controller_and_multiple_instances_are_redundant", "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_offer_command_privacy_rollback_and_replay_share_shroud_legality", "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_shroud_gained_after_selection_is_illegal_at_resolution", "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_shroud_does_not_prohibit_nontarget_attachment_checks", "tests.test_shroud_targeting.ShroudCompilerTests.test_player_and_nonkeyword_shroud_wording_remain_residual"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["player_shroud_and_targeting_exception_effects_not_implemented"],
-      "notes": ["The ordinary permanent slice rejects every controller at offer, command, and resolution through one current typed target-protection snapshot. Player Shroud and effects that permit targeting despite Shroud remain fail-closed, so the complete rule is not promoted."]
+      "implementation_components": [
+        "quorune.target_protection.TargetProtectionSnapshot",
+        "quorune.target_protection.target_protection_verdict",
+        "quorune.target_protection_engine_adapter.target_protection_verdict_for_row",
+        "quorune.semantic_runtime.player_target_protection.PlayerTargetProtectionHandler",
+        "quorune.semantic_runtime.player_target_protection.current_player_target_keywords",
+        "quorune.engine.CommanderEngine._target_row_matches"
+      ],
+      "executable_test_ids": [
+        "tests.test_shroud_targeting.ShroudTargetProtectionTests.test_shroud_blocks_every_controller_and_multiple_instances_are_redundant",
+        "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_offer_command_privacy_rollback_and_replay_share_shroud_legality",
+        "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_shroud_gained_after_selection_is_illegal_at_resolution",
+        "tests.test_shroud_targeting.ShroudTargetingIntegrationTests.test_shroud_does_not_prohibit_nontarget_attachment_checks",
+        "tests.test_player_target_protection.PlayerProtectionRuntimeTests.test_actual_sources_share_offers_commands_privacy_and_replay",
+        "tests.test_player_target_protection.PlayerProtectionRuntimeTests.test_actual_own_target_is_allowed_by_hexproof_and_rejected_by_shroud",
+        "tests.test_rules_b9w9_kw_tail.B9W9PlayerShroudTests.test_b9w9_player_shroud_redundancy_and_source_removal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both permanent and player Shroud reject every controller (self and opponents) at offer, command, and resolution through one current typed target-protection snapshot evaluated in CR 613.10 order, with rollback, hidden-information, and replay coverage.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
+      ]
     },
     {
       "rule_id": "702.18b",
       "rule_text_sha256": "01b1de835ef74ac30da9ec584235868cd158b584d589c5fdea3395dbc229a20c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.keyword_abilities.normalized_characteristic_keywords", "quorune.target_protection.target_protection_verdict"],
-      "executable_test_ids": ["tests.test_shroud_targeting.ShroudTargetProtectionTests.test_shroud_blocks_every_controller_and_multiple_instances_are_redundant"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["player_shroud_not_implemented"],
-      "notes": ["Represented permanent keyword instances normalize to one redundant current ability. Complete player-object coverage remains blocked with CR 702.18a."]
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.semantic_runtime.player_target_protection.current_player_target_keywords",
+        "quorune.target_protection.target_protection_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_shroud_targeting.ShroudTargetProtectionTests.test_shroud_blocks_every_controller_and_multiple_instances_are_redundant",
+        "tests.test_player_target_protection.PlayerProtectionRuntimeTests.test_actual_sources_share_offers_commands_privacy_and_replay",
+        "tests.test_rules_b9w9_kw_tail.B9W9PlayerShroudTests.test_b9w9_player_shroud_redundancy_and_source_removal"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Multiple instances of Shroud on the same permanent or player deduplicate to a single redundant 'shroud' keyword entry; removing one of two player-shroud sources preserves Shroud until the last source leaves.",
+        "Normalized assertion_kind from 'behavioral_contract' to 'executable_engine'."
+      ]
     }
   ]
 }

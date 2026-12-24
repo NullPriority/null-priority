@@ -1,35 +1,26 @@
 """The original entered planeswalker phases at its own end step only once."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-entered-end-step-phasing.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-entered-end-step-phasing-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("One source entry for the end step", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-entered-end-step-phasing.sqlite3",
+        sources=("source-entered-end-step-phasing-cards.json",),
+        deck_name="One source entry for the end step",
+    )
 
     def test_complete_original_keeps_the_named_source_phase_and_all_three_loyalty_abilities(self):
         admitted, semantics = register_card(self.db, self.registry, "Kaito Shizuki")
@@ -58,8 +49,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
                     if item.loyalty_delta == 1)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = (row for row in actions if row["id"] == f"activate:{source.ref}:{ability.ability_id}")
-        result = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertEqual(4, self.current(game, source).counters["loyalty"])
 
     def end_phase_trigger(self, game, source):
@@ -72,9 +62,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
         game = self.playing(70226001)
         source = self.add(game.engine, "Kaito Shizuki", zone="hand")
         drawn = self.add(game.engine, "Plains", zone="library", ref="kaito-private-draw")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1, "B": 1})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         original = self.current(game, source).logical_object_id
@@ -84,8 +72,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(("choice.apnap", ["A"]), (hand.kind, hand.actors))
         self.assertEqual("hand", self.current(game, drawn).zone)
         game = self.replay(game, load=True)
-        answered = game.act("pilot:A", {"action_id": "choose", "cards": [drawn.ref]})
-        self.assertTrue(answered.ok, answered.summary)
+        answered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [drawn.ref]})
         self.assertIsNone(self.resolve(game))
         self.end_phase_trigger(game, source)
         self.assertIsNone(self.resolve(game))
@@ -113,8 +100,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
         drawn = self.add(game.engine, "Plains", zone="library", ref="kaito-raid-draw")
         for card in (source, removal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(prior, "C")])
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.cast_for(game, "A", source)
@@ -134,17 +120,11 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
 class OlderSourceEndStepReturnTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "older-end-step-source.sqlite3"
-        fixture = ROOT / "tests/fixtures/older-end-step-source-cards.json"
-        build_fixture_database([fixture],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("An older source at the end step", [
-            DeckEntry("Isamaru, Hound of Konda",1,"commander"),DeckEntry("Plains",30),
-        ],["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="older-end-step-source.sqlite3",
+        sources=("older-end-step-source-cards.json",),
+        deck_name="An older source at the end step",
+    )
 
     def test_closed_source_history_guard_pins_the_return_and_preserves_trample(self):
         from unittest.mock import patch
@@ -184,8 +164,7 @@ class OlderSourceEndStepReturnTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine,"Wastes",ref=f"older-end-step-mana-{index}")
         for card in (source,phase,donate):
             self.assert_closed(game,card)
-        self.prepare(game,mana={"G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G":1})
         self.cast_for(game,"A",source,[])
         self.resolve_top(game)
         current=game.state.cards[source.object_id]
@@ -232,10 +211,7 @@ class OlderSourceEndStepReturnTests(InheritedNativeFixture, unittest.TestCase):
                 response=self.add(game.engine,name,zone="hand")
                 self.add(game.engine,"Plains")
                 self.add(game.engine,"Island")
-                self.assert_closed(game,source)
-                self.assert_closed(game,response)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, response)
                 self.until(game,lambda g:g.state.active_player=="A" and g.state.step=="end_step")
                 item,=(item for item in game.state.stack if item.source_object_id==source.object_id)
                 original=game.state.cards[source.object_id].logical_object_id

@@ -140,14 +140,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 ORIGINALS = ('Skittering Horror', 'Skittering Skirge', 'Skittering Monstrosity',
              'Straw Golem', 'Illusory Demon', 'Spiritual Asylum', 'Sleep Magic', 'Energy Field')
@@ -159,14 +157,9 @@ class _SourceSacrificeFixture:
         cls.temp = tempfile.TemporaryDirectory(); path = Path(cls.temp.name)/'source-sacrifice.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-source-sacrifice-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source sacrifice witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source sacrifice witnesses', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
 
 class FixedSourceSacrificeCompilerTests(_SourceSacrificeFixture, unittest.TestCase):

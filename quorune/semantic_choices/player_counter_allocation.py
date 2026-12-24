@@ -9,9 +9,9 @@ from ..rules.reanimation_counter_allocation import (
 )
 from ..semantic_runtime.intents import PlaceCountersOnTargetsIntent
 from .model import (
-    AutoContinue, DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DistributionChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _ALLOCATION = "counter_allocation"
@@ -51,16 +51,14 @@ class PlayerCounterAllocationHandler:
         _validate_instruction(effect, context.actor, context.query)
         recipients = _recipients(context.query, effect["target"])
         if not recipients:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The target player controls no creatures or Vehicles"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The target player controls no creatures or Vehicles",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Distribute four +1/+1 counters among the target player's creatures and Vehicles.",
-                choice=DistributionChoice(_ALLOCATION, tuple(sorted(recipients)), exact_total=TOTAL, minimum_each=1),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "target": effect["target"]}),
-            ),
+        return requested_preparation(
+            prompt="Distribute four +1/+1 counters among the target player's creatures and Vehicles.",
+            choice=DistributionChoice(_ALLOCATION, tuple(sorted(recipients)), exact_total=TOTAL, minimum_each=1),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION, "target": effect["target"]}),
             continuation_effect=FrozenMap({**effect, "recipients": recipients}),
         )
 
@@ -85,8 +83,10 @@ class PlayerCounterAllocationHandler:
         current = _recipients(query, instruction["target"])
         if any(ref not in recipients or ref not in current or current[ref] != recipients[ref] for ref in refs):
             raise SemanticChoiceError("A chosen counter recipient changed before the placement")
-        return SemanticChoiceCompletion(intents=(PlaceCountersOnTargetsIntent(
-            actor=actor, object_refs=refs, maximum_targets=TOTAL, counter_name=COUNTER, amount=1,
-            reason="Distribute +1/+1 counters", source_ref=continuation.stack_ref,
-            target_shares=shares, resolution_allocation_version=VERSION,
-        ),))
+        return intent_completion(
+            intent=PlaceCountersOnTargetsIntent(
+                actor=actor, object_refs=refs, maximum_targets=TOTAL, counter_name=COUNTER, amount=1,
+                reason="Distribute +1/+1 counters", source_ref=continuation.stack_ref,
+                target_shares=shares, resolution_allocation_version=VERSION,
+            ),
+        )

@@ -10,8 +10,35 @@ class SagaLifecycleError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
+class CurrentChapters:
+    """CR 715.2d–e. Each event number represents one chapter symbol."""
+
+    numbers: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        chapters = tuple(self.numbers)
+        if (
+            any(type(value) is not int or value < 1 for value in chapters)
+            or chapters != tuple(sorted(set(chapters)))
+        ):
+            raise SagaLifecycleError(
+                "Saga lifecycle chapters must be unique positive integers "
+                "in canonical order"
+            )
+        object.__setattr__(self, "numbers", chapters)
+
+    @property
+    def final_chapter_number(self) -> int:
+        return self.numbers[-1] if self.numbers else 0
+
+    def is_final(self, symbol: int) -> bool:
+        # Several current abilities may have the same final symbol.
+        return type(symbol) is int and symbol > 0 and symbol == self.final_chapter_number
+
+
+@dataclass(frozen=True, slots=True)
 class SagaFinalChapterSnapshot:
-    """The complete represented CR 704.5s/714.4 state for one Saga.
+    """The complete represented CR 704.5s/715.4 state for one Saga.
 
     ``chapter_trigger_pending`` is true only for a chapter ability from this
     exact logical incarnation.  Keeping physical and logical identity in the
@@ -37,16 +64,11 @@ class SagaFinalChapterSnapshot:
             raise SagaLifecycleError(
                 "Saga lifecycle lore counters must be a nonnegative integer"
             )
-        chapters = tuple(self.chapter_numbers)
-        if (
-            not chapters
-            or any(type(value) is not int or value < 1 for value in chapters)
-            or chapters != tuple(sorted(set(chapters)))
-        ):
-            raise SagaLifecycleError(
-                "Saga lifecycle chapters must be unique positive integers "
-                "in canonical order"
-            )
+        chapters = CurrentChapters(self.chapter_numbers).numbers
+        # A chapterless Saga has final number zero but is never a candidate
+        # for a sacrifice snapshot. Keep malformed execution inputs closed.
+        if not chapters:
+            raise SagaLifecycleError("A Saga sacrifice snapshot requires a chapter")
         if type(self.chapter_trigger_pending) is not bool:
             raise SagaLifecycleError(
                 "Saga lifecycle pending-trigger state must be boolean"
@@ -55,7 +77,7 @@ class SagaFinalChapterSnapshot:
 
     @property
     def final_chapter_number(self) -> int:
-        return self.chapter_numbers[-1]
+        return CurrentChapters(self.chapter_numbers).final_chapter_number
 
     @property
     def requires_sacrifice(self) -> bool:
@@ -66,6 +88,7 @@ class SagaFinalChapterSnapshot:
 
 
 __all__ = [
+    "CurrentChapters",
     "SagaFinalChapterSnapshot",
     "SagaLifecycleError",
 ]

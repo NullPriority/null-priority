@@ -7,8 +7,8 @@ from .effect_shape_walkers import nested_effects
 
 CAPABILITY = "counter.producer.time_travel"
 DEPENDENCIES = (
-    CAPABILITY, "counter.placement.quantity_replacement", "casting.lifecycle.fixed_zone_cast",
-    "trigger.placement.apnap",
+    CAPABILITY, "keyword_action.time_travel", "counter.placement.quantity_replacement",
+    "casting.lifecycle.fixed_zone_cast", "trigger.placement.apnap",
 )
 
 
@@ -16,14 +16,26 @@ def time_travel_node_capabilities(*, effects, target_schema, mechanic_ids, cost_
     if target_schema is not None and cost_schema is None:
         from .targeted_time import targeted_dependencies
         return targeted_dependencies(effects, target_schema, mechanic_ids)
-    if (target_schema is None and cost_schema is None and "time-travel" in mechanic_ids
-            and tuple(effects) == ({"op": "time_travel"},)):
-        return DEPENDENCIES
+    if (
+        target_schema is None
+        and "time-travel" in mechanic_ids
+        and 1 <= len(effects) <= 3
+        and all(effect == {"op": "time_travel"} for effect in effects)
+    ):
+        extras = []
+        if "trigger-event-saga-chapter" in mechanic_ids:
+            extras.append("counter.producer.saga_lore")
+        if "trigger-event-normalized-damage" in mechanic_ids:
+            extras.append("trigger.event.normalized_damage")
+        if "fixed-typed-event-effect-trigger" in mechanic_ids:
+            extras.append("trigger.effect.fixed_event")
+        return (*DEPENDENCIES, *extras)
     return ()
 
 
 def time_travel_program_dependencies(program):
     from .targeted_time import DAMAGE, DAMAGE_CAP, HAND, HAND_CAP
+    from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
     if (not {CAPABILITY, HAND_CAP, DAMAGE_CAP}.intersection(program.capability_dependencies)
             and not {"time-travel", "reciprocal-hand-suspend", "temporary-block-subtype",
                      "shared-creature-type-damage"}.intersection(program.coverage)
@@ -43,10 +55,39 @@ def time_travel_program_dependencies(program):
         )
         if first:
             required = (*first, "zone.draw.library_to_hand")
-    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
-            or program.event_condition is not None or program.handlers
-            or not program.ability_id.startswith("spell:")):
-        raise ValueError("Expected a complete spell instruction and its original target schema")
+    if not required or program.event_condition is not None and program.event != "damage.dealt.self":
+        raise ValueError("Expected a complete time travel instruction and its original target schema")
+    is_spell = (
+        (program.event, program.active_zone) == ("resolve", "stack")
+        and program.cost_schema is None
+        and not program.handlers
+        and program.ability_id.startswith("spell:")
+    )
+    is_activation = (
+        (program.event, program.active_zone) == ("activate", "battlefield")
+        and program.target_schema is None
+        and program.cost_schema is not None
+        and len(program.handlers) == 1
+        and program.handlers[0].get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+        and program.ability_id.startswith("ability:")
+    )
+    is_combat_damage_trigger = (
+        (program.event, program.active_zone) == ("damage.dealt.self", "battlefield")
+        and program.target_schema is None
+        and program.cost_schema is None
+        and not program.handlers
+        and program.ability_id.startswith("trigger:")
+    )
+    is_saga_chapter = (
+        program.event.startswith("saga.chapter.")
+        and program.active_zone == "battlefield"
+        and program.target_schema is None
+        and program.cost_schema is None
+        and not program.handlers
+        and program.ability_id.startswith("trigger:")
+    )
+    if not (is_spell or is_activation or is_combat_damage_trigger or is_saga_chapter):
+        raise ValueError("Expected a complete spell, activation, or trigger time travel instruction")
     if (CAPABILITY in program.capability_dependencies and CAPABILITY not in required
             or HAND_CAP in program.capability_dependencies and HAND_CAP not in required
             or DAMAGE_CAP in program.capability_dependencies and DAMAGE_CAP not in required):
@@ -142,8 +183,10 @@ def execute_time_travel(host, intent):
     placed = placement.state_plan.transitions
     commit_counter_changes(host, CounterStatePlan((*removed, *placed)))
     finish_counter_placement_commit(host, placement, placed, reason="Time travel")
-    triggers = tuple(item for linked in (False, True) for item in suspend_last_counter_trigger_items(
-        host, removed, cast_suspended_only=linked,
-    ))
+    from ..semantic_runtime.tokens_counters_07_runtime import exile_time_counter_removed_trigger_items
+    triggers = (
+        *suspend_last_counter_trigger_items(host, removed),
+        *exile_time_counter_removed_trigger_items(host, removed, removing_player=intent.actor),
+    )
     if triggers:
         enqueue_trigger_batch(host, triggers)

@@ -1,4 +1,6 @@
 """Exercise a fixed life alternative through original native payment and hand owners."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -58,15 +60,13 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["B"].life = life
         hand = tuple(game.state.players["B"].zones["hand"])
         self.assertTrue(hand)
-        self.prepare(game, mana={"C": 5, "B": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2, "R": 2})
         self.priority(game, "A")
         offer = self.action(game, "A", game.state.cards[source.object_id])
         option = offer["cost_options"][0]["id"]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": ["B"], "cost_option": option, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         decision = self.resolve(game)
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.choice", decision.kind)
@@ -74,8 +74,7 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
         return game, hand
 
     def choose(self, game, *, pay):
-        result = game.act("pilot:B", {"action_id": "choose", "pay": pay})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": pay})
         self.assertFalse(game.state.stack)
 
     def test_paid_target_keeps_hand_and_replays_after_loading(self):
@@ -167,7 +166,7 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(targeted_life_decline_template(changed.oracle_text))
         with patch("quorune.compiler.targeted_life_decline.targeted_life_decline_template", return_value=None):
             self.assertNotEqual("exact", compile_card(card).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == TARGETED_LIFE_DECLINE_CAPABILITY)
         entry.update(status="blocked", blockers=["Withdraw the targeted fixed life alternative."])
         registry = CapabilityRegistry(raw)

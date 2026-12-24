@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "landfall-burn-searing-blaze",
+      "card_name": "Searing Blaze",
+      "face_name": "Searing Blaze",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Searing Blaze deals 1 damage to target player or planeswalker and 1 damage to target creature that player or that planeswalker's controller controls."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "searing-blaze-landfall-burn-v1",
+          "effects": [
+            {
+              "op": "searing_blaze_landfall_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-player-or-planeswalker-burn",
+            "targeted-controlled-creature-burn",
+            "landfall-damage-replacement",
+            "cr-115-1a-target-selection",
+            "cr-120-3a-damage-to-player",
+            "cr-120-3c-damage-to-planeswalker",
+            "cr-207-2c-ability-words",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.landfall_burn_player_or_planeswalker_and_creature"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SearingBlazeChoiceHandler: deals 1 damage to target player or planeswalker and 1 damage to target creature that player or that planeswalker's controller controls, or 3 damage to each instead if you had a land enter the battlefield under your control this turn as it resolves. If either target becomes illegal on resolution, the other still takes damage."
+        },
+        {
+          "match": {
+            "exact_material": "Landfall — If you had a land enter the battlefield under your control this turn, Searing Blaze deals 3 damage to that player or planeswalker and 3 damage to that creature instead."
+          },
+          "node_index": 1,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "searing-blaze-landfall-burn-v1",
+          "effects": [
+            {
+              "op": "searing_blaze_landfall_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "landfall-damage-replacement",
+            "cr-120-3a-damage-to-player",
+            "cr-120-3c-damage-to-planeswalker",
+            "cr-207-2c-ability-words",
+            "cr-608-2b-illegal-targets"
+          ],
+          "capability_deps": [
+            "spell.landfall_burn_player_or_planeswalker_and_creature"
+          ],
+          "lowerable": true,
+          "reason": "Landfall replacement clause folded into SearingBlazeChoiceHandler: checked strictly at resolution (not cast), replaces 1 damage with 3 damage instead of adding to it, provides no extra bonus for multiple lands, and counts lands that entered earlier this turn even if they left or changed control."
+        }
+      ]
+    },
+    {
+      "handler_id": "fling-smaller-ally-stone-giant",
+      "card_name": "Stone Giant",
+      "face_name": "Stone Giant",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: Target creature you control with toughness less than this creature's power gains flying until end of turn. Destroy that creature at the beginning of the next end step."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "stone-giant-fling-smaller-ally-v1",
+          "effects": [
+            {
+              "op": "stone_giant_fling_smaller_ally",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "tap-activated-ability",
+            "grant-flying-until-eot",
+            "delayed-end-step-destroy",
+            "cr-115-1a-target-selection",
+            "cr-509-1b-blocking-restrictions",
+            "cr-513-1a-end-step-triggers",
+            "cr-514-2-cleanup-eot",
+            "cr-602-2a-activated-abilities",
+            "cr-603-7a-delayed-triggered-abilities",
+            "cr-603-7b-delayed-trigger-once",
+            "cr-603-7c-delayed-trigger-next-step",
+            "cr-608-2b-illegal-targets",
+            "cr-611-2a-resolution-duration",
+            "cr-613-1f-keyword-grant",
+            "cr-613-4b-pt-set",
+            "cr-613-4c-pt-modify",
+            "cr-701-7a-destroy",
+            "cr-701-7b-regeneration",
+            "cr-702-9a-flying",
+            "cr-702-12b-indestructible"
+          ],
+          "capability_deps": [
+            "activation.tap_fling_smaller_ally_flying_destroy_end_step"
+          ],
+          "lowerable": true,
+          "reason": "Wired via StoneGiantChoiceHandler and StoneGiantDelayedDestroyChoiceHandler: {T} targets a creature you control with toughness less than Stone Giant's power (including Stone Giant itself if its toughness is less than its power), grants it flying until end of turn, and schedules a delayed triggered ability to destroy it at the beginning of the next end step (next turn's end step if activated during an end step). The delayed trigger destroys it even if it is no longer a creature, no longer under your control, or no longer has toughness less than Stone Giant's power."
+        }
+      ]
+    }
+  ]
+}

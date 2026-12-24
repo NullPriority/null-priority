@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-02-falkenrath-gorger",
+      "card_name": "Falkenrath Gorger",
+      "face_name": "Falkenrath Gorger",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each Vampire creature card you own that isn't on the battlefield has madness. The madness cost is equal to its mana cost."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "p2-b4-02-falkenrath-gorger-v1",
+          "effects": [
+            {
+              "op": "p2_b4_02_falkenrath_gorger_madness_discard",
+              "p2_b4_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-02",
+            "cr-702-35a",
+            "cr-604-1",
+            "cr-613-1f"
+          ],
+          "capability_deps": [
+            "static.falkenrath_gorger.grant_vampire_madness"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FalkenrathGorgerDiscardChoiceHandler, FalkenrathGorgerMadnessChoiceHandler, FalkenrathGorgerMadnessDiscardIntent, and FalkenrathGorgerMadnessResolveIntent: while Falkenrath Gorger is on the battlefield, each Vampire creature card its controller owns that is not on the battlefield gains madness with madness cost equal to its mana cost."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-02-flood-of-tears",
+      "card_name": "Flood of Tears",
+      "face_name": "Flood of Tears",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return all nonland permanents to their owners' hands. If you return four or more nontoken permanents you control this way, you may put a permanent card from your hand onto the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-02-flood-of-tears-v1",
+          "effects": [
+            {
+              "op": "p2_b4_02_flood_of_tears",
+              "p2_b4_02_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-02",
+            "cr-608-2",
+            "cr-400-7",
+            "cr-111-7"
+          ],
+          "capability_deps": [
+            "spell.flood_of_tears.bounce_and_put_permanent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FloodOfTearsChoiceHandler, FloodOfTearsPutChoiceHandler, FloodOfTearsBounceIntent, and FloodOfTearsPutIntent: returns all nonland permanents to their owners' hands and, if four or more nontoken permanents controlled by the caster were returned this way, allows putting a permanent card from hand (including cards just returned) onto the battlefield."
+        }
+      ]
+    }
+  ]
+}

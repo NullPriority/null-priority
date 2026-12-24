@@ -1,5 +1,6 @@
 """Native global color, artifact layers and exact multi-seat mana payment."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -10,12 +11,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import mana_provenance_lots
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.global_color_setting import GLOBAL_COLORLESS_CAPABILITY
 from quorune.semantic_runtime.mana_spending import SHARED_ANY_COLOR_SPENDING_CAPABILITY
 from scripts.build_test_database import build_fixture_database
@@ -33,12 +31,7 @@ class MycosynthLatticeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_LATTICE_TEST_FIXTURE",
                                       ROOT / "tests/fixtures/mycosynth-lattice-cards.json"))
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Global colors and spending",
-                                  [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Global colors and spending')
 
     def command(self, game, seat, spell, payment, targets=(), *, accepted=True):
         self.priority(game, seat)

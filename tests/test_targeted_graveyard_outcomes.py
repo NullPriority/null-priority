@@ -1,4 +1,6 @@
 """Independent pinned target scope and creature exile outcome assertions."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError
 import json
@@ -365,8 +367,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         action = next(action for action in actions if action['id'].startswith(f'activate:{card.ref}:'))
         command = {'action_id': action['id'], 'targets': list(targets), 'pay': 'auto'}
         self.reject(session, 'D' if seat != 'D' else 'B', command)
-        result = session.act(f'pilot:{seat}', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f'pilot:{seat}', command)
 
     def assert_life(self, session, totals):
         self.assertEqual(totals, tuple(session.state.players[seat].life for seat in 'ABCD'))
@@ -380,8 +381,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
                 land = self.add(session.engine, 'Forest', seat='D', zone='graveyard')
                 for card in (source, creature, land):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={'C': 3, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
                 self.cast(session, 'A', source)
                 self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 self.assertEqual('semantic.target', self.resolve(session).kind)
@@ -403,8 +403,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         other = self.add(session.engine, 'Grizzly Bears', seat='D', zone='graveyard', ref='other-zombie-target')
         for card in (source, first, second, other):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.cast(session, 'A', source)
         decision = self.resolve(session)
         self.assertEqual('semantic.target', decision.kind)
@@ -428,8 +427,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
                 for card in (source, first, second, response):
                     self.assert_closed(session, card)
                 session.state.players['B'].mana_pool['B'] = 1
-                self.prepare(session, mana={'C': 1, 'B': 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 1, 'B': 3})
                 self.cast(session, 'A', source)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual({'C': 1, 'B': 1}, {k: v for k, v in session.state.players['A'].mana_pool.items() if v})
@@ -453,8 +451,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         command = {'action_id': 'choose', 'objects': [saga.ref], 'plan': 'PROLIFERATE'}
         self.reject(session, 'D', command)
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_actual_binding_preserves_all_three_saga_chapters_and_counts_its_chapter_two_creatures(self):
         session, private = self.start(739040)
@@ -466,8 +463,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         land = self.add(session.engine, 'Forest', zone='graveyard', ref='return-in-chapter-three')
         for card in (saga, first, second, creature, double_face, land):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'G': 1, 'U': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'U': 5})
         before = tuple(len(session.state.players[seat].zones['library']) for seat in 'ABCD')
         self.cast(session, 'A', saga)
         self.assertIsNone(self.resolve(session))
@@ -508,8 +504,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         mana_sources = [self.add(session.engine, 'Plains', ref=f'clue-mana-{index}') for index in range(4)]
         for card in (raven, first, second, fervor, *mana_sources):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'B': 1})
         key = str(session.state.turn_sequence)
         drawn = session.state.players['A'].stats.get('cards_drawn_by_turn', {}).get(key, 0)
         self.assertEqual(0, drawn)
@@ -543,8 +538,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         fervor = self.add(session.engine, 'Fervor')
         for card in (ignis, target, fervor):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 5, 'G': 4, 'U': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'G': 4, 'U': 4})
         before = sum(session.state.players['A'].mana_pool.values())
         self.cast(session, 'A', ignis)
         self.assertEqual(before - 3, sum(session.state.players['A'].mana_pool.values()))
@@ -558,8 +552,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         session = self.replay(session, load=True)
         command = {'action_id': 'choose', 'cards': [selected]}
         self.reject(session, 'B', command)
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[land.object_id].zone)
         self.assertTrue(session.state.cards[land.object_id].tapped)
@@ -587,11 +580,8 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         session.state.pending_decision = None
         self.assertTrue(session.engine._stabilize())
         self.assertEqual('state.commander_zone', session.state.pending_decision.kind)
-        result = session.act('pilot:B', {'action_id': 'remain'})
-        self.assertTrue(result.ok, result.summary)
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'B': 3})
-        self.checkpoint(session)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'remain'})
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'B': 3})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
 
@@ -602,8 +592,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         self.assertEqual(('B',), tuple(session.state.pending_decision.actors))
         session = self.replay(session, load=True)
         self.reject(session, 'A', {'action_id': 'command'})
-        result = session.act('pilot:B', {'action_id': 'command'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'command'})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('command', session.state.cards[commander_id].zone)
         self.finish(session, private)
@@ -620,8 +609,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         ]
         for card in (source, *targets):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 1, 'B': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'B': 3})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.activate(session, source, [card.ref for card in targets])
@@ -645,8 +633,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
 
         session = self.replay(session, load=True)
-        result = session.act('pilot:D', {'action_id': 'pass'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:D', {'action_id': 'pass'})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('exile', 'exile'), tuple(session.state.cards[card.object_id].zone for card in targets))
         self.assert_life(session, (42, 40, 40, 40))
@@ -659,8 +646,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
             noncreature = self.add(session.engine, 'Forest', seat='B', zone='graveyard')
             for card in (source, noncreature):
                 self.assert_closed(session, card)
-            self.prepare(session, mana={'C': 1, 'B': 3})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 1, 'B': 3})
             self.cast(session, 'A', source)
             self.assertIsNone(self.resolve(session))
             self.activate(session, source, [noncreature.ref])
@@ -691,7 +677,7 @@ class TargetedGraveyardExileOutcomeNativeTests(InheritedNativeFixture, unittest.
             'Diregraf Scavenger', 'Soul-Shackled Zombie', 'Tymaret, Chosen from Death',
             'The Binding of the Titans', 'Raven Eagle', 'Ignis Scientia',
         }
-        registry_value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry_value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
 

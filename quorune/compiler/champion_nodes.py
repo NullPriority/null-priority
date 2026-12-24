@@ -14,8 +14,8 @@ def champion_keyword_nodes(*, record, face_id, node_id, line, material_line, spa
         return None
     gate=explicit_capabilities_gate((CHAMPION_CAPABILITY,),capability_registry=capability_registry,
                                     capability_profile=capability_profile)
-    ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Champion requires its typed choice, linked exile and explicit return owners',blockers=gate.blockers),) if gate.blockers else ()
+    ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Champion requires its typed choice, linked exile and explicit return owners',)
     pair=f'champion:{record.oracle_id}:{face_id}:n{span.line}'
     result=[]
     for entry in (True,False):
@@ -26,8 +26,5 @@ def champion_keyword_nodes(*, record, face_id, node_id, line, material_line, spa
             event='permanent.enter.self' if entry else 'permanent.leave.self',lowerable=True,exact=not ids,
             template_id='champion-entry-v1' if entry else 'champion-leave-v1',effects=(effect,),
             runtime_coverage=('identity_pinned_champion',),mechanics=('champion','cr-603-handling-triggered-abilities'),
-            residual_ids=ids,capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),
-            capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+            residual_ids=ids,**gate.node_capabilities(),))
     return tuple(result)

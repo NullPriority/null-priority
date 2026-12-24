@@ -1,23 +1,19 @@
 """A land arrival compares its original opponent against the trigger controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.land_entry_condition_model import (
     ENTRANT_LAND_ADVANTAGE_CAPABILITY, ENTRANT_LAND_ADVANTAGE_COVERAGE, entrant_land_advantage_condition,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,28 +22,21 @@ PROFILE = "commander_review"
 
 
 class SameEntrantLandAdvantageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-entrant-land-advantage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/same-entrant-land-advantage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Same entering opponent", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="same-entrant-land-advantage.sqlite3",
+        sources=("same-entrant-land-advantage-cards.json",),
+        deck_name="Same entering opponent",
+        land="Forest",
+    )
 
     def ready(self, game, source, *companions, active="B", mana=None):
         game.state.config.semantic_policy = "trusted_only"
         for card in (source, *companions):
             self.assert_closed(game, card)
-        self.prepare(game, active=active, actor=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor=active, mana=mana)
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

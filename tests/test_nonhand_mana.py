@@ -1,5 +1,6 @@
 """CR 106.6. Preserve spell origin across announcement and movement to the stack."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -31,8 +32,7 @@ class NonhandManaTests(ActivatedOracleFixture, unittest.TestCase):
                         reason="Ordinary paid exile permission")
                 source.acquired_control_turn_count = -1
                 hand = self.add(game.engine, "Bonesplitter", zone="hand", ref="hand-equipment")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 ability, = [a for a in game.engine._activated_abilities(source) if a.mana_spend_restriction]
                 self.play(game, f"activate:{source.ref}:{ability.ability_id}")
                 self.priority(game, "A")

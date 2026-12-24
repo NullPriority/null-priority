@@ -1,4 +1,6 @@
 """Independent Ripple numeric and captured-public-name boundaries."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import unittest
 from quorune.ripple_model import RippleSpec,RippleCastSnapshot
@@ -537,8 +539,7 @@ class RippleNativeTests(RippleNativeFixture,unittest.TestCase):
         s=self.session(702600120);source=self.add(s.engine,'Surging Flame',zone='hand')
         child=self.add(s.engine,'Surging Flame',zone='library',ref='ripple-prohibited-child')
         guard=self.add(s.engine,'Drannith Magistrate',seat='B')
-        self.assert_closed(s,source);self.assert_closed(s,guard)
-        self.prepare(s,mana={'C':1,'R':1});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, guard, mana={'C':1,'R':1})
         self.cast_for(s,'A',source,['B']);self.assertEqual('semantic.choice',self.resolve(s).kind)
         result=s.act('pilot:A',{'action_id':'choose','choice':'reveal'});self.assertTrue(result.ok,result.summary)
         decision=s.packet('pilot:A',full=True)['decision'];ctx=decision['ctx']
@@ -715,7 +716,7 @@ class RippleRegistrationTests(RippleNativeFixture,unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('keyword.ripple.fixed_count','library.order.fixed_controller'):

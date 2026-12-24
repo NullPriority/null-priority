@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from .continuous_effect_model import ContinuousObjectIdentity
 from .delayed_object_model import (
-    CONTROLLED_ATTACKER_PHASE_OUT_VERSION, DELAYED_SOURCE_CONVERT_VERSION, GRAVEYARD_COUNTER_RETURN_VERSION, GRAVEYARD_RETURN_VERSION,
+    CONTROLLED_ATTACKER_PHASE_OUT_VERSION, DELAYED_FACE_ACTIONS, GRAVEYARD_COUNTER_RETURN_VERSION, GRAVEYARD_RETURN_VERSION,
     OBJECT_TIMINGS, RESOLVE_OBJECT_ACTION, SCHEDULE_OBJECT_ACTION,
     TARGET_DEATH_RETURN_CONDITION, TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_RETURN_GRAVEYARD_OWNER,
     is_target_death_battlefield_return, is_target_death_return_effect,
@@ -193,7 +193,7 @@ def bind_delayed_object_instruction(host,effect,item):
         if reference is None and isinstance(raw,Mapping):reference=TargetingSourceBinding.from_dict(raw).object_ref
         obj={'reference':reference,'logical_object_id':identity}
     result={**effect,'object':dict(obj) if isinstance(obj,Mapping) else obj}
-    if effect["schema_version"] == DELAYED_SOURCE_CONVERT_VERSION:
+    if effect["schema_version"] in DELAYED_FACE_ACTIONS:
         source = host.state.cards.get(item.source_object_id)
         original = obj.get("logical_object_id")
         current = source is not None and source.zone == "battlefield" and source.logical_object_id == original
@@ -240,6 +240,18 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
     if operation==SCHEDULE_OBJECT_ACTION:
         source=effect.get('_runtime_source')
         if not isinstance(source,Mapping):raise GameRuleError('Delayed object scheduling requires its creating stack source')
+        if instruction["schema_version"] in DELAYED_FACE_ACTIONS:
+            obj = instruction["object"]
+            if obj is not None:
+                if obj["logical_object_id"] != source.get("logical_object_id"):
+                    raise GameRuleError("Delayed face change must refer to its own original source")
+                card = host.state.cards.get(source.get("object_id"))
+                if card is not None and card.logical_object_id == obj["logical_object_id"]:
+                    if card.ref != obj["reference"]:
+                        raise GameRuleError("Delayed face change source reference changed")
+                    # Creation, not an earlier value binding or later stack placement, fixes this count.
+                    if card.zone == "battlefield":
+                        instruction["expected_transform_count"] = card.transform_count
         if instruction["schema_version"] == GRAVEYARD_COUNTER_RETURN_VERSION:
             obj = instruction["object"]
             object_id, separator, counter = obj["logical_object_id"].rpartition("@")
@@ -295,7 +307,7 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
 
         return phase_out_permanent(host, ContinuousObjectIdentity(card.object_id, card.logical_object_id),
                                    actor=actor, reason=reason)
-    if instruction["schema_version"] == DELAYED_SOURCE_CONVERT_VERSION:
+    if instruction["schema_version"] in DELAYED_FACE_ACTIONS:
         from .permanent_transform import commit_transform_batch
 
         count = instruction["expected_transform_count"]
@@ -303,7 +315,7 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
             return None
         results = commit_transform_batch(
             host, (card,), reason=reason, day_night_instruction=False,
-            expected_transform_counts={card.object_id: count}, conversion=True,
+            expected_transform_counts={card.object_id: count}, conversion=instruction["action"] == "convert",
         )
         return results[0].card_ref if results else None
     action={'op':instruction['action'],'card':card.ref,'reason':reason}
@@ -332,9 +344,11 @@ def filter_graveyard_receipt_context(event, context, program):
             DEATH_EXILE_ARRIVAL_CAPABILITIES,
             EVENT_LIBRARY_COMPONENTS,
             EVENT_LIBRARY_COMPOSITION_CAPABILITY,
+            is_standalone_death_source_exile_program,
         )
 
-        if DEATH_EXILE_ARRIVAL_CAPABILITIES.isdisjoint(program.capability_dependencies):
+        if (DEATH_EXILE_ARRIVAL_CAPABILITIES.isdisjoint(program.capability_dependencies)
+                and not is_standalone_death_source_exile_program(program)):
             context.pop(DEATH_EXILE_ARRIVALS, None)
         if EVENT_LIBRARY_COMPOSITION_CAPABILITY not in program.capability_dependencies:
             context.pop(EVENT_LIBRARY_COMPONENTS, None)

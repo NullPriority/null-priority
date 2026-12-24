@@ -1,4 +1,5 @@
 """Counters belong to the sealed source entry, before entry observation and SBAs."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -11,9 +12,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
 from test_granted_skulk import record
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_zone_move import SelfZoneMoveError, SelfZoneMoveSpec, compile_self_zone_move
@@ -28,6 +27,7 @@ from quorune.activation_cost_modifiers import (
     ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
 )
 from quorune.compiler.activated_costs import parse_compiled_activation_line
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SourceSelfEntryCounterModelTests(unittest.TestCase):
@@ -185,24 +185,16 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/tapped-entry-variants.json',
             ROOT/'tests/fixtures/source-self-entry-fixed-counter-cards.json', ROOT/'tests/fixtures/honored-dreyleader-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source entry counters', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source entry counters')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_tapped_and_with_counters_is_one_entry(self):
         for index, (name, counter) in enumerate((("Noble's Purse", "coin"), ("Sphere of the Suns", "charge"))):
             with self.subTest(name=name):
                 game = self.session(614510 + index)
                 source = self.add(game.engine, name, zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 current = game.state.cards[source.object_id]
@@ -216,9 +208,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 with self.subTest(name=name, active=active):
                     game = self.session(614520 + index)
                     source = self.add(game.engine, name, zone="hand")
-                    self.assert_closed(game, source)
-                    self.prepare(game, active=active, mana={"C": 5, "U": 2})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, active=active, mana={"C": 5, "U": 2})
                     self.cast(game, "A", source)
                     choice = self.resolve(game)
                     if choice is not None:
@@ -236,8 +226,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         offered, = [row for row in actions if row['id'].startswith('activate:'+source.ref+':')]
         command = {'action_id': offered['id'], 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_dreyleader_counts_the_controlled_food_or_squirrel_union_once_per_other_object(self):
         for remove_another in (False, True):
@@ -253,8 +242,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                     self.assert_closed(game, card)
                 game.state.config.semantic_policy = "trusted_only"
                 game.state.players["B"].mana_pool["U"] = 1
-                self.prepare(game, mana={"C": 2, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
                 _, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(double_member.object_id)["type_line"])
                 self.assertTrue({"food", "squirrel"} <= subtypes)
                 self.cast(game, "A", source)
@@ -290,8 +278,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         norn = self.add(session.engine, 'Elesh Norn, Grand Cenobite', seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, norn):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.activate(session, source)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -319,8 +306,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         self.add(session.engine, 'Generic Bound Plains', seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, donate, own[0]):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'U': 1, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'B': 2})
         self.assertIsNone(self.offered(session, source))
         self.cast_for(session, 'A', donate, ['B', own[0].ref], reserve={'B': 2})
         self.assertIsNone(self.resolve(session))
@@ -363,9 +349,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
             source = self.add(session.engine, 'Razorlash Transmogrant', zone='graveyard')
             lands = [self.add(session.engine, 'Underground Sea', seat='B', ref='opposing-land-'+str(i)) for i in range(4)]
             lands[-1].phased_out = phased
-            self.assert_closed(session, source)
-            self.prepare(session, mana=mana)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, source, mana=mana)
             self.assertIsNone(self.offered(session, source))
 
     def test_new_cost_capability_is_required_without_coverage_annotations(self):
@@ -394,8 +378,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 owner = self.add(session.engine, control)
                 private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
                 for card in (source, owner):self.assert_closed(session, card)
-                self.prepare(session, mana={'C': 3, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
                 self.activate(session, source)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -408,8 +391,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         crypt = self.add(session.engine, "Tormod's Crypt", seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, crypt):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.activate(session, source)
         self.priority(session, 'B')
         rows = session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']

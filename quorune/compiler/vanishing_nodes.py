@@ -24,11 +24,10 @@ def vanishing_lifecycle_nodes(
         (VANISHING_CAPABILITY, "counter.placement.quantity_replacement"),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Vanishing requires trusted removal events, intervening condition, APNAP and sacrifice owners",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     counter_condition = FixedPublicStateConditionSpec(
         FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST, amount=1, counter_name="time",
     )
@@ -52,8 +51,5 @@ def vanishing_lifecycle_nodes(
         lowerable=True, exact=not residual_ids, template_id=f"{action.replace('_', '-')}-v1",
         effects=({"op": "fixed_self_counter_keyword_action", "action": action, "amount": 1, "source": "$source"},),
         runtime_coverage=coverage, mechanics=("vanishing", "cr-122-counters"), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None,
+        **gate.node_capabilities(closure_is_not_none=True),
     ) for suffix, event, action, condition, coverage in variants)

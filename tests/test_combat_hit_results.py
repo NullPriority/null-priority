@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from quorune.rules.combat_hit_results import bind, dependencies
@@ -51,8 +52,7 @@ class CombatHitResults(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         self.assert_closed(game, attacker)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "C")])
         self.until(game, lambda g: self.trigger_count(g, attacker) == 1)
         self.assertEqual(amount, game.state.stack[-1].context["amount"])

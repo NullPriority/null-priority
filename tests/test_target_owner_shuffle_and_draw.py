@@ -1,21 +1,17 @@
 """The original nonland target keeps its owner through shuffle and draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_controller_information import target_owner_reference
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,19 +19,14 @@ ORIGINAL = "Oblation"
 
 
 class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "target-owner-shuffle-and-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/target-owner-shuffle-and-draw-cards.json",
-            ROOT / "tests/fixtures/spell-artifact-enchantment-shuffle.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target owner shuffle and draw", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-owner-shuffle-and-draw.sqlite3",
+        sources=(
+            "target-owner-shuffle-and-draw-cards.json",
+            "spell-artifact-enchantment-shuffle.json",
+        ),
+        deck_name="Target owner shuffle and draw",
+    )
 
     def test_complete_original_keeps_exact_nonland_target_and_two_owner_draws(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -97,9 +88,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
                 target = self.add(game.engine, subject, seat="B")
                 invalid = self.add(game.engine, "Runeclaw Bear", seat="C")
                 game.engine.change_control(target.object_id, "C")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "G": 1})
                 offer = self.action(game, "A", source)
                 self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
                 self.assertNotIn(invalid.ref, offer["target_schema"]["legal_refs"])
@@ -139,9 +128,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(70124226)
         source = self.add(game.engine, "Unravel the Aether", zone="hand")
         producer = self.add(game.engine, "Servo Exhibition", zone="hand")
-        self.assert_closed(game, producer)
-        self.prepare(game, mana={"C": 2, "W": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, producer, mana={"C": 2, "W": 1, "G": 1})
         self.cast_for(game, "A", producer, reserve={"C": 1, "G": 1})
         self.resolve_top(game)
         tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -164,8 +151,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
             game.engine.move_card(object_id, "exile", log=False, semantic_events=False)
         for card in (source, steal):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "W": 1})
 
         self.cast_for(game, "A", steal, [target.ref], reserve={"C": 2, "W": 1})
         self.resolve_top(game)
@@ -180,8 +166,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [land.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         a_hand, b_hand = (len(game.state.players[seat].zones["hand"]) for seat in ("A", "B"))
         a_shuffle, b_shuffle = (self.shuffle_count(game, seat) for seat in ("A", "B"))
         self.assertEqual(1, len(game.state.players["B"].zones["library"]))
@@ -224,8 +209,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("command", game.state.cards[commander_id].zone)
         self.assertEqual(before_shuffle + 1, self.shuffle_count(game, "B"))

@@ -45,19 +45,16 @@ def compile_gift_extra_turn_face(*, record, face_id, face_name, oracle_text, mat
     )
     first, _, last = material_rows
     span = SourceSpan(first[2].start, last[2].end, first[2].line)
-    blocked = ((append_residual(
-        residuals, kind="dependency_contract", text=oracle_text, span=span,
-        reason="Gift an extra turn requires trusted casting, turn, token and protection owners", blockers=gate.blockers,
-    ),) if gate.blockers else ())
+    blocked = (gate.blocked_residuals(
+        residuals, text=oracle_text, span=span,
+        reason="Gift an extra turn requires trusted casting, turn, token and protection owners",
+    ))
     node = OracleNode(
         node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
         active_zone="stack", event="resolve", lowerable=True, exact=not blocked,
         template_id=GIFT_EXTRA_TURN_TEMPLATE, effects=gift_extra_turn_protection_effects(),
         mechanics=(SELF_EXILE.mechanic,),
         cost={GIFT_EXTRA_TURN_COST_FIELD: dict(GIFT_EXTRA_TURN_PRICE)},
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text, nodes=(node,), residuals=tuple(residuals))

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR702.102/709.4: hand-only paired casting is one ordered split spell."""
 
@@ -20,6 +22,7 @@ from quorune.rules.fuse_model import FuseHalf, FuseSpec, FUSE_ANNOTATION
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Alive // Well', 'Double Jump // Flying Kick', 'Down // Dirty', 'Far // Away',
     'Profit // Loss', 'Protect // Serve', 'Toil // Trouble', 'Turn // Burn', 'Wear // Tear')
@@ -45,15 +48,9 @@ class FuseTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'fuse.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fuse-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordered Fuse', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ordered Fuse')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_originals_have_normal_admission(self):
         for index, name in enumerate(NAMES):
@@ -102,8 +99,7 @@ class FuseTests(unittest.TestCase):
 
     def reject(self, session, command, *, principal='pilot:A'):
         before = authoritative_state_hash(session.state)
-        result = session.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def cast(self, session, source, payment, targets=(), *, fused=True, face=None, option=None, seat='A'):
@@ -114,16 +110,14 @@ class FuseTests(unittest.TestCase):
         if option is not None:
             command['cost_option'] = option
         self.reject(session, command, principal='pilot:D')
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def test_actual_alive_well_observes_created_token(self):
         session = self.session(762100)
         source = self.add(session.engine, 'Alive // Well', zone='hand')
         self.add(session.engine, 'Generic Bound Body')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='private-c-growth')
-        self.prepare(session, mana={'C': 3, 'G': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'G': 1, 'W': 1})
         row = self.cast_row(session, source)
         self.assertIsNotNone(row)
         self.assertEqual('{3}{G}{W}', row['cost'])
@@ -147,8 +141,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Toil // Trouble', zone='hand')
         self.add(session.engine, 'Generic Bound Growth', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='private-c-growth')
-        self.prepare(session, mana={'C': 4, 'B': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'B': 1, 'R': 1})
         before = len(session.state.players['B'].zones['hand'])
         self.cast(session, source, {'C': 4, 'B': 1, 'R': 1}, ['B', 'B'])
         session = self.replay(session, load=True)
@@ -172,8 +165,7 @@ class FuseTests(unittest.TestCase):
         for index in range(4):
             self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='c-hand-' + str(index))
         self.add(session.engine, 'Generic Bound Growth', seat='B', zone='hand', ref='b-hand')
-        self.prepare(session, mana={'C': 4, 'B': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'B': 1, 'R': 1})
         before_b = len(session.state.players['B'].zones['hand'])
         before_c = len(session.state.players['C'].zones['hand'])
         self.cast(session, source, {'C': 4, 'B': 1, 'R': 1}, ['B', 'C'])
@@ -195,8 +187,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Double Jump // Flying Kick', zone='hand')
         own = self.add(session.engine, 'Generic Bound Body')
         enemy = self.add(session.engine, 'Generic Bound Body', seat='B', ref='kick-recipient')
-        self.prepare(session, mana={'C': 2, 'U': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'R': 1})
         self.cast(session, source, {'C': 2, 'U': 1, 'R': 1}, [own.ref, own.ref, enemy.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -215,8 +206,7 @@ class FuseTests(unittest.TestCase):
         first = self.add(session.engine, 'Grizzly Bears', seat='B', zone='hand', ref='down-first')
         second = self.add(session.engine, 'Wind Drake', seat='B', zone='hand', ref='down-second')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='down-private-c')
-        self.prepare(session, mana={'C': 5, 'B': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'B': 1, 'G': 1})
         self.cast(session, source, {'C': 5, 'B': 1, 'G': 1}, ['B', returned.ref])
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
@@ -242,8 +232,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Far // Away', zone='hand')
         bounced = self.add(session.engine, 'Grizzly Bears', seat='B', ref='far-returned')
         sacrificed = self.add(session.engine, 'Wind Drake', seat='B', ref='away-choice')
-        self.prepare(session, mana={'C': 3, 'U': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'U': 1, 'B': 1})
         self.cast(session, source, {'C': 3, 'U': 1, 'B': 1}, [bounced.ref, 'B'])
         decision = self.resolve(session)
         if decision is not None:
@@ -263,8 +252,7 @@ class FuseTests(unittest.TestCase):
         own = self.add(session.engine, 'Generic Bound Body')
         enemy = self.add(session.engine, 'Grizzly Bears', seat='B')
         other = self.add(session.engine, 'Wind Drake', seat='C')
-        self.prepare(session, mana={'C': 3, 'W': 1, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'W': 1, 'B': 1})
         self.cast(session, source, {'C': 3, 'W': 1, 'B': 1})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -277,8 +265,7 @@ class FuseTests(unittest.TestCase):
         session = self.session(762107)
         source = self.add(session.engine, 'Protect // Serve', zone='hand')
         own = self.add(session.engine, 'Generic Bound Body')
-        self.prepare(session, mana={'C': 3, 'W': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'W': 1, 'U': 1})
         self.cast(session, source, {'C': 3, 'W': 1, 'U': 1}, [own.ref, own.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -290,8 +277,7 @@ class FuseTests(unittest.TestCase):
         session = self.session(762108)
         source = self.add(session.engine, 'Turn // Burn', zone='hand')
         enemy = self.add(session.engine, 'Wind Drake', seat='B')
-        self.prepare(session, mana={'C': 3, 'U': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'U': 1, 'R': 1})
         self.cast(session, source, {'C': 3, 'U': 1, 'R': 1}, [enemy.ref, enemy.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -304,8 +290,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Wear // Tear', zone='hand')
         artifact = self.add(session.engine, 'Fist of Suns', seat='B')
         enchantment = self.add(session.engine, 'Omniscience', seat='C')
-        self.prepare(session, mana={'C': 1, 'R': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1, 'W': 1})
         self.cast(session, source, {'C': 1, 'R': 1, 'W': 1}, [artifact.ref, enchantment.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -321,8 +306,7 @@ class FuseTests(unittest.TestCase):
             self.add(session.engine, grant)
             self.add(session.engine, 'Sphere of Resistance')
             self.add(session.engine, 'Generic Bound Body')
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             row = self.cast_row(session, source)
             self.assertIsNotNone(row)
             options = [o for o in row['cost_options'] if o['id'].startswith('battlefield-alternative:')]
@@ -340,8 +324,7 @@ class FuseTests(unittest.TestCase):
         session = self.session(762112)
         source = self.add(session.engine, 'Alive // Well', zone='hand')
         self.add(session.engine, 'Goblin Electromancer')
-        self.prepare(session, mana={'C': 2, 'W': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'W': 1, 'G': 1})
         row = self.cast_row(session, source)
         self.assertIsNotNone(row)
         self.assertEqual(2, row['cost_options'][0]['requirements']['GENERIC'])
@@ -357,8 +340,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Toil // Trouble', zone='hand')
         copy_spell = self.add(session.engine, 'Reverberate', zone='hand')
         self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='copy-c-hand')
-        self.prepare(session, mana={'C': 4, 'B': 1, 'R': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'B': 1, 'R': 3})
         before_b = len(session.state.players['B'].zones['hand'])
         before_c = len(session.state.players['C'].zones['hand'])
         self.cast(session, source, {'C': 4, 'B': 1, 'R': 1}, ['B', 'C'])
@@ -366,8 +348,7 @@ class FuseTests(unittest.TestCase):
         self.cast(session, copy_spell, {'R': 2}, [original.ref], fused=False)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'choose'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose'})
         copied = next(item for item in session.state.stack if item.kind == 'spell_copy')
         self.assertEqual((original.semantic_key, ['B', 'C']), (copied.semantic_key, copied.targets))
         data = session.engine._effective_card_data(session.state.cards[copied.card_object_id])
@@ -383,8 +364,7 @@ class FuseTests(unittest.TestCase):
         source = self.add(session.engine, 'Generic Bound Fused Survival', zone='hand')
         body = self.add(session.engine, 'Generic Bound Body')
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
-        self.prepare(session, mana={'U': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 1, 'W': 1})
         self.cast(session, source, {'U': 1, 'W': 1}, [body.ref, body.ref])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -401,8 +381,7 @@ class FuseTests(unittest.TestCase):
             enemy = self.add(session.engine, 'Grizzly Bears', seat='B')
             bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
             session.state.players['B'].mana_pool['U'] = 1
-            self.prepare(session, mana={'C': 3, 'W': 1, 'U': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 3, 'W': 1, 'U': 1})
             self.cast(session, source, {'C': 3, 'W': 1, 'U': 1},
                 [enemy.ref if same else own.ref, enemy.ref])
             self.cast(session, bounce, {'U': 1}, [enemy.ref], fused=False, seat='B')
@@ -418,8 +397,7 @@ class FuseTests(unittest.TestCase):
         session = self.session(762117)
         source = self.add(session.engine, 'Wear // Tear', zone='hand')
         target = self.add(session.engine, 'Whip of Erebos', seat='B')
-        self.prepare(session, mana={'C': 1, 'R': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1, 'W': 1})
         self.cast(session, source, {'C': 1, 'R': 1, 'W': 1}, [target.ref, target.ref])
         old_identity = target.logical_object_id
         old_counter = target.zone_change_counter
@@ -440,8 +418,7 @@ class FuseTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
         foreign = [self.add(session.engine, 'Alive // Well', zone=zone, ref='fuse-' + zone)
             for zone in ('exile', 'graveyard', 'command')]
-        self.prepare(session, mana={'C': 3, 'W': 1, 'G': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'W': 1, 'G': 1, 'R': 1})
         for card in (*foreign, bolt):
             before = authoritative_state_hash(session.state)
             with self.assertRaises(CastProposalError):
@@ -484,7 +461,7 @@ class FuseTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'casting.method.fuse').update(
             status='blocked', blockers=['withdrawn hand-only paired casting owner'])
         registry = CapabilityRegistry(raw)
@@ -585,8 +562,7 @@ class FuseTests(unittest.TestCase):
                 'Dirty': [returned.ref], 'Far': [enemy.ref], 'Away': ['B'], 'Protect': [own.ref],
                 'Serve': [enemy.ref], 'Toil': ['B'], 'Trouble': ['B'], 'Turn': [enemy.ref],
                 'Burn': ['B'], 'Wear': [artifact.ref], 'Tear': [enchantment.ref]}.get(face, [])
-            self.prepare(session, mana=payment)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=payment)
             before_b = len(session.state.players['B'].zones['hand'])
             self.cast(session, source, payment, targets, fused=False, face=face)
             data = session.engine._effective_card_data(session.state.cards[source.object_id])
@@ -598,8 +574,7 @@ class FuseTests(unittest.TestCase):
                 self.assertIn(face, ('Down', 'Away'))
                 self.assertEqual(['pilot:B'], session.pending_principals())
                 refs = [c.ref for c in discarded] if face == 'Down' else [enemy.ref]
-                result = session.act('pilot:B', {'action_id': 'choose', 'cards': refs})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'choose', 'cards': refs})
             self.assertIsNone(self.resolve(session))
             power = lambda c: session.engine._numeric_stat(c.object_id, 'power')
             toughness = lambda c: session.engine._numeric_stat(c.object_id, 'toughness')
@@ -670,8 +645,7 @@ class FuseTests(unittest.TestCase):
         one=self.add(session.engine,'Alive // Well',zone='library',ref='exile-alive')
         two=self.add(session.engine,'Alive // Well',zone='library',ref='exile-well')
         self.add(session.engine,'Generic Bound Body')
-        self.prepare(session,mana={'C':4,'R':1,'G':1,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':4,'R':1,'G':1,'W':1})
         self.cast(session,impulse,{'C':1,'R':1},fused=False)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('exile','exile'),(one.zone,two.zone))
@@ -696,8 +670,7 @@ class FuseTests(unittest.TestCase):
             card_program=compile_best_available_card_program(self.db,self.db.lookup('Alive // Well'),
                 semantic_registry=session.engine.semantics,capability_registry=self.registry,capability_profile='commander_review')
             self.assertTrue(any(r.get('kind')=='program_lowering' for r in card_program.residuals))
-            self.prepare(session,mana={'C':3,'G':1,'W':1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C':3,'G':1,'W':1})
             self.assertIsNone(self.cast_row(session,source))
             for face in ('Alive','Well'):
                 self.assertIsNone(self.cast_row(session,source,fused=False,face=face))

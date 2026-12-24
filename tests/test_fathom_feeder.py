@@ -1,20 +1,16 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_library_exile_triggers import DRAW_THEN_OPPONENT_EXILE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Fathom Feeder"
@@ -22,17 +18,11 @@ PROFILE = "commander_review"
 
 
 class FathomFeederTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fathom-feeder.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fathom-feeder-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Ordered draw and opposing tops", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="fathom-feeder.sqlite3",
+        sources=("fathom-feeder-cards.json",),
+        deck_name="Ordered draw and opposing tops",
+    )
 
     def top(self, host, name, seat, ref):
         card = self.add(host, name, seat=seat, zone="library", ref=ref)
@@ -54,16 +44,14 @@ class FathomFeederTests(InheritedNativeFixture, unittest.TestCase):
         d_top = self.top(host, "Plains", "D", "fathom-d-first")
         for object_id in tuple(game.state.players["C"].zones["library"]):
             host.move_card(object_id, "outside", log=False)
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 1})
         grant, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:")]
         command = {"action_id": grant["id"], "pay": "manual", "payment": {"C": 3, "U": 1, "B": 1}}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
         self.assertFalse(game.state.cards[source.object_id].tapped)
         game = self.replay(game, load=True)

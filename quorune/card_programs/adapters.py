@@ -8,8 +8,7 @@ from typing import Any, Iterable, Literal, Mapping
 from ..carddb import CardDatabase, CardRecord
 from ..compiler.ir_model import OracleResidual
 from ..compiler.program_generation import (
-    _generated_programs_from_ir,
-    rulings_source_hash,
+    _generated_programs_and_rulings_from_ir,
     runtime_handler_footprint,
 )
 from ..compiler.activated_ability_catalog import (
@@ -372,23 +371,20 @@ def _compile_card_program_from_ir(
         record,
         compiled_face_ids=tuple(face.face_id for face in faces),
     )
-    programs = {
-        program.key: program
-        for program in _generated_programs_from_ir(
-            db,
-            record,
-            ir,
-            trust_level=trust_level,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-            has_rules_derived_trust_carrier=bool(
-                card_form_compilation.nodes
-            ),
-        )
-    }
+    generated, ruling_hash = _generated_programs_and_rulings_from_ir(
+        db,
+        record,
+        ir,
+        trust_level=trust_level,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        has_rules_derived_trust_carrier=bool(
+            card_form_compilation.nodes
+        ),
+    )
+    programs = {program.key: program for program in generated}
     reviewed_keys: list[str] = []
     superseded_reviewed_keys: list[str] = []
-    ruling_hash = rulings_source_hash(db, record)
     card_form_programs = _card_form_rule_programs(
         record,
         nodes=card_form_compilation.nodes,
@@ -443,6 +439,7 @@ def _compile_card_program_from_ir(
         for face in ir.faces
         for residual in face.residuals
     )
+    residuals.extend(_source_residual_rows(deferred_effect_residuals(ir)))
     for face in ir.faces:
         spell_nodes = tuple(node for node in face.nodes if node.kind == 'spell_ability' and node.lowerable)
         if not spell_nodes or any(program.ability_id == 'spell:' + face.face_id for program in programs.values()):
@@ -634,6 +631,19 @@ def card_program_from_semantic_programs(
     )
 
 
+def deferred_effect_residuals(ir):
+    """Keep recognized but unexecutable effects visible beside working siblings."""
+    for face in ir.faces:
+        for node in face.nodes:
+            if node.exact and "requires_effect_lowering" in node.runtime_coverage:
+                yield face.face_id, OracleResidual(
+                    residual_id="unlowered:" + node.node_id, kind="program_lowering",
+                    text=node.text, span=node.span, material=True,
+                    reason="Recognized effect has no executable lowering",
+                    blockers=(node.template_id or node.node_id,),
+                )
+
+
 def _source_residual_rows(
     residuals: Iterable[tuple[str, OracleResidual]],
 ) -> list[dict[str, Any]]:
@@ -672,10 +682,18 @@ def card_programs_from_semantic_programs(
     for program in programs:
         if program.oracle_id:
             grouped[program.oracle_id].append(program)
-    return {
-        oracle_id: card_program_from_semantic_programs(values)
-        for oracle_id, values in sorted(grouped.items())
-    }
+    from . import runtime_requirements as _rr
+
+    if _rr._deck_requirement_cache.get() is not None:
+        return {
+            oracle_id: card_program_from_semantic_programs(values)
+            for oracle_id, values in sorted(grouped.items())
+        }
+    with _rr.deck_requirement_snapshot():
+        return {
+            oracle_id: card_program_from_semantic_programs(values)
+            for oracle_id, values in sorted(grouped.items())
+        }
 
 
 def program_fingerprints_for_semantic_keys(

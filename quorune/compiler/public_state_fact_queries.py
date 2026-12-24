@@ -17,6 +17,7 @@ from ..creature_subtypes import canonical_creature_subtype_surface
 from ..rules.source_references import SourceReferenceSpec
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+from .descriptor_template_common import public_fact_condition as _condition
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -42,30 +43,12 @@ def greatest_creature_power_control_condition(text: str) -> FixedPublicStateCond
     }.get(" ".join(text.casefold().split()))
     if fact is None:
         return None
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1, fact=fact, schema_version=4,
-    )
+    return _condition(fact)
 
 
 def _amount(value: str) -> int | None:
     normalized = value.casefold()
     return int(normalized) if normalized.isdigit() else _NUMBERS.get(normalized)
-
-
-def _condition(
-    fact: FixedPublicStateFact,
-    *,
-    amount: int = 1,
-    parameter: str | None = None,
-) -> FixedPublicStateConditionSpec:
-    return FixedPublicStateConditionSpec(
-        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-        amount=amount,
-        fact=fact,
-        fact_parameter=parameter,
-        schema_version=4,
-    )
-
 
 def opponent_graveyard_minimum_condition(text: str) -> FixedPublicStateConditionSpec | None:
     match = re.fullmatch(
@@ -381,18 +364,19 @@ def fixed_public_fact_condition(
     if normalized.casefold() in {"you've committed a crime this turn",'you have committed a crime this turn'}:
         return _condition(FixedPublicStateFact.CONTROLLER_COMMITTED_CRIME_THIS_TURN)
     shared = re.fullmatch(
-        r"you control (?P<n>two|three|four|five|[1-9][0-9]*) or more creatures that share a creature type",
+        r"you control (?:at least )?(?P<n>two|three|four|five|[1-9][0-9]*)(?: or more)? creatures that share a creature type",
         normalized, re.IGNORECASE,
     )
-    if shared:
+    if shared and ("at least " in normalized.casefold()) != (" or more " in normalized.casefold()):
         return _condition(FixedPublicStateFact.CONTROLLER_LARGEST_CREATURE_TYPE_GROUP,
                           amount=_amount(shared["n"]))
     common = re.fullmatch(r'(?P<color>white|blue|black|red|green) is the most common color among all permanents or is tied for most common', normalized, re.I)
     if common is not None:
-        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
-            amount=1, fact=FixedPublicStateFact.PERMANENT_COLOR_IS_MOST_COMMON,
-            fact_parameter={'white':'W','blue':'U','black':'B','red':'R','green':'G'}[common['color'].casefold()],
-            schema_version=7)
+        return _condition(
+            FixedPublicStateFact.PERMANENT_COLOR_IS_MOST_COMMON,
+            parameter={'white':'W','blue':'U','black':'B','red':'R','green':'G'}[common['color'].casefold()],
+            schema_version=7,
+        )
     numeric = fixed_source_numeric_condition(normalized, source_pattern=source_pattern)
     if numeric is not None:
         return numeric

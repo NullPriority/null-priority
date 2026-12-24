@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.3/602.2b: a selected controlled creature pays one +1/+1 counter."""
 
@@ -11,16 +14,14 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.abilities import CostChoice
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.selected_counter_costs import SELECTED_PLUS_COUNTER_COST_KIND, SELECTED_COUNTER_COST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_setup, native_database_teardown
 
 NAMES = ('Ray Fillet, Man Ray', 'Shapers of Nature', 'Spike Rogue', 'Bolrac-Clan Crusher',
          'Sunstar Chaplain', 'Ghave, Guru of Spores', 'Korozda Gorgon')
@@ -50,22 +51,13 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
     actions = controls.CompoundDamageRuntimeTests.actions
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'selected-counters.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/controlled-counter-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Selected counter cost witnesses',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='selected-counters.sqlite3',
+        sources=('bound-effect-program-cards.json', 'controlled-counter-cost-cards.json'),
+        deck_name='Selected counter cost witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def selected_action(self, session, source):
         source = session.state.cards[source.object_id]
@@ -108,8 +100,7 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
         wrong_kind.counters['+1/+1'] = 1
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(session, source)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
         action = self.selected_action(session, source)
         self.assertEqual([payer.ref], action['choice_schema']['cost_cards']['legal_refs'])
         before = authoritative_state_hash(session.state)
@@ -122,12 +113,10 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
             ('pilot:A', {**good, 'cost_cards': [wrong_kind.ref]}),
             ('pilot:A', {**good, 'pay': 'manual', 'payment': {'C': 2}}),
         ):
-            result = session.act(actor, command)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, actor, command)
             self.assertEqual(before, authoritative_state_hash(session.state))
         hand = len(session.state.players['A'].zones['hand'])
-        result = session.act('pilot:A', good)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', good)
         self.assertEqual(0, session.state.cards[payer.object_id].counters.get('+1/+1', 0))
         self.assertEqual(('battlefield', True), (session.state.cards[payer.object_id].zone, session.state.cards[payer.object_id].tapped))
         self.assertEqual(3, session.state.cards[foreign.object_id].counters['+1/+1'])
@@ -146,17 +135,15 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
 
     def pay_activation(self, session, source, payer, targets=()):
         action = self.selected_action(session, source)
-        result = session.act('pilot:A', {'action_id': action['id'],
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'],
             'cost_cards': [session.state.cards[payer.object_id].ref], 'targets': list(targets), 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
 
     def test_actual_bolrac_source_can_pay_both_its_tap_and_distinct_counter_resource(self):
         session = self.session(734030)
         source = self.add(session.engine, 'Bolrac-Clan Crusher')
         source.counters['+1/+1'] = 1
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.selected_action(session, source)
         self.assertIn(source.ref, action['choice_schema']['cost_cards']['legal_refs'])
         self.pay_activation(session, source, source, ['D'])
@@ -177,8 +164,7 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
         payer.counters['+1/+1'] = 1
         payer.tapped = True
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 4, 'W': 1, 'B': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'W': 1, 'B': 1, 'G': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(5, session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -210,8 +196,7 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
         scales = self.add(session.engine, 'Hardened Scales')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         self.assertTrue(self.binding(session, scales)['strict_capability_ready'])
-        self.prepare(session, mana={'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2})
         self.pay_activation(session, source, payer)
         self.assertEqual(0, session.state.cards[payer.object_id].counters.get('+1/+1', 0))
         self.assertEqual(2, session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -227,8 +212,7 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
             payer.counters['+1/+1'] = 1
             target = self.add(session.engine, 'Generic Bound Body', seat='D', ref='ordinary-counter-target')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-            self.prepare(session, mana={'C': 2})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 2})
             self.pay_activation(session, source, payer, [target.ref])
             self.assertEqual(0, session.state.cards[payer.object_id].counters.get('+1/+1', 0))
             self.assertIsNone(self.resolve(session))
@@ -242,15 +226,13 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
         session = self.session(734070)
         source = self.add(session.engine, 'Ray Fillet, Man Ray', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 10, 'W': 2, 'U': 2, 'B': 2, 'R': 2, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 10, 'W': 2, 'U': 2, 'B': 2, 'R': 2, 'G': 2})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         token, = [card for card in session.state.cards.values() if card.is_token and card.zone == 'battlefield']
         action = next(row for row in self.actions(session) if row['id'].startswith('activate:' + token.ref + ':'))
-        result = session.act('pilot:A', {'action_id': action['id'],
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'],
             'targets': [session.state.cards[source.object_id].ref], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.state.cards[source.object_id].counters.get('+1/+1', 0))
         hand = len(session.state.players['A'].zones['hand'])
@@ -268,8 +250,7 @@ class SelectedCounterCostRuntimeTests(unittest.TestCase):
         payer.counters['+1/+1'] = 1
         unselected = self.add(session.engine, 'Generic Bound Body', seat='D', ref='unchanged-counter-body')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2})
         self.pay_activation(session, source, payer, [payer.ref])
         self.assertEqual('graveyard', session.state.cards[payer.object_id].zone)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
@@ -316,23 +297,17 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 
 class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "quillspike.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "all-counter-self-cost-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "controlled-counter-cost-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Quillspike witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="quillspike.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "all-counter-self-cost-cards.json",
+            "all-kind-counter-cards.json",
+            "ability-source-counter-cards.json",
+            "controlled-counter-cost-cards.json",
+        ),
+        deck_name="Quillspike witnesses",
+    )
 
     def quillspike_offer(self, session, source):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -388,9 +363,7 @@ class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
         wrong.counters["+1/+1"] = 1
         land = self.add(session.engine, "Generic Bound Plains", ref="noncreature-counter-payer")
         land.counters["-1/-1"] = 1
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"B": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"B": 1, "G": 1})
         self.assert_stats(session, source, 1)
         action = self.quillspike_offer(session, source)
         self.assertCountEqual([source.ref, payer.ref], action["choice_schema"]["cost_cards"]["legal_refs"])
@@ -401,11 +374,9 @@ class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
             {"cost_cards": [rival.ref]}, {"cost_cards": [wrong.ref]}, {"cost_cards": [land.ref]},
             {"cost_cards": [source.ref, payer.ref]}, {"payment": {"W": 1}},
         ):
-            rejected = session.act("pilot:A", {**command, **changes})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, "pilot:A", {**command, **changes})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertFalse(session.state.stack[-1].targets)
         self.assertEqual(0, session.state.cards[source.object_id].counters.get("-1/-1", 0))
         self.assert_stats(session, source, 2)
@@ -416,11 +387,9 @@ class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([payer.ref], action["choice_schema"]["cost_cards"]["legal_refs"])
         command = self.payment(action, payer, "G")
         before = authoritative_state_hash(session.state)
-        stale = session.act("pilot:A", {**command, "cost_cards": [source.ref]})
-        self.assertFalse(stale.ok, stale.summary)
+        stale = scenario.rejected_action(self, session.act, "pilot:A", {**command, "cost_cards": [source.ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(2, len(session.state.stack))
         self.assertTrue(all(not item.targets for item in session.state.stack))
         donor = session.state.cards[payer.object_id]
@@ -458,20 +427,17 @@ class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 command = self.payment(action, cantor, "G")
                 before = authoritative_state_hash(session.state)
                 invalid = dict(command, mana=[{"source": cantor.ref, "bundle": {"G": 1}}])
-                result = session.act("pilot:A", invalid)
-                self.assertFalse(result.ok, result.summary)
+                result = scenario.rejected_action(self, session.act, "pilot:A", invalid)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 if not pool:
                     auto = {key: value for key, value in command.items() if key != "payment"}
-                    result = session.act("pilot:A", {**auto, "pay": "auto"})
-                    self.assertFalse(result.ok, result.summary)
+                    result = scenario.rejected_action(self, session.act, "pilot:A", {**auto, "pay": "auto"})
                     self.assertEqual(before, authoritative_state_hash(session.state))
                 command.pop("payment")
                 command.update(pay="auto", cost_cards=[cantor.ref if pool else other.ref])
                 if pool:
                     command["cost_option"] = self.payment(action, cantor, "B")["cost_option"]
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertEqual("battlefield" if pool else "graveyard", session.state.cards[cantor.object_id].zone)
                 self.assertEqual(0, session.state.cards[cantor.object_id if pool else other.object_id].counters.get("-1/-1", 0))
                 self.assertIsNone(self.resolve(session))
@@ -488,12 +454,10 @@ class QuillspikeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", seat="B")
         self.assert_closed(session, source)
         old = source.logical_object_id
-        self.prepare(session, mana={"B": 1, "G": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "G": 1, "C": 2})
         action = self.quillspike_offer(session, source)
         command = self.payment(action, donor, "B")
-        activated = session.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.cast(session, "B", bounce, [source.ref])
         self.resolve_top(session)
         self.assertEqual("hand", session.state.cards[source.object_id].zone)
@@ -528,11 +492,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
             ]}), encoding="utf-8")
             base.append(supplement)
         build_fixture_database(base, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Distributed counter cost", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Distributed counter cost")
 
     def _hopeful_actions(self, session, source):
         self.priority(session, "A")
@@ -541,8 +501,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
 
     def _rejected(self, session, actor, command):
         before = authoritative_state_hash(session.state)
-        failed = session.act(f"pilot:{actor}", command)
-        self.assertFalse(failed.ok, failed.summary)
+        failed = scenario.rejected_action(self, session.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_iron_spider_applies_one_counter_per_union_member_and_pays_only_with_artifacts(self):
@@ -556,9 +515,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         ordinary = self.add(game.engine, "Generic Bound Body", ref="spider-ordinary-creature")
         ordinary.counters["+1/+1"] = 2
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         crew, = self._hopeful_actions(game, crewed)
         result = game.act("pilot:A", {"action_id": crew["id"], "cost_cards": [artifact.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -566,8 +523,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         self.assertIn("creature", game.engine._type_parts(game.engine._effective_card_data(crewed)["type_line"])[0])
         self.assertNotIn("creature", game.engine._type_parts(game.engine._effective_card_data(uncrewed)["type_line"])[0])
         distribute, = self._hopeful_actions(game, source)
-        result = game.act("pilot:A", {"action_id": distribute["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": distribute["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         for card in (source, artifact, crewed, uncrewed):
             self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
@@ -604,9 +560,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
                 noncreature.counters["+1/+1"] = 2
                 target = self.add(engine, "Sol Ring" if split else "Hardened Scales", seat="B", ref="HOPEFUL-TARGET")
                 private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand", ref="HOPEFUL-PRIVATE")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 2, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "W": 1})
 
                 action, = self._hopeful_actions(session, source)
                 field = action["choice_schema"]["cost_cards"]
@@ -627,8 +581,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
                     self._rejected(session, actor, {**command, "cost_cards": refs})
                 self._rejected(session, "A", {**command, "cost_cards": payment, "targets": [opposing.ref]})
                 self.assertNotIn(private.ref, json.dumps(session.packet("pilot:A", full=True)))
-                accepted = session.act("pilot:A", {**command, "cost_cards": payment})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "cost_cards": payment})
                 self.assertEqual("battlefield", session.state.cards[target.object_id].zone)
                 self.assertEqual((0, 2, 0) if split else (1, 0, 1),
                     tuple(session.state.cards[creature.object_id].counters.get("+1/+1", 0)
@@ -650,9 +603,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         target = self.add(engine, "Sol Ring", seat="B", ref="HOPEFUL-TRAINING-TARGET")
         for index in range(3):
             self.add(engine, "Generic Bound Plains", ref=f"HOPEFUL-TRAINING-MANA-{index}")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.assertFalse(self._hopeful_actions(session, source))
 
         self.attack(session, [(source, "B"), (larger, "B")])
@@ -661,9 +612,8 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         self.until(session, lambda game: game.state.phase == "postcombat_main")
         action, = self._hopeful_actions(session, source)
         self.assertEqual([2], action["choice_schema"]["cost_cards"]["allowed_counts"])
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto",
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto",
                                           "targets": [target.ref], "cost_cards": [source.ref, larger.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertFalse(session.state.cards[source.object_id].counters)
         self.assertFalse(session.state.cards[larger.object_id].counters)
         self.assertIsNone(self.resolve(session))
@@ -713,7 +663,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         wrong_payer = replace(program, cost_schema={**program.cost_schema, "choices": [{**choice, "t": "artifact"}]})
         with self.assertRaisesRegex(ValueError, "printed permanent type"):
             selected_counter_runtime_dependencies(wrong_payer)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in (DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY):
             with self.subTest(dependency=dependency):
                 registry = deepcopy(raw)

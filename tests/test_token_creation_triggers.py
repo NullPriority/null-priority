@@ -1,4 +1,6 @@
 """Creation and entry differ; cardinality and first-event time stay explicit."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from collections import Counter
 import unittest
 from pathlib import Path
@@ -7,6 +9,7 @@ from dataclasses import FrozenInstanceError
 
 from quorune.token_creation_batch_model import TokenCreationBatchFact
 from quorune.compiler.token_creation_event_bindings import token_creation_event_binding_spec
+from native_database_fixture import native_database_teardown
 
 
 class TokenCreationFactTests(unittest.TestCase):
@@ -86,12 +89,15 @@ class TokenCreationBindingTests(unittest.TestCase):
         record=query_record('Whenever you create one or more tokens, draw a card.')
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(row for row in value['capabilities'] if row['id']=='trigger.event.token_creation')
         row.update(status='blocked',blockers=['Token creation event owner deliberately withdrawn'])
         missing=CapabilityRegistry(value);missing.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=missing,capability_profile='commander_review').status)
-        with patch.object(token_creation_event_bindings,'token_creation_event_binding_spec',return_value=None):
+        with (
+            patch('quorune.compiler.tap_state_event_bindings._LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC', None),
+            patch.object(token_creation_event_bindings, 'token_creation_event_binding_spec', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
 
     def test_counter_target_self_exclusion_uses_the_source_reference_and_rejects_another_name(self):
@@ -161,8 +167,7 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Creation triggers',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed,actor='A'):
         from copy import deepcopy
@@ -428,11 +433,9 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
             selection = next(option["id"] for option in options if option["source"] == took.ref)
             command = {"action_id": "choose", "replacement": selection}
             before = authoritative_state_hash(session.state)
-            rejected = session.act("pilot:B", command)
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            accepted = session.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         session, _ = self.settle(session)
         self.assertEqual({"clue": 8, "food": 8}, self.token_subtype_counts(session))
         self.finish(session)
@@ -484,8 +487,7 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
             else:
                 self.assertEqual("priority", kind)
                 command = {"action_id": "pass"}
-            accepted = session.act(session.pending_principals()[0], command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         else:
             self.fail("The combat damage trigger did not resolve")
         self.assertEqual(37, session.state.players["B"].life)

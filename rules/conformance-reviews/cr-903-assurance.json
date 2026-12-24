@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 903 designation and option headings",
+  "cases": [
+    {
+      "rule_id": "903.3",
+      "rule_text_sha256": "f37f59c936bd4589547bfd82472c66c119eefe523ec0bd0262b495b789210c53",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander_pairing.intrinsic_commander_eligibility",
+        "quorune.commander_pairing.validated_commander_counts",
+        "quorune.commander.current_commander_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_commander.CommanderAssuranceTests.test_intrinsic_eligibility_boundaries",
+        "tests.test_commander_pairing.CommanderPairingTests.test_trusted_solo_commander_preserves_ordinary_printed_types",
+        "tests.test_commander_designation.CommanderDesignationTests.test_matching_commanders_keep_their_owners_across_incarnations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Compiler and single-card setup share intrinsic eligibility. Matching Oracle identities retain distinct physical designations across control and zone changes."
+      ]
+    },
+    {
+      "rule_id": "903.3a",
+      "rule_text_sha256": "373a2f20171de1a7d55dbec617c2e19f0bc747d400f079109fb7aa6986a92568",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.commander_pairing._has_printed_commander_permission",
+        "quorune.commander_pairing._validate_single_commander"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_printed_commander_permission_requires_exact_printed_source",
+        "tests.test_commander_pairing.CommanderPairingTests.test_printed_commander_permission_opens_trusted_multiplayer_and_replays",
+        "tests.test_commander_pairing.CommanderPairingTests.test_printed_commander_program_missing_stale_or_paired_fails_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Trusted pregame setup consumes the printed permission and rejects stale or missing authority. Pairing remains independently constrained."
+      ]
+    },
+    {
+      "rule_id": "903.3c",
+      "rule_text_sha256": "ffbc9369f5a347d34a71f633b8fbd204858d9705c260d75cda5c60d738a86bcc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_composition.PermanentComposition.is_commander",
+        "quorune.commander.physical_commander_damage_identities"
+      ],
+      "executable_test_ids": [
+        "tests.test_composition_commander_damage.CompositionCommanderDamageTests.test_actual_combat_uses_the_buried_physical_commander_when_the_live_root_is_not_that_card",
+        "tests.test_composition_commander_damage.CompositionCommanderDamageTests.test_prepared_merged_source_keeps_its_physical_commander_after_departure",
+        "tests.test_permanent_composition.PermanentCompositionTests.test_top_token_status_and_buried_commander_identity_are_independent"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The merged permanent carries commander status without granting the root card a designation. Combat and departure preserve the buried physical identity.",
+        "Both component orders retain designation. A copy lacking the component is not a commander."
+      ]
+    },
+    {
+      "rule_id": "903.12",
+      "rule_text_sha256": "d911d2298ba79ec695e77c7048aee78e8f3c6c085a57ad768b8518cf1bea6068",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_commander.CommanderAssuranceTests.test_brawl_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The option heading identifies its immediate children. This trace supplies no evidence of gameplay or deck construction."
+      ]
+    },
+    {
+      "rule_id": "903.13",
+      "rule_text_sha256": "f39fb9e2fc6e3a39d48aaa6cef13f8fc2ff6cf6bb55b681063c97bfa0c60328c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_commander.CommanderAssuranceTests.test_draft_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The option heading identifies its immediate children. This trace supplies no evidence of gameplay or deck construction."
+      ]
+    }
+  ]
+}

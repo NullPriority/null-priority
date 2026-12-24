@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2c/614.15: fixed self-replacements precede ordinary replacements."""
 
@@ -8,16 +10,14 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_ascend_city_blessing as ascend_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicSelfReplacementCompilerTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class PublicSelfReplacementCompilerTests(unittest.TestCase):
 
     def test_withdrawn_self_replacement_capability_prevents_admission(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='resolution.effect.fixed_public_self_replacement').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record("Draw two cards. If you have the city's blessing, draw three cards instead.",'Sorcery'),
@@ -99,12 +99,9 @@ class PublicSelfReplacementRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/ascend-city-blessing-cards.json',
             ROOT/'tests/fixtures/public-self-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public replacement witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public replacement witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_secrets_selects_self_replacement_before_external_draw_doubling(self):
         for blessed in (False,True):
@@ -113,8 +110,7 @@ class PublicSelfReplacementRuntimeTests(unittest.TestCase):
                 self.lands(engine,9 if blessed else 8)
                 reflection=self.add(engine,'Thought Reflection',ref='self-replacement-external-draw')
                 source=self.add(engine,'Secrets of the Golden City',zone='hand',ref='actual-city-secrets')
-                self.assert_closed(session,source);self.assert_closed(session,reflection)
-                self.prepare(session,mana={'C':1,'U':2});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, reflection, mana={'C':1,'U':2})
                 hand=len(session.state.players['A'].zones['hand'])
                 self.cast(session,'A',source);session=self.replay(session,load=True);self.resolve(session)
                 self.assertEqual(blessed,self.blessed(session))

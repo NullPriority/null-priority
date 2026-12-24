@@ -1,21 +1,17 @@
 """The spell creates one next-own-upkeep payment after its primary instruction."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.delayed_triggers import FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,16 +26,11 @@ ORIGINALS = {
 class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-upkeep-pacts.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-next-upkeep-payment-pacts-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Delayed upkeep payment witnesses", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-upkeep-pacts.sqlite3",
+        sources=("fixed-next-upkeep-payment-pacts-cards.json",),
+        deck_name="Delayed upkeep payment witnesses",
+    )
 
     def test_complete_originals_keep_one_source_span_and_their_independent_primary_instructions(self):
         for name, (operation, cost) in ORIGINALS.items():
@@ -96,8 +87,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        paid = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertTrue(game.state.players["A"].in_game)
         self.assertTrue(all(game.state.cards[land.object_id].tapped for land in lands))
         retained, = game.state.delayed_triggers
@@ -127,8 +117,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertFalse(game.state.players["A"].in_game)
         self.assertTrue(all(game.state.players[seat].in_game for seat in "BCD"))
         self.replay(game, load=True)
@@ -159,8 +148,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         selected = self.add(game.engine, "Colossal Dreadmaw", zone="library")
         for card in (spell, selected):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         self.cast_for(game, "A", spell)
         pending = self.resolve(game)
         self.assertEqual(("semantic.search", ["A"]), (pending.kind, pending.actors))
@@ -171,8 +159,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[selected.object_id].zone)
         delayed, = game.state.delayed_triggers
@@ -185,8 +172,7 @@ class FixedNextUpkeepPaymentPactTests(InheritedNativeFixture, unittest.TestCase)
         target = self.add(game.engine, "Ornithopter", seat="B", zone="hand")
         reviewed, = SemanticRegistry().programs_for_oracle(spell.oracle_id)
         game.engine.semantics.put(reviewed)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.cast_for(game, "B", target)
         self.cast_for(game, "A", spell, [game.state.stack[-1].ref])
         self.assertIsNone(self.resolve(game))

@@ -459,6 +459,22 @@ class DeclarationRestrictionAbilityFragmentHandler:
         return (self.validate(descriptor),)
 
 
+from ..crew import CREW_PROHIBITION_HANDLER, CREW_PROHIBITION_CAPABILITY, CrewProhibitionSpec
+
+
+@dataclass(frozen=True, slots=True)
+class CrewProhibitionHandler(DeclarationRequirementAbilityFragmentHandler):
+    handler_id: str = CREW_PROHIBITION_HANDLER
+    family: str = "ability.static.cant_crew_vehicles"
+    event: str = "characteristics.evaluate"
+    rule_references: tuple[str, ...] = ("101.2", "611.3b", "702.122d")
+    capability_dependencies: tuple[str, ...] = (CREW_PROHIBITION_CAPABILITY,)
+
+    def validate(self, descriptor):
+        return _fragment(descriptor, handler_id=self.handler_id, event=self.event,
+                         expected_type=CrewProhibitionSpec)
+
+
 @dataclass(frozen=True,slots=True)
 class CrewPowerBonusHandler(DeclarationRequirementAbilityFragmentHandler):
     handler_id: str = CREW_POWER_BONUS_HANDLER_ID
@@ -1146,9 +1162,9 @@ class WardNonmanaAbilityFragmentHandler:
             event=self.event,
             expected_type=WardSpec,
         )
-        if spec.schema_version != 2:
+        if spec.schema_version not in {2, 8, 9, 10, 11, 12, 13}:
             raise SemanticNodeError(
-                "Fixed-nonmana Ward handler requires its life or discard cost"
+                "Fixed-nonmana Ward handler requires a represented nonmana Ward cost"
             )
         return spec
 
@@ -1516,7 +1532,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
     from .combat_metadata import AttachedGoadFragmentHandler
-    from .deck_copy_limits import DeckCopyLimitFragmentHandler
+    from .deck_copy_limits import DeckCopyLimitFragmentHandler, DesignatedConstructionHandler
     from .rampage_fragment import RampageFragmentHandler
     from .block_as_though import source_owned_blocking_fragment_handlers
     from .commander_cast_copies import CommanderCastCopyHandler
@@ -1550,9 +1566,11 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             ToughnessAssignmentFragmentHandler(),
             AttachedGoadFragmentHandler(),
             DeckCopyLimitFragmentHandler(),
+            DesignatedConstructionHandler(),
             UmbraArmorFragmentHandler(),
             DeclarationRequirementAbilityFragmentHandler(),
             AttachedUntapRestraintHandler(),
+            CrewProhibitionHandler(),
             CrewPowerBonusHandler(),
             CrewPowerBonusHandler(
                 handler_id=CREW_SADDLE_POWER_BONUS_HANDLER_ID, family="ability.static.crew_and_saddle_power_bonus",

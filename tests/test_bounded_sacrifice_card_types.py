@@ -1,23 +1,20 @@
 """Actual activation payments retain the union of their battlefield card types."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paid_activation_card_types import CAPABILITY, CONTEXT_FIELD
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
@@ -25,20 +22,15 @@ SOURCE = "Baba Lysaga, Night Witch"
 
 
 class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bounded-sacrifice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bounded-sacrifice-card-types-cards.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bounded sacrifice witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="bounded-sacrifice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bounded-sacrifice-card-types-cards.json",
+            "fixed-qualified-stack-copy-cards.json",
+        ),
+        deck_name="Bounded sacrifice witness",
+    )
 
     def game(self, seed, *, replacement=False, copy=False):
         game = self.session(seed)
@@ -144,7 +136,7 @@ class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
                               ("you gain 3 life", "you gain 4 life")):
             changed = replace(source, oracle_text=source.oracle_text.replace(before, after))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        registry_raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        registry_raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in registry_raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Test-only withdrawal of the committed paid card types"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

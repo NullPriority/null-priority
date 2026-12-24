@@ -1,0 +1,154 @@
+{
+  "wave": "P2-wire-sa-41",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-41",
+  "branch": "private/sa-41-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-41: 6 newest Commander precon cards wired via P2_FACE_HANDLERS (already-exact Ferrafor front:n2 and Haunting Voyage front:n2 preserved untouched)",
+  "cards": [
+    {"name": "Cream of the Crop", "oracle_id": "b61a87e3-dc98-4db9-abed-b47b677d81ab"},
+    {"name": "Eventide's Shadow", "oracle_id": "92ac8aa4-e23c-4ed9-8317-c249a17ce3d2"},
+    {"name": "Ferrafor, Young Yew", "oracle_id": "a46f9136-b904-403e-b263-e99c9a2fe2ec"},
+    {"name": "Haunting Voyage", "oracle_id": "334c284e-7bc3-4c18-9f8d-4d846f80008e"},
+    {"name": "Hoarder's Greed", "oracle_id": "60040023-7bf0-42e0-ab30-46a730675564"},
+    {"name": "Incremental Blight", "oracle_id": "159cd205-6afc-4d8c-a4b9-501911a9c345"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.creature_enter.look_top_power_one_top_rest_bottom",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "401.2", "603.2", "603.3", "608.2c", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.CreamOfTheCropResult",
+        "quorune.rules.p2_sa_41.resolve_cream_of_the_crop_trigger",
+        "quorune.compiler.p2_wire_sa_41.compile_cream_of_the_crop_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_cream_of_the_crop_lki_and_edge_cases"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.remove_any_counters_battlefield_draw_lose_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1", "122.1a", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.all_kind_doubling",
+        "life.change.effect"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.CounterRemovalChoice",
+        "quorune.rules.p2_sa_41.EventidesShadowResult",
+        "quorune.rules.p2_sa_41.resolve_eventides_shadow",
+        "quorune.compiler.p2_wire_sa_41.compile_eventides_shadow_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_eventides_shadow_any_player"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb_self.create_saprolings_target_player_creature_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.2", "115.1", "122.1", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.all_kind_doubling",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.FerraforEtbResult",
+        "quorune.rules.p2_sa_41.resolve_ferrafor_etb_trigger",
+        "quorune.compiler.p2_wire_sa_41.compile_ferrafor_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_preserves_already_exact_nodes",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_ferrafor_etb_resolution_count"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.choose_creature_type_return_two_or_all_if_foretold",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["205.3m", "608.2c", "702.143", "702.143a", "702.143b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "choice.creature_type.own_graveyard_creature_return"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.HauntingVoyageResult",
+        "quorune.rules.p2_sa_41.resolve_haunting_voyage",
+        "quorune.compiler.p2_wire_sa_41.compile_haunting_voyage_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_preserves_already_exact_nodes",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_haunting_voyage_type_and_foretell"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.lose_life_draw_clash_repeat_on_win",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "608.2c", "701.30", "701.30a", "701.30b", "701.30c", "701.30d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.change.effect",
+        "trigger.attack.marvo_clash_and_win_free_cast"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.ClashRound",
+        "quorune.rules.p2_sa_41.HoardersGreedResult",
+        "quorune.rules.p2_sa_41.resolve_hoarders_greed",
+        "quorune.compiler.p2_wire_sa_41.compile_hoarders_greed_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_hoarders_greed_mandatory_repeat"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.three_distinct_creatures_one_two_three_minus_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "115.3", "122.1", "122.1a", "601.2c", "608.2c", "704.5f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.announced_three_target_allocation"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_41.IncrementalBlightResult",
+        "quorune.rules.p2_sa_41.resolve_incremental_blight",
+        "quorune.compiler.p2_wire_sa_41.compile_incremental_blight_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_41.P2WireSA41CompilerTests.test_p2_wire_sa_41_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_41.P2WireSA41RulingsTests.test_p2_wire_sa_41_ruling_incremental_blight_three_distinct"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All 6 Stage A sa-41 cards wire via auto-discovered quorune/compiler/p2_wire_sa_41.py P2_FACE_HANDLERS. Already-exact nodes (Ferrafor, Young Yew front:n2 and Haunting Voyage front:n2) are preserved untouched."
+}

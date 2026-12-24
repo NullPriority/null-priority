@@ -157,8 +157,6 @@ def _prepare_oracle_candidate_miss(registry, oracle_id, cache, key, grouping_bat
         grouping_batch.oracle_group_misses[identity] = misses
         # Small batches use individual scans. Larger ones group the snapshot once.
         if misses >= 8:
-            if _quorune_rules_native is None:
-                raise RuntimeError("Build the native rules extension to prepare Oracle lookups")
             groups = _quorune_rules_native.prepare_oracle_program_groups(registry._programs)
             if identity is not registry._oracle_lookup_identity:
                 return registry._programs.values()
@@ -403,8 +401,6 @@ def release_characteristic_reads(host):
 def _copy_root_read(value, *, deepcopy_compatible=False):
     if value is None or value is True or value is False or type(value) in (str, int, float, bytes) or (type(value) is tuple and not value):
         return value
-    if _quorune_rules_native is None:
-        raise RuntimeError("Build the native rules extension to copy characteristic snapshots")
     if (not deepcopy_compatible and (protocol := frozen_snapshot_protocol(deepcopy)) is not None
             and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY):
         return _STOCK_NATIVE_ROOT_COPY(value, deepcopy, frozen_slots=protocol)
@@ -447,8 +443,11 @@ def copy_detached_library_base(value, full_copy):
 CHARACTERISTIC_SELECTION_MISS = object()
 # Inputs consumed by public object rows, rule names and quantity reducers.
 _OBJECT_QUERY_FIELDS = (
-    "type_line", "name", "colors", "keywords", "mana_value",
+    "type_line", "name", "additional_rules_names", "colors", "keywords", "mana_value",
     "power", "toughness", "mana_cost",
+    "defense", "loyalty", "hand_modifier", "life_modifier",
+    "oracle_text", "executable_oracle_text", "color_indicator",
+    "ability_fragments", "activated_abilities",
 )
 
 
@@ -459,8 +458,6 @@ def cached_characteristic_selection(host, key, selection, default):
     snapshot = frame.values.get(key, CHARACTERISTIC_SELECTION_MISS)
     if snapshot is CHARACTERISTIC_SELECTION_MISS:
         return snapshot
-    if _quorune_rules_native is None:
-        raise RuntimeError("Build the native rules extension to read cached characteristic values")
     if type(selection) is tuple:
         return _quorune_rules_native.project_cached_characteristic_fields(
             snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
@@ -524,8 +521,37 @@ class DetachedLibraryEvaluation:
     fields: dict[str, Any]
 
 
+_STOCK_DEEPCOPY = deepcopy
+_STOCK_DEEPCOPY_CODE = deepcopy.__code__
+_STOCK_FROZEN_SNAPSHOT_PROTOCOL = frozen_snapshot_protocol
+_STOCK_FROZEN_SNAPSHOT_PROTOCOL_CODE = frozen_snapshot_protocol.__code__
+_STOCK_FROZEN_PROTOCOL = frozen_snapshot_protocol(_STOCK_DEEPCOPY)
+_NATIVE_READ_IN_FRAME = _quorune_rules_native.read_characteristic_in_frame
+_NATIVE_READ_ACTIVE_FRAME = _quorune_rules_native.read_active_characteristic_frame
+
+
+def _uses_stock_frame_copy():
+    return (
+        _copy_root_read is _STOCK_ROOT_COPY
+        and _copy_root_read.__code__ is _STOCK_ROOT_COPY_CODE
+        and _quorune_rules_native.copy_characteristic_snapshot is _STOCK_NATIVE_ROOT_COPY
+        and deepcopy is _STOCK_DEEPCOPY
+        and deepcopy.__code__ is _STOCK_DEEPCOPY_CODE
+        and frozen_snapshot_protocol is _STOCK_FROZEN_SNAPSHOT_PROTOCOL
+        and frozen_snapshot_protocol.__code__ is _STOCK_FROZEN_SNAPSHOT_PROTOCOL_CODE
+    )
+
+
 def memoized_characteristic_read(host, key, read, *, identity=None, library_fields=None, immutable=False):
     """Reuse reads in one frame. Only owners of immutable values may share their results."""
+    if _uses_stock_frame_copy():
+        result = _NATIVE_READ_ACTIVE_FRAME(
+            _FRAME, host, key, read, identity, library_fields, immutable,
+            DetachedLibraryEvaluation, _STOCK_DEEPCOPY, _STOCK_FROZEN_PROTOCOL,
+            _CHARACTERISTIC_READ_MISS,
+        )
+        if result is not _CHARACTERISTIC_READ_MISS:
+            return result
     frame = _FRAME.get()
     if frame is not None and frame.host is host:
         return _read_in_frame(frame, key, read, identity, retain=True,
@@ -535,37 +561,40 @@ def memoized_characteristic_read(host, key, read, *, identity=None, library_fiel
                               library_fields=library_fields, immutable=immutable)
 
 
+def seed_characteristic_snapshot(host, key, snapshot, *, identity=None, selection=None, default=None):
+    """Install a caller-owned detached snapshot in the current frame and return a detached read."""
+    frame = _FRAME.get()
+    if frame is not None and frame.host is host:
+        if identity is not None:
+            frame.identities[id(identity)] = identity
+        frame.values[key] = snapshot
+    if selection is not None:
+        if type(selection) is tuple:
+            return _quorune_rules_native.project_cached_characteristic_fields(
+                snapshot, selection, CHARACTERISTIC_SELECTION_MISS,
+            )
+        return _quorune_rules_native.lookup_cached_characteristic_scalar(
+            snapshot, selection, default, CHARACTERISTIC_SELECTION_MISS,
+        )
+    return _copy_root_read(snapshot)
+
+
+def read_frame_cached_snapshot(host, key):
+    """Return the detached snapshot retained in the current frame, or CHARACTERISTIC_SELECTION_MISS."""
+    frame = _FRAME.get()
+    if frame is None or frame.host is not host:
+        return CHARACTERISTIC_SELECTION_MISS
+    return frame.values.get(key, CHARACTERISTIC_SELECTION_MISS)
+
+
 def _read_in_frame(frame, key, read, identity, *, retain, library_fields=None, immutable=False):
-    if identity is not None:
-        frame.identities[id(identity)] = identity
-    cached = frame.values.get(key, _CHARACTERISTIC_READ_MISS)
-    if cached is not _CHARACTERISTIC_READ_MISS:
-        return cached if immutable else _copy_root_read(cached)
-    # An in-progress read retains its existing recursion/error behavior;
-    # no provisional value becomes authority for another query.
-    if key in frame.active:
-        value = read()
-        return (value.fields, None) if library_fields is not None and type(value) is DetachedLibraryEvaluation else value
-    frame.active.add(key)
-    try:
-        value = read()
-        if library_fields is not None and type(value) is DetachedLibraryEvaluation:
-            value = (value.fields, None)
-            if _PROJECT_LIBRARY_FIELDS is not None:
-                selected = _PROJECT_LIBRARY_FIELDS(
-                    value, library_fields, CHARACTERISTIC_SELECTION_MISS,
-                )
-                if selected is not CHARACTERISTIC_SELECTION_MISS:
-                    # The native copier detached the complete result from its
-                    # base and detached the exposed fields from that result.
-                    if retain:
-                        frame.values[key] = value
-                    return selected, None
-        if retain:
-            frame.values[key] = value if immutable else _copy_root_read(value)
-        return value
-    finally:
-        frame.active.remove(key)
+    stock = _uses_stock_frame_copy()
+    return _NATIVE_READ_IN_FRAME(
+        frame, key, read, identity, retain, library_fields, immutable,
+        DetachedLibraryEvaluation, _STOCK_DEEPCOPY,
+        _STOCK_FROZEN_PROTOCOL if stock else None,
+        None if stock else _copy_root_read,
+    )
 
 
 def characteristic_read_method(read):

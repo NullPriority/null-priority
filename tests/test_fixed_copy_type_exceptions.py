@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -19,6 +21,7 @@ from quorune.compiler.token_copy_templates import _fixed_exception
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/fixed-copy-type-exception-cards.json'
 
@@ -52,11 +55,9 @@ class FixedCopyTypeExceptionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'copy-type.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copy types',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Copy types')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_copy(self,session,target):
         decision=self.resolve(session);self.assertEqual('replacement.order',decision.kind)
@@ -77,8 +78,7 @@ class FixedCopyTypeExceptionRuntimeTests(unittest.TestCase):
         clone=self.add(engine,'Clone',zone='hand')
         humble=self.add(engine,'Humble',zone='hand')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='copy-type-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'U':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'U':2})
         self.cast(session,'A',source);session=self.choose_copy(session,target)
         current=session.state.cards[source.object_id]
         data=session.engine._effective_card_data(current)
@@ -108,7 +108,7 @@ class FixedCopyTypeExceptionRuntimeTests(unittest.TestCase):
                 p=compile_best_available_card_program(self.db,card,semantic_registry=SemanticRegistry(),capability_registry=self.registry,capability_profile='commander_review')
                 b=bind_card_program_runtime(p,capability_registry=self.registry,profile='commander_review')
                 self.assertTrue(b['strict_capability_ready'],b['blockers'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=json.loads(json.dumps(raw));next(r for r in changed['capabilities'] if r['id']=='zone.entry.fixed_copy').update(status='blocked',blockers=['copy owner omitted'])
         blocked=CapabilityRegistry(changed)
         card=self.db.lookup('Synth Infiltrator');p=compile_best_available_card_program(self.db,card,semantic_registry=SemanticRegistry(),capability_registry=blocked,capability_profile='commander_review')
@@ -165,10 +165,7 @@ class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
     cast = zone_actions.SelfPublicZoneRuntimeTests.cast
     assert_closed = zone_actions.SelfPublicZoneRuntimeTests.assert_closed
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @classmethod
     def setUpClass(cls):
@@ -211,13 +208,11 @@ class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
         self.assertEqual("create_token", trigger.effects[0]["op"])
         self.assertEqual(9, trigger.effects[0]["copy_spec"]["schema_version"])
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
         return trigger
 
     def act_ok(self, game, seat, command):
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def until(self, game, predicate):
         commands = {
@@ -231,8 +226,7 @@ class NamedAdditiveArtifactCopyNativeTests(unittest.TestCase):
             pending = game.state.pending_decision
             self.assertIsNotNone(pending)
             self.assertIn(pending.kind, commands)
-            result = game.act(game.pending_principals()[0], commands[pending.kind])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], commands[pending.kind])
         self.fail("Did not reach the expected decision")
 
     def resolve_top(self, game):

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -18,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'combat.banding'
@@ -76,18 +79,13 @@ class BandingRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name)/'banding.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', ROOT/'tests/fixtures/banding-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordinary bands', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ordinary bands')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, s, command, seat='A'):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def attack(self, s, attacks, bands=None):
@@ -154,6 +152,39 @@ class BandingRuntimeTests(unittest.TestCase):
         self.attack(s,{hero.ref:'B',other.ref:'B'},{hero.ref:hero.ref,other.ref:hero.ref})
         self.assertEqual(1,len(s.state.combat.attack_bands));self.replay(s,load=True)
 
+    def test_two_independent_bands_or_decline_at_the_same_attack_prompt(self):
+        game = self.session(702225081)
+        first = self.add(game.engine, "Benalish Hero", ref="first-hero")
+        second = self.add(game.engine, "Benalish Hero", ref="second-hero")
+        bear = self.add(game.engine, "Grizzly Bears")
+        drake = self.add(game.engine, "Wind Drake")
+        wall = self.add(game.engine, "Generic Band Wall", seat="B")
+        for card in (first, second, bear, drake):
+            card.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game)
+        self.advance(game, lambda g: g.state.pending_decision is not None
+                     and g.state.pending_decision.kind == "combat.attackers")
+        attacks = {first.ref: "B", bear.ref: "B", second.ref: "C", drake.ref: "C"}
+        groups = [[first.ref, bear.ref], [second.ref, drake.ref]]
+        self.reject(game, {"action_id": "attack", "attacks": attacks, "bands": groups}, "B")
+        self.reject(game, {"action_id": "attack", "attacks": dict.fromkeys(attacks, "B"),
+                           "bands": [groups[0], [second.ref, bear.ref]]})
+        self.assertFalse(any(game.state.cards[c.object_id].tapped for c in (first, second, bear, drake)))
+        declined = self.replay(game, load=True)
+        self.attack(declined, attacks)
+        self.assertFalse(declined.state.combat.attack_bands)
+        self.replay(declined, load=True)
+
+        self.attack(game, attacks, groups)
+        self.assertEqual(2, len(game.state.combat.attack_bands))
+        self.blockers(game)
+        self.block(game, {wall.ref: first.ref})
+        game = self.replay(game, load=True)
+        for member in (first, bear):
+            self.assertEqual([wall.object_id], game.state.combat.blockers[member.object_id])
+        for member in (second, drake):
+            self.assertNotIn(member.object_id, game.state.combat.blockers)
+
     def test_ninjutsu_preserves_the_unrelated_band_in_current_games_and_replays_both_modes(self):
         from quorune.record_state_provenance import format_state_versions, validate_state_versions
 
@@ -178,8 +209,7 @@ class BandingRuntimeTests(unittest.TestCase):
                 validate_state_versions({'format': provenance}, session.state)
                 with self.assertRaisesRegex(ValueError, 'Ninjutsu band retention provenance'):
                     validate_state_versions({'format': {**provenance, marker: 1 if legacy else 0}}, session.state)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.attack(session, {card.ref: 'B' for card in (hero, partner, solo)}, [[hero.ref, partner.ref]])
                 band, = session.state.combat.attack_bands
                 self.blockers(session)
@@ -237,6 +267,45 @@ class BandingRuntimeTests(unittest.TestCase):
         self.finish(s);self.assertEqual(44,s.state.players['A'].life)
         self.assertEqual('battlefield',s.state.cards[hero.object_id].zone)
         self.private_replay(s,private)
+
+    def test_defending_choice_replays_privately_and_rejects_stale_split(self):
+        game = self.session(702220625)
+        attacker = self.add(game.engine, 'Generic Band Life')
+        attacker.acquired_control_turn_count = -1
+        hero = self.add(game.engine, 'Benalish Hero', seat='B')
+        wall = self.add(game.engine, 'Generic Band Wall', seat='B')
+        private = self.add(game.engine, 'Generic Bound Growth', seat='C', zone='hand')
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, {attacker.ref: 'B'})
+        self.blockers(game)
+        self.block(game, {hero.ref: attacker.ref, wall.ref: attacker.ref})
+        self.assertEqual('pilot:B', self.damage(game)[0])
+
+        def views(current):
+            result = {}
+            for seat in 'ABCD':
+                packet = current.packet('pilot:' + seat, full=True)
+                if seat != 'C':
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                decision = packet.get('decision') or {}
+                damage = (decision.get('ctx') or {}).get('combat') or {}
+                result[seat] = damage.get('damage_sources', {})
+                self.assertEqual(seat == 'B', attacker.ref in result[seat])
+            return result
+
+        before = views(game)
+        self.reject(game, {'action_id': 'assign_damage', 'assignments': [
+            {'source': attacker.ref, 'target': wall.ref + '@stale', 'amount': 4},
+            {'source': hero.ref, 'target': attacker.ref, 'amount': 1},
+        ]}, 'B')
+        self.assertEqual(before, views(game))
+        game = self.replay(game, load=True)
+        self.assertEqual(before, views(game))
+        self.assign(game, 'B', [(attacker, hero, 1), (attacker, wall, 3), (hero, attacker, 1)])
+        self.finish(game)
+        self.assertEqual(44, game.state.players['A'].life)
+        self.assertEqual('graveyard', game.state.cards[hero.object_id].zone)
+        self.private_replay(game, private)
 
     def test_trample_spill_still_requires_lethal_when_defender_assigns_damage(self):
         s=self.session(786053);attacker=self.add(s.engine,'Colossal Dreadmaw');attacker.acquired_control_turn_count=-1
@@ -309,7 +378,7 @@ class BandingRuntimeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from quorune.oracle_ir import compile_oracle_card
         from test_bound_effect_programs import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in raw['capabilities'] if r['id']==CAPABILITY)
         row.update(status='blocked',blockers=['withdrawn ordinary Banding owner'],dependency_fail_closed_status='not_run')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
@@ -452,10 +521,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
             DeckEntry("Synthetic Tidal Guardian", 1, "commander"), DeckEntry("Synthetic Tidal Country", 30),
         ], ["Synthetic Tidal Guardian"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_fixed_legendary_banding_grant_and_keyword_loss_are_exact(self):
         from quorune.banding_model import LEGENDARY_BANDING_CAPABILITY, LEGENDARY_BANDING_KEYWORD
@@ -491,8 +557,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
         self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
         for card in (leader, red, green, ordinary):
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.advance(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]["banding"]
         self.assertEqual([leader.ref], ctx["legendary_band_leaders"])
@@ -519,6 +584,96 @@ class LegendaryBandGrantTests(unittest.TestCase):
         self.finish(game)
         self.replay(game, load=True)
 
+    def test_two_live_treaties_retain_defender_until_both_leave(self):
+        from quorune.combat_damage_engine_adapter import current_combat_damage_proposal
+
+        game = self.session(702220626)
+        first, second = [
+            self.add(game.engine, self.grant, seat="B", ref="treaty-" + suffix)
+            for suffix in ("first", "second")
+        ]
+        leader = self.add(game.engine, self.blue_legend, seat="B")
+        partner = self.add(game.engine, self.red_legend, seat="B")
+        extra = self.add(game.engine, self.wall, seat="B")
+        attacker = self.add(game.engine, self.ordinary)
+        attacker.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, {attacker.ref: "B"})
+        self.blockers(game)
+        self.block(game, {card.ref: attacker.ref for card in (leader, partner, extra)})
+        self.assertEqual("pilot:B", self.damage(game)[0])
+        game = self.replay(game, load=True)
+        double = current_combat_damage_proposal(game.engine, "B")
+        option = double.projected_options()[attacker.ref]
+        self.assertEqual("A", option["source_controller"])
+        self.assertEqual({leader.ref, partner.ref, extra.ref}, set(option["targets"]))
+        # Probe live views on a discarded branch. No stale command is submitted
+        # after changing the state under a pending decision.
+        probe = self.replay(game, load=True)
+        probe.engine.move_card(first.object_id, "graveyard", reason="fixture", log=False)
+        single = current_combat_damage_proposal(probe.engine, "B")
+        self.assertEqual(double.proposal_id, single.proposal_id)
+        self.assertEqual(double.projected_options(), single.projected_options())
+        probe.engine.move_card(second.object_id, "graveyard", reason="fixture", log=False)
+        self.assertNotIn(attacker.ref, probe.engine._combat_damage_source_options("B"))
+        self.assertIn(attacker.ref, probe.engine._combat_damage_source_options("A"))
+
+        self.assign(game, "B", [(attacker, extra, 4), (leader, attacker, 2),
+                                (partner, attacker, 2), (extra, attacker, 3)])
+        self.finish(game)
+        self.assertEqual("graveyard", game.state.cards[attacker.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[extra.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_attack_band_survives_treaty_loss_but_assignment_reverts(self):
+        game = self.session(702220627)
+        grant = self.add(game.engine, self.grant)
+        leader = self.add(game.engine, self.blue_legend)
+        partner = self.add(game.engine, self.red_legend)
+        blocker = self.add(game.engine, self.wall, seat="B")
+        private = self.add(game.engine, self.ordinary, seat="C", zone="hand")
+        leader.acquired_control_turn_count = partner.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, game)
+        self.attack(game, {leader.ref: "B", partner.ref: "B"}, [[partner.ref, leader.ref]])
+        self.blockers(game)
+        self.block(game, {blocker.ref: partner.ref})
+        actor, context = self.damage(game)
+        self.assertEqual("pilot:A", actor)
+        option = context["damage_sources"][blocker.ref]
+        self.assertEqual("B", option["source_controller"])
+        self.assertEqual({leader.ref, partner.ref}, set(option["targets"]))
+
+        def views(current):
+            visible = {}
+            for seat in "ABCD":
+                packet = current.packet("pilot:" + seat, full=True)
+                if seat != "C":
+                    self.assertNotIn(private.ref, json.dumps(packet))
+                ctx = (packet.get("decision") or {}).get("ctx") or {}
+                visible[seat] = (ctx.get("combat") or {}).get("damage_sources", {})
+                self.assertEqual(seat == "A", blocker.ref in visible[seat])
+            return visible
+
+        before = views(game)
+        self.reject(game, {"action_id": "assign_damage", "assignments": [
+            {"source": leader.ref, "target": blocker.ref, "amount": 2},
+            {"source": partner.ref, "target": blocker.ref, "amount": 2},
+            {"source": blocker.ref, "target": leader.ref + "@old", "amount": 3},
+        ]})
+
+        # Discard the mutated probe. The pending command belongs to the original state.
+        probe = self.replay(game, load=True)
+        self.assertEqual(before, views(probe))
+        probe.engine.move_card(grant.object_id, "graveyard", reason="fixture", log=False)
+        self.assertEqual(game.state.combat.attack_bands, probe.state.combat.attack_bands)
+        self.assertEqual(game.state.combat.blockers, probe.state.combat.blockers)
+        self.assertNotIn(blocker.ref, probe.engine._combat_damage_source_options("A"))
+        self.assertIn(blocker.ref, probe.engine._combat_damage_source_options("B"))
+        self.assign(game, "A", [(leader, blocker, 2), (partner, blocker, 2),
+                                (blocker, leader, 1), (blocker, partner, 2)])
+        self.finish(game)
+        self.replay(game, load=True)
+
     def test_legendary_blockers_require_a_second_legendary_for_assignment_choice(self):
         for partner_name, expected in ((self.red_legend, "B"), (self.ordinary, "A")):
             with self.subTest(partner=partner_name):
@@ -529,8 +684,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
                 attacker = self.add(game.engine, self.ordinary, ref="band-ordinary-attacker")
                 attacker.acquired_control_turn_count = -1
                 self.assertTrue(self.binding(game, grant)["strict_capability_ready"])
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, {attacker.ref: "B"})
                 self.assertFalse(game.state.combat.attack_bands)
                 self.blockers(game)

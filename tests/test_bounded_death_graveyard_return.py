@@ -1,34 +1,24 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class BoundedDeathGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bounded-death-graveyard-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bounded-death-graveyard-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Bounded death graveyard return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="bounded-death-graveyard-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bounded-death-graveyard-return-cards.json",
+        ),
+        deck_name="Bounded death graveyard return",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_death_requires_native_recognition_and_the_other_owned_creature_filter(self):
         record = self.db.lookup("Gixian Puppeteer", fuzzy=False)

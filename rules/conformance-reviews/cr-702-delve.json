@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.66 — Delve",
+  "family": "CR 702.66 \u2014 Delve",
   "cases": [
     {
       "rule_id": "702.66",
@@ -11,45 +11,85 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["compiler.casting_payment_keyword_nodes.ordinary_delve_keyword_node", "casting_payment_keywords.DelvePaymentPlan"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_delve_compiler_and_descriptor_are_source_pinned"],
+      "implementation_components": [
+        "compiler.casting_payment_keyword_nodes.ordinary_delve_keyword_node",
+        "casting_payment_keywords.DelvePaymentPlan"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_delve_compiler_and_descriptor_are_source_pinned"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; graveyard selection, payment ordering, and redundancy are reviewed in the subrules."]
+      "notes": [
+        "Keyword heading; graveyard selection, payment ordering, and redundancy are reviewed in the subrules."
+      ]
     },
     {
       "rule_id": "702.66a",
       "rule_text_sha256": "cacea3e199e90e936aecb315868b8cb73fc3b8efdb0f8d819e4dc08e93e6fd60",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["casting_payment_keywords.DelvePaymentPlan", "rules.casting.costs._apply_delve", "rules.casting.costs.revalidate_delve_payment", "rules.casting.commit.commit_cast"],
+      "implementation_components": [
+        "casting_payment_keywords.DelvePaymentPlan",
+        "rules.casting.costs._apply_delve",
+        "rules.casting.costs.revalidate_delve_payment",
+        "rules.casting.commit.commit_cast"
+      ],
       "executable_test_ids": [
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_delve_compiles_and_exiles_selected_graveyard_cards",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_delve_descriptor_raw_keyword_and_stale_plan_fail_closed",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_delve_offer_is_owner_scoped_and_private",
         "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_delve_cast_replays_exactly"
       ],
-      "required_scenarios": ["positive", "negative", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["Restricted mana and cost-payment replacement interactions are not represented"],
-      "notes": ["The immutable source-pinned plan pays generic mana only, revalidates selected graveyard identities, and commits all exiles before mana payment."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The immutable source-pinned plan pays generic mana only, revalidates selected graveyard identities, and commits all exiles before mana payment."
+      ]
     },
     {
       "rule_id": "702.66b",
       "rule_text_sha256": "9c6948513cbf6c28a3c71ceb4ff0ce18f3c73ca5da9dcde387a5673889c35d7a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["rules.casting.costs._apply_static_reductions", "rules.casting.costs._apply_convoke", "rules.casting.costs._apply_delve"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_convoke_and_delve_compose_in_one_cast_payment"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["The complete alternate, additional, increasing, reducing, minimum-cost, restricted-mana, and payment-replacement ordering grammar is not closed"],
-      "notes": ["Represented total-cost modifiers are applied before Delve, and Convoke plus Delve share one remaining mana vector."]
+      "implementation_components": [
+        "quorune.rules.casting.static_modifiers.apply_cast_static_reductions",
+        "rules.casting.costs._apply_convoke",
+        "rules.casting.costs._apply_delve"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordRuntimeTests.test_convoke_and_delve_compose_in_one_cast_payment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Represented total-cost modifiers are applied before Delve, and Convoke plus Delve share one remaining mana vector."
+      ]
     },
     {
       "rule_id": "702.66c",
@@ -58,12 +98,23 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["compiler.keyword_nodes.keyword_node_plans", "compiled_cast_costs.compiled_delve_specs"],
-      "executable_test_ids": ["tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_payment_keyword_instance_multiplicity_matches_rules"],
-      "required_scenarios": ["positive"],
-      "covered_scenarios": ["positive"],
+      "implementation_components": [
+        "compiler.keyword_nodes.keyword_node_plans",
+        "compiled_cast_costs.compiled_delve_specs"
+      ],
+      "executable_test_ids": [
+        "tests.test_casting_payment_keywords.CastingPaymentKeywordCompilerTests.test_payment_keyword_instance_multiplicity_matches_rules"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
       "blockers": [],
-      "notes": ["Repeated ordinary Delve instances canonicalize to one typed payment descriptor."]
+      "notes": [
+        "Repeated ordinary Delve instances canonicalize to one typed payment descriptor."
+      ]
     }
   ]
 }

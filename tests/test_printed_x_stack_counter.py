@@ -1,33 +1,22 @@
 """A printed X target does not depend on its announced value."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class PrintedXStackCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "printed-x-stack-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "printed-x-stack-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Printed X stack target", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="printed-x-stack-counter.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "printed-x-stack-counter-cards.json",
+        ),
+        deck_name="Printed X stack target",
+    )
 
     def test_frontline_medic_targets_printed_x_at_zero_and_preserves_the_payment(self):
         for paid in (False, True):
@@ -36,9 +25,7 @@ class PrintedXStackCounterTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Frontline Medic")
                 ordinary = self.add(game.engine, "Ornithopter", seat="B", zone="hand")
                 variable = self.add(game.engine, "Walking Ballista", seat="B", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, actor="B", active="B", mana={"C": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor="B", active="B", mana={"C": 5})
 
                 self.cast_for(game, "B", ordinary)
                 self.priority(game, "A")
@@ -62,8 +49,7 @@ class PrintedXStackCounterTests(InheritedNativeFixture, unittest.TestCase):
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", {"action_id": "choose", "pay": paid})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": paid})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("battlefield" if paid else "graveyard", game.state.cards[variable.object_id].zone)
                 self.replay(game, load=True)

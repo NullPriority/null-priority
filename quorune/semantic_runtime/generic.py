@@ -151,8 +151,8 @@ class MillHandler:
             if live_count:
                 count = OpponentHandMillCount.from_dict(raw_count, scope=effect.get("scope"))
             elif isinstance(raw_count, Mapping) and raw_count.get("kind") == SELECTED_GRAVEYARD_MILL_KIND:
-                if "players" not in effect:
-                    raise ValueError("Graveyard-count Mill needs the original selected players")
+                if "players" not in effect and ("player" not in effect or "scope" in effect):
+                    raise ValueError("Graveyard-count Mill needs the original target or selected players")
                 count = SelectedGraveyardMillCount.from_dict(raw_count)
             elif isinstance(raw_count, Mapping):
                 count = HalfQuantitySpec.from_dict(raw_count)

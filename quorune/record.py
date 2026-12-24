@@ -266,7 +266,7 @@ def _atomic_json(path: Path, payload: Any, *, _prior_manifest: _PriorManifestSna
     if (_prior_manifest is not None and _MANIFEST_CANONICAL_JSON is not None
             and _uses_stock_manifest_reader() and stable_json is _MANIFEST_STABLE_JSON
             and stable_json.__code__ is _MANIFEST_STABLE_JSON_CODE
-            and util._native_canonical_enabled and util.native_rules.native is _native
+            and util.native_rules.native is _native
             and getattr(_native, "canonical_json", None) is _MANIFEST_CANONICAL_JSON):
         fields = _prior_manifest_fields(payload)
         if fields is not None:
@@ -960,13 +960,31 @@ def _apply_replay_commands(
                     f"expected {command.get('before_state_hash')}, got {state_hash}"
                 )
         principal = str(command["principal"])
+        independent = command.get("action") == "concede_self"
         capability = engine.permissions.capability_for(principal)
-        if capability is None:
+        if not independent and capability is None:
             raise ValueError(f"No replay capability for {principal} at command {command.get('sequence')}")
         before_events = engine.state.event_sequence
         before_event_count = len(engine.state.events)
         with pinned_oracle_program_reads(semantics, catalog=getattr(engine, "card_db", None)):
-            result, resolution_inputs = submit_recorded_command(engine, command, principal, capability.token)
+            if independent:
+                from .session import submit_self_concession
+                from .record_trust import capture_stack_resolution_inputs
+                from .turn_priority_model import PRIORITY_WINDOW_HOLDS_FIELD
+                from .shortcut_priority import SHORTCUT_PRIORITY_FIELD
+
+                payload = command.get("payload")
+                if (not isinstance(payload, dict) or command.get("normalized_payload") != payload
+                        or command.get("execution") != "external_decision"
+                        or command.get("actor") != principal.removeprefix("pilot:")
+                        or command.get("decision_id") != payload.get("decision_id")
+                        or PRIORITY_WINDOW_HOLDS_FIELD in command or SHORTCUT_PRIORITY_FIELD in command):
+                    raise ValueError("Malformed self-concession record")
+                result, resolution_inputs, _ = submit_self_concession(
+                    engine, principal, payload, capture_stack_resolution_inputs(engine.state),
+                )
+            else:
+                result, resolution_inputs = submit_recorded_command(engine, command, principal, capability.token)
             if not result.ok:
                 raise ValueError(f"Replay command {command.get('sequence')} rejected: {result.summary}")
             if verify and require_runtime_provenance:

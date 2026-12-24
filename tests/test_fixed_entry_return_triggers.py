@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
@@ -29,6 +28,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -91,21 +91,16 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [candidate.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", candidate.zone)
         self.assertEqual("B", candidate.owner)
         self.assertIn(candidate.object_id, engine.state.players["B"].zones["hand"])
         self.assertEqual("battlefield", source.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "entry-return-choice"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "entry-return-choice")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_entry_return_untapped_basic_land_subtypes_execute(self):
@@ -140,12 +135,10 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                 engine._stabilize()
                 self.resolve_top(engine)
                 self.assertEqual("choice.apnap", engine.state.pending_decision.kind)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "choose", "cards": [candidate.ref]},
                 )
-
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("hand", candidate.zone)
                 self.assertEqual("battlefield", source.zone)
 
@@ -215,14 +208,13 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                             self.db, session.engine.state
                         )._decision("pilot:A")
                         self.assertEqual(len(selected), decision["ctx"]["count"])
-                        returned = session.act(
+                        returned = scenario.accepted_action(self, session.act,
                             "pilot:A",
                             {
                                 "action_id": "choose",
                                 "cards": [card.ref for card in selected],
                             },
                         )
-                        self.assertTrue(returned.ok, returned.summary)
                     else:
                         self.assertIsNone(session.engine.state.pending_decision)
                     self.assertEqual("battlefield", source.zone)
@@ -250,19 +242,17 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                     seed += 1
                     if available == count:
                         self.assertEqual("semantic.choice", session.engine.state.pending_decision.kind)
-                        selected_return = session.act(
+                        selected_return = scenario.accepted_action(self, session.act,
                             "pilot:A",
                             {"action_id": "choose", "choice": "return"},
                         )
-                        self.assertTrue(selected_return.ok, selected_return.summary)
-                        returned = session.act(
+                        returned = scenario.accepted_action(self, session.act,
                             "pilot:A",
                             {
                                 "action_id": "choose",
                                 "cards": [card.ref for card in candidates],
                             },
                         )
-                        self.assertTrue(returned.ok, returned.summary)
                         self.assertEqual("battlefield", source.zone)
                         self.assertTrue(
                             all(card.zone == "hand" for card in candidates)
@@ -309,11 +299,10 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         self.assertEqual("choice.apnap", engine.state.pending_decision.kind)
         engine.move_card(candidate.object_id, "graveyard", log=False)
         expected_hash = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [candidate.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(expected_hash, authoritative_state_hash(engine.state))
         self.assertEqual("graveyard", candidate.zone)
         self.assertEqual("battlefield", source.zone)
@@ -349,17 +338,15 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                 )
                 engine._stabilize()
                 self.resolve_top(engine)
-                chosen = session.act(
+                chosen = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "choose", "choice": selection},
                 )
-                self.assertTrue(chosen.ok, chosen.summary)
                 if selection == "return":
-                    returned = session.act(
+                    returned = scenario.accepted_action(self, session.act,
                         "pilot:A",
                         {"action_id": "choose", "cards": [candidate.ref]},
                     )
-                    self.assertTrue(returned.ok, returned.summary)
                 self.assertEqual(expected_source_zone, source.zone)
                 self.assertEqual(expected_candidate_zone, candidate.zone)
 
@@ -585,11 +572,10 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
                 self.resolve_top(engine)
                 if reenter:
                     self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
-                    result = session.act(
+                    result = scenario.accepted_action(self, session.act,
                         "pilot:A",
                         {"action_id": "choose", "choice": "sacrifice"},
                     )
-                    self.assertTrue(result.ok, result.summary)
                 else:
                     self.assertNotIn(
                         getattr(engine.state.pending_decision, "kind", None),
@@ -648,22 +634,16 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected_return = session.act(
+        selected_return = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "choice": "return"},
         )
-
-        self.assertTrue(selected_return.ok, selected_return.summary)
         self.assertNotEqual(
             "choice.apnap",
             getattr(engine.state.pending_decision, "kind", None),
         )
         self.assertEqual("battlefield", source.zone)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "legacy-entry-return-exclusion"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "legacy-entry-return-exclusion")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
 

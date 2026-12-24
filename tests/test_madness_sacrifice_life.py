@@ -1,30 +1,23 @@
 """Life-bearing Madness price and multiplayer greatest-power receipt."""
-from pathlib import Path
-import tempfile
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class MadnessSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "graveyard-permanent-type-activation-cards.json",
-            "madness-sacrifice-life-cards.json", "targeted-library-exile-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Sacrifice", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='sacrifice.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'graveyard-permanent-type-activation-cards.json',
+            'madness-sacrifice-life-cards.json',
+            'targeted-library-exile-cards.json',
+        ),
+        deck_name='Sacrifice',
+        land='Generic Bound Plains',
+    )
 
     def test_paid_madness_gains_only_the_largest_committed_power(self):
         game = self.session(807165)
@@ -38,19 +31,16 @@ class MadnessSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
         second.counters["+1/+1"] = 3
         for card in (door, source, small, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
         activation, = [row["id"] for row in actions if row["id"].startswith("activate:door:")]
         self.assertTrue(game.act("pilot:A", {"action_id": activation}).ok)
         self.assertIsNotNone(self.resolve(game))
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [source.ref]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast"})
         self.assertEqual(32, game.state.players["A"].life)
         for seat, selected in (("B", first), ("C", second)):
             pending = self.resolve(game)

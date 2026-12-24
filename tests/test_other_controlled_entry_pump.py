@@ -1,42 +1,29 @@
 """Apply characteristics only to the original other creature that entered."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class OtherControlledEntryPumpTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "other-controlled-entry-pump.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "other-controlled-entry-pump-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="other-controlled-entry-pump.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "other-controlled-entry-pump-cards.json",
+        ),
+        deck_name="Controlled entry",
+    )
 
     def test_battledriver_pumps_its_other_entrant_and_lets_it_attack_this_turn(self):
         game = self.session(60367710)
         source = self.add(game.engine, "Ogre Battledriver", zone="hand")
         earlier = self.add(game.engine, "Grizzly Bears", ref="earlier-bear")
         entrant = self.add(game.engine, "Grizzly Bears", zone="hand", ref="new-bear")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 2, "G": 1})
         self.cast_for(game, "A", source, reserve={"G": 1})
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, source))

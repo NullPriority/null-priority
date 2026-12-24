@@ -1,4 +1,6 @@
 """Pinned qualified death-cast permissions use departure facts, never current zones."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import unittest
 from quorune.death_cast_permission_model import DeathCastPermissionSpec
@@ -268,8 +270,7 @@ class QualifiedGraveyardCastNativeTests(DeathCastPermissionFixture,unittest.Test
         from quorune.record import authoritative_state_hash
         s=self.session(400721100);source=self.add(s.engine,'Ebondeath, Dracolich',zone='graveyard')
         body=self.add(s.engine,'Grizzly Bears',seat='B');removal=self.add(s.engine,'Lightning Bolt',zone='hand')
-        self.assert_closed(s,source)
-        self.prepare(s,actor='A',active='B',mana={'R':1,'C':2,'B':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, actor='A', active='B', mana={'R':1,'C':2,'B':2})
         def offered():
             self.priority(s,'A')
             return [r for r in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r.get('card')==source.ref]
@@ -392,8 +393,7 @@ class QualifiedDeathRiderNativeTests(DeathCastPermissionFixture,unittest.TestCas
         s=self.session(400721200);source=self.add(s.engine,'Undead Sprinter',zone='graveyard')
         body=self.add(s.engine,'Grizzly Bears',seat='B');bolt=self.add(s.engine,'Lightning Bolt',zone='hand')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='qualified-death-private-c')
-        self.assert_closed(s,source)
-        self.prepare(s,mana={'B':1,'R':2});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'B':1,'R':2})
         def offered():
             self.priority(s,'A')
             return next((a for a in s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a.get('card')==source.ref),None)
@@ -491,7 +491,7 @@ class QualifiedDeathPermissionWithdrawalTests(DeathCastPermissionFixture,unittes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values());names={'Ebondeath, Dracolich','Undead Sprinter'}
         cases={'condition.history.qualified_death_exclusion':names,

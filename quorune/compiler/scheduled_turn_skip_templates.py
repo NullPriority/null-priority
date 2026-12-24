@@ -66,6 +66,64 @@ def scheduled_turn_skip_effect_template(text: str):
     return "fixed-scheduled-turn-skip-v1", (effect,), schema, mechanics
 
 
+_SELF_DESTROY_THEN_SKIP = re.compile(
+    r"Destroy this (?P<noun>permanent|artifact|creature|enchantment|land|planeswalker)\. "
+    r"(?P<skip>You skip .+\.)",
+    re.IGNORECASE,
+)
+
+
+def self_destroy_then_turn_skip_template(text: str, *, type_line: str):
+    """Compile 'Destroy this <type>. You skip <boundary>.' using source incarnation."""
+    normalized = " ".join(text.strip().split())
+    match = _SELF_DESTROY_THEN_SKIP.fullmatch(normalized)
+    if match is None:
+        return None
+    noun = match["noun"].casefold()
+    source_types = set(type_line.casefold().partition("—")[0].split())
+    if noun != "permanent" and noun not in source_types:
+        return None
+    compiled_skip = scheduled_turn_skip_effect_template(match["skip"])
+    if compiled_skip is None:
+        return None
+    _, (skip_effect,), skip_target_schema, skip_mechanics = compiled_skip
+    if skip_target_schema is not None or skip_effect.get("player") != "$controller":
+        return None
+    return (
+        "self-destroy-then-scheduled-turn-skip-v1",
+        ({"op": "destroy", "card": "$source.zone_object"}, skip_effect),
+        None,
+        ("destroy", *skip_mechanics),
+    )
+
+
+def resolving_skip_spell_effects(text: str):
+    """Produce arbiter resolution instructions without admitting a card descriptor."""
+    from ..turn_skip_model import decode_resolving_turn_skip
+
+    text = " ".join(text.split())
+    prefix = "Target player skips their next turn. That player skips "
+    mixed = text.casefold().startswith(prefix.casefold())
+    if mixed:
+        text = "Target player skips " + text[len(prefix):]
+    match = re.fullmatch(
+        rf"(?P<skip>Skip your next turn|Target player skips their next turn), "
+        rf"then (?P<verb>lose|loses) (?P<amount>{FIXED_COUNT_PATTERN}) life\.?",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    _, (effect,), targets, _ = scheduled_turn_skip_effect_template(match["skip"])
+    if match["verb"].casefold() != ("loses" if targets else "lose"):
+        return None
+    rider = {**effect, "then_lose_life": fixed_number(match["amount"].casefold())}
+    try:
+        decode_resolving_turn_skip(rider)
+    except ValueError:
+        return None
+    return (effect, rider) if mixed else (rider,)
+
+
 def target_player_untap_skip_tap_template(text: str):
     match = re.fullmatch(
         r"Target player skips their next untap step\. Tap up to "

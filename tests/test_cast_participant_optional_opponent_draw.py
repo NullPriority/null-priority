@@ -1,21 +1,17 @@
 """Witness the optional draws of a real noncreature spell caster's opponents."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ HEARTWOOD = "Heartwood Storyteller"
 
 
 class CastParticipantOptionalOpponentDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-opponent-optional-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/cast-participant-optional-opponent-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast opponent optional draws", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="cast-opponent-optional-draw.sqlite3",
+        sources=("cast-participant-optional-opponent-draw-cards.json",),
+        deck_name="Cast opponent optional draws",
+    )
 
     def test_complete_heartwood_keeps_the_untargeted_noncreature_cast_and_original_caster(self):
         from quorune.rules.event_outcome_shapes import noncreature_cast_condition
@@ -89,8 +80,7 @@ class CastParticipantOptionalOpponentDrawTests(InheritedNativeFixture, unittest.
         self.assertIsNone(game.packet("spectator", full=True)["decision"])
 
     def choose(self, game, seat, option):
-        result = game.act("pilot:" + seat, {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": option})
 
     def activate(self, game, seat, source, target):
         self.priority(game, seat)
@@ -115,8 +105,7 @@ class CastParticipantOptionalOpponentDrawTests(InheritedNativeFixture, unittest.
         self.add(engine, "Island", seat="D", ref="heartwood-counter-blue-2")
         for card in (source, creature, spell, seal, counter):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.cast_for(game, "B", creature)
@@ -168,8 +157,7 @@ class CastParticipantOptionalOpponentDrawTests(InheritedNativeFixture, unittest.
             self.assert_closed(game, card)
         for object_id in tuple(game.state.players["C"].zones["library"]):
             engine.move_card(object_id, "graveyard", log=False, reason="Initial empty-library witness")
-        self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "U": 1})
         self.cast_for(game, "A", first)
         self.resolve_top(game)
         self.cast_for(game, "A", source)

@@ -1,14 +1,11 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.fixed_token_production import gold_token_effect, treasure_token_effect
 from quorune.model import GameState, TurnHistory, TurnHistoryEvent
@@ -16,12 +13,10 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.casting import commit as casting
 from quorune.rules.mana_pool_payment import PoolManaUnit
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.battlefield_cascade_grants import (
     BattlefieldCascadeGrantSpec, FIRST_TREASURE_CASCADE_CAPABILITY,
 )
 from quorune.turn_history import treasure_funded_casts_this_turn
-from scripts.build_test_database import build_fixture_database
 
 CARD = "Rain of Riches"
 PROFILE = "commander_review"
@@ -29,23 +24,16 @@ TREASURE = PoolManaUnit("R", treasure=True).key
 
 
 class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "first-treasure-cascade.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "rain-of-riches-cards.json",
-            fixtures / "wild-magic-sorcerer-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First Treasure Cascade", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='first-treasure-cascade.sqlite3',
+        sources=(
+            'rain-of-riches-cards.json',
+            'wild-magic-sorcerer-cards.json',
+            'bound-effect-program-cards.json',
+            'enchanted-player-static-cards.json',
+        ),
+        deck_name='First Treasure Cascade',
+    )
 
     def token(self, game, *, seat="A", gold=False):
         effect = gold_token_effect() if gold else treasure_token_effect(1)
@@ -70,8 +58,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
 
     def pay(self, game, card, pool, *, seat="A", targets=()):
         command = self.cast_command(game, card, seat, pool, list(targets))
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def cascade(self, game):
         return [item for item in game.state.stack if item.semantic_key == "builtin:cascade"]
@@ -145,8 +132,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
                    and current.state.pending_decision.kind == "selection.exile_cast")
         self.assertEqual("exile", game.state.cards[found.object_id].zone)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertFalse(self.cascade(game))
         self.resolve_top(game)
         self.resolve_top(game)
@@ -166,8 +152,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         after = self.add(host, "Lightning Bolt", zone="hand", ref="rain-after-source")
         following = self.add(host, "Lightning Bolt", zone="hand", ref="rain-following-turn")
         prior_treasure = self.token(game)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.produce(game, prior_treasure)
         self.pay(game, before, {TREASURE: 1}, targets=("D",))
         self.assertEqual([], self.cascade(game))
@@ -203,14 +188,12 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         b = self.add(host, "Lightning Bolt", seat="B", zone="hand", ref="rain-caster-B")
         self.token(game)
         self.token(game, seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", b, ["D"])
         self.assertEqual("A", game.state.active_player)
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
-        ordered = game.act("pilot:B", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": refs})
         self.assertEqual([("B", b.object_id)] * 2,
                          [(item.controller, item.source_object_id) for item in self.cascade(game)])
         self.assertEqual([], self.funded(game))
@@ -226,8 +209,7 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         self.assert_closed(game, rain)
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
         treasure = self.token(game)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.produce(game, treasure)
         invalid = self.cast_command(game, bolt, "A", {TREASURE: 2}, ["C"])
         before = authoritative_state_hash(game.state)
@@ -301,3 +283,94 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         with self.assertRaises(ValueError):
             TurnHistory(events=[TurnHistoryEvent("spell_cast", actor="A", object_incarnation="test",
                                                 treasure_mana_spent=1)])
+
+    def test_prw3_permanent_entered_treasure_mana_provenance(self):
+        from quorune.turn_history import (
+            permanent_entry_treasure_mana_spent,
+            stack_departure_treasure_mana_spent,
+        )
+
+        # Round-trip permanent_entered with treasure_mana_spent (CR 400.7d).
+        entry = TurnHistoryEvent(
+            "permanent_entered",
+            actor="A",
+            object_incarnation="perm@3",
+            types=("creature",),
+            token=False,
+            treasure_mana_spent=2,
+        )
+        raw = entry.to_dict()
+        self.assertEqual(2, raw["treasure_mana_spent"])
+        self.assertEqual(entry, TurnHistoryEvent.from_dict(raw))
+
+        # Fail-closed boundaries: token, bool/zero/negative, missing identity, wrong kind, legacy history.
+        for bad_kwargs in (
+            dict(kind="permanent_entered", actor="A", object_incarnation="tok@1", token=True, treasure_mana_spent=1),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=True),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=0),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=-1),
+            dict(kind="permanent_entered", actor=None, object_incarnation="perm@3", treasure_mana_spent=1),
+            dict(kind="permanent_entered", actor="A", object_incarnation=None, treasure_mana_spent=1),
+            dict(kind="permanent_died", actor="A", object_incarnation="perm@3", types=("creature",),
+                 creature_subtypes=(), token=False, treasure_mana_spent=1),
+        ):
+            with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(ValueError):
+                TurnHistoryEvent(**bad_kwargs)
+
+        with self.assertRaises(ValueError):
+            TurnHistory(events=[entry])
+
+        # Propagation helper honors origin == "stack", not token, version == 1, and unique incarnation.
+        cast_event = TurnHistoryEvent(
+            "spell_cast", actor="A", object_incarnation="perm@2", types=("creature",), treasure_mana_spent=2,
+        )
+        history = TurnHistory(
+            turn_sequence=3,
+            treasure_cast_history_version=1,
+            permanent_entry_token_history_version=1,
+            events=[cast_event, entry],
+        )
+        self.assertEqual(2, stack_departure_treasure_mana_spent(history, "stack", "perm@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(history, "stack", "perm@2", token=True))
+        for other_origin in ("hand", "graveyard", "exile", "library", "command"):
+            self.assertIsNone(stack_departure_treasure_mana_spent(history, other_origin, "perm@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(history, "stack", "other@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(
+            TurnHistory(turn_sequence=3), "stack", "perm@2", token=False,
+        ))
+        # State query matches exact battlefield incarnation only (blinked perm@5 returns None).
+        from types import SimpleNamespace
+        fake_state = SimpleNamespace(turn_sequence=3, turn_history=history)
+        self.assertEqual(2, permanent_entry_treasure_mana_spent(fake_state, "perm@3"))
+        self.assertIsNone(permanent_entry_treasure_mana_spent(fake_state, "perm@5"))
+        # Ambiguous duplicate cast receipts fail closed to None.
+        dup_history = TurnHistory(turn_sequence=3, treasure_cast_history_version=1, events=[cast_event, cast_event])
+        self.assertIsNone(stack_departure_treasure_mana_spent(dup_history, "stack", "perm@2", token=False))
+
+    def test_prw3_real_treasure_cast_creature_records_permanent_entered_spent_mana(self):
+        from quorune.turn_history import permanent_entry_treasure_mana_spent
+
+        game = self.session(9004007)
+        treasure = self.token(game)
+        gold = self.token(game, gold=True)
+        paid_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-paid")
+        plain_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-plain")
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 2, "C": 1})
+
+        # Positive: 1 Treasure mana + {G} -> permanent_entered carries treasure_mana_spent == 1 (CR 400.7d).
+        self.produce(game, treasure)
+        self.pay(game, paid_creature, {TREASURE: 1, "G": 1})
+        self.resolve(game)
+        entered_paid = game.state.cards[paid_creature.object_id]
+        self.assertEqual("battlefield", entered_paid.zone)
+        self.assertEqual(1, permanent_entry_treasure_mana_spent(game.state, entered_paid.logical_object_id))
+        self.assertIsNone(permanent_entry_treasure_mana_spent(game.state, f"{entered_paid.object_id}@999"))
+
+        # Negative: Gold mana + {G} -> NOT Treasure mana, permanent_entered has None.
+        self.produce(game, gold)
+        self.pay(game, plain_creature, {"R": 1, "G": 1})
+        self.resolve(game)
+        entered_plain = game.state.cards[plain_creature.object_id]
+        self.assertEqual("battlefield", entered_plain.zone)
+        self.assertIsNone(permanent_entry_treasure_mana_spent(game.state, entered_plain.logical_object_id))
+        self.replay(game, load=True)

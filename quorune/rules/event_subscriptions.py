@@ -116,44 +116,94 @@ def grouped_nondeath_departure_condition(*, excludes_source=True):
     ]}
 
 
-def grouped_nondeath_departure_dependencies(program):
+_FIXED_CONTROLLER_DRAW = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+
+
+def _iter_condition_nodes(value: Any, *, field: str | None = None):
+    if isinstance(value, Mapping):
+        if field is None or value.get("field") == field:
+            yield value
+            if field is not None:
+                return
+        for child in value.values():
+            yield from _iter_condition_nodes(child, field=field)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            yield from _iter_condition_nodes(child, field=field)
+
+
+def _is_simple_untargeted_program(
+    program, *, event: str, active_zone: str = "battlefield", allow_limit: bool = False,
+) -> bool:
+    return (
+        (program.event, program.active_zone) == (event, active_zone)
+        and program.target_schema is None
+        and program.cost_schema is None
+        and not program.handlers
+        and (allow_limit or program.trigger_limit is None)
+    )
+
+
+def _is_truthy_public_state_leaf(leaf: Mapping[str, Any]) -> bool:
+    return (
+        set(leaf) == {"field", "op", "value", "condition"}
+        and leaf["op"] == "truthy"
+        and leaf["value"] is True
+    )
+
+
+def _grouped_nondeath_dependencies(
+    program, *, excludes_source: bool, capability: str, template: str,
+    effect_matches, error_message: str, tail_capability: str,
+):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
     matches = (program.event == "permanent.leave"
-               and thaw_value(program.event_condition) == grouped_nondeath_departure_condition())
-    if (not matches and NONDEATH_DEPARTURE_CAPABILITY not in program.capability_dependencies
-            and getattr(program, "provenance", {}).get("template_id") != NONDEATH_DEPARTURE_TEMPLATE):
+               and thaw_value(program.event_condition) == grouped_nondeath_departure_condition(excludes_source=excludes_source))
+    if (not matches and capability not in program.capability_dependencies
+            and getattr(program, "provenance", {}).get("template_id") != template):
         return ()
     if (not matches or program.active_zone != "battlefield"
             or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage)
             or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None
-            or thaw_value(program.effects) != [{"op": "draw", "player": "$controller", "count": 1, "private": True}]
-            or type(program.effects[0].get("count")) is not int or program.effects[0].get("private") is not True):
-        raise ValueError("Grouped nondeath departure requires one fixed draw from its original battlefield movement")
-    return (NONDEATH_DEPARTURE_CAPABILITY, "trigger.event.normalized_zone_change",
+            or program.trigger_limit is not None or not effect_matches(program.effects)):
+        raise ValueError(error_message)
+    return (capability, "trigger.event.normalized_zone_change",
             "trigger.event.qualified_zone_change", "trigger.effect.fixed_event",
-            "trigger.placement.apnap", "zone.draw.library_to_hand")
+            "trigger.placement.apnap", tail_capability)
+
+
+def grouped_nondeath_departure_dependencies(program):
+    return _grouped_nondeath_dependencies(
+        program,
+        excludes_source=True,
+        capability=NONDEATH_DEPARTURE_CAPABILITY,
+        template=NONDEATH_DEPARTURE_TEMPLATE,
+        effect_matches=lambda effects: (
+            thaw_value(effects) == [_FIXED_CONTROLLER_DRAW]
+            and type(effects[0].get("count")) is int and effects[0].get("private") is True
+        ),
+        error_message="Grouped nondeath departure requires one fixed draw from its original battlefield movement",
+        tail_capability="zone.draw.library_to_hand",
+    )
 
 
 def grouped_nondeath_experience_dependencies(program):
-    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .experience_results import controller_experience_counter_effect
 
-    matches = (program.event == "permanent.leave"
-               and thaw_value(program.event_condition) == grouped_nondeath_departure_condition(excludes_source=False))
-    if (not matches and NONDEATH_EXPERIENCE_CAPABILITY not in program.capability_dependencies
-            and getattr(program, "provenance", {}).get("template_id") != NONDEATH_EXPERIENCE_TEMPLATE):
-        return ()
-    if (not matches or program.active_zone != "battlefield"
-            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or len(program.effects) != 1
-            or type(program.effects[0].get("amount")) is not int
-            or FrozenMap(program.effects[0]) != FrozenMap(controller_experience_counter_effect())):
-        raise ValueError("Grouped nondeath experience requires the original controlled departure and one experience counter")
-    return (NONDEATH_EXPERIENCE_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change",
-            "trigger.effect.fixed_event", "trigger.placement.apnap", "counter.producer.fixed_player_effect")
+    return _grouped_nondeath_dependencies(
+        program,
+        excludes_source=False,
+        capability=NONDEATH_EXPERIENCE_CAPABILITY,
+        template=NONDEATH_EXPERIENCE_TEMPLATE,
+        effect_matches=lambda effects: (
+            len(effects) == 1
+            and type(effects[0].get("amount")) is int
+            and FrozenMap(effects[0]) == FrozenMap(controller_experience_counter_effect())
+        ),
+        error_message="Grouped nondeath experience requires the original controlled departure and one experience counter",
+        tail_capability="counter.producer.fixed_player_effect",
+    )
 
 
 def grouped_zone_event_dependencies(program):
@@ -197,6 +247,8 @@ COMBAT_PARTICIPANT_DAMAGE_EVENT_CAPABILITIES = (
 GRAVEYARD_DEPARTURE_LOOKBACK_EVENT = "card.leave_graveyard.lookback.v1"
 GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE = "fixed-counter-graveyard-creature-transitions-v1"
 GRAVEYARD_CREATURE_TRANSITIONS_VARIANT = "graveyard_creature_transitions_damage"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE = "fixed-counter-creature-death-or-library-graveyard-v1"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT = "creature_dies_or_library_creature_to_graveyard"
 GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY = "trigger.event.normalized_zone_change"
 _GRAVEYARD_CREATURE_TRANSITION_CAPABILITIES = (
     GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY, "trigger.subscription.fixed_multi_event",
@@ -237,12 +289,8 @@ def opponent_attack_draw_cast_runtime_dependencies(program, subscriptions):
     if not canonical and template not in str(program.provenance.get("template_id") or ""):
         return ()
     if (not canonical or subscriptions is None
-            or (program.event, program.active_zone) != (DIRECT_PLAYER_ATTACK_EVENT, "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None
-            or stable_json(thaw_value(program.effects)) != stable_json([
-                {"op": "draw", "player": "$controller", "count": 1, "private": True},
-            ])):
+            or not _is_simple_untargeted_program(program, event=DIRECT_PLAYER_ATTACK_EVENT)
+            or stable_json(thaw_value(program.effects)) != stable_json([_FIXED_CONTROLLER_DRAW])):
         raise ValueError("The opponent event draw requires all three exact public subscriptions")
     return OPPONENT_ATTACK_DRAW_CAST_DEPENDENCIES
 
@@ -274,13 +322,10 @@ def other_land_play_condition() -> dict[str, Any]:
 
 
 def _contains_physical_card_fact(value: Any) -> bool:
-    if isinstance(value, Mapping):
-        return value.get("field") in (PHYSICAL_CARD_EVENT_FIELD, PLAYED_LAND_REFERENCE_FIELD) or any(
-            _contains_physical_card_fact(child) for child in value.values()
-        )
-    if isinstance(value, (list, tuple)):
-        return any(_contains_physical_card_fact(child) for child in value)
-    return False
+    return any(
+        node.get("field") in (PHYSICAL_CARD_EVENT_FIELD, PLAYED_LAND_REFERENCE_FIELD)
+        for node in _iter_condition_nodes(value)
+    )
 
 
 def legendary_land_or_cast_condition():
@@ -307,8 +352,6 @@ def legendary_play_draw_life_dependencies(program):
 
 
 def committed_legendary_land_play(host, condition, source, context):
-    from ..errors import GameRuleError
-
     reference = native.legendary_land_ref(condition, context, LEGENDARY_LAND_PLAY_FIELD,
                                           PLAYED_LAND_REFERENCE_FIELD, source.controller)
     if reference is None:
@@ -328,8 +371,7 @@ def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
         from ..source_sacrifice_model import fixed_source_sacrifice_effect
 
         if (
-            (program.event, program.active_zone) != (LAND_PLAY_EVENT, "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            not _is_simple_untargeted_program(program, event=LAND_PLAY_EVENT, allow_limit=True)
             or stable_json(program.event_condition) != stable_json(other_land_play_condition())
             or stable_json(program.effects) != stable_json((fixed_source_sacrifice_effect(),))
         ):
@@ -341,12 +383,9 @@ def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
         return ()
     from_exile = template == PHYSICAL_EXILE_PLAY_TREASURE_TEMPLATE
     if (
-        (program.event, program.active_zone) != (LAND_PLAY_EVENT, "battlefield")
-        or program.target_schema is not None
-        or program.cost_schema is not None
+        not _is_simple_untargeted_program(program, event=LAND_PLAY_EVENT, allow_limit=True)
         or stable_json(program.event_condition) != stable_json(physical_card_play_event_condition(from_exile=from_exile))
         or stable_json(program.effects) != stable_json((_physical_play_result(from_exile),))
-        or program.handlers
     ):
         raise EventSubscriptionError("Card play requires both exact physical-card subscriptions and their fixed result")
     return ("trigger.event.normalized_public_action", "trigger.event.normalized_spell_cast",
@@ -355,7 +394,7 @@ def physical_card_play_runtime_dependencies(program) -> tuple[str, ...]:
 
 def _physical_play_result(from_exile: bool) -> dict[str, Any]:
     if not from_exile:
-        return {"op": "draw", "player": "$controller", "count": 1, "private": True}
+        return dict(_FIXED_CONTROLLER_DRAW)
     from ..fixed_token_production import predefined_token_identity
     from ..standard_token_abilities import TOKEN_ABILITY_PROFILE_FIELD
 
@@ -369,15 +408,7 @@ def _physical_play_result(from_exile: bool) -> dict[str, Any]:
 
 
 def _public_state_leaves(value: Any):
-    if isinstance(value, Mapping):
-        if value.get("field") == FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD:
-            yield value
-        else:
-            for child in value.values():
-                yield from _public_state_leaves(child)
-    elif isinstance(value, (list, tuple)):
-        for child in value:
-            yield from _public_state_leaves(child)
+    yield from _iter_condition_nodes(value, field=FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD)
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,11 +455,7 @@ class FixedEventSubscription:
             )
         return cls(
             event=str(value["event"] or ""),
-            condition=(
-                freeze_value(dict(condition), field="event condition")
-                if condition is not None
-                else None
-            ),
+            condition=condition,
         )
 
 
@@ -476,8 +503,7 @@ class FixedEventSubscriptionSet:
         if any(len(conditions) != 1 for conditions in leaves):
             raise EventSubscriptionError("Each conditioned event requires one intervening predicate")
         shared = leaves[0][0]
-        if (set(shared) != {"field", "op", "value", "condition"}
-                or shared["op"] != "truthy" or shared["value"] is not True):
+        if not _is_truthy_public_state_leaf(shared):
             raise EventSubscriptionError("The shared intervening predicate is malformed")
         FixedPublicStateConditionSpec.from_dict(shared["condition"])
         for sub in self.subscriptions:
@@ -520,11 +546,7 @@ class FixedEventSubscriptionSet:
                 "event_subscriptions must contain objects"
             )
         return cls(
-            tuple(
-                FixedEventSubscription.from_dict(value)
-                for value in raw
-                if isinstance(value, Mapping)
-            )
+            tuple(FixedEventSubscription.from_dict(value) for value in raw)
         )
 
 
@@ -563,6 +585,20 @@ def graveyard_creature_transition_damage_effect() -> dict[str, Any]:
     return {"op": "damage_fixed_set", "source": "$source", "amount": 1, **group.to_dict()}
 
 
+def creature_death_or_library_graveyard_condition() -> dict[str, Any]:
+    return fixed_event_subscription_condition((
+        FixedEventSubscription("creature.dies"),
+        FixedEventSubscription("card.enter_graveyard", {"all": [
+            {"field": "from", "op": "eq", "value": "library"},
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]}),
+    ))
+
+
+def creature_death_or_library_graveyard_loss_effect() -> dict[str, Any]:
+    return {"op": "lose_life_each_opponent", "amount": 1}
+
+
 def graveyard_creature_transition_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .grouped_graveyard_departure import (
@@ -596,8 +632,7 @@ def graveyard_creature_transition_runtime_dependencies(program, subscriptions) -
     )):
         return ()
     if (
-        (program.event, program.active_zone) != (GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, "battlefield")
-        or program.target_schema is not None or program.cost_schema is not None or program.handlers
+        not _is_simple_untargeted_program(program, event=GRAVEYARD_DEPARTURE_LOOKBACK_EVENT, allow_limit=True)
         or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription"} <= set(program.coverage)
         or stable_json(program.event_condition) != stable_json(graveyard_creature_transition_condition())
         or stable_json(program.effects) != stable_json((graveyard_creature_transition_damage_effect(),))
@@ -631,8 +666,11 @@ def face_transition_event_dependencies(program, subscriptions):
         TURN_FACE_UP_ACTOR_FIELD: (TURN_FACE_UP_EVENT, TURN_FACE_UP_ACTOR_CAPABILITY, "$source.controller"),
     }
 
-    def visit(event, value):
-        if isinstance(value, Mapping):
+    pairs = ((program.event, program.event_condition),) if subscriptions is None else (
+        (child.event, child.condition) for child in subscriptions.subscriptions
+    )
+    for event, condition in pairs:
+        for value in _iter_condition_nodes(condition):
             field = value.get("field")
             if isinstance(field, str) and field in scopes:
                 expected_event, capability, expected_value = scopes[field]
@@ -641,33 +679,45 @@ def face_transition_event_dependencies(program, subscriptions):
                         or type(value["value"]) is not type(expected_value)):
                     raise EventSubscriptionError("Face-transition facts require their closed battlefield subscription")
                 required.add(capability)
-            for child in value.values():
-                visit(event, child)
-        elif isinstance(value, (tuple, list)):
-            for child in value:
-                visit(event, child)
-
-    if subscriptions is None:
-        visit(program.event, program.event_condition)
-    else:
-        for child in subscriptions.subscriptions:
-            visit(child.event, child.condition)
     return tuple(sorted(required))
 
 
-def _upkeep_hand_condition_leaf(condition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+def _single_intervening_leaf(
+    condition: Mapping[str, Any] | None,
+    predicate,
+    *,
+    clause_error: str,
+    leaf_error: str,
+    spec_cls,
+    occurrence_check=None,
+    occurrence_error: str | None = None,
+) -> Mapping[str, Any] | None:
     leaves = tuple(_public_state_leaves(condition))
-    if not any(is_upkeep_hand_condition(leaf.get('condition')) for leaf in leaves):
+    if not any(predicate(leaf.get("condition")) for leaf in leaves):
         return None
-    clauses = condition['all'] if isinstance(condition, Mapping) and set(condition) == {'all'} else ()
+    clauses = condition["all"] if isinstance(condition, Mapping) and set(condition) == {"all"} else ()
     if (len(leaves) != 1 or not isinstance(clauses, (list, tuple)) or len(clauses) != 2
-            or clauses[1] != leaves[0] or not is_upkeep_participant_schedule(clauses[0])):
-        raise EventSubscriptionError('Upkeep hand conditions require a closed upkeep participant')
+            or clauses[1] != leaves[0]):
+        raise EventSubscriptionError(clause_error)
     leaf = leaves[0]
-    if set(leaf) != {'field', 'op', 'value', 'condition'} or leaf['op'] != 'truthy' or leaf['value'] is not True:
-        raise EventSubscriptionError('The upkeep intervening predicate is malformed')
-    UpkeepParticipantHandCondition.from_dict(leaf['condition'])
+    if occurrence_error is None and occurrence_check is not None and not occurrence_check(clauses[0]):
+        raise EventSubscriptionError(clause_error)
+    if not _is_truthy_public_state_leaf(leaf):
+        raise EventSubscriptionError(leaf_error)
+    spec = spec_cls.from_dict(leaf["condition"])
+    if occurrence_error is not None and not occurrence_check(clauses[0], spec):
+        raise EventSubscriptionError(occurrence_error)
     return leaf
+
+
+def _upkeep_hand_condition_leaf(condition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    return _single_intervening_leaf(
+        condition, is_upkeep_hand_condition,
+        clause_error="Upkeep hand conditions require a closed upkeep participant",
+        leaf_error="The upkeep intervening predicate is malformed",
+        spec_cls=UpkeepParticipantHandCondition,
+        occurrence_check=is_upkeep_participant_schedule,
+    )
 
 
 def commander_intervening_runtime_dependencies(program) -> tuple[str, ...]:
@@ -678,8 +728,7 @@ def commander_intervening_runtime_dependencies(program) -> tuple[str, ...]:
         condition = leaf.get("condition")
         if designation not in conditional_recipient_capabilities(condition):
             continue
-        if (set(leaf) != {"field", "op", "value", "condition"}
-                or leaf["op"] != "truthy" or leaf["value"] is not True
+        if (not _is_truthy_public_state_leaf(leaf)
                 or not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)):
             raise EventSubscriptionError("Commander conditions require the complete intervening predicate")
         FixedPublicStateConditionSpec.from_dict(condition)
@@ -687,16 +736,32 @@ def commander_intervening_runtime_dependencies(program) -> tuple[str, ...]:
     return ()
 
 
-def upkeep_hand_runtime_dependencies(program) -> tuple[str, ...]:
-    leaf = _upkeep_hand_condition_leaf(program.event_condition)
+def _intervening_leaf_runtime_dependencies(
+    program, *, leaf_fn, expected_event: str, marker_present: bool, missing_leaf_error: str,
+    required_coverage: set[str], shape_error: str, dependencies: tuple[str, ...],
+) -> tuple[str, ...]:
+    leaf = leaf_fn(program.event_condition)
     if leaf is None:
-        if UPKEEP_HAND_COUNT_CAPABILITY in program.capability_dependencies:
-            raise EventSubscriptionError('A declared upkeep hand condition requires its typed predicate')
+        if marker_present:
+            raise EventSubscriptionError(missing_leaf_error)
         return ()
-    if (program.event != 'step.begin' or program.active_zone != 'battlefield'
-            or not {'intervening_condition', FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)):
-        raise EventSubscriptionError('Upkeep hand conditions require a battlefield intervening upkeep trigger')
-    return ('trigger.condition.fixed_public_state', SCHEDULED_PLAYER_CAPABILITY, UPKEEP_HAND_COUNT_CAPABILITY)
+    if (program.event != expected_event or program.active_zone != "battlefield"
+            or not required_coverage <= set(program.coverage)):
+        raise EventSubscriptionError(shape_error)
+    return dependencies
+
+
+def upkeep_hand_runtime_dependencies(program) -> tuple[str, ...]:
+    return _intervening_leaf_runtime_dependencies(
+        program,
+        leaf_fn=_upkeep_hand_condition_leaf,
+        expected_event="step.begin",
+        marker_present=UPKEEP_HAND_COUNT_CAPABILITY in program.capability_dependencies,
+        missing_leaf_error="A declared upkeep hand condition requires its typed predicate",
+        required_coverage={"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE},
+        shape_error="Upkeep hand conditions require a battlefield intervening upkeep trigger",
+        dependencies=("trigger.condition.fixed_public_state", SCHEDULED_PLAYER_CAPABILITY, UPKEEP_HAND_COUNT_CAPABILITY),
+    )
 
 
 def _greatest_artifact_upkeep_leaf(condition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
@@ -723,44 +788,36 @@ def greatest_artifact_upkeep_runtime_dependencies(program) -> tuple[str, ...]:
         if GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY in program.capability_dependencies:
             raise EventSubscriptionError("The greatest artifact capability requires its typed predicate")
         return ()
-    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.destination is not None or program.trigger_limit is not None or program.requires_arbiter
+    if (not _is_simple_untargeted_program(program, event="step.begin")
+            or program.destination is not None or program.requires_arbiter
             or not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
-            or stable_json(program.effects) != stable_json(({
-                "op": "draw", "player": "$controller", "count": 1, "private": True,
-            },))):
+            or stable_json(program.effects) != stable_json((_FIXED_CONTROLLER_DRAW,))):
         raise EventSubscriptionError("Greatest artifact upkeep requires one untargeted controller draw")
     return greatest_artifact_mana_value_condition_dependencies(leaf["condition"])
 
 
 def _controller_keyword_absence_leaf(condition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    leaves = tuple(_public_state_leaves(condition))
-    if not any(is_controller_creature_keyword_absence(leaf.get("condition")) for leaf in leaves):
-        return None
-    clauses = condition["all"] if isinstance(condition, Mapping) and set(condition) == {"all"} else ()
-    if (len(leaves) != 1 or not isinstance(clauses, (list, tuple)) or len(clauses) != 2
-            or clauses[1] != leaves[0] or not is_controller_end_step_schedule(clauses[0])):
-        raise EventSubscriptionError("Controller creature keyword absence requires its controller end-step schedule")
-    leaf = leaves[0]
-    if set(leaf) != {"field", "op", "value", "condition"} or leaf["op"] != "truthy" or leaf["value"] is not True:
-        raise EventSubscriptionError("Controller creature keyword absence requires its closed intervening predicate")
-    ControllerCreatureKeywordAbsence.from_dict(leaf["condition"])
-    return leaf
+    return _single_intervening_leaf(
+        condition, is_controller_creature_keyword_absence,
+        clause_error="Controller creature keyword absence requires its controller end-step schedule",
+        leaf_error="Controller creature keyword absence requires its closed intervening predicate",
+        spec_cls=ControllerCreatureKeywordAbsence,
+        occurrence_check=is_controller_end_step_schedule,
+    )
 
 
 def controller_keyword_absence_runtime_dependencies(program) -> tuple[str, ...]:
-    leaf = _controller_keyword_absence_leaf(program.event_condition)
-    coverage = set(program.coverage)
-    if leaf is None:
-        if CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE in coverage:
-            raise EventSubscriptionError("Controller creature keyword absence coverage requires its typed predicate")
-        return ()
-    if (program.event != "step.begin" or program.active_zone != "battlefield"
-            or not {CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
-                    "intervening_condition"} <= coverage):
-        raise EventSubscriptionError("Controller creature keyword absence requires a battlefield intervening end-step trigger")
-    return ("trigger.condition.fixed_public_state",)
+    return _intervening_leaf_runtime_dependencies(
+        program,
+        leaf_fn=_controller_keyword_absence_leaf,
+        expected_event="step.begin",
+        marker_present=CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE in set(program.coverage),
+        missing_leaf_error="Controller creature keyword absence coverage requires its typed predicate",
+        required_coverage={CONTROLLER_CREATURE_KEYWORD_ABSENCE_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
+                           "intervening_condition"},
+        shape_error="Controller creature keyword absence requires a battlefield intervening end-step trigger",
+        dependencies=("trigger.condition.fixed_public_state",),
+    )
 
 
 def _controller_keyword_absence_holds(host, source, context, condition: ControllerCreatureKeywordAbsence) -> bool:
@@ -783,33 +840,30 @@ def _controller_keyword_absence_holds(host, source, context, condition: Controll
 
 
 def _death_keyword_absence_leaf(condition: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
-    leaves = tuple(_public_state_leaves(condition))
-    if not any(is_death_keyword_absence(leaf.get("condition")) for leaf in leaves):
-        return None
-    clauses = condition["all"] if isinstance(condition, Mapping) and set(condition) == {"all"} else ()
-    if len(leaves) != 1 or not isinstance(clauses, (list, tuple)) or len(clauses) != 2 or clauses[1] != leaves[0]:
-        raise EventSubscriptionError("Death keyword absence requires one closed occurrence and intervening predicate")
-    leaf = leaves[0]
-    if set(leaf) != {"field", "op", "value", "condition"} or leaf["op"] != "truthy" or leaf["value"] is not True:
-        raise EventSubscriptionError("Death keyword absence requires its explicit intervening predicate")
-    spec = DeathKeywordAbsence.from_dict(leaf["condition"])
-    if not isinstance(clauses[0], Mapping) or FrozenMap(clauses[0]) != FrozenMap(spec.occurrence_condition()):
-        raise EventSubscriptionError("Death keyword absence requires another controlled creature of its subtype")
-    return leaf
+    return _single_intervening_leaf(
+        condition, is_death_keyword_absence,
+        clause_error="Death keyword absence requires one closed occurrence and intervening predicate",
+        leaf_error="Death keyword absence requires its explicit intervening predicate",
+        spec_cls=DeathKeywordAbsence,
+        occurrence_check=lambda clause, spec: (
+            isinstance(clause, Mapping) and FrozenMap(clause) == FrozenMap(spec.occurrence_condition())
+        ),
+        occurrence_error="Death keyword absence requires another controlled creature of its subtype",
+    )
 
 
 def death_keyword_absence_runtime_dependencies(program) -> tuple[str, ...]:
-    leaf = _death_keyword_absence_leaf(program.event_condition)
-    coverage = set(program.coverage)
-    if leaf is None:
-        if DEATH_KEYWORD_ABSENCE_COVERAGE in coverage:
-            raise EventSubscriptionError("Death keyword absence coverage requires its typed predicate")
-        return ()
-    if (program.event != "creature.dies" or program.active_zone != "battlefield"
-            or not {DEATH_KEYWORD_ABSENCE_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
-                    "intervening_condition"} <= coverage):
-        raise EventSubscriptionError("Death keyword absence requires a battlefield intervening creature-death trigger")
-    return ("trigger.condition.fixed_public_state", "trigger.event.normalized_zone_change")
+    return _intervening_leaf_runtime_dependencies(
+        program,
+        leaf_fn=_death_keyword_absence_leaf,
+        expected_event="creature.dies",
+        marker_present=DEATH_KEYWORD_ABSENCE_COVERAGE in set(program.coverage),
+        missing_leaf_error="Death keyword absence coverage requires its typed predicate",
+        required_coverage={DEATH_KEYWORD_ABSENCE_COVERAGE, FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
+                           "intervening_condition"},
+        shape_error="Death keyword absence requires a battlefield intervening creature-death trigger",
+        dependencies=("trigger.condition.fixed_public_state", "trigger.event.normalized_zone_change"),
+    )
 
 
 OLDER_SOURCE_END_STEP_RETURN_CAPABILITY = "trigger.condition.older_source_controller_end_step_return"
@@ -817,9 +871,6 @@ ORIGINAL_SOURCE_ENTRY_TURN = "original_source_battlefield_entry_turn_v1"
 
 
 def older_source_end_step_return_dependencies(program):
-    from ..continuous_conditions import FixedPublicStateConditionKind
-    from ..controller_creature_keyword_absence import is_controller_end_step_schedule
-
     leaves = tuple(_public_state_leaves(program.event_condition))
     kind = FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN
     older = tuple(leaf for leaf in leaves if isinstance(leaf.get("condition"), Mapping)
@@ -829,10 +880,8 @@ def older_source_end_step_return_dependencies(program):
     chain = program.event_condition.get("all", ()) if isinstance(program.event_condition, Mapping) else ()
     if (len(older) != 1 or len(leaves) != 1 or len(chain) != 2 or chain[1] != older[0]
             or not is_controller_end_step_schedule(chain[0])
-            or program.event != "step.begin" or program.active_zone != "battlefield"
+            or not _is_simple_untargeted_program(program, event="step.begin")
             or not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None
             or tuple(program.effects) != ({"op": "bounce", "card": "$source.zone_object"},)):
         raise EventSubscriptionError("The older source return requires its closed controller end-step trigger")
     expected = {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
@@ -859,6 +908,12 @@ def public_state_intervening_actual(
         from .attached_greatest_power_condition import (
             AttachedGreatestPowerCondition, current_attached_greatest_power_holds, is_attached_greatest_power,
         )
+        from .attached_attack_power_unblockable import (
+            current_attached_power_at_most_holds, is_attached_power_at_most,
+        )
+        from .end_step_total_toughness import (
+            current_total_toughness_holds, is_total_toughness_condition,
+        )
         from .named_creature_entry_condition import (
             NamedCreatureEntryCondition, is_named_creature_entry_condition, named_creature_entry_holds,
         )
@@ -871,6 +926,10 @@ def public_state_intervening_actual(
         if is_attached_greatest_power(raw_condition):
             AttachedGreatestPowerCondition.from_dict(raw_condition)
             return current_attached_greatest_power_holds(host, source)
+        if is_attached_power_at_most(raw_condition):
+            return current_attached_power_at_most_holds(host, source, raw_condition, context)
+        if is_total_toughness_condition(raw_condition):
+            return current_total_toughness_holds(host, source, raw_condition)
         if is_upkeep_hand_condition(raw_condition):
             hand_condition = UpkeepParticipantHandCondition.from_dict(raw_condition)
             return upkeep_hand_condition_holds(host.state, context, hand_condition)
@@ -894,8 +953,6 @@ def public_state_intervening_actual(
     if isinstance(controller, str):
         public_source.controller = controller
     locked_identity = context.get("source_logical_object_id")
-    from ..continuous_conditions import FixedPublicStateConditionKind
-
     if public_condition.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN and controller is not None:
         entry_turn = context.get(ORIGINAL_SOURCE_ENTRY_TURN)
         if (type(entry_turn) is not int or entry_turn < 0 or type(locked_identity) is not str or not locked_identity
@@ -999,15 +1056,22 @@ def intervening_recheck_condition(program, *, context, controller):
     return shared
 
 
-def other_land_arrival_holds(state, context):
-    from ..public_history_query_model import PublicHistoryQuerySpec, matching_public_history_events
-
+def _validate_land_entry_context(players, context, error_message: str) -> tuple[str, str]:
     player = context.get("controller")
     identity = context.get("card_object_identity")
     types = context.get("types")
-    if (type(player) is not str or player not in state.players or type(identity) is not str or not identity
+    if (type(player) is not str or player not in players or type(identity) is not str or not identity
             or not isinstance(types, (tuple, list)) or "land" not in types):
-        raise ValueError("Another-land history requires the exact committed land entry")
+        raise ValueError(error_message)
+    return player, identity
+
+
+def other_land_arrival_holds(state, context):
+    from ..public_history_query_model import PublicHistoryQuerySpec, matching_public_history_events
+
+    player, identity = _validate_land_entry_context(
+        state.players, context, "Another-land history requires the exact committed land entry",
+    )
     entries = matching_public_history_events(state, player, PublicHistoryQuerySpec("permanent_entered", types_all=("land",)))
     if entries is None:
         return False
@@ -1021,14 +1085,12 @@ def entrant_land_advantage_holds(host, context, *, trigger_controller):
     from ..player_maximum import current_player_metric_values
     from ..player_maximum_model import LAND_COUNT_METRIC
 
-    entrant = context.get("controller")
-    identity = context.get("card_object_identity")
-    types = context.get("types")
-    if (type(entrant) is not str or entrant not in host.state.players
-            or type(trigger_controller) is not str or trigger_controller not in host.state.players
-            or type(identity) is not str or not identity
-            or not isinstance(types, (tuple, list)) or "land" not in types):
+    if type(trigger_controller) is not str or trigger_controller not in host.state.players:
         raise ValueError("Land advantage requires the original normalized land entrant and trigger controller")
+    entrant, _identity = _validate_land_entry_context(
+        host.state.players, context,
+        "Land advantage requires the original normalized land entrant and trigger controller",
+    )
     if entrant == trigger_controller:
         return False
     values = dict(current_player_metric_values(
@@ -1045,7 +1107,6 @@ def entrant_land_advantage_runtime_dependencies(program):
         entrant_land_advantage_condition, entrant_land_advantage_leaf_is_closed, uses_entrant_land_advantage,
     )
     from ..object_predicate import ObjectQuerySpec
-    from ..replacement.immutable import FrozenMap
 
     original = uses_entrant_land_advantage(program.event_condition)
     if (not original and ENTRANT_LAND_ADVANTAGE_CAPABILITY not in program.capability_dependencies
@@ -1054,12 +1115,11 @@ def entrant_land_advantage_runtime_dependencies(program):
     expected = {"op": "put_card_from_hand", "player": "$controller", "tapped": False,
                 "query": ObjectQuerySpec(zones=("hand",), types_all=("land",)).canonical_dict()}
     condition = FrozenMap(program.event_condition or {})
-    if ((program.event, program.active_zone) != ("land.enter", "battlefield")
+    if (not _is_simple_untargeted_program(program, event="land.enter", allow_limit=True)
             or condition != FrozenMap(entrant_land_advantage_condition())
             or not entrant_land_advantage_leaf_is_closed(condition["all"][1])
             or len(program.effects) != 1 or FrozenMap(program.effects[0]) != FrozenMap(expected)
-            or program.effects[0]["tapped"] is not False or program.target_schema is not None
-            or program.cost_schema is not None or program.handlers
+            or program.effects[0]["tapped"] is not False
             or not {"intervening_condition", ENTRANT_LAND_ADVANTAGE_COVERAGE} <= set(program.coverage)):
         raise ValueError("Land advantage requires the closed opponent land trigger and its private land entry")
     return (ENTRANT_LAND_ADVANTAGE_CAPABILITY, "trigger.condition.fixed_public_state",
@@ -1102,37 +1162,42 @@ def _land_entry_intervening_recheck(host, program, context, controller):
     return None
 
 
-def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
-    """Recheck a condition whose source occurrence carries the relevant facts."""
+def _recheck_priority_event_conditions(host, program, *, context, controller, source_object_id):
     from .spell_cast_events import (
-        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY, recheck_off_turn_cast_damage,
+        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_CAST_DRAW_FIELD, OFF_TURN_OPPONENT_TOKEN_CAPABILITY,
+        recheck_off_turn_cast_damage,
     )
 
-    if {OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies):
-        try:
+    try:
+        if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
+                or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
             return recheck_off_turn_cast_damage(host.state, context)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITIES
-    from .attack_batches import recheck_equipped_first_combat_phase
+        from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_CAPABILITIES
+        from .attack_batches import recheck_equipped_first_combat_phase
 
-    if EQUIPPED_FIRST_COMBAT_CAPABILITIES.intersection(program.capability_dependencies):
-        try:
+        if EQUIPPED_FIRST_COMBAT_CAPABILITIES.intersection(program.capability_dependencies):
             return recheck_equipped_first_combat_phase(host, program, context)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members
+        from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members
 
-    if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
-        return bool(graveyard_copy_members(context, controller=controller, excluded_id=source_object_id))
-    from ..library_search_model import REPEAT_PLAINS_SEARCH_CAPABILITY
-    from .library_search_rules import recheck_repeat_plains_search_entry
+        if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
+            return bool(graveyard_copy_members(context, controller=controller, excluded_id=source_object_id))
+        from ..library_search_model import REPEAT_PLAINS_SEARCH_CAPABILITY
+        from .library_search_rules import recheck_repeat_plains_search_entry
 
-    if REPEAT_PLAINS_SEARCH_CAPABILITY in program.capability_dependencies:
-        try:
+        if REPEAT_PLAINS_SEARCH_CAPABILITY in program.capability_dependencies:
             return recheck_repeat_plains_search_entry(host, program, context, controller)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    return None
+
+
+def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
+    """Recheck a condition whose source occurrence carries the relevant facts."""
+    priority = _recheck_priority_event_conditions(
+        host, program, context=context, controller=controller, source_object_id=source_object_id,
+    )
+    if priority is not None:
+        return priority
     from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC
     from .attached_greatest_power_condition import attached_greatest_power_event_condition, recheck_attached_greatest_power
     from .combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, recheck_combat_damage_entry
@@ -1160,15 +1225,19 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     try:
         from .treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY, recheck_treasure_paid_cast
 
-        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies and program.event == "spell.cast":
             return recheck_treasure_paid_cast(program, context, controller)
         if COUNTER_END_STEP_BLINK_CAPABILITY in program.capability_dependencies:
             return recheck_counter_end_step_blink(host.state.cards, context,
                                                   controller=controller, source_object_id=source_object_id)
         if SOURCE_KICKED_CAST_CAPABILITY in program.capability_dependencies:
-            return recheck_source_kicked_cast(context, source_object_id)
+            return recheck_source_kicked_cast(
+                host, program, context, controller=controller, source_object_id=source_object_id,
+            )
         if SOURCE_PAIRED_KICKER in program.capability_dependencies:
-            return recheck_source_paired_kicker(program, context, controller=controller, source_object_id=source_object_id)
+            return recheck_source_paired_kicker(
+                host, program, context, controller=controller, source_object_id=source_object_id,
+            )
         if SOURCE_COUNTER_UPKEEP_WIN_COVERAGE in program.coverage:
             return recheck_source_counter_upkeep_win(host, program, context, controller, source_object_id)
         if OPPOSING_GRAVEYARD_LIFE_CAPABILITY in program.capability_dependencies:
@@ -1245,12 +1314,8 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_attached_greatest_power(
                 host, context, controller=controller, source_object_id=source_object_id,
             )
-    except (ValueError, TypeError) as exc:
-        raise GameRuleError(str(exc)) from exc
-    from .paid_noncreature_counter_transform import paid_cast_transform_runtime_dependencies, recheck_committed_payment
-    from .increment_condition import recheck_paid_cast_power
-
-    try:
+        from .paid_noncreature_counter_transform import paid_cast_transform_runtime_dependencies, recheck_committed_payment
+        from .increment_condition import recheck_paid_cast_power
         from .spell_cast_events import shortfall_dependencies, bind_current_shortfall
 
         if program.event == "spell.cast" and shortfall_dependencies(program):
@@ -1260,16 +1325,12 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return power_comparison
         if paid_cast_transform_runtime_dependencies(program):
             return recheck_committed_payment(context)
+        from .event_outcome_shapes import uses_zero_mana_cast_condition, zero_mana_cast_result_recheck
+
+        if uses_zero_mana_cast_condition(program.event_condition):
+            return zero_mana_cast_result_recheck(program, context)
     except (ValueError, TypeError) as exc:
         raise GameRuleError(str(exc)) from exc
-
-    from .event_outcome_shapes import uses_zero_mana_cast_condition, zero_mana_cast_result_recheck
-
-    if uses_zero_mana_cast_condition(program.event_condition):
-        try:
-            return zero_mana_cast_result_recheck(program, context)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
 
     return _recheck_attack_or_entry_occurrence(host, program, context=context, controller=controller, source_object_id=source_object_id)
 
@@ -1277,56 +1338,10 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
 def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, source_object_id):
     from ..attack_batch_model import DECLARED_ATTACK_POWER_COVERAGE
     from .attacked_player_life import (
-        ATTACKED_PLAYER_LIFE_COVERAGE, MOST_LIFE_ATTACK_COVERAGE, attacked_player_life_holds,
-        source_attacks_player_with_most_life,
+        ATTACKED_PLAYER_LIFE_COVERAGE, GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE, MOST_LIFE_ATTACK_COVERAGE,
+        attacked_player_life_holds, grouped_opponent_attack_life_holds,
+        grouped_opponent_attack_life_program_dependencies, source_attacks_player_with_most_life,
     )
-
-    if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
-        from .attack_batches import declared_attack_power_recheck
-        try:
-            return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from .attacked_player_life import (
-        GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE, grouped_opponent_attack_life_holds,
-        grouped_opponent_attack_life_program_dependencies,
-    )
-
-    if GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE in program.coverage:
-        try:
-            grouped_opponent_attack_life_program_dependencies(program)
-            if context.get("event") != program.event:
-                raise ValueError("Grouped attack life lost its original event")
-            return grouped_opponent_attack_life_holds(host, context, controller)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from .attacker_mana_payment import DEFENDED_ATTACK_COVERAGE, defended_attack_recheck
-
-    if DEFENDED_ATTACK_COVERAGE in program.coverage:
-        try:
-            return defended_attack_recheck(context, controller)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if MOST_LIFE_ATTACK_COVERAGE in program.coverage:
-        try:
-            return source_attacks_player_with_most_life(host, context, source_object_id=source_object_id)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if ATTACKED_PLAYER_LIFE_COVERAGE in program.coverage:
-        try:
-            return attacked_player_life_holds(host, context, source_object_id=source_object_id, controller=controller)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if 'ravenous_entry_x' in program.coverage:
-        from ..ravenous_model import EntryXInformation, ENTRY_X_FIELD, validate_ravenous_condition
-        try:
-            validate_ravenous_condition(program.event_condition)
-            info = EntryXInformation.from_dict(context.get(ENTRY_X_FIELD))
-            if info.object_id != source_object_id or info.logical_object_id != context.get('source_logical_object_id'):
-                raise ValueError('Ravenous recheck changed its original entry identity')
-            return info.amount >= 5
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
     from .nonhand_cast_entry_haste import COVERAGE as ENTRY_HASTE_COVERAGE, recheck_original_entry_haste
 
     if ENTRY_HASTE_COVERAGE in program.coverage:
@@ -1334,27 +1349,68 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return recheck_original_entry_haste(host, program, context)
         except (KeyError, TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
-    if "cast_from_nonhand_entry_intervening" in program.coverage:
-        from .entry_cast_information import nonhand_entrant_was_cast_by
+    if (isinstance(program.event_condition, Mapping)
+            and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
+        return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
+    try:
+        if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
+            from .attack_batches import declared_attack_power_recheck
+            return declared_attack_power_recheck(program, context, controller=controller, source_object_id=source_object_id)
+        if GROUPED_OPPONENT_ATTACK_LIFE_COVERAGE in program.coverage:
+            grouped_opponent_attack_life_program_dependencies(program)
+            if context.get("event") != program.event:
+                raise ValueError("Grouped attack life lost its original event")
+            return grouped_opponent_attack_life_holds(host, context, controller)
+        from .attacker_mana_payment import DEFENDED_ATTACK_COVERAGE, defended_attack_recheck
 
-        try:
+        if DEFENDED_ATTACK_COVERAGE in program.coverage:
+            return defended_attack_recheck(context, controller)
+        if MOST_LIFE_ATTACK_COVERAGE in program.coverage:
+            return source_attacks_player_with_most_life(host, context, source_object_id=source_object_id)
+        if ATTACKED_PLAYER_LIFE_COVERAGE in program.coverage:
+            return attacked_player_life_holds(host, context, source_object_id=source_object_id, controller=controller)
+        if 'ravenous_entry_x' in program.coverage:
+            from ..ravenous_model import EntryXInformation, ENTRY_X_FIELD, validate_ravenous_condition
+            validate_ravenous_condition(program.event_condition)
+            info = EntryXInformation.from_dict(context.get(ENTRY_X_FIELD))
+            if info.object_id != source_object_id or info.logical_object_id != context.get('source_logical_object_id'):
+                raise ValueError('Ravenous recheck changed its original entry identity')
+            return info.amount >= 5
+        if "cast_from_nonhand_entry_intervening" in program.coverage:
+            from .entry_cast_information import nonhand_entrant_was_cast_by
             return nonhand_entrant_was_cast_by(host, context, controller=controller)
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if 'source_entry_cast_intervening' in program.coverage:
-        from .entry_cast_information import source_entry_cast_value
-        from ..source_entry_cast_information import validate_source_entry_cast_condition
-        from ..continuous_effect_model import ContinuousObjectIdentity
-        try:
+        if 'source_entry_cast_intervening' in program.coverage:
+            from .entry_cast_information import source_entry_cast_value
+            from ..source_entry_cast_information import validate_source_entry_cast_condition
+            from ..continuous_effect_model import ContinuousObjectIdentity
             validate_source_entry_cast_condition(program.event_condition)
             return source_entry_cast_value(host, context, controller=controller,
                 source=ContinuousObjectIdentity(source_object_id, context.get('source_logical_object_id')),
                 spent_color=program.event_condition.get("spent_color"),
+                paid_treasure=program.event_condition.get("paid_treasure") is True,
                 minimum_other_creatures=program.event_condition.get("minimum_other_creatures"),
+                graveyard_subtype_minimum=program.event_condition.get("graveyard_subtype_minimum"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
+    except (ValueError, TypeError) as exc:
+        raise GameRuleError(str(exc)) from exc
     return None
+
+
+def other_creatures_on_battlefield_at_least_holds(host, condition, context, *, controller):
+    from ..object_query import query_objects
+    from .qualified_destruction import OTHER_CREATURES_SET
+
+    if (not isinstance(condition, Mapping)
+            or set(condition) != {"field", "op", "value", "minimum"}
+            or condition["field"] != "other_creatures_on_battlefield_at_least"
+            or condition["op"] != "eq" or condition["value"] is not True
+            or type(condition["minimum"]) is not int or condition["minimum"] < 1):
+        raise GameRuleError("Other-creatures entry condition requires a positive integer minimum")
+    entrant_id = context.get("card_object_identity") or context.get("logical_object_id")
+    if type(entrant_id) is not str or not entrant_id:
+        raise GameRuleError("Other-creatures entry condition lost the entering creature identity")
+    rows = query_objects(host.affected_permanent_object_rows(controller), OTHER_CREATURES_SET.query)
+    return sum(row.logical_object_id != entrant_id for row in rows) >= condition["minimum"]
 
 
 __all__ = [

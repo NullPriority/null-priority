@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -26,6 +28,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAP='casting.cost.self_public_reduction'
@@ -83,7 +86,7 @@ class FixedSelfCostSurfaceCompilerTests(unittest.TestCase):
         for field,value in (('schema_version',True),('unknown',1),('event','damage')):
             with self.subTest(field=field),self.assertRaises(SemanticNodeError):
                 SelfSpellCostReductionHandler().validate({**descriptor,field:value})
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Self cost omission'])
         self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Creature'),
             capability_registry=CapabilityRegistry(raw)).status)
@@ -109,12 +112,9 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'fixed-self-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-self-cost-surface-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Fixed self cost surfaces',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed self cost surfaces')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cost(self,session,card,actor='A'):
         rows=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']
@@ -266,12 +266,10 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         self.add(session.engine,'Island',zone='graveyard',ref='own-grave-land')
         self.prepare(session,mana={'C':2,'R':2});self.checkpoint(session)
         self.assertEqual(2,self.cost(session,spell)['GENERIC'])
-        result=session.act('pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
         decision=self.resolve(session)
         self.assertEqual('semantic.target',decision.kind)
-        result=session.act('pilot:A',{'action_id':'choose','targets':[target.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','targets':[target.ref]})
         decision=self.resolve(session)
         self.assertEqual('semantic.choice',decision.kind)
         packet=session.packet('pilot:A',full=True)['decision']
@@ -321,8 +319,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         self.cast(session,prior,(target.ref,))
         requirements=self.cost(session,spell)
         self.assertEqual((1,1),(requirements['GENERIC'],requirements['U']))
-        result=session.act('pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'cast:'+spell.ref,'pay':'auto'})
         decision=self.resolve(session);self.assertEqual('semantic.choice',decision.kind)
         packet=session.packet('pilot:A',full=True)['decision']
         refs=packet['legal_actions'][0]['choice_schema']['legal_refs'];self.assertEqual(2,len(refs))
@@ -342,8 +339,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         session=self.session(60133012)
         source=self.add(session.engine,'Cactarantula',ref='actual-optional-target-draw')
         shock=self.add(session.engine,'Shock',seat='B',zone='hand',ref='opponent-targets-original')
-        self.assert_closed(session,source)
-        self.prepare(session,actor='B',active='B',mana={'R':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, actor='B', active='B', mana={'R':1})
         result=session.act('pilot:B',{'action_id':'cast:'+shock.ref,'targets':[source.ref],'pay':'auto'})
         self.assertTrue(result.ok,result.summary)
         self.assertEqual(2,len(session.state.stack))
@@ -353,8 +349,7 @@ class FixedSelfCostSurfaceRuntimeTests(unittest.TestCase):
         session=self.replay(session,load=True)
         before=len(session.state.players['A'].zones['hand'])
         self.reject(session,'choose','B',choice='apply')
-        result=session.act('pilot:A',{'action_id':'choose','choice':'apply'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'apply'})
         self.assertEqual(before+1,len(session.state.players['A'].zones['hand']))
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone)

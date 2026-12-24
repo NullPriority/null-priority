@@ -1,5 +1,7 @@
 """Actual main-phase casts select complete, fixed original spell results."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -21,16 +23,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class FixedMainPhaseCastResultTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-main-phase-cast-results.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-main-phase-cast-results-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original cast timing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='fixed-main-phase-cast-results.sqlite3',
+        sources=('fixed-main-phase-cast-results-cards.json',),
+        deck_name='Original cast timing',
+    )
 
     def test_complete_originals_require_the_actual_cast_and_preserve_the_original_results(self):
         for name, operation in (
@@ -65,8 +62,7 @@ class FixedMainPhaseCastResultTests(InheritedNativeFixture, unittest.TestCase):
     def keep_targets(self, game, actor):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
-        result = game.act("pilot:" + actor, {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose"})
 
     def test_actual_main_phase_might_adds_four_and_its_uncast_copy_adds_two(self):
         game = self.session(60126001)
@@ -138,8 +134,7 @@ class FixedMainPhaseCastResultTests(InheritedNativeFixture, unittest.TestCase):
         for actor, refs in (("A", selected), ("B", selected[:1])):
             self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "cards": refs}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", {"action_id": "choose", "cards": selected})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": selected})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(len(old_hand) + 2, len(game.state.players["B"].zones["hand"]))
         self.replay(game, load=True)
@@ -243,10 +238,9 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
         targets = {"target_0": [first.ref], "target_1": [second.ref] if second is not None else []}
-        result = game.act("pilot:" + seat, {"action_id": offer["id"], "targets": [
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"], "targets": [
             {"group": group, "ref": ref} for group, refs in targets.items() for ref in refs
         ], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         item = game.state.stack[-1]
         self.assertEqual(targets, item.context["target_groups"])
         return item
@@ -259,8 +253,7 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def test_dust_main_phase_selects_optional_target_then_declines_at_resolution(self):
@@ -332,8 +325,7 @@ class MainPhaseOptionalExileTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
         self.save_replay(game, "return-to-dust-copy-target-pending-game-record")
-        result = game.act("pilot:B", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose"})
         copied = game.state.stack[-1]
         self.assertEqual("spell_copy", copied.kind)
         self.assertEqual(original.context["target_groups"], copied.context["target_groups"])
@@ -429,9 +421,7 @@ class OriginalFirstCombatOutcomesTests(InheritedNativeFixture, unittest.TestCase
         attacker = self.add(game.engine, "Siltbank Runner", ref="first-combat-attacker")
         idle = self.add(game.engine, "Siltbank Runner", ref="first-combat-nonattacker")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B")])
         self.assertEqual(1, self.trigger_count(game, source))
         game = self.replay(game, load=True)

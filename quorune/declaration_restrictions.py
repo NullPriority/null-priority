@@ -1,7 +1,10 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
+from typing import Any
 
 from .declaration_costs import (
     normalized_oracle_line,
@@ -98,11 +101,17 @@ _ATTACHED_PROHIBITION = re.compile(
     r"enchanted (?:creature|permanent) can't "
     r"(?P<kind>attack|block|attack or block)\."
 )
+_ATTACHED_ATTACK_BLOCK_TRANSFORM_PROHIBITION = re.compile(
+    r"enchanted (?:creature|permanent) can't attack, block, or transform\."
+)
 _GLOBAL_PROHIBITION = re.compile(
     r"creatures can't (?P<kind>attack|block)\."
 )
 _SELF_NOT_ALONE = re.compile(
     r"this creature can't (?P<kind>attack|block|attack or block) alone\."
+)
+_SELF_ONLY_ALONE = re.compile(
+    r"this creature can only (?P<kind>attack) alone\."
 )
 _GLOBAL_MAXIMUM = re.compile(
     r"no more than (?P<count>one|two|three|\d+) creatures? can "
@@ -168,7 +177,8 @@ _SELF_BLOCK_SOURCE_POWER = re.compile(
     r"this creature's power\."
 )
 _SELF_BLOCKED_BY_GREATER_POWER = re.compile(
-    r"this creature can't be blocked by creatures with greater power\."
+    r"(?:this creature can't be blocked by creatures with greater power"
+    r"|creatures with power greater than this creature's power can't block it)\."
 )
 _SELF_BATTLEFIELD_CONDITION = re.compile(
     r"this creature can't (?P<kind>attack|block|attack or block) "
@@ -200,6 +210,10 @@ _SELF_ALREADY_ATTACKED_PLAYER_THIS_TURN = re.compile(
 _OPPONENT_CAST_SPELL_THIS_TURN = re.compile(
     r"each opponent who cast a spell this turn can't attack with creatures\."
 )
+_OPPONENT_CONDITIONAL_ALL_ATTACK = re.compile(
+    r"if a creature an opponent controls attacks, all creatures that opponent "
+    r"controls attack if able\."
+)
 _SELF_MONARCH_BLOCKER_CONDITION = re.compile(
     r"this creature can't be blocked by creatures the monarch controls\."
 )
@@ -210,6 +224,9 @@ _GLOBAL_MONARCH_SOURCE_CONTROLLER_ATTACK = re.compile(
 _SELF_CONDITIONAL_UNBLOCKABLE = re.compile(
     r"this creature can't be blocked as long as defending player controls "
     r"(?P<condition>[^.]+)\."
+)
+_SELF_CONTROLLER_CONDITIONAL_UNBLOCKABLE = re.compile(
+    r"this creature can't be blocked if you control (?P<condition>[^.]+)\."
 )
 _SELF_CONDITIONAL_BLOCKER_FILTER = re.compile(
     r"this creature can't be blocked by (?P<blockers>[^.]+) as long as "
@@ -229,13 +246,14 @@ _SELF_ATTACKING_ALONE_EVASION = re.compile(
     r"this creature can't be blocked as long as it's attacking alone\."
 )
 _ATTACHED_ATTACKING_ALONE_EVASION = re.compile(
-    r"enchanted creature can't be blocked as long as it's attacking alone\."
+    r"(?:enchanted creature can't be blocked as long as it's attacking alone\."
+    r"|as long as enchanted creature is attacking alone, it can't be blocked\.)"
 )
 _SELF_NO_OTHER_CREATURE_EVASION = re.compile(
     r"this creature can't be blocked as long as you control no other creatures\."
 )
 _GLOBAL_SOURCE_CONTROLLER_ATTACK = re.compile(
-    r"creatures(?P<filter> with power \d+ or (?:greater|less)| "
+    r"(?P<subject>creatures|[a-z]+)(?P<filter> with power \d+ or (?:greater|less)| "
     r"with [a-z-]+| without [a-z-]+)? can't attack you"
     r"(?P<planeswalkers> or planeswalkers you control)?\."
 )
@@ -261,12 +279,13 @@ _SELF_SHARED_SUBTYPE_BLOCK_CONDITION = re.compile(
     r"creature type\."
 )
 _SELF_BLOCKED_BY_MORE_THAN = re.compile(
-    r"this creature can't be blocked by more than (?P<count>one|two|three|\d+) "
+    r"this creature can't be blocked by more than "
+    r"(?P<count>one|two|three|four|five|six|seven|eight|nine|ten|\d+) "
     r"creatures?\."
 )
 _SELF_BLOCKED_EXCEPT_COUNT = re.compile(
     r"this creature can't be blocked except by "
-    r"(?P<count>one|two|three|\d+) or more creatures\."
+    r"(?P<count>one|two|three|four|five|six|seven|eight|nine|ten|\d+) or more creatures\."
 )
 _SELF_CAN_BLOCK_ONLY_KEYWORD = re.compile(
     r"this creature can block only creatures with "
@@ -711,9 +730,12 @@ def parse_declaration_restriction_line(
         from .battlefield_mana_value_query import even_mana_value_blocker_restriction
 
         return DeclarationRestrictionParse(True, even_mana_value_blocker_restriction())
-    ability_word = _ABILITY_WORD_PREFIX.fullmatch(line)
-    if ability_word:
-        line = ability_word.group("body")
+    if _ABILITY_WORD_PREFIX.fullmatch(line):
+        from .compiler.oracle_source_text import without_ability_word_label
+        stripped = without_ability_word_label(line)
+        if stripped is None:
+            return DeclarationRestrictionParse(False)
+        line = stripped
 
     if parse_declaration_cost_line(line).recognized:
         return DeclarationRestrictionParse(False)
@@ -1084,6 +1106,17 @@ def parse_declaration_restriction_line(
             scope="source_opponents",
         )
 
+    if _OPPONENT_CONDITIONAL_ALL_ATTACK.fullmatch(line):
+        return DeclarationRestrictionParse(
+            True,
+            reason=(
+                "conditional all-or-nothing opponent attack requirement "
+                "requires wars_toll_attack_rule runtime wiring"
+            ),
+            declarations=("attack",),
+            scope="source_opponents",
+        )
+
     match = _SELF_OTHER_DECLARATIONS.fullmatch(line)
     if match and match.group("kind") == match.group("verb"):
         declarations = _declarations(match.group("kind"))
@@ -1321,7 +1354,20 @@ def parse_declaration_restriction_line(
 
     match = _GLOBAL_SOURCE_CONTROLLER_ATTACK.fullmatch(line)
     if match:
-        subject = _global_attacker_filter(match.group("filter"))
+        raw_subject = match.group("subject")
+        if raw_subject == "creatures":
+            subject = _global_attacker_filter(match.group("filter"))
+        elif not match.group("filter"):
+            from .creature_subtypes import CREATURE_SUBTYPES
+
+            subtype = _singular_subtype(raw_subject)
+            subject = (
+                DeclarationObjectPredicate(subtypes_any=(subtype,))
+                if subtype.casefold() in CREATURE_SUBTYPES
+                else None
+            )
+        else:
+            subject = None
         if subject is not None:
             return DeclarationRestrictionParse(
                 True,
@@ -1427,6 +1473,27 @@ def parse_declaration_restriction_line(
                 scope="source_option",
             )
 
+    match = _SELF_CONTROLLER_CONDITIONAL_UNBLOCKABLE.fullmatch(line)
+    if match:
+        condition = _battlefield_condition(
+            "source_controller", match.group("condition")
+        )
+        if condition is not None:
+            return DeclarationRestrictionParse(
+                True,
+                DeclarationRestrictionTemplate(
+                    template_id=(
+                        "intrinsic-controller-conditional-unblockable-v1"
+                    ),
+                    declarations=("block",),
+                    scope="source_option",
+                    condition=condition,
+                    applies_when_condition=True,
+                ),
+                declarations=("block",),
+                scope="source_option",
+            )
+
     match = _SELF_PROHIBITION.fullmatch(line)
     if match:
         declarations = _declarations(match.group("kind"))
@@ -1441,6 +1508,19 @@ def parse_declaration_restriction_line(
             ),
             declarations=declarations,
             scope="self",
+        )
+
+    if _ATTACHED_ATTACK_BLOCK_TRANSFORM_PROHIBITION.fullmatch(line):
+        return DeclarationRestrictionParse(
+            True,
+            DeclarationRestrictionTemplate(
+                template_id="attached-attack-block-transform-prohibition-v1",
+                declarations=("attack", "block"),
+                scope="attached",
+                cant_transform=True,
+            ),
+            declarations=("attack", "block"),
+            scope="attached",
         )
 
     match = _ATTACHED_PROHIBITION.fullmatch(line)
@@ -1488,6 +1568,24 @@ def parse_declaration_restriction_line(
                 scope="self",
                 mode="minimum_total_selections",
                 count=2,
+            ),
+            declarations=declarations,
+            scope="self",
+        )
+
+    match = _SELF_ONLY_ALONE.fullmatch(line)
+    if match:
+        declarations = _declarations(match.group("kind"))
+        return DeclarationRestrictionParse(
+            True,
+            DeclarationRestrictionTemplate(
+                template_id=(
+                    "intrinsic-" + "-".join(declarations) + "-only-alone-v1"
+                ),
+                declarations=declarations,
+                scope="self",
+                mode="maximum_total_selections",
+                count=1,
             ),
             declarations=declarations,
             scope="self",
@@ -1690,227 +1788,131 @@ def parse_declaration_restriction_line(
             scope="source_option",
         )
 
-    match = _SELF_BLOCKED_BY_MORE_THAN.fullmatch(line)
-    if match:
-        return DeclarationRestrictionParse(
-            True,
-            DeclarationRestrictionTemplate(
-                template_id="intrinsic-maximum-blockers-v1",
-                declarations=("block",),
-                scope="source_option",
-                mode="maximum_option_uses",
-                count=_number(match.group("count")),
-            ),
-            declarations=("block",),
-            scope="source_option",
-        )
+    from . import declaration_restrictions as parser
+    from .declaration_restriction_block_rules import parse_block_tail_declaration_restriction
 
-    match = _SELF_BLOCKED_EXCEPT_COUNT.fullmatch(line)
-    if match:
-        return DeclarationRestrictionParse(
-            True,
-            DeclarationRestrictionTemplate(
-                template_id="intrinsic-minimum-blockers-v1",
-                declarations=("block",),
-                scope="source_option",
-                mode="minimum_option_uses",
-                count=_number(match.group("count")),
-            ),
-            declarations=("block",),
-            scope="source_option",
-        )
+    return parse_block_tail_declaration_restriction(line, parser)
 
-    match = _SELF_BLOCKED_BY_FILTER.fullmatch(line)
-    if match:
-        predicate = _matching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="intrinsic-blocker-filter-evasion-v1",
-                    declarations=("block",),
-                    scope="source_option",
-                    subject=predicate,
-                ),
-                declarations=("block",),
-                scope="source_option",
+
+@dataclass(frozen=True, slots=True)
+class AttackerDefendingPlayerBinding:
+    """One attacker's individually resolved defending player (CR 508.5 / 508.5a)."""
+
+    attacker_id: str
+    target: str
+    defending_player: str
+
+    def to_dict(self) -> dict[str, str]:
+        return _value_record_to_dict(self, __class__)
+
+
+def resolve_attacker_defending_players(
+    host: Any,
+    attacker_ids: Sequence[str] | None = None,
+) -> tuple[AttackerDefendingPlayerBinding, ...]:
+    """Bind each attacking creature to its own defending player (CR 508.5a).
+
+    Delegates every target lookup to ``host._defending_player_for_attacker`` so
+    split-target player, planeswalker-controller, battle-protector, and sealed
+    removed-from-combat defender semantics stay exact.
+    """
+    combat = getattr(host.state, "combat", None)
+    if combat is None:
+        return ()
+    if attacker_ids is None:
+        ordered_ids = tuple(sorted(combat.attackers))
+    else:
+        if isinstance(attacker_ids, (str, bytes)) or not isinstance(attacker_ids, Sequence):
+            raise ValueError("attacker_ids must be a sequence of object ids")
+        seen: set[str] = set()
+        deduped: list[str] = []
+        for raw_id in attacker_ids:
+            if type(raw_id) is not str or not raw_id:
+                raise ValueError("Each attacker id must be a non-empty string")
+            if raw_id not in seen:
+                seen.add(raw_id)
+                deduped.append(raw_id)
+        ordered_ids = tuple(deduped)
+
+    bindings: list[AttackerDefendingPlayerBinding] = []
+    for attacker_id in ordered_ids:
+        target = combat.attackers.get(attacker_id)
+        if target is None:
+            context = combat.attack_target_context.get(attacker_id)
+            if isinstance(context, Mapping):
+                target = context.get("target")
+        if not target:
+            continue
+        defender = host._defending_player_for_attacker(attacker_id, target)
+        if defender is None:
+            continue
+        bindings.append(
+            AttackerDefendingPlayerBinding(
+                attacker_id=attacker_id,
+                target=str(target),
+                defending_player=defender,
             )
-
-    match = _ATTACHED_BLOCKED_BY_FILTER.fullmatch(line)
-    if match:
-        predicate = _matching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="attached-blocker-filter-evasion-v1",
-                    declarations=("block",),
-                    scope="attached_option",
-                    subject=predicate,
-                ),
-                declarations=("block",),
-                scope="attached_option",
-            )
-
-    match = _SELF_BLOCKED_EXCEPT_FILTER.fullmatch(line)
-    if match:
-        predicate = _nonmatching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="intrinsic-allowed-blocker-filter-v1",
-                    declarations=("block",),
-                    scope="source_option",
-                    subject=predicate,
-                ),
-                declarations=("block",),
-                scope="source_option",
-            )
-
-    match = _ATTACHED_BLOCKED_EXCEPT_FILTER.fullmatch(line)
-    if match:
-        predicate = _nonmatching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="attached-allowed-blocker-filter-v1",
-                    declarations=("block",),
-                    scope="attached_option",
-                    subject=predicate,
-                ),
-                declarations=("block",),
-                scope="attached_option",
-            )
-
-    match = _SELF_CAN_BLOCK_ONLY_KEYWORD.fullmatch(line)
-    if match:
-        return DeclarationRestrictionParse(
-            True,
-            DeclarationRestrictionTemplate(
-                template_id="intrinsic-block-only-keyword-v1",
-                declarations=("block",),
-                scope="self",
-                opposing=DeclarationObjectPredicate(
-                    keywords_none=(match.group("keyword").title(),)
-                ),
-            ),
-            declarations=("block",),
-            scope="self",
         )
+    return tuple(bindings)
 
-    match = _ATTACHED_CAN_BLOCK_ONLY_FILTER.fullmatch(line)
-    if match:
-        predicate = _nonmatching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="attached-block-only-filter-v1",
-                    declarations=("block",),
-                    scope="attached",
-                    opposing=predicate,
-                ),
-                declarations=("block",),
-                scope="attached",
-            )
 
-    match = _SELF_COLOR_BLOCK.fullmatch(line)
-    if match:
-        return DeclarationRestrictionParse(
-            True,
-            DeclarationRestrictionTemplate(
-                template_id="intrinsic-color-block-prohibition-v1",
-                declarations=("block",),
-                scope="self",
-                opposing=DeclarationObjectPredicate(
-                    colors_any=(_COLORS[match.group("color")],)
-                ),
-            ),
-            declarations=("block",),
-            scope="self",
+def attacker_defending_player_map(
+    host: Any,
+    attacker_ids: Sequence[str] | None = None,
+) -> dict[str, str]:
+    """Return a mapping from each attacker object id to its defending player."""
+    return {
+        binding.attacker_id: binding.defending_player
+        for binding in resolve_attacker_defending_players(host, attacker_ids=attacker_ids)
+    }
+
+
+def choose_defending_player_for_effect(
+    host: Any,
+    *,
+    controller: str,
+    attacker_ids: Sequence[str] | None = None,
+    chosen_defender: str | None = None,
+) -> str:
+    """Resolve one specific defending player for a spell or ability (CR 508.5a).
+
+    When multiple defending players are legal candidates, ``controller`` must
+    explicitly choose one of them; missing or illegal choices fail closed.
+    """
+    from .errors import GameRuleError
+
+    if type(controller) is not str or not controller:
+        raise GameRuleError("Effect controller must be a valid player seat")
+    players = getattr(host.state, "players", None)
+    if players is not None and controller not in players:
+        raise GameRuleError(f"Unknown effect controller {controller!r}")
+
+    bindings = resolve_attacker_defending_players(host, attacker_ids=attacker_ids)
+    candidate_set = {binding.defending_player for binding in bindings}
+    if not candidate_set and attacker_ids is None:
+        combat = getattr(host.state, "combat", None)
+        if combat is not None:
+            for seat in getattr(combat, "defending_players", ()):
+                if players is None or seat in players:
+                    candidate_set.add(seat)
+
+    seat_order = getattr(host, "seats", None)
+    if seat_order:
+        candidates = tuple(seat for seat in seat_order if seat in candidate_set)
+        for seat in sorted(candidate_set):
+            if seat not in candidates:
+                candidates = (*candidates, seat)
+    else:
+        candidates = tuple(sorted(candidate_set))
+
+    if not candidates:
+        raise GameRuleError("No defending player is available for this effect")
+    if chosen_defender is None:
+        if len(candidates) == 1:
+            return candidates[0]
+        raise GameRuleError(
+            "Choose one defending player among the legal candidates"
         )
-
-    match = _SELF_BLOCK_FILTER.fullmatch(line)
-    if match:
-        predicate = _matching_creature_filter(match.group("filter"))
-        if predicate is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="intrinsic-block-filter-prohibition-v1",
-                    declarations=("block",),
-                    scope="self",
-                    opposing=predicate,
-                ),
-                declarations=("block",),
-                scope="self",
-            )
-
-    match = _GLOBAL_CAN_BLOCK_ONLY_FILTER.fullmatch(line)
-    if match and not match.group("subject").startswith(
-        ("this creature", "enchanted creature")
-    ):
-        subject = _matching_creature_filter(match.group("subject"))
-        opposing = _nonmatching_creature_filter(match.group("opposing"))
-        if subject is not None and opposing is not None:
-            return DeclarationRestrictionParse(
-                True,
-                DeclarationRestrictionTemplate(
-                    template_id="global-block-only-filter-v1",
-                    declarations=("block",),
-                    scope="global",
-                    subject=subject,
-                    opposing=opposing,
-                ),
-                declarations=("block",),
-                scope="global",
-            )
-
-    match = _SUBTYPE_BLOCK.fullmatch(line)
-    if match and match.group("blocker") != "creature":
-        return DeclarationRestrictionParse(
-            True,
-            DeclarationRestrictionTemplate(
-                template_id="subtype-pair-block-prohibition-v1",
-                declarations=("block",),
-                scope="global",
-                subject=DeclarationObjectPredicate(
-                    subtypes_any=(match.group("blocker").title(),)
-                ),
-                opposing=DeclarationObjectPredicate(
-                    subtypes_any=(match.group("attacker").title(),)
-                ),
-            ),
-            declarations=("block",),
-            scope="global",
-        )
-
-    if _STATIC_RESTRICTION_PREFIX.match(line):
-        declarations: list[DeclarationKind] = []
-        if "attack" in line:
-            declarations.append("attack")
-        if "block" in line or "be blocked" in line:
-            declarations.append("block")
-        scope: DeclarationRestrictionScope = (
-            "attached_option"
-            if line.startswith("enchanted ") and "be blocked" in line
-            else "source_option"
-            if "be blocked" in line or line.endswith("block it.")
-            else "self"
-            if line.startswith("this creature")
-            else "attached"
-            if line.startswith("enchanted ")
-            else "source_opponents"
-            if line.startswith("goaded creatures your opponents")
-            else "global"
-        )
-        return DeclarationRestrictionParse(
-            True,
-            reason="static declaration restriction grammar is unresolved",
-            declarations=tuple(dict.fromkeys(declarations)),
-            scope=scope,
-        )
-
-    return DeclarationRestrictionParse(False)
+    if type(chosen_defender) is not str or chosen_defender not in candidates:
+        raise GameRuleError(f"Invalid defending player choice {chosen_defender!r}")
+    return chosen_defender

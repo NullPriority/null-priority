@@ -6,7 +6,7 @@ from typing import Any, Mapping, Sequence, TYPE_CHECKING
 from contextvars import ContextVar
 from contextlib import contextmanager
 
-from .replacement.immutable import thaw_value
+from .replacement.immutable import immutable_fingerprint, thaw_value
 from .replacement.model import ReplacementEffectError
 from .replacement.ordering import replacement_choice_payload
 from .replacement.ordering import ReplacementChoiceRequired
@@ -32,8 +32,11 @@ def prepare_state_based_execution_or_choice(
 ) -> tuple[StateBasedActionBatch, StateBasedExecutionPlan | None]:
     from .state_based_execution import prepare_state_based_execution
     from .state_based_legend_choices import coordinate_state_based_legend_choices
+    from .rules.sectors import coordinate_sectors
 
     detected = inputs.batch
+    if coordinate_sectors(host):
+        return detected, None
     batch = coordinate_state_based_legend_choices(
         host, detected, pending=inputs.pending_legend, groups=inputs.legend_groups,
     )
@@ -61,16 +64,21 @@ def state_based_replacement_selections(destruction,zone):
         _CURRENT_SELECTIONS.reset(token);_CURRENT_ZONE_SELECTIONS.reset(zone_token)
 
 
+def saga_transition_kinds(saga_ids: Sequence[str]):
+    """Preserve sacrifice even when another state-based action moves the same object."""
+    from .zone_trigger_events import ZoneTransitionKind, uniform_transition_kind_map
+    return uniform_transition_kind_map(saga_ids, ZoneTransitionKind.SACRIFICE)
+
+
 def prepare_state_based_zone_replacements(host, destruction, companions, saga_ids, selections):
     from .destruction import _canonical_selections
     from .semantic_runtime.zone_replacements import prepare_zone_change_replacement_batch
-    from .zone_trigger_events import ZoneTransitionKind
     selected = _canonical_selections(selections)
     order = destruction.destruction_event_order or destruction.destroyed_object_ids
     changes = tuple((object_id, 'graveyard') for object_id in order) + tuple(companions)
     if not changes:return ()
     prepared = prepare_zone_change_replacement_batch(host, changes,
-            transition_kinds={object_id: ZoneTransitionKind.SACRIFICE for object_id in saga_ids},
+            transition_kinds=saga_transition_kinds(saga_ids),
             selections=tuple(thaw_value(value) for value in selected))
     return tuple(prepared.items())
 
@@ -83,8 +91,16 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
             continue
         data = host._effective_card_data(card)
         from .ability_fragments import canonical_ability_fragment_dicts
+        legend = {}
+        if getattr(host.state, 'legend_rule_choice_version', None) == 1:
+            from .carddb_characteristics import public_object_rules_names
+
+            legend['name'] = data.get('name')
+            names = public_object_rules_names(card, data)
+            if names and names != (legend['name'],):
+                legend['rules_names'] = list(names)
         battlefield.append({
-            **({'name': data.get('name')} if getattr(host.state, 'legend_rule_choice_version', None) == 1 else {}),
+            **legend,
             "object_id": card.object_id, "logical_object_id": card.logical_object_id,
             "controller": card.controller, "phased_out": card.phased_out,
             "attached_to": card.attached_to, "marked_damage": card.marked_damage,
@@ -133,17 +149,19 @@ def _resume_state_based_replacement(host: Any, restored: Any, selection: Any, *,
     current = state_based_replacement_frame(host)
     if 'turn_order' not in frame:  # Retain the closed legacy frame contract.
         current = {key: value for key, value in current.items() if key not in {'turn_order', 'active_seats'}}
-    if frame != current or tuple(restored.batch.apnap_order) != tuple(host.apnap_order()):
+    # Nested counters and flags are typed. Ordinary Python equality lets
+    # True pass for a count of one, including on a reloaded continuation.
+    if (immutable_fingerprint(frame) != immutable_fingerprint(current)
+            or tuple(restored.batch.apnap_order) != tuple(host.apnap_order())):
         raise error_type("State-based replacement inputs changed before resume")
     try:
         zone_choice = restored.resume_kind == 'state_based_zone_change'
-        token = _CURRENT_SELECTIONS.set(restored.state_based_destruction_selections if zone_choice else (*restored.replacement_selections, selection))
-        zone_token = _CURRENT_ZONE_SELECTIONS.set((*restored.replacement_selections, selection) if zone_choice else ())
-        try:
+        chosen = (*restored.replacement_selections, selection)
+        with state_based_replacement_selections(
+            restored.state_based_destruction_selections if zone_choice else chosen,
+            chosen if zone_choice else (),
+        ):
             waiting = host._stabilize()
-        finally:
-            _CURRENT_SELECTIONS.reset(token)
-            _CURRENT_ZONE_SELECTIONS.reset(zone_token)
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
     if not waiting:

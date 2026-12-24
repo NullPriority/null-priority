@@ -1,4 +1,6 @@
 """Last-known creature characteristics and complete Wilhelt gameplay."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -145,8 +147,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, 'Humble', seat='D', zone='hand', ref='sealed-death-secret')
         for spell in (source, corpse, maker, destroy):
             self.assert_closed(game, spell)
-        self.prepare(game, mana={'C': 5, 'U': 1, 'B': 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 5, 'U': 1, 'B': 5})
         self.paid(game, source)
         self.paid(game, corpse)
         self.paid(game, maker)
@@ -186,8 +187,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, 'Plains', seat='B', ref='sealed-death-font-second')
                 for spell in (source, maker, shock, humility):
                     self.assert_closed(game, spell)
-                self.prepare(game, mana={'C': 2, 'U': 1, 'B': 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'C': 2, 'U': 1, 'B': 2})
                 self.paid(game, source)
                 self.paid(game, maker)
                 dying, = self.own_tokens(game)
@@ -212,9 +212,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, 'Walking Corpse', seat='B', ref='sealed-death-foreign-zombie')
                 nonzombie = self.add(game.engine, 'Grizzly Bears')
                 hidden = self.add(game.engine, 'Humble', seat='D', zone='hand', ref='sealed-payment-secret')
-                self.assert_closed(game, source)
-                self.prepare(game, mana={'C': 3, 'U': 1, 'B': 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={'C': 3, 'U': 1, 'B': 2})
                 self.paid(game, source)
                 self.paid(game, corpse)
                 self.until(game, lambda state: state.state.step == 'end_step')
@@ -231,8 +229,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 previous_hand = set(game.state.players['A'].zones['hand'])
                 game = self.replay(game, load=True)
-                result = game.act('pilot:A', decision)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', decision)
                 self.assertEqual(int(pay), self.trigger_count(game, source))
                 drawn = set(game.state.players['A'].zones['hand']) - previous_hand
                 self.assertEqual(int(pay), len(drawn))
@@ -266,7 +263,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
 

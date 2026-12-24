@@ -1,4 +1,6 @@
 """CR506.5: a source's alone qualification uses its sealed declaration."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -16,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='trigger.event.normalized_public_action'
 RESULT_CAPABILITY='resolution.event_object.attack_characteristics'
@@ -47,7 +50,7 @@ class SourceAttackAloneCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CAPABILITY,TEXT),(RESULT_CAPABILITY,'Whenever a creature you control attacks alone, it gains lifelink until end of turn.')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['sealed attack authority withdrawn'])
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
@@ -130,8 +133,7 @@ class SourceAttackAloneNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source alone',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_rogue_kavu_requires_that_source_and_one_declared_attacker(self):
         for mode in ('alone','two','other'):
@@ -356,10 +358,7 @@ class MotivatedPonyNativeTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def _current(game, card):
@@ -417,8 +416,7 @@ class MotivatedPonyNativeTests(unittest.TestCase):
         ]
         for index in range(3):
             self.add(game.engine, "Island", seat="B", ref=f"attack-test-island-{index}")
-        self.prepare(game, mana={"C": 5, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1})
 
         self._cast_and_resolve(game, "A", food)
         self.assertFalse(self._current(game, food).is_token)
@@ -510,8 +508,7 @@ class MotivatedPonyNativeTests(unittest.TestCase):
         pony = self._pony(game)
         source = self._food_spell(game, "A")
         bear = self.add(game.engine, "Grizzly Bears", ref="untap-prevention-attacker")
-        self.prepare(game, mana={"C": 7, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "G": 2})
         self._cast_and_resolve(game, "A", source)
         self._cast_and_resolve(game, "A", pony)
         self.attack(game, [(self._current(game, pony), "C"), (bear, "B")])

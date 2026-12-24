@@ -48,6 +48,15 @@ from .chosen_basic_land_entry import basic_land_entry_choice_handler, scope_basi
 from .ir_model import OracleFaceIR, append_residual
 
 
+def _colliding_designations(kinds):
+    """A shared annotation is one slot even when prompts have different labels."""
+    from ..entry_designations import EntryDesignationKind
+
+    writers = tuple(EntryDesignationKind(kind) for kind in kinds)
+    counts = Counter(kind.annotation for kind in writers)
+    return {kind.value for kind in writers if counts[kind.annotation] > 1}
+
+
 def scope_entry_designation_faces(
     faces: Sequence[OracleFaceIR],
 ) -> tuple[OracleFaceIR, ...]:
@@ -55,27 +64,37 @@ def scope_entry_designation_faces(
     result = []
     for original in faces:
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
+        face = _scope_restricted_name_writer(face)
         face = scope_basic_land_entry_pair(_scope_resolving_land_name(_scope_entry_card_name(face)))
         face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
-        declarations = Counter(
+        face = _scope_anchor_choices(face)
+        duplicates = _colliding_designations(
             descriptor["designation"]
             for node in face.nodes
             for descriptor in node.handlers
             if descriptor.get("handler_id") in ENTRY_DESIGNATION_HANDLER_IDS
         )
-        duplicates = {kind for kind, count in declarations.items() if count > 1}
-        source = (
-            rf"(?:{SourceReferenceSpec(face.face_name).regex_pattern}|"
-            r"this (?:artifact|card|creature|enchantment|land|permanent))"
-        )
-        linked_type_addition = any(
-            re.fullmatch(
-                rf"{source} is the chosen type in addition to its other types\.",
-                node.text,
-                re.IGNORECASE,
+        type_addition_suffix = " is the chosen type in addition to its other types."
+        type_addition_candidates = [
+            node.text for node in face.nodes
+            if "\u017f" in node.text[-51:] or "\u212a" in node.text[-51:]
+            or node.text.lower().endswith(type_addition_suffix)
+        ]
+        if type_addition_candidates:
+            source = (
+                rf"(?:{SourceReferenceSpec(face.face_name).regex_pattern}|"
+                r"this (?:artifact|card|creature|enchantment|land|permanent))"
             )
-            for node in face.nodes
-        )
+            linked_type_addition = any(
+                re.fullmatch(
+                    rf"{source} is the chosen type in addition to its other types\.",
+                    text,
+                    re.IGNORECASE,
+                )
+                for text in type_addition_candidates
+            )
+        else:
+            linked_type_addition = False
         owns_self_type = any(descriptor.get("handler_id") == SELF_CHOSEN_SUBTYPE_ENTRY_HANDLER_ID
                              for node in face.nodes for descriptor in node.handlers)
         blocked = duplicates | (
@@ -101,7 +120,7 @@ def scope_entry_designation_faces(
                         "A linked source-type addition requires its own choice "
                         "and characteristic owner"
                         if linked_type_addition and "creature_type" not in duplicates
-                        else "Multiple same-kind intrinsic choices require independent "
+                        else "Multiple intrinsic choices sharing a slot require independent "
                         "linked designation identities"
                     ),
                     blockers=("linked entry designation ownership",),
@@ -117,28 +136,20 @@ def scope_entry_designation_faces(
             nodes.append(node)
         result.append(replace(face, nodes=tuple(nodes), residuals=tuple(residuals)))
     return tuple(_scope_linked_entry_targets(
-        _scope_linked_entry_targets(face, "creature_type", CHOSEN_CREATURE_TYPE_TARGET_PREDICATE),
-        "color", CHOSEN_COLOR_TARGET_PREDICATE,
-    ) for face in map(_scope_entry_color_characteristic, result))
+        _scope_entry_color_characteristic(face), "creature_type", CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
+    ) for face in result)
 
 
 def _scope_entry_color_characteristic(face: OracleFaceIR) -> OracleFaceIR:
     from ..triggered_mana_model import SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE
 
-    consumers = [node for node in face.nodes if node.template_id in {
+    characteristics = [node for node in face.nodes if node.template_id in {
         CHOSEN_COLOR_DEFINITION_TEMPLATE, LINKED_COLOR_PROTECTION_TEMPLATE, SOURCE_CHOSEN_TRIGGERED_MANA_TEMPLATE,
     }]
-    if not consumers:
-        return face
-    choices = [node for node in face.nodes if any(
-        descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
-        and descriptor.get("designation") == "color"
-        for descriptor in node.handlers
-    )]
-    return _scope_linked_entry_pair(
-        face, choices, consumers,
-        reason="This chosen-color ability requires one exact same-face entry choice",
-        blocker="linked entry color ownership",
+    # Validate all readers together so a failed target cannot strand an
+    # executable characteristic after the shared writer has been stripped.
+    return _scope_linked_entry_targets(
+        face, "color", CHOSEN_COLOR_TARGET_PREDICATE, characteristics=characteristics,
     )
 
 
@@ -192,19 +203,102 @@ def _scope_entry_player_pair(face: OracleFaceIR) -> OracleFaceIR:
     )
 
 
+def _scope_anchor_choices(face):
+    """A faction writer and both exact branches must survive lowering together."""
+    from ..entry_designations import EntryDesignationKind
+
+    writers = [
+        (node, EntryDesignationKind(handler["designation"]))
+        for node in face.nodes for handler in node.handlers
+        if handler.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
+        and handler.get("designation", "").endswith("faction")
+    ]
+    # Retain typed readers in the check even if dependency gating stripped
+    # the writer or a reader's printed label no longer matches its template.
+    labels = [word.casefold() for _, kind in writers for word in kind.values]
+    # Shared labels read different annotations in these printed families.
+    dedicated = {
+        "entry-faction-jeskai-combat-draw-v1": EntryDesignationKind.JESKAI_TEMUR_FACTION,
+        "entry-faction-temur-v1": EntryDesignationKind.JESKAI_TEMUR_FACTION,
+        "faction-temur-cast-target-mill-v1": EntryDesignationKind.TEMUR_SULTAI_FACTION,
+        "faction-sultai-graveyard-land-v1": EntryDesignationKind.TEMUR_SULTAI_FACTION,
+        "mardu-attack-trigger-multiplier-v1": EntryDesignationKind.MARDU_JESKAI_FACTION,
+    }
+    branches = []
+    seen = []
+    valid = True
+    for node in face.nodes:
+        template = node.template_id or ""
+        typed = template in dedicated or template.startswith(("entry-faction-", "faction-"))
+        match = re.match(r"^\s*(?:\u2022\s*)?(\w+)\s+\u2014\s+", node.text)
+        label = match[1].casefold() if match else None
+        if not typed and label not in labels:
+            continue
+        branches.append(node)
+        seen.append(label)
+        if template in dedicated:
+            if (len(writers) != 1 or writers[0][1] != dedicated[template]
+                    or label not in labels or label != template.removeprefix("entry-faction-").removeprefix("faction-").split("-")[0]):
+                valid = False
+        elif typed and (label not in labels or template != f"entry-faction-{label}-v1"
+                        or len(writers) != 1 or writers[0][1] in {
+                            EntryDesignationKind.JESKAI_TEMUR_FACTION, EntryDesignationKind.TEMUR_SULTAI_FACTION,
+                        }):
+            valid = False
+    if not writers and not branches:
+        return face
+    return _scope_linked_entry_pair(
+        face, [node for node, _ in writers], branches,
+        complete=(len(writers) == 1 and valid and Counter(seen) == Counter(labels)),
+        reason="An anchor choice requires both exact branches of its printed pair",
+        blocker="linked faction entry ownership",
+    )
+
+
+_NAME_RESTRICTIONS = {
+    "static-cast-chosen-name-prohibition-v1": True,
+    "chosen-name-all-activation-prohibition-v1": True,
+    "chosen-name-nonmana-activation-prohibition-v1": False,
+}
+
+
+def _scope_restricted_name_writer(face):
+    # Scalar completion writes chosen_name. Do not let a second prompt
+    # overwrite it or accidentally feed another printed pair on this face.
+    from ..rules.resolved_land_name import RESTRICTED_TEMPLATE
+    from ..rules.effect_shape_walkers import nested_effects
+
+    writers = [node for node in face.nodes if node.template_id == RESTRICTED_TEMPLATE]
+    if not writers:
+        return face
+    others = [
+        node for node in face.nodes if node.template_id != RESTRICTED_TEMPLATE and (
+            node.template_id == ENTRY_CARD_NAME_TEMPLATE
+            or any(effect["op"] == "choose_card_name" for effect in nested_effects(node.effects))
+            or node.template_id in _NAME_RESTRICTIONS
+        )
+    ]
+    return _scope_linked_entry_pair(
+        face, writers, others, complete=not others and len(writers[0].effects) == 1,
+        reason="A restricted resolving name requires its own unambiguous writer",
+        blocker="restricted name writer collision",
+    )
+
+
 def _scope_entry_card_name(face: OracleFaceIR) -> OracleFaceIR:
+    from ..rules.resolved_land_name import TEMPLATE as land_choice
+
     choices = [node for node in face.nodes if node.template_id == ENTRY_CARD_NAME_TEMPLATE]
     if not choices:
         return face
-    scopes = {
-        "static-cast-chosen-name-prohibition-v1": True,
-        "chosen-name-all-activation-prohibition-v1": True,
-        "chosen-name-nonmana-activation-prohibition-v1": False,
-    }
+    scopes = _NAME_RESTRICTIONS
     consumers = [node for node in face.nodes if node.template_id in scopes]
     complete = (
         len(choices) == len(consumers) == 1
         and len(choices[0].handlers) == 1
+        # The same named-source prohibition cannot bind two distinct prompts.
+        and not any(node.template_id == land_choice for node in face.nodes)
+        and choices[0].handlers[0].get("handler_id") == ENTRY_CARD_NAME_HANDLER_ID
         and choices[0].handlers[0].get("nonland") is scopes[consumers[0].template_id]
     )
     return _scope_linked_entry_pair(
@@ -215,7 +309,7 @@ def _scope_entry_card_name(face: OracleFaceIR) -> OracleFaceIR:
 
 
 def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
-    from ..rules.resolved_land_name import GRANT_TEMPLATE, MECHANIC, TEMPLATE
+    from ..rules.resolved_land_name import GRANT_TEMPLATE, MECHANIC, TEMPLATE, matches_choice
 
     choices = [node for node in face.nodes if node.template_id == TEMPLATE]
     grants = [node for node in face.nodes if node.template_id == GRANT_TEMPLATE]
@@ -224,7 +318,12 @@ def _scope_resolving_land_name(face: OracleFaceIR) -> OracleFaceIR:
     restrictions = [
         node for node in face.nodes if node.template_id == "chosen-name-nonmana-activation-prohibition-v1"
     ]
-    complete = len(choices) == len(grants) == len(restrictions) == 1
+    complete = (
+        len(choices) == len(grants) == len(restrictions) == 1
+        and len(choices[0].effects) == 1
+        and matches_choice(choices[0].effects[0])
+        and not any(node.template_id == ENTRY_CARD_NAME_TEMPLATE for node in face.nodes)
+    )
     scoped = _scope_linked_entry_pair(
         face, choices, grants + restrictions, complete=complete,
         reason="The resolving land name requires its exact same-face mana grant and nonmana prohibition",
@@ -258,11 +357,11 @@ def _scope_chosen_entry_token_copy(face):
     )
 
 
-def _scope_linked_entry_pair(face, choices, consumers, *, complete=None, reason, blocker):
+def _scope_linked_entry_pair(face, choices, consumers, *, complete=None, reason, blocker, residual_kind="entry_designation"):
     linked = choices + consumers
     if complete is None:
         complete = len(consumers) == 1
-    if not linked or len(choices) == 1 and complete and all(node.exact for node in linked):
+    if not linked or len(choices) == 1 and complete and all(node.exact and node.lowerable for node in linked):
         return face
     residuals = list(face.residuals)
     nodes = []
@@ -271,12 +370,12 @@ def _scope_linked_entry_pair(face, choices, consumers, *, complete=None, reason,
             nodes.append(node)
             continue
         residual = append_residual(
-            residuals, kind="entry_designation", text=node.text, span=node.span,
+            residuals, kind=residual_kind, text=node.text, span=node.span,
             reason=reason,
             blockers=(blocker,),
         )
         nodes.append(replace(node, exact=False, lowerable=False, event="unresolved",
-                             handlers=(), effects=(), capability_dependencies=(), capability_closure=(),
+                             handlers=(), effects=(), target_schema=None, capability_dependencies=(), capability_closure=(),
                              capability_profile=None, capability_fingerprint=None,
                              residual_ids=(*node.residual_ids, residual)))
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))
@@ -332,30 +431,38 @@ def _unlinked_self_chosen_subtypes(face: OracleFaceIR, additions) -> OracleFaceI
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))
 
 
-def _scope_linked_entry_targets(face: OracleFaceIR, designation, predicate) -> OracleFaceIR:
+def _scope_linked_entry_targets(face: OracleFaceIR, designation, predicate, *, characteristics=()) -> OracleFaceIR:
     """Require an exact plain choice of the described kind on the same face."""
-    if any(node.exact and descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
-           and descriptor.get("designation") == designation
-           for node in face.nodes for descriptor in node.handlers):
+    linked = [node for node in face.nodes if isinstance(node.target_schema, Mapping)
+              and node.target_schema.get("predicate") == predicate]
+    if not linked and not characteristics:
         return face
-    linked = tuple(node for node in face.nodes if isinstance(node.target_schema, Mapping)
-                   and node.target_schema.get("predicate") == predicate)
-    if not linked:
-        return face
-    residuals = list(face.residuals)
-    nodes = []
-    for node in face.nodes:
-        if node not in linked:
-            nodes.append(node)
-            continue
-        residual = append_residual(
-            residuals, kind="target_predicate", text=node.text, span=node.span,
-            reason=f"A linked {designation.replace('_', '-')} target requires a represented source entry choice",
-            blockers=("linked entry designation ownership",),
+    choices = [node for node in face.nodes for descriptor in node.handlers
+               if descriptor.get("handler_id") == ENTRY_DESIGNATION_HANDLER_ID
+               and descriptor.get("designation") == designation]
+    if (
+        not characteristics
+        and len(choices) == 1
+        and choices[0].exact
+        and choices[0].lowerable
+        and all(
+            not node.exact
+            and any(
+                residual.kind == "dependency_contract"
+                for residual in face.residuals
+                if residual.residual_id in node.residual_ids
+            )
+            for node in linked
         )
-        nodes.append(replace(node, exact=False, lowerable=False, event="unresolved",
-                             effects=(), target_schema=None, residual_ids=(*node.residual_ids, residual)))
-    return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))
+    ):
+        return face
+    return _scope_linked_entry_pair(
+        face, choices, [*linked, *characteristics], complete=len(characteristics) <= 1,
+        residual_kind="target_predicate" if linked else "entry_designation",
+        reason="This chosen-color ability requires one exact same-face entry choice" if not linked
+        else f"A linked {designation.replace('_', '-')} target requires a represented source entry choice",
+        blocker="linked entry designation ownership" if linked else "linked entry color ownership",
+    )
 
 
 def source_linked_designation_target_template(text: str):

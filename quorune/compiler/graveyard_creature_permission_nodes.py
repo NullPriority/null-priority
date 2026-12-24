@@ -22,9 +22,8 @@ def nonhand_cast_entry_haste_node(*, node_id, line, material_line, span, capabil
         return None
     gate = explicit_capabilities_gate(haste.DEPS, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The entry haste needs the committed cast receipt and ordinary continuous owner",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The entry haste needs the committed cast receipt and ordinary continuous owner",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
@@ -33,6 +32,5 @@ def nonhand_cast_entry_haste_node(*, node_id, line, material_line, span, capabil
         lowerable=True, exact=not blocked, template_id=haste.TEMPLATE, residual_ids=blocked,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", haste.COVERAGE),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects", "haste"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.untap_step_templates import (
@@ -31,6 +32,7 @@ from quorune.semantic_runtime.untap_steps import (
     STATIC_STEP_SKIP_HANDLER_ID,
 )
 from quorune.untap_step import plan_untap_step
+from native_database_fixture import native_database_teardown
 
 
 class _NoRulingsDatabase:
@@ -48,7 +50,7 @@ def _permanent(
     type_line: str = "Enchantment",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}{U}",
@@ -57,17 +59,9 @@ def _permanent(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -383,9 +377,7 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(

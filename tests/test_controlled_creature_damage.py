@@ -1,4 +1,5 @@
 """CR 107.3, 115, 120.4, 608.2b. One legal target and current untargeted creatures."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -75,16 +76,13 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
             answer = self.add(s.engine, "Fateful Absence", seat="C", zone="hand")
             for i in range(2):
                 self.add(s.engine, "Generic Bound Plains", seat="C", ref=f"response-plains-{i}")
-        self.assert_closed(s, source)
-        self.prepare(s, mana={"B": 1, "R": 1, "G": 1, "C": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={"B": 1, "R": 1, "G": 1, "C": 1})
         self.priority(s, "A")
         command = {"action_id": self.action(s, "A", source)["id"], "x": x, "targets": [target], "pay": "auto"}
         self.reject(s, "B", command)
         for bad in ({"targets": []}, {"targets": [victim.ref]}, {"targets": [target, other.ref]}, {"x": 2}):
             self.reject(s, "A", {**command, **bad})
-        result = s.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", command)
         self.assertEqual(x, s.state.stack[-1].x_value)
         if remove:
             self.cast(s, "C", answer, targets=[target])
@@ -118,17 +116,17 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_rollback_and_retry(self):
         s, victim, _, _ = self.game()
-        dispatch = s.engine._dispatch_semantic_event
+        from quorune import fixed_damage_set
+
+        resolve_batch = fixed_damage_set.resolve_damage_batch
         observed = []
 
-        def fault(event, context, **kwargs):
-            result = dispatch(event, context, **kwargs)
-            if event == "damage.dealt":
-                observed.append((s.state.players["B"].life, s.state.cards[victim].marked_damage))
-                raise GameRuleError("Injected controlled creature damage fault")
-            return result
+        def fault(host, *args, **kwargs):
+            resolve_batch(host, *args, **kwargs)
+            observed.append((host.state.players["B"].life, host.state.cards[victim].marked_damage))
+            raise GameRuleError("Injected controlled creature damage fault")
 
-        with patch.object(s.engine, "_dispatch_semantic_event", side_effect=fault):
+        with patch.object(fixed_damage_set, "resolve_damage_batch", side_effect=fault):
             for _ in range(8):
                 actor = s.pending_principals()[0]
                 before = authoritative_state_hash(s.state)

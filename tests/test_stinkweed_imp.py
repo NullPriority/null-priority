@@ -1,5 +1,7 @@
 """Positive committed combat damage destroys its original creature recipient."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -9,10 +11,7 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_permanent_recipients import (
     DAMAGED_CREATURE_DESTROY_CAPABILITY, DAMAGED_CREATURE_DESTROY_TEMPLATE, damaged_creature_destroy_effect,
 )
@@ -43,12 +42,7 @@ class StinkweedImpTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "stinkweed-imp.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(IMP, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Stinkweed Imp', land='Generic Bound Plains')
 
     def test_stinkweed_imp_destroys_only_the_original_combat_recipient_after_its_own_death(self):
         for blink in (False, True):
@@ -61,9 +55,7 @@ class StinkweedImpTests(InheritedNativeFixture, unittest.TestCase):
                 original_incarnation = blocker.logical_object_id
                 answer = self.add(game.engine, "Cloudshift", seat="B", zone="hand", ref="imp-answer")
                 plains = self.add(game.engine, "Plains", seat="B", ref="imp-white-mana")
-                self.assert_closed(game, imp)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, imp, mana={})
                 self.attack(game, [(imp, "B")])
                 self.until(game, lambda state: state.state.pending_decision is not None
                            and state.state.pending_decision.kind == "combat.blockers")

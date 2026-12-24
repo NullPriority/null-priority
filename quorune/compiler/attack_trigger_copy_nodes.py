@@ -24,9 +24,8 @@ def attack_trigger_copy_node(*, node_id, line, material_line, span,
         return None
     gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Attack-trigger copying needs its declared occurrence, quest counter and stack-copy owners.",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Attack-trigger copying needs its declared occurrence, quest counter and stack-copy owners.",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -34,7 +33,5 @@ def attack_trigger_copy_node(*, node_id, line, material_line, span,
         template_id=TEMPLATE, residual_ids=blocked, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", "trigger-event-normalized-public-action",
                    "cr-122-counters", "cr-707-copying-objects"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

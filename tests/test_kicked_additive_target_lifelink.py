@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -118,15 +120,12 @@ class KickedAdditiveTargetLifelinkTests(InheritedNativeFixture, unittest.TestCas
                 recipient = self.add(game.engine, "Grizzly Bears", seat="B")
                 recipient.acquired_control_turn_count = -1
                 private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="kicked-private-hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, active="B", actor="A", mana={"B": 2, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, active="B", actor="A", mana={"B": 2, "C": 2})
                 command = self.proposed(game, spell, recipient, kicked=kicked)
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIs(game.state.stack[-1].context["kicked"], kicked)
                 self.assertEqual(0 if kicked else 3, sum(game.state.players["A"].mana_pool.values()))
                 game = self.replay(game, load=True)
@@ -157,8 +156,7 @@ class KickedAdditiveTargetLifelinkTests(InheritedNativeFixture, unittest.TestCas
         game.state.players["B"].mana_pool["R"] = 2
         game.state.players["C"].mana_pool["U"] = 2
         self.checkpoint(game)
-        paid = game.act("pilot:A", self.proposed(game, spell, target, kicked=True))
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.proposed(game, spell, target, kicked=True))
         original_ref = game.state.stack[-1].ref
         self.cast(game, "B", copy_spell, [original_ref])
         self.until(game, lambda s: (s.state.pending_decision is not None
@@ -187,10 +185,8 @@ class KickedAdditiveTargetLifelinkTests(InheritedNativeFixture, unittest.TestCas
         self.add(game.engine, "Island", seat="B")
         for card in (spell, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 2, "C": 2})
-        self.checkpoint(game)
-        paid = game.act("pilot:A", self.proposed(game, spell, target, kicked=True))
-        self.assertTrue(paid.ok, paid.summary)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "C": 2})
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.proposed(game, spell, target, kicked=True))
         self.cast(game, "B", bounce, [target.ref])
         self.resolve_top(game)
         self.assertIsNone(self.resolve(game))
@@ -214,7 +210,7 @@ class KickedAdditiveTargetLifelinkTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (KICKED_TARGET, LIFELINK):

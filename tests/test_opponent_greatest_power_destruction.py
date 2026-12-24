@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -131,9 +133,7 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
             )
 
     def _queue_entry(self, game, source):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 5, "W": 2})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))
@@ -152,13 +152,11 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, card):
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [card.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [card.ref]})
 
     def test_actual_felidar_controller_chooses_current_local_maxima_and_destroys_together(self):
         game = self.session(77139001)
@@ -211,8 +209,7 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
         self.priority(game, "B")
         action = next(option for option in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if option["id"].startswith(f"activate:{regenerating.ref}:"))
-        activated = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[regenerating.object_id].regeneration_shields)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -229,8 +226,7 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
         command = {"action_id": "choose", "replacement": regeneration}
         self._reject(game, "A", command)
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:B", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         live = game.state.cards[regenerating.object_id]
         self.assertEqual(("battlefield", True, 0, 1),
@@ -268,7 +264,7 @@ class OpponentGreatestPowerDestructionTests(InheritedNativeFixture, unittest.Tes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declared = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (DESTROY, MAXIMUM):

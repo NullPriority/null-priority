@@ -8,7 +8,7 @@ import { choiceCompatibilityErrors, executableChoices, fixedDamageSource, forced
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import { decisionDetail, decisionHeading, visibleObjectLabel } from "./tablePresentation";
-import { SeatLabel } from "./SeatLabel";
+import { SeatLabel, tableSeat } from "./SeatLabel";
 import { ManaText } from "./ManaText";
 import { retainAvailableCardChoices } from "./table/inspection/choicePresentation";
 
@@ -62,8 +62,14 @@ export function clearTriggerResponses(gameId: string) {
 
 export function contextualDecisionAction(view: ProjectedView): LegalAction | undefined {
   const decision = view.decision;
-  if (!decision || decision.kind === "priority" || decision.legal_actions.length !== 1) return undefined;
-  const action = decision.legal_actions[0];
+  if (!decision || decision.kind === "priority") return undefined;
+  // Concession stays in the game menu. A second ballot opener would hide
+  // previous public votes from everyone after the first seat.
+  const actions = decision.kind === "semantic.choice"
+    ? decision.legal_actions.filter(action => action.action !== "concede")
+    : decision.legal_actions;
+  if (actions.length !== 1) return undefined;
+  const action = actions[0];
   return action.form ? action : undefined;
 }
 
@@ -177,7 +183,8 @@ function StandardDecision({
   const automated = useRef(false);
   const compatibilityErrors = choiceCompatibilityErrors(form, values);
   const displayedErrors = compatibilityErrors.length ? compatibilityErrors : errors;
-  const commitDisabled = disabled || compatibilityErrors.length > 0;
+  const commitDisabled = disabled || compatibilityErrors.length > 0
+    || (form.fields[0]?.name === "fight_pairs" && validateChoices(form, values).length > 0);
   const context = asRecord(decision.ctx.presentation);
   const isFetch = decision.kind === "search.fetch";
   const isSearch = isFetch || decision.kind === "semantic.search";
@@ -210,6 +217,13 @@ function StandardDecision({
   const optionalEffect = operation === "offer_optional_effect" && optionalPair("apply");
   const isOptional = (operation === "offer_optional_effect" || operation === "offer_draw" || optionalCounter)
     && field?.name === "choice" && Array.isArray(field.options) && field.options.length > 0;
+  const priorOffers = isOptional && operation === "offer_draw"
+    ? asList(decision.ctx.previous_choices).flatMap(row => {
+      const { player, choice } = asRecord(row);
+      const seat = tableSeat(player);
+      const answer = choice === "accept" ? "Accepted" : choice === "decline" ? "Declined" : choice === "draw" ? "Draw" : "";
+      return seat && answer ? [{ seat, answer }] : [];
+    }) : [];
   const exactBoolean = asList(field?.legal_values).filter((value): value is boolean => typeof value === "boolean");
   const binary = form.fields.length === 1 && field?.control === "boolean";
   const radioOptions = exactBoolean.length ? exactBoolean : [true, false];
@@ -349,6 +363,8 @@ function StandardDecision({
     <header>
       <div className="decision-context">
         <SeatLabel seat={decision.actor} />
+        {decision.actor && view.principal.startsWith("pilot:") && view.principal !== "pilot:" + decision.actor &&
+          <span>Choosing for Seat {decision.actor}</span>}
         {source && source !== title && <span>{source}</span>}
       </div>
       <h2>{onInspect && sourceOffset >= 0 ? <>
@@ -363,6 +379,9 @@ function StandardDecision({
         <ManaText text={title.slice(sourceOffset + sourceName.length)} />
       </> : <ManaText text={title} />}</h2>
       {detail && detail !== title && <p><ManaText text={detail} /></p>}
+      {priorOffers.length > 0 && <div className="decision-context" role="group" aria-label="Earlier choices">
+        {priorOffers.map(({ seat, answer }) => <span key={seat}><SeatLabel seat={seat} /> · {answer}</span>)}
+      </div>}
     </header>
     {!minimized && checkingLandEntry && land && <div className="land-entry-card">
       <CardTile value={land} view={view} compact showPrintedCost={false} />
@@ -405,7 +424,7 @@ function StandardDecision({
         <button key={String(option.value)} data-testid={`decision-${option.value}`} type="button"
           className={option.value === "decline" ? "secondary-button" : ""}
           disabled={commitDisabled} onClick={() => commit({ choice: option.value as JsonValue })}>
-          {option.value === "decline" ? "Decline" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
+          {option.value === "decline" ? String(context.decline ?? "Decline") : option.value === "accept" ? "Accept" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
         </button>)}
       {!minimized && checkingLandEntry && <>
         <button type="button" disabled={commitDisabled || Number(payer.life) < landEntryLife}

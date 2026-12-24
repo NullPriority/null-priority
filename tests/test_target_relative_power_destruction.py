@@ -1,4 +1,6 @@
 """Actual target-relative destruction and ordinary casting and resolution legality."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -185,9 +187,7 @@ class TargetRelativePowerDestructionTests(InheritedNativeFixture, unittest.TestC
         traveler = self.add(game.engine, "Doomed Traveler", seat="A")
         scout = self.add(game.engine, "Gladecover Scout", seat="C")
         zero = self.add(game.engine, "Wall of Omens", seat="D")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 1})
 
         action = {"action_id": "cast:" + spell.ref, "targets": [tied.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
@@ -212,8 +212,7 @@ class TargetRelativePowerDestructionTests(InheritedNativeFixture, unittest.TestC
         empty = self.session(6497140)
         uncastable = self.add(empty.engine, MANDATE, zone="hand")
         foreign = self.add(empty.engine, "Grizzly Bears", seat="B")
-        self.prepare(empty, mana={"C": 3, "B": 1})
-        self.checkpoint(empty)
+        scenario.prepare_checkpoint(self, empty, mana={"C": 3, "B": 1})
         actions = empty.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + uncastable.ref, {action["id"] for action in actions})
         before = authoritative_state_hash(empty.state)
@@ -261,7 +260,7 @@ class TargetRelativePowerDestructionTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

@@ -1,24 +1,20 @@
 """Bayek's current turn grant uses the exact historic creature union."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult, object_matches_query
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY, historic_creature_receiver_query
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -27,16 +23,11 @@ PROFILE = "commander_review"
 
 
 class TurnGatedHistoricCreatureGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "historic-creature-receiver.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/turn-gated-historic-creature-grant-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current historic creatures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="historic-creature-receiver.sqlite3",
+        sources=("turn-gated-historic-creature-grant-cards.json",),
+        deck_name="Current historic creatures",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -99,16 +90,13 @@ class TurnGatedHistoricCreatureGrantTests(InheritedNativeFixture, unittest.TestC
         land = self.add(engine, "Darksteel Citadel")
         for card in (artifact, legendary, ordinary, opponent):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, bayek)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bayek, mana={"C": 4, "R": 1, "W": 1})
 
         cast_id = "cast-disguise:" + bayek.ref
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(cast_id, {row["id"] for row in rows})
-        accepted = game.act("pilot:A", {"action_id": cast_id, "pay": "auto",
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast_id, "pay": "auto",
                                       "reserve": {"C": 1, "R": 1, "W": 1}})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_top(game)
         current = game.state.cards[bayek.object_id]
         self.assertTrue(current.face_down)
@@ -126,8 +114,7 @@ class TurnGatedHistoricCreatureGrantTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         current = game.state.cards[bayek.object_id]
         self.assertEqual((False, incarnation), (current.face_down, current.logical_object_id))
         self.assertTrue(self.has_strike(game, bayek))
@@ -142,11 +129,9 @@ class TurnGatedHistoricCreatureGrantTests(InheritedNativeFixture, unittest.TestC
         game, bayek, artifact, legendary, ordinary = self.turn_up()
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         attackers = {legendary.ref: "B", ordinary.ref: "B"}
-        attack = game.act("pilot:A", {"action_id": "attack", "attackers": attackers})
-        self.assertTrue(attack.ok, attack.summary)
+        attack = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": attackers})
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
-        block = game.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(block.ok, block.summary)
+        block = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
         for index, life in ((0, 31), (1, 20)):
             self.until(game, lambda current: current.state.step == "combat_damage"
                        and current.state.combat.damage_step_index == index

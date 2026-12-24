@@ -1,24 +1,20 @@
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.death_battlefield_return import DEATH_BATTLEFIELD_ARRIVALS
 from quorune.rules.granted_death_role_return import (
     DEATH_ROLE_VERSION_FIELD, GRANTED_DEATH_ROLE_RETURN_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_target_owner_shuffle_top as target_owner_shuffle
 
@@ -29,17 +25,11 @@ PROFILE = "commander_review"
 class NotDeadAfterAllTests(InheritedNativeFixture, unittest.TestCase):
     compose_target = target_owner_shuffle.TargetOwnerShuffleTopNativeTests.compose_target
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "not-dead-after-all.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/not-dead-after-all-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Granted death return and Wicked Roles", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="not-dead-after-all.sqlite3",
+        sources=("not-dead-after-all-cards.json",),
+        deck_name="Granted death return and Wicked Roles",
+    )
 
     def start(self, seed, *, shape="creature", prevent_death=False, graveyard_reply=False, role_replacement=False):
         game = self.session(seed)
@@ -114,8 +104,7 @@ class NotDeadAfterAllTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": offer["id"], "cards": offer["choice_schema"]["legal_refs"]}
             else:
                 self.fail(f"Unexpected decision while resolving Murder: {decision.kind}: {payload}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Murder did not complete through the ordinary resolution path")
 
     def roles(self, game):
@@ -257,20 +246,14 @@ class MalakirRebirthTests(InheritedNativeFixture, unittest.TestCase):
     kill_recipient = NotDeadAfterAllTests.kill_recipient
     activate = NotDeadAfterAllTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "malakir.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/not-dead-after-all-cards.json",
-            ROOT / "tests/fixtures/granted-death-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Malakir spell and land", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="malakir.sqlite3",
+        sources=(
+            "not-dead-after-all-cards.json",
+            "granted-death-return-cards.json",
+        ),
+        deck_name="Malakir spell and land",
+    )
 
     def cast_rebirth(self, game, spell, target):
         self.priority(game, "A")
@@ -433,16 +416,13 @@ class MalakirRebirthTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(engine, MALAKIR, zone="hand")
         satyr = self.add(engine, "Voyaging Satyr")
         satyr.acquired_control_turn_count = -1
-        self.assert_closed(game, land)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, mana={})
         life = game.state.players["A"].life
         land_count = game.state.players["A"].land_plays_remaining
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = [row for row in rows if row["id"] == f"play-land:{land.ref}"]
         self.assertEqual("Malakir Mire", offered["face"])
-        result = game.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"]})
         current = game.state.cards[land.object_id]
         self.assertEqual(("battlefield", True), (current.zone, current.tapped))
         self.assertEqual("Malakir Mire", engine._effective_card_data(current)["name"])
@@ -456,8 +436,7 @@ class MalakirRebirthTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.priority(game, "A")
         black = game.state.players["A"].mana_pool["B"]
-        result = game.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(black + 1, game.state.players["A"].mana_pool["B"])
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertFalse(game.state.stack)

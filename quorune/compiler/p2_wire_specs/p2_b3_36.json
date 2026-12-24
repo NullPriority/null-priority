@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-36-the-horus-heresy",
+      "card_name": "The Horus Heresy",
+      "face_name": "The Horus Heresy",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — For each opponent, gain control of up to one target nonlegendary creature that player controls for as long as this Saga remains on the battlefield."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b3-36-the-horus-heresy-ch1-v1",
+          "effects": [
+            {
+              "op": "p2_b3_36_horus_heresy_ch1",
+              "p2_b3_36_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-36",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-611-2b-control-duration",
+            "cr-613-layer-2-control"
+          ],
+          "capability_deps": [
+            "saga.the_horus_heresy.ch1_gain_control_nonlegendary_per_opponent",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HorusHeresyChapter1ChoiceHandler and HorusHeresyChapter1Intent; uses Layer.CONTROL ContinuousEffect with UNTIL_SOURCE_LEAVES tied to the Saga's logical identity."
+        },
+        {
+          "match": {
+            "exact_material": "II — Draw a card for each creature you control but don't own."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b3-36-the-horus-heresy-ch2-v1",
+          "effects": [
+            {
+              "op": "p2_b3_36_horus_heresy_ch2",
+              "p2_b3_36_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-36",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-121-drawing-a-card"
+          ],
+          "capability_deps": [
+            "saga.the_horus_heresy.ch2_draw_per_unowned_creature",
+            "counter.producer.saga_lore",
+            "zone.draw.library_to_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_36_horus_heresy_ch2'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "III — Starting with you, each player chooses a creature. Destroy each creature chosen this way."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b3-36-the-horus-heresy-ch3-v1",
+          "effects": [
+            {
+              "op": "p2_b3_36_horus_heresy_ch3",
+              "p2_b3_36_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-36",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-101-4-apnap-choices",
+            "cr-701-7a-destroy"
+          ],
+          "capability_deps": [
+            "saga.the_horus_heresy.ch3_each_player_chooses_destroy",
+            "counter.producer.saga_lore",
+            "permanent.destroy.fixed_set",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HorusHeresyChapter3ChoiceHandler and HorusHeresyChapter3Intent; collects one creature choice per active player in APNAP order starting with controller, then destroys all chosen creatures simultaneously."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-36-the-red-terror",
+      "card_name": "The Red Terror",
+      "face_name": "The Red Terror",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Advanced Species — Whenever a red source you control deals damage to one or more permanents and/or players, put a +1/+1 counter on The Red Terror."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.batch",
+          "template_id": "p2-b3-36-the-red-terror-v1",
+          "effects": [
+            {
+              "op": "p2_b3_36_red_terror_counter",
+              "p2_b3_36_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-36",
+            "cr-603-2c-batch-trigger",
+            "cr-120-damage",
+            "cr-122-1a-plus-one-counter"
+          ],
+          "capability_deps": [
+            "trigger.damage.red_source_controller_plus_one_counter",
+            "trigger.event.normalized_damage",
+            "counter.producer.plus_one_plus_one"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_36_red_terror_counter'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    }
+  ]
+}

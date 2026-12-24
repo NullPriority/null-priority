@@ -12,4 +12,17 @@ def player_protection_handlers():
 
 
 def designation_handlers():
-    return StartEnginesHandler(), AscendStaticHandler(), StoriedHandler(), StoryDwarfMultiplierHandler()
+    from .mana_casting_obscuring_panoptic_runtime import (
+        ObscuringAetherCostReductionStaticHandler,
+        PanopticProjektorMultiplierStaticHandler,
+    )
+    from .combat_triggers_wayta_sergeant_runtime import WaytaDamageTriggerMultiplierStaticHandler
+    return (
+        StartEnginesHandler(),
+        AscendStaticHandler(),
+        StoriedHandler(),
+        StoryDwarfMultiplierHandler(),
+        ObscuringAetherCostReductionStaticHandler(),
+        PanopticProjektorMultiplierStaticHandler(),
+        WaytaDamageTriggerMultiplierStaticHandler(),
+    )

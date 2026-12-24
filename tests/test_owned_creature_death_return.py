@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,13 +8,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_self_return import GRAVEYARD_SELF_ENTRY_CAPABILITY, owned_other_creature_death_condition
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SOURCE = "Nether Traitor"
@@ -27,16 +26,11 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "owned-death-return.sqlite3"
         fixtures = ("bound-effect-program-cards", "triggered-graveyard-battlefield-cards", "activation-public-state-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid graveyard return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Paid graveyard return")
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_owner_not_controller_may_pay_once_or_decline_and_replays(self):
@@ -49,9 +43,7 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-owned-creature")
                 removal = self.add(game.engine, "Murder", zone="hand", ref="owner-removal")
                 foreign_removal = self.add(game.engine, "Murder", zone="hand", ref="foreign-removal")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C":2, "B":7})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C":2, "B":7})
                 self.cast(game, "A", foreign_removal, [foreign.ref])
                 self.resolve_top(game)
                 self.assertFalse(game.state.stack)
@@ -70,8 +62,7 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
                 self.rejected(game, "B", command)
                 amount = game.state.players["A"].mana_pool["B"]
                 self.assertGreaterEqual(amount, 1)
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 current = game.state.cards[source.object_id]
                 self.assertEqual("battlefield" if pay else "graveyard", current.zone)
@@ -87,10 +78,7 @@ class OwnedCreatureDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, SOURCE)
         owned = self.add(game.engine, "Grizzly Bears")
         sweeper = self.add(game.engine, "Wrath of God", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, sweeper)
-        self.prepare(game, mana={"C":2, "W":2, "B":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, sweeper, mana={"C":2, "W":2, "B":1})
         self.cast(game, "A", sweeper)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"graveyard"}, {game.state.cards[card.object_id].zone for card in (source, owned)})

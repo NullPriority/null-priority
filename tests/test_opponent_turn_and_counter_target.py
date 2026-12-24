@@ -1,5 +1,6 @@
 """CR 602.1b, 602.2 and 608.2b. Restrictions and live counter targets."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -17,9 +18,7 @@ class OpponentTurnAndCounterTargetTests(ActivatedOracleFixture, unittest.TestCas
                 game = self.session(602101)
                 source = self.add(game.engine, "Lavinia, Foil to Conspiracy")
                 source.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game, active=active)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, active=active)
                 ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
                 action = f"activate:{source.ref}:{ability.ability_id}"
                 if active == "A":
@@ -39,9 +38,7 @@ class OpponentTurnAndCounterTargetTests(ActivatedOracleFixture, unittest.TestCas
         target.counters["-1/-1"] = 1
         other = self.add(game.engine, "Grizzly Bears", seat="C", ref="other-bear")
         other.counters["+1/+1"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 1})
         ability, = [a for a in game.engine._activated_abilities(source) if a.sacrifice_source]
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)

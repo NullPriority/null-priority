@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session, pass_current
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
@@ -62,10 +65,12 @@ from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _mentor_card(text: str = "Mentor") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000702134",
         name="Generic Mentor Fixture",
         mana_cost="{2}{W}",
@@ -74,17 +79,9 @@ def _mentor_card(text: str = "Mentor") -> CardRecord:
         oracle_text=text,
         power="3",
         toughness="3",
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=("Mentor",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -153,9 +150,7 @@ class MentorModelAndCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.db = CardDatabase(DB_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_relative_power_condition_is_strict_and_uses_lki_only_on_departure(self):
         condition = RelativePowerTargetCondition(
@@ -534,9 +529,7 @@ class MentorModelAndCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", ir.status)
         self.assertTrue(ir.material_residuals)
 
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -582,9 +575,7 @@ class MentorRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -699,9 +690,7 @@ class MentorRuntimeTests(unittest.TestCase):
         greater = self.permanent(engine, "Greater attacker", power=4)
         nonattacker = self.permanent(engine, "Lesser nonattacker", power=1)
 
-        result = self.declare(session, source, lesser, equal, greater)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.declare, session, source, lesser, equal, greater)
         decision = engine.state.pending_decision
         self.assertEqual("semantic.target", decision.kind)
         schema = decision.payload_by_actor["A"]["target_schema"]
@@ -782,9 +771,7 @@ class MentorRuntimeTests(unittest.TestCase):
         self.assertTrue(self.declare(session, source, target).ok)
         before = authoritative_state_hash(session.state)
 
-        result = self.choose_target(session, nonattacker.ref)
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose_target, session, nonattacker.ref)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
 
@@ -835,9 +822,7 @@ class MentorRuntimeTests(unittest.TestCase):
             mentor_instances=1,
         )
 
-        result = self.declare(session, source)
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.declare, session, source)
         self.assertFalse(session.state.stack)
         decision = session.state.pending_decision
         self.assertTrue(decision is None or decision.kind != "semantic.target")
@@ -872,11 +857,7 @@ class MentorRuntimeTests(unittest.TestCase):
         self.resolve_one(session)
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mentor-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mentor-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -944,9 +925,7 @@ class FirebenderAscensionNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_ascension_native_entry_creates_the_original_red_firebending_soldier(self):
         game = self.session(5081601)
         enchantment = self.add(game.engine, self.name, zone="hand")
-        self.assert_closed(game, enchantment)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, enchantment, mana={"C": 1, "R": 1})
         self.cast_for(game, "A", enchantment)
         self.settle(game)
         soldier, = [card for card in game.state.cards.values()

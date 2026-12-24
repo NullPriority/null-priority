@@ -1,36 +1,27 @@
 """Equipped copy uses the right incarnation and distinct haste retention."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class EquippedCopyRecipeTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-copy-recipe-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-copy.sqlite3",
+        sources=("equipped-copy-recipe-cards.json",),
+        deck_name="Equipped copy",
+    )
 
     def attached_helm(self, seed):
         game = self.playing(seed)
@@ -46,8 +37,7 @@ class EquippedCopyRecipeTests(InheritedNativeFixture, unittest.TestCase):
         for index in range(2):
             self.add(game.engine, "Plains", seat="B", ref=f"destroy-mana-{index}")
         self.add(game.engine, "Island", seat="C", ref="bounce-mana")
-        self.prepare(game, actor="A", active="A", mana={"C": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 9})
         self.cast_for(game, "A", helm)
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")

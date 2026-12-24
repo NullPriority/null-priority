@@ -1,22 +1,19 @@
 """Public exile sets return only their sealed original incarnations once."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import LINKED_PUBLIC_SET_END_STEP_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -66,16 +63,11 @@ class OpponentGraveyardExileCastCompilerTests(unittest.TestCase):
 class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "delayed-public-exile-return-sets.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/delayed-public-exile-return-sets-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original delayed return objects", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="delayed-public-exile-return-sets.sqlite3",
+        sources=("delayed-public-exile-return-sets-cards.json",),
+        deck_name="Original delayed return objects",
+    )
 
     def test_actual_mnemonic_betrayal_casts_the_linked_spell_and_returns_only_uncast_originals(self):
         game = self.playing(60374021)
@@ -88,8 +80,7 @@ class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase
         for item in (source, paid):
             self.assert_closed(game, item)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"U": 3, "B": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3, "B": 1, "C": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("exile", "exile", "exile", "exile", "graveyard"),
@@ -108,8 +99,7 @@ class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:B",request).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
         self.assertEqual(0,game.state.players["A"].mana_pool["R"])
-        cast = game.act("pilot:A",request)
-        self.assertTrue(cast.ok,cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A",request)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard",self.current(game,paid).zone)
         self.assertIn(paid.object_id,game.state.players["B"].zones["graveyard"])
@@ -209,10 +199,7 @@ class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase
         a = self.add(game.engine, "Grizzly Bears", seat="C", ref="disappearance-aura-new-target")
         self.add(game.engine, "Grizzly Bears", seat="D", ref="disappearance-aura-other-target")
         attach_objects(game.state.cards, aura, creature, source_timestamp=aura.zone_timestamp, players=game.state.players)
-        self.assert_closed(game, spell)
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"C": 5, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, aura, mana={"C": 5, "W": 1})
         self.cast_for(game, "A", spell, ["B"])
         self.assertIsNone(self.resolve(game))
         returned = (aura, creature, ring)
@@ -228,8 +215,7 @@ class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:B", {**legal, "aura_target": creature.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        choice = game.act("pilot:B", legal)
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:B", legal)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([("battlefield", "B")] * 3,
                          [(self.current(game, piece).zone, self.current(game, piece).controller) for piece in returned])
@@ -261,10 +247,7 @@ class DelayedPublicExileReturnSetTests(InheritedNativeFixture, unittest.TestCase
         counter = self.add(game.engine, "Stifle", seat="B", zone="hand")
         ring = self.add(game.engine, "Sol Ring", seat="B")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, spell)
-        self.assert_closed(game, counter)
-        self.prepare(game, mana={"C": 5, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, counter, mana={"C": 5, "W": 1})
         self.cast_for(game, "A", spell, ["B"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", self.current(game, ring).zone)

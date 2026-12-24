@@ -1,0 +1,219 @@
+{
+  "bundle": "p2-sb-71",
+  "worker": "p2-sb-71",
+  "base_bundle": "p2-b3-11",
+  "capabilities": [
+    {
+      "id": "trigger.combat_begin.animate_planeswalkers_3_3_blue_bird_scry",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "507.1",
+        "603.2",
+        "606.2",
+        "611.2c",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b",
+        "701.18",
+        "702.9",
+        "702.11"
+      ],
+      "dependencies": [
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "At the beginning of combat on your turn, Sparkshaper Visionary lets you choose any number of target planeswalkers you control. Until end of turn, they become 3/3 blue Bird creatures with flying, hexproof, and 'Whenever this creature deals combat damage to a player, scry 1.' (They're no longer planeswalkers.)",
+        "inputs": [
+          "beginning_combat step on Sparkshaper Visionary controller's turn",
+          "optional subset of controlled battlefield planeswalkers"
+        ],
+        "outputs": [
+          "resolution continuous effect setting card_types=(Creature,), subtypes=(Bird,), colors=(U,), P/T=(3,3), adding Flying, Hexproof, and granted combat-damage scry 1 trigger until end of turn"
+        ],
+        "exclusions": [
+          "opponents' planeswalkers",
+          "non-planeswalker permanents"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_11",
+        "quorune.semantic_choices.p2_b3_11_choices.SparkshaperVisionaryAnimateChoiceHandler",
+        "quorune.semantic_runtime.p2_b3_11_runtime.SparkshaperVisionaryAnimateIntent",
+        "quorune.semantic_runtime.p2_b3_11_runtime.execute_sparkshaper_visionary_animate_intent",
+        "quorune.semantic_runtime.p2_b3_11_runtime.build_sparkshaper_scry_program"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_71.P2Sb71SparkshaperVisionaryEngineTests.test_sparkshaper_animates_planeswalker_and_grants_flying_hexproof_scry_p2_sb_71"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_71.P2Sb71SparkshaperVisionaryEngineTests.test_sparkshaper_rejects_opponent_planeswalker_and_allows_zero_targets_p2_sb_71"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_71.P2Sb71SparkshaperVisionaryEngineTests.test_sparkshaper_animates_planeswalker_and_grants_flying_hexproof_scry_p2_sb_71"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_71.P2Sb71SparkshaperVisionaryEngineTests.test_sparkshaper_rejects_opponent_planeswalker_and_allows_zero_targets_p2_sb_71"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_71.P2Sb71WireAndRegistryTests.test_wire_spec_and_registry_p2_sb_71"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_71.P2Sb71SparkshaperVisionaryEngineTests.test_sparkshaper_animates_planeswalker_and_grants_flying_hexproof_scry_p2_sb_71"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.commander_combat_damage.become_monarch_if_none",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "510",
+        "603.4",
+        "725.1",
+        "903"
+      ],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "When your commander deals combat damage to a player, if there is no monarch, you become the monarch.",
+        "inputs": [
+          "damage.dealt event with combat=true, target_kind=player, source_is_commander=true, source_owner=$controller"
+        ],
+        "outputs": [
+          "controller becomes the monarch if state.monarch is None"
+        ],
+        "exclusions": [
+          "non-commander creatures",
+          "noncombat damage",
+          "already existing monarch (intervening-if)"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_11",
+        "quorune.semantic_runtime.p2_b3_11_runtime.ArchivistCommanderMonarchHandler",
+        "quorune.semantic_runtime.p2_b3_11_runtime.ArchivistCommanderMonarchIntent",
+        "quorune.semantic_runtime.p2_b3_11_runtime.execute_archivist_commander_monarch_intent"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_commander_becomes_monarch_when_none_p2_sb_71"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_commander_does_not_steal_existing_monarch_p2_sb_71"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_commander_becomes_monarch_when_none_p2_sb_71"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_commander_does_not_steal_existing_monarch_p2_sb_71"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_71.P2Sb71WireAndRegistryTests.test_wire_spec_and_registry_p2_sb_71"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_commander_becomes_monarch_when_none_p2_sb_71"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.end_step.monarch_draws_card",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "513.1",
+        "603.2",
+        "725.2a"
+      ],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "At the beginning of the monarch's end step, that player draws a card (in addition to the monarch's inherent CR 725.2a end-step draw).",
+        "inputs": [
+          "step.begin event with step=end_step"
+        ],
+        "outputs": [
+          "monarch draws 1 card when active player is the monarch"
+        ],
+        "exclusions": [
+          "end steps when there is no monarch",
+          "non-monarch players' end steps"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_11",
+        "quorune.semantic_runtime.p2_b3_11_runtime.ArchivistMonarchEndStepDrawHandler",
+        "quorune.semantic_runtime.p2_b3_11_runtime.ArchivistMonarchEndStepDrawIntent",
+        "quorune.semantic_runtime.p2_b3_11_runtime.execute_archivist_monarch_end_step_draw_intent"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_monarch_draws_on_monarch_end_step_only_p2_sb_71"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_monarch_draws_on_monarch_end_step_only_p2_sb_71"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_monarch_draws_on_monarch_end_step_only_p2_sb_71"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_monarch_draws_on_monarch_end_step_only_p2_sb_71"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_71.P2Sb71WireAndRegistryTests.test_wire_spec_and_registry_p2_sb_71"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_71.P2Sb71ArchivistOfGondorEngineTests.test_archivist_monarch_draws_on_monarch_end_step_only_p2_sb_71"
+      ],
+      "blockers": []
+    }
+  ]
+}

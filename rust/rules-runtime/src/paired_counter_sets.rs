@@ -1,16 +1,39 @@
 //! Closed, versioned recipient rules for paired creature and planeswalker counters.
 
-pub(crate) fn paired_loyalty_grammar(normalized: &str) -> Option<i64> {
-    let prefix = "put a +1/+1 counter on each creature you control and a loyalty counter on each ";
-    let suffix = normalized
-        .strip_suffix('.')
-        .unwrap_or(normalized)
-        .strip_prefix(prefix)?;
-    match suffix {
-        "other planeswalker you control" => Some(1),
-        "planeswalker you control" => Some(2),
-        _ => None,
+pub(crate) fn paired_loyalty_grammar_with_amount(normalized: &str) -> Option<(i64, i64)> {
+    let trimmed = normalized.strip_suffix('.').unwrap_or(normalized);
+    let rest = trimmed.strip_prefix("put ")?;
+    let (creature_count_raw, after_creature_count) = rest.split_once(" +1/+1 counter")?;
+    let creature_amount = crate::small_cardinal::parse(creature_count_raw)?;
+    let mid = if creature_amount == 1 {
+        " on each creature you control and "
+    } else {
+        "s on each creature you control and "
+    };
+    let after_mid = after_creature_count.strip_prefix(mid)?;
+    let (loyalty_count_raw, after_loyalty_count) = after_mid.split_once(" loyalty counter")?;
+    let loyalty_amount = crate::small_cardinal::parse(loyalty_count_raw)?;
+    if loyalty_amount != creature_amount {
+        return None;
     }
+    let tail_prefix = if loyalty_amount == 1 {
+        " on each "
+    } else {
+        "s on each "
+    };
+    let suffix = after_loyalty_count.strip_prefix(tail_prefix)?;
+    let version = match suffix {
+        "other planeswalker you control" => 1,
+        "planeswalker you control" => 2,
+        _ => return None,
+    };
+    Some((version, creature_amount))
+}
+
+pub(crate) fn paired_loyalty_grammar(normalized: &str) -> Option<i64> {
+    paired_loyalty_grammar_with_amount(normalized)
+        .filter(|(_, amount)| *amount == 1)
+        .map(|(version, _)| version)
 }
 
 pub(crate) fn excluded_creature_color(subject: &str) -> Option<&'static str> {
@@ -77,6 +100,24 @@ mod tests {
         );
         assert_eq!(
             paired_loyalty_grammar(&format!("{fixed}planeswalker an opponent controls.")),
+            None
+        );
+        assert_eq!(
+            paired_loyalty_grammar_with_amount(
+                "put five +1/+1 counters on each creature you control and five loyalty counters on each other planeswalker you control."
+            ),
+            Some((1, 5))
+        );
+        assert_eq!(
+            paired_loyalty_grammar_with_amount(
+                "put five +1/+1 counters on each creature you control and two loyalty counters on each other planeswalker you control."
+            ),
+            None
+        );
+        assert_eq!(
+            paired_loyalty_grammar_with_amount(
+                "put zero +1/+1 counters on each creature you control and zero loyalty counters on each other planeswalker you control."
+            ),
             None
         );
         assert_eq!(includes_source(3), None);

@@ -16,6 +16,7 @@ from .model import (
     AutoContinue, SemanticChoiceCompletion, SemanticChoiceContinuation,
     SemanticChoiceError, SemanticChoicePreparation,
 )
+from .model import automatic_preparation, intent_completion
 
 
 def _validated(
@@ -67,11 +68,13 @@ def _declined_source_sacrifice(
     source = _original_battlefield_source(effect, query)
     if source is None or source.controller != actor:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(MoveObjectsSimultaneouslyIntent(
-        actor=actor, object_refs=(source.ref,), expected_zones=('battlefield',),
-        destination='graveyard', reason=effect['_stack_label'],
-        transition_kind=ZoneTransitionKind.SACRIFICE, controlled_only=True,
-    ),))
+    return intent_completion(
+        intent=MoveObjectsSimultaneouslyIntent(
+            actor=actor, object_refs=(source.ref,), expected_zones=('battlefield',),
+            destination='graveyard', reason=effect['_stack_label'],
+            transition_kind=ZoneTransitionKind.SACRIFICE, controlled_only=True,
+        ),
+    )
 
 
 def _declined_source_result(
@@ -82,9 +85,11 @@ def _declined_source_result(
     source = _original_battlefield_source(effect, query)
     if source is None:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(SetPermanentsTappedIntent(
-        actor=effect['_choice_actor'], object_refs=(source.ref,), tapped=True, reason=effect['_stack_label'],
-    ),))
+    return intent_completion(
+        intent=SetPermanentsTappedIntent(
+            actor=effect['_choice_actor'], object_refs=(source.ref,), tapped=True, reason=effect['_stack_label'],
+        ),
+    )
 
 
 def prepare_source_maintenance(
@@ -114,10 +119,10 @@ def prepare_source_maintenance(
     }
     if spec.payment is None:
         completion = _declined_source_sacrifice(stored, context.query)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(stored),
-            preparation_intents=completion.intents,
-            auto_continue=AutoContinue(reason='Resolve the mandatory source sacrifice.'),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(stored),
+            intents=completion.intents,
+            reason='Resolve the mandatory source sacrifice.',
         )
     prepared = prepare_fixed_payment_cost(spec.payment, stored, context)
     if spec.payment.mandatory and prepared.request is None:
@@ -126,9 +131,10 @@ def prepare_source_maintenance(
     if (spec.payment.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION
             and not prepared.request.public_context["payable"]):
         completion = _declined_source_sacrifice(stored, context.query)
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(stored), preparation_intents=completion.intents,
-            auto_continue=AutoContinue(reason="No untapped permanent can pay the entry cost."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(stored),
+            intents=completion.intents,
+            reason="No untapped permanent can pay the entry cost.",
         )
     if spec.decline != "tap":
         return prepared

@@ -1,5 +1,6 @@
 """CR 106.6, 605.3, 702.33. Selected payments are validated before mana is spent."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -19,8 +20,7 @@ class SpellPriceRestrictedManaTests(ActivatedOracleFixture, unittest.TestCase):
     def start(self, game, source, mana, **fields):
         self.assert_closed(game, source)
         source.acquired_control_turn_count = -1
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         ability, = [a for a in game.engine._activated_abilities(source)
                     if a.mana_ability and (a.mana_spend_restriction or a.fixed_mana_result)]
         self.play(game, f"activate:{source.ref}:{ability.ability_id}", **fields)

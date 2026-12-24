@@ -1,13 +1,14 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, Mapping
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
-from .attachment_duration import AttachmentDuration
+from .attachment_duration import AttachmentDuration, validate_attachment_duration
 from .granted_activation_model import GrantedActivatedAbilitySpec
 from .object_predicate import ObjectQuerySpec
 from .source_continuity import SourceContinuitySnapshot
@@ -68,6 +69,8 @@ class ContinuousEffectDuration(str, Enum):
 
     WHILE_SOURCE_PRESENT = "while_source_present"
     UNTIL_END_OF_TURN = "until_end_of_turn"
+    UNTIL_END_OF_COMBAT = "until_end_of_combat"
+    UNTIL_NEXT_UPKEEP = "until_next_upkeep"
     UNTIL_END_OF_GAME = "until_end_of_game"
     UNTIL_NEXT_TURN = "until_next_turn"
     UNTIL_END_OF_NEXT_TURN = "until_end_of_next_turn"
@@ -122,10 +125,41 @@ class ContinuousEffectRelation(str, Enum):
     SOURCE_NAMED_LAND_RECIPIENT = "source_named_land_recipient"
 
 
+class TextTransfer(str, Enum):
+    EXCHANGE_BOXES = "exchange_boxes"
+    FULL_TEXT = "full_text"
+
+    @property
+    def fields(self) -> tuple[str, ...]:
+        rules = ("text", "executable_text", "abilities", "ability_fragments", "activated_abilities",
+                 "_display_only")
+        if self is TextTransfer.EXCHANGE_BOXES:
+            return rules
+        # The pre-color-layer state carries the cost/indicator-derived colors.
+        return rules + (
+            "name", "mana_cost", "mana_value", "colors", "supertypes", "card_types",
+            "subtypes", "power", "toughness", "color_indicator", "additional_rules_names",
+        )
+
+
+def text_transfer_binding(value):
+    if not isinstance(value, Mapping) or set(value) != {"mode", "recipient", "donor"}:
+        raise ContinuousEffectError("Text transfer requires a mask and two identities")
+    if type(value["mode"]) is not str or value["mode"] not in {mode.value for mode in TextTransfer}:
+        raise ContinuousEffectError("Unknown text transfer mask")
+    recipient = ContinuousObjectIdentity.from_dict(value["recipient"])
+    donor = ContinuousObjectIdentity.from_dict(value["donor"])
+    if recipient.object_id == donor.object_id:
+        raise ContinuousEffectError("Cannot transfer text from the same object")
+    return TextTransfer(value["mode"]), recipient, donor
+
+
 _OPERATION_LAYERS = {
     "copy_values": Layer.COPY,
     "face_down": Layer.COPY,
     "set_controller": Layer.CONTROL,
+    "transfer_text": Layer.TEXT,
+    "add_oracle_names": Layer.TEXT,
     "replace_text": Layer.TEXT,
     "set_name": Layer.TEXT,
     "insert_name_sticker": Layer.TEXT,
@@ -163,6 +197,7 @@ _OPERATION_LAYERS = {
     "modify_power_toughness": Layer.POWER_TOUGHNESS,
     "modify_power_toughness_by_recipient_quantity": Layer.POWER_TOUGHNESS,
     "switch_power_toughness": Layer.POWER_TOUGHNESS,
+    "modify_power_toughness_if_no_abilities": Layer.POWER_TOUGHNESS,
 }
 _COPY_FIELDS = {
     "name",
@@ -365,6 +400,11 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
     elif op == "set_controller":
         if type(value) is not str or not value:
             raise ContinuousEffectError("set_controller requires a nonempty string")
+    elif op == "transfer_text":
+        text_transfer_binding(value)
+    elif op == "add_oracle_names":
+        if type(value) is not str or len(value) != 64 or set(value) - set("0123456789abcdef"):
+            raise ContinuousEffectError("Oracle names require a pinned inventory digest")
     elif op in {"insert_name_sticker", "replace_text", "set_name"}:
         _validate_text_operation(op, value, field)
     elif op == 'set_basic_land_types':
@@ -410,7 +450,9 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
         if field is not None:
             raise ContinuousEffectError("Color operations do not accept a field")
         colors = _nonempty_words(value, field_name=op)
-        if any(color.upper() not in set("WUBRGC") for color in colors):
+        from .qualified_hexproof import OBJECT_COLORS
+
+        if any(color.upper() not in OBJECT_COLORS for color in colors):
             raise ContinuousEffectError("Color operations require Magic color symbols")
     elif op in {"add_ability", "remove_ability", "prohibit_ability", "add_rules_text"}:
         if field is not None or type(value) is not str or not value:
@@ -448,7 +490,7 @@ def _validate_operation_value(op: str, value: Any, field: str | None) -> None:
         if field is not None:raise ContinuousEffectError('Recipient modifiers accept no field')
         try:validate_recipient_modifier(value)
         except (TypeError,ValueError) as exc:raise ContinuousEffectError(str(exc)) from exc
-    elif op in {"set_power_toughness", "modify_power_toughness"}:
+    elif op in {"set_power_toughness", "modify_power_toughness", "modify_power_toughness_if_no_abilities"}:
         if field is not None or not isinstance(value, (list, tuple)) or len(value) != 2:
             raise ContinuousEffectError(f"{op} requires an integer pair")
         if any(type(item) is not int for item in value):
@@ -492,11 +534,7 @@ class ContinuousOperation:
             raise ContinuousEffectError(str(exc)) from exc
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "op": self.op,
-            "value": thaw_value(self.value),
-            "field": self.field,
-        }
+        return _value_record_to_dict(self, __class__, convert={'value': 'thaw'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ContinuousOperation":
@@ -536,14 +574,7 @@ class ContinuousObjectIdentity:
             )
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is ContinuousObjectIdentity:
-            native = _generated_wire("wire_continuous_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _native_codecs.wire_continuous_object_identity(self)
 
     @classmethod
     def from_dict(
@@ -572,13 +603,16 @@ def _validate_continuous_effect_duration(
     effect: "ContinuousEffect",
     locked: tuple[ContinuousObjectIdentity, ...],
 ) -> None:
-    from .attachment_duration import validate_attachment_duration
     try:
         validate_attachment_duration(effect, locked)
     except ValueError as exc:
         raise ContinuousEffectError(str(exc)) from exc
     if effect.duration is ContinuousEffectDuration.UNTIL_END_OF_GAME:
         raise ContinuousEffectError("Game duration requires a typed player-rule effect")
+    if (effect.duration in {ContinuousEffectDuration.UNTIL_END_OF_COMBAT,
+                            ContinuousEffectDuration.UNTIL_NEXT_UPKEEP}
+            and effect.origin is not ContinuousEffectOrigin.RESOLUTION):
+        raise ContinuousEffectError("Step duration requires a resolution-created effect")
     validate_turn_expiry(effect.duration, effect.expires_on_next_turn_of)
     if effect.duration is ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN:
         if (effect.origin is not ContinuousEffectOrigin.RESOLUTION or effect.layer is not Layer.CONTROL
@@ -805,15 +839,12 @@ class ContinuousEffect:
     controller_cleanup_turn: int | None = None
 
     def __post_init__(self) -> None:
-        for name, value in (
-            ("effect_id", self.effect_id),
-            ("source_id", self.source_id),
-            ("sublayer", self.sublayer),
-        ):
-            if type(value) is not str or not value:
-                raise ContinuousEffectError(
-                    f"Continuous effect {name} must be a nonempty string"
-                )
+        if type(self.effect_id) is not str or not self.effect_id:
+            raise ContinuousEffectError("Continuous effect effect_id must be a nonempty string")
+        if type(self.source_id) is not str or not self.source_id:
+            raise ContinuousEffectError("Continuous effect source_id must be a nonempty string")
+        if type(self.sublayer) is not str or not self.sublayer:
+            raise ContinuousEffectError("Continuous effect sublayer must be a nonempty string")
         if type(self.timestamp) is not int or self.timestamp < 0:
             raise ContinuousEffectError(
                 "Continuous effect timestamps must be nonnegative integers"
@@ -822,54 +853,72 @@ class ContinuousEffect:
             raise ContinuousEffectError(
                 "Continuous effect characteristic_defining must be boolean"
             )
-        if not isinstance(self.layer, Layer) and type(self.layer) is not int:
-            raise ContinuousEffectError(
-                "Continuous effect layer must be an integer layer"
-            )
-        try:
-            object.__setattr__(self, "layer", Layer(self.layer))
-            object.__setattr__(
-                self, "origin", ContinuousEffectOrigin(self.origin)
-            )
-            object.__setattr__(
-                self, "duration", ContinuousEffectDuration(self.duration)
-            )
-            object.__setattr__(
-                self, "relation", ContinuousEffectRelation(self.relation)
-            )
-        except (TypeError, ValueError) as exc:
-            raise ContinuousEffectError(
-                "Continuous effect layer, origin, duration, or relation is invalid"
-            ) from exc
+        if type(self.layer) is not Layer:
+            if not isinstance(self.layer, Layer) and type(self.layer) is not int:
+                raise ContinuousEffectError(
+                    "Continuous effect layer must be an integer layer"
+                )
+            try:
+                object.__setattr__(self, "layer", Layer(self.layer))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.origin) is not ContinuousEffectOrigin:
+            try:
+                object.__setattr__(self, "origin", ContinuousEffectOrigin(self.origin))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.duration) is not ContinuousEffectDuration:
+            try:
+                object.__setattr__(self, "duration", ContinuousEffectDuration(self.duration))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.relation) is not ContinuousEffectRelation:
+            try:
+                object.__setattr__(self, "relation", ContinuousEffectRelation(self.relation))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
         if self.sublayer not in _LAYER_SUBLAYERS[self.layer]:
             raise ContinuousEffectError(
                 f"Sublayer {self.sublayer!r} is not in layer {self.layer}"
             )
-        try:
-            operations = tuple(self.operations)
-        except TypeError as exc:
-            raise ContinuousEffectError(
-                "Continuous effects require typed operations"
-            ) from exc
-        object.__setattr__(self, "operations", operations)
+        if type(self.operations) is tuple:
+            operations = self.operations
+        else:
+            try:
+                operations = tuple(self.operations)
+            except TypeError as exc:
+                raise ContinuousEffectError(
+                    "Continuous effects require typed operations"
+                ) from exc
+            object.__setattr__(self, "operations", operations)
         if not operations:
             raise ContinuousEffectError(
                 "Continuous effects require at least one operation"
             )
-        if not all(
-            isinstance(operation, ContinuousOperation)
-            for operation in operations
+        layer = self.layer
+        for operation in operations:
+            if type(operation) is not ContinuousOperation:
+                raise ContinuousEffectError(
+                    "Continuous effects require typed operations"
+                )
+            if _OPERATION_LAYERS[operation.op] is not layer:
+                raise ContinuousEffectError(
+                    "Continuous operations must be placed in their represented layer"
+                )
+        if any(op.op == "modify_power_toughness_if_no_abilities" for op in operations) and (
+            len(operations) != 1 or self.sublayer != "7c"
+            or self.origin is not ContinuousEffectOrigin.STATIC_ABILITY
+            or self.recipient_scope_anchor is not None
         ):
-            raise ContinuousEffectError(
-                "Continuous effects require typed operations"
-            )
-        if any(
-            _OPERATION_LAYERS[operation.op] is not self.layer
-            for operation in operations
-        ):
-            raise ContinuousEffectError(
-                "Continuous operations must be placed in their represented layer"
-            )
+            raise ContinuousEffectError("An ability-free bonus requires an independent static layer 7c modifier")
         if not isinstance(self.applies, ObjectQuerySpec):
             raise ContinuousEffectError(
                 "Continuous-effect applicability requires ObjectQuerySpec"
@@ -1130,4 +1179,5 @@ __all__ = [
     "ContinuousObjectIdentity",
     "ContinuousOperation",
     "Layer",
+    "TextTransfer",
 ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Fixed token definitions retain Toxic and intrinsic declaration fragments."""
 
 import json
@@ -135,8 +136,7 @@ class FixedToxicTokenRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', {'action_id': offered['id'], 'pay': 'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:B', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': offered['id'], 'pay': 'auto'})
         session = self.replay(session, load=True)
         self.resolve(session)
         enemy_mites = [card for card in session.state.cards.values()
@@ -162,8 +162,7 @@ class FixedToxicTokenRuntimeTests(unittest.TestCase):
         rejected = session.act('pilot:B', {'action_id': 'block', 'blocks': {enemy_mites[0].ref: mites[0].ref}})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:B', {'action_id': 'block', 'blocks': {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'block', 'blocks': {}})
         session = self.replay(session, load=True)
         for _ in range(24):
             if session.state.players['B'].life == 36:

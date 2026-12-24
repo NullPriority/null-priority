@@ -1,39 +1,28 @@
 """Ordinary token creation followed by a nontargeted vigilance counter."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_resolution_choices import permanent_resolution_choice_capabilities
 from quorune.replacement.immutable import thaw_value
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaControlledKeywordCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "saga-controlled-keyword.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "power-toughness-switch-cards.json",
-            fixtures / "saga-controlled-keyword-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga counter choice", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="saga-controlled-keyword.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "reflexive-payment-cards.json",
+            "power-toughness-switch-cards.json",
+            "saga-controlled-keyword-counter-cards.json",
+        ),
+        deck_name="Saga counter choice",
+    )
 
     def test_malformed_order_and_result_fail_closed(self):
         card = self.db.lookup("Ajani Fells the Godsire", fuzzy=False)
@@ -64,9 +53,7 @@ class SagaControlledKeywordCounterTests(InheritedNativeFixture, unittest.TestCas
         ineligible = self.add(session.engine, "Generic Bound Body", seat="C", ref="opponent-below-three-power")
         second = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="second-lore")
         third = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="final-lore")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 3, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 3, "W": 2})
 
         self.cast(session, "A", source)
         self.assertEqual("semantic.target", self.resolve(session).kind)

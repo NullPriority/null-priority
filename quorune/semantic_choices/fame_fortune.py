@@ -14,6 +14,7 @@ from ..semantic_runtime.control_intents import GainControlSetIntent
 from ..semantic_runtime.intents import RecordChoiceIntent
 from .model import (AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion,
                     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _PROGRESS = frozenset({"_order", "_votes", "_selections"})
 _OFFER = "_creature_offer"
@@ -98,9 +99,11 @@ def _result(effect, context, votes, selections):
         FrozenMap({"op": "draw", "player": caster, "count": 1, "private": True}),
         FrozenMap(effect["treasure"]),
     ))
-    return SemanticChoicePreparation(
-        None, FrozenMap(effect), preparation_intents=control,
-        auto_continue=AutoContinue("Apply the remaining Fortune results.", prepend_effects=fortune),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=control,
+        reason="Apply the remaining Fortune results.",
+        prepend_effects=fortune,
     )
 
 
@@ -129,24 +132,29 @@ class FameFortuneChoiceHandler:
         if context.actor != actor:
             if set(effect) != BASE_FIELDS and context.actor != caster:
                 raise SemanticChoiceError("The next opponent must make their own choice")
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("Continue with the next decision.", prepend_effects=(next_effect,)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Continue with the next decision.",
+                prepend_effects=(next_effect,),
+            )
         prior = [{"player": seat, "choice": choice} for seat, choice in votes]
         public = {"stack": context.stack_ref, "choices": prior, "operation": self.operation}
         if next_seat is not None:
-            return SemanticChoicePreparation(
-                SemanticChoiceRequest("Choose fame or fortune.", ScalarChoice("choice", _OPTIONS), FrozenMap(public)),
-                next_effect,
+            return requested_preparation(
+                prompt="Choose fame or fortune.",
+                choice=ScalarChoice("choice", _OPTIONS),
+                public_context=FrozenMap(public),
+                continuation_effect=next_effect,
             )
         focus, rows = _creatures(context.query, votes, selections)
         if not rows:
             return _result(effect, context, votes, selections)
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Choose a creature controlled by the player who chose fame.",
-                ObjectChoice("objects", tuple(row.ref for row in rows), zones=("battlefield",),
-                             controller_relation="opponent"),
-                FrozenMap({**public, "player": focus, "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]})),
-            FrozenMap({**next_effect, _OFFER: _offers(rows)}),
+        return requested_preparation(
+            prompt="Choose a creature controlled by the player who chose fame.",
+            choice=ObjectChoice("objects", tuple(row.ref for row in rows), zones=("battlefield",),
+                         controller_relation="opponent"),
+            public_context=FrozenMap({**public, "player": focus, "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
+            continuation_effect=FrozenMap({**next_effect, _OFFER: _offers(rows)}),
         )
 
     def complete(self, continuation, response, query):
@@ -164,8 +172,10 @@ class FameFortuneChoiceHandler:
                               and seat not in {voter for voter, _ in votes}), caster)
             event = RecordChoiceIntent(next_seat, "fame_fortune.choose",
                 f"{next_seat} chose {picked}.", FrozenMap({"player": next_seat, "choice": picked}))
-            return SemanticChoiceCompletion(intents=(event,),
-                prepend_effects=(_progress(effect, order, votes, selections, actor=remaining),))
+            return intent_completion(
+                intent=event,
+                prepend_effects=(_progress(effect, order, votes, selections, actor=remaining),),
+            )
         _, rows = _creatures(query, votes, selections)
         picked = response.get("objects", ())
         if ("choice" in response or not isinstance(picked, (list, tuple))

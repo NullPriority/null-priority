@@ -2,28 +2,23 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import (
     ENTRY_SHARED_TYPE_AMOUNT_CAPABILITY, PublicQueryAmountSpec, entry_shared_type_amount_spec,
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entry_creature_type_mana import (
     ENTRY_CREATURE_TYPES_CONTEXT, entry_shared_type_mana_runtime_dependencies,
 )
 from quorune.shared_creature_type_model import SharedCreatureTypeObject
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -32,17 +27,11 @@ PROFILE = "commander_review"
 
 
 class OptionalEntrantSharedCreatureTypeManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-type-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-entrant-shared-creature-type-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entrant type mana", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="entrant-type-mana.sqlite3",
+        sources=("optional-entrant-shared-creature-type-mana-cards.json",),
+        deck_name="Entrant type mana",
+    )
 
     def count_colorless(self, game, seat="A"):
         return game.state.players[seat].mana_pool.get("C", 0)

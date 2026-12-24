@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import fields
@@ -14,7 +16,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.activation_usage import commit_trigger_usage, trigger_usage_available
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -24,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class LimitedEventTriggerCompilerTests(unittest.TestCase):
@@ -34,10 +36,7 @@ class LimitedEventTriggerCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/limited-event-triggers.json'], path)
         cls.db = CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_closed_limit_preserves_span_and_dependency(self):
         text='Whenever one or more +1/+1 counters are put on this creature, draw a card. This ability triggers only once each turn.'
@@ -93,7 +92,7 @@ class LimitedEventTriggerCompilerTests(unittest.TestCase):
 
     def test_missing_usage_capability_keeps_trigger_residual(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.usage.once_per_turn').update(
             status='blocked',blockers=['Ordinary trigger usage authority withdrawn'])
         registry=CapabilityRegistry(raw)
@@ -150,10 +149,8 @@ class LimitedEventTriggerRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'limits.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-placement-event-cards.json',ROOT/'tests/fixtures/limited-event-triggers.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Trigger limits',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Trigger limits')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -291,6 +288,7 @@ class LimitedEventTriggerRuntimeTests(unittest.TestCase):
         self.assertEqual(bhand,len(session.state.players['B'].zones['hand']))
         self.assertEqual(identity,session.state.cards[observer.object_id].logical_object_id)
         self.replay(session)
+        engine.permissions.invalidate_current();engine.state.pending_decision=None
         engine._begin_turn(TurnEntry(turn_id='limit-next-turn',player='B'))
         third=session.state.cards[spells[2].object_id]
         engine.state.players['A'].zones['hand'].remove(third.object_id)
@@ -365,10 +363,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
             'discover-cards.json', 'event-spell-copy-cards.json', 'static-player-restriction-cards.json',
             'enchant-public-state-cards.json', 'fixed-mixed-zone-exile-cards.json',
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Optional trigger results', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Optional trigger results')
 
     def resolve_choice(self, session, operation='offer_optional_effect'):
         decision = self.resolve(session)
@@ -378,8 +373,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         return decision.continuation['effect']
 
     def choose(self, session, **response):
-        result = session.act('pilot:A', {'action_id': 'choose', **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', **response})
 
     def uses(self, session):
         return [event for event in session.state.turn_history.events if event.kind == OPTIONAL_RESULT_USED_HISTORY]
@@ -392,10 +386,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 spell = self.add(session.engine, "Replenish", zone="hand")
                 for index in range(2):
                     self.add(session.engine, "Solitary Confinement", zone="graveyard", ref=f"ondu-arrival-{index}")
-                self.assert_closed(session, source)
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 3, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, spell, mana={"C": 3, "W": 1})
                 self.cast(session, "A", spell)
                 self.resolve_top(session)
                 if session.state.pending_decision.kind == "trigger.order":
@@ -423,8 +414,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, "Ondu Spiritdancer")
         original = self.add(session.engine, "Solitary Confinement", zone="hand")
         removal = self.add(session.engine, "Disenchant", zone="hand")
-        self.prepare(session, mana={"C": 3, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 2})
         self.cast(session, "A", original)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -447,8 +437,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 source = self.add(session.engine, "Ondu Spiritdancer")
                 aura = self.add(session.engine, "Hyena Umbra", zone="hand")
                 bounce = self.add(session.engine, "Unsummon", zone="hand")
-                self.prepare(session, mana={"W": 1, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"W": 1, "U": 1})
                 self.cast(session, "A", aura, [source.ref])
                 self.resolve_top(session)
                 self.assertEqual(1, self.trigger_count(session, source))
@@ -481,9 +470,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         resonator = self.add(session.engine, 'Strionic Resonator')
         blink = self.add(session.engine, 'Flicker of Fate', zone='hand')
         growth = [self.add(session.engine, 'Battlegrowth', zone='hand', ref=f'optional-limit-growth-{i}') for i in range(5)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'W': 1, 'G': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'W': 1, 'G': 5})
         identity = source.logical_object_id
         for spell in growth[:2]:
             self.cast(session, 'A', spell, [bear.ref])
@@ -542,13 +529,11 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Terrasymbiosis')
         bear = self.add(session.engine, 'Grizzly Bears')
         doubler = self.add(session.engine, 'Branching Evolution')
-        self.add(session.engine, 'Narset, Parter of Veils', seat='B')
+        self.add(session.engine, 'Narset, Parter of Veils', seat='B').counters['loyalty'] = 5
         destroy = self.add(session.engine, 'Disenchant', zone='hand')
         first = self.add(session.engine, 'Battlegrowth', zone='hand', ref='impossible-double')
         second = self.add(session.engine, 'Battlegrowth', zone='hand', ref='possible-single')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'W': 1, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'W': 1, 'G': 3})
         self.cast(session, 'A', first, [bear.ref])
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -595,9 +580,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Irreverent Gremlin')
         large = self.add(session.engine, 'Pouncing Cheetah', zone='hand')
         bears = [self.add(session.engine, 'Grizzly Bears', zone='hand', ref=f'gremlin-entrant-{i}') for i in range(3)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 5, 'G': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'G': 4})
         self.cast(session, 'A', large)
         self.assertIsNone(self.resolve(session))
         self.cast(session, 'A', bears[0])
@@ -624,9 +607,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         dinosaur = self.add(session.engine, 'Thrashing Brontodon', zone='hand')
         growth = self.add(session.engine, 'Battlegrowth', zone='hand')
         hit = self.add(session.engine, 'Lightning Bolt', zone='library', ref='pantlaza-private-hit')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3, 'W': 1, 'R': 1, 'G': 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 3, 'W': 1, 'R': 1, 'G': 7})
         self.cast(session, 'A', source)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))

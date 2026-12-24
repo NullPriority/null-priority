@@ -5,6 +5,8 @@ from dataclasses import replace
 
 from ..cycling_abilities import (
     CYCLING_MECHANIC_ID,
+    SACRIFICE_LAND_CYCLING_CAPABILITY,
+    SACRIFICE_LAND_CYCLING_COST,
     VARIABLE_CYCLING_CAPABILITY,
     compile_ordinary_cycling_ability,
     compile_typecycling_ability,
@@ -53,20 +55,14 @@ def typecycling_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "Typecycling activation lacks a trusted capability closure"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "Typecycling activation lacks a trusted capability closure"
             ),
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -83,16 +79,7 @@ def typecycling_keyword_node(
         handlers=(typecycling_handler_descriptor(spec),),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -150,6 +137,8 @@ def ordinary_cycling_keyword_node(
     direct = ("activation.cycling.hand", "zone.draw.library_to_hand")
     if activation.mana_cost_options:
         direct = (*direct, "activation.mana_cost.fixed_complex")
+    if spec.cost_text == SACRIFICE_LAND_CYCLING_COST:
+        direct = (*direct, SACRIFICE_LAND_CYCLING_CAPABILITY)
     if variable:
         direct = (*direct, VARIABLE_CYCLING_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY)
     gate = explicit_capabilities_gate(
@@ -158,20 +147,14 @@ def ordinary_cycling_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "ordinary Cycling activation lacks a trusted capability closure"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "ordinary Cycling activation lacks a trusted capability closure"
             ),
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -195,16 +178,7 @@ def ordinary_cycling_keyword_node(
         handlers=(ordinary_cycling_handler_descriptor(spec),),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

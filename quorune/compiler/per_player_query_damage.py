@@ -45,13 +45,10 @@ def entry_nonbasic_damage_node(*, node_id, line, material_line, span, capability
         return None
     gate = explicit_capabilities_gate((*required, *ENTRY_NONBASIC_DAMAGE_DEPENDENCIES),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Source entry damage requires the committed entry and per-player nonbasic land damage batch",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Source entry damage requires the committed entry and per-player nonbasic land damage batch",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter.self", effects=effects, lowerable=True, exact=not blocked,
         template_id="source-entry-per-player-nonbasic-land-damage-v1", residual_ids=blocked, mechanics=mechanics,
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)

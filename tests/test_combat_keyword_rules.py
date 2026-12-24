@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -26,6 +27,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.regeneration import create_regeneration_shield
+from common import assert_saved_fixture_replay
 
 
 class CombatDamageStepUnitTests(unittest.TestCase):
@@ -190,9 +192,11 @@ class CombatKeywordRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(
@@ -209,6 +213,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -419,7 +424,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         life_b = engine.state.players["B"].life
         engine._begin_combat_damage()
 
-        result_a = self.submit_damage(
+        result_a = scenario.accepted_action(self, self.submit_damage,
             session,
             "A",
             [
@@ -427,7 +432,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 {"source": attacker.ref, "target": "B", "amount": 3},
             ],
         )
-        self.assertTrue(result_a.ok, result_a.summary)
         self.assertEqual(life_a + 3, engine.state.players["A"].life)
         self.assertEqual(life_b - 3, engine.state.players["B"].life)
         self.assertEqual(0, blocker.marked_damage)
@@ -467,7 +471,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.set_combat(engine, attacker, blocker)
         engine._begin_combat_damage()
 
-        result = self.submit_damage(
+        result = scenario.accepted_action(self, self.submit_damage,
             session,
             "A",
             [
@@ -475,8 +479,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 {"source": attacker.ref, "target": "B", "amount": 3},
             ],
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertEqual("battlefield", blocker.zone)
         self.assertEqual(2, blocker.marked_damage)
@@ -496,7 +498,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.set_combat(engine, attacker, blocker)
         engine._begin_combat_damage()
         before = authoritative_state_hash(session.state)
-        result = self.submit_damage(
+        result = scenario.rejected_action_without_message(self, self.submit_damage,
             session,
             "A",
             [
@@ -504,7 +506,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 {"source": attacker.ref, "target": "B", "amount": 4},
             ],
         )
-        self.assertFalse(result.ok)
         self.assertIn("until", result.summary)
         self.assertIn("lethal damage", result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
@@ -526,7 +527,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.set_combat(engine, attacker, blocker)
         engine._begin_combat_damage()
 
-        result = self.submit_damage(
+        result = scenario.accepted_action(self, self.submit_damage,
             session,
             "A",
             [
@@ -534,7 +535,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 {"source": attacker.ref, "target": "B", "amount": 3},
             ],
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertEqual("outside", blocker.zone)
 
@@ -564,7 +564,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 blocker.marked_damage = marked
                 self.set_combat(engine, attacker, blocker)
                 engine._begin_combat_damage()
-                result = self.submit_damage(
+                result = scenario.accepted_action(self, self.submit_damage,
                     session,
                     "A",
                     [
@@ -580,7 +580,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                         },
                     ],
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual(35 + lethal, engine.state.players["B"].life)
 
     def test_four_player_deathtouch_result_is_source_derived_and_replays(self):
@@ -606,7 +605,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
         self.assertIsNone(session.packet("pilot:C", full=True)["decision"])
-        first = self.submit_damage(
+        first = scenario.accepted_action(self, self.submit_damage,
             session,
             "A",
             [
@@ -618,17 +617,11 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 {"source": attacker.ref, "target": "B", "amount": 1},
             ],
         )
-        self.assertTrue(first.ok, first.summary)
         self.assertEqual("outside", blocker.zone)
         self.assertEqual("battlefield", attacker.zone)
         self.assertEqual(39, engine.state.players["B"].life)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "deathtouch-four-player"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "deathtouch-four-player")
         self.assertEqual(1, replay["commands"])
 
     def _regeneration_combat(self, *, shields, keywords=("Deathtouch",)):
@@ -839,12 +832,10 @@ class CombatKeywordRuleTests(unittest.TestCase):
         )
         before = authoritative_state_hash(session.state)
 
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {first.ref: attacker.ref}},
         )
-
-        self.assertFalse(rejected.ok)
         self.assertIn("menace", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -869,7 +860,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         accepted_session.initial_checkpoint = checkpoint_envelope(
             accepted_session.state
         )
-        accepted = accepted_session.act(
+        accepted = scenario.accepted_action(self, accepted_session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -879,7 +870,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "menace-two-blockers"
@@ -977,7 +967,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
             {attacker.ref: 2},
             projected["ctx"]["minimum_blockers"],
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {
                 "a": "block",
@@ -987,7 +977,6 @@ class CombatKeywordRuleTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "menace-four-player"
@@ -1022,12 +1011,10 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.assertIn(ordinary.ref, candidates)
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {defender.ref: "B"}},
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("defender", result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -1110,11 +1097,10 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.assertNotIn(wall.ref, candidates)
         self.assertIn(attacker.ref, candidates)
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "C"}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("C", attacker.attacking)
 
         with tempfile.TemporaryDirectory() as temporary:

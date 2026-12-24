@@ -14,7 +14,7 @@ from .model import (
     enchant_spec_from_dict,
     enchant_spec_to_dict,
 )
-from .runtime import legal_aura_target_refs
+from .runtime import aura_choice_refs, aura_target_identities, legal_aura_target_refs
 
 
 _FIELDS = {
@@ -309,6 +309,21 @@ def aura_entry_choice_payload(plan, *, stack_ref: str, aura_ref: str) -> dict[st
     }
 
 
+def _prior_attachment_pins(host, effect: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """Keep earlier simultaneous choices bound to both incarnations on resume."""
+    choices = effect.get("_aura_target_refs", {})
+    if not isinstance(choices, Mapping) or any(
+        type(key) is not str or key not in host.state.cards or type(ref) is not str or not ref
+        for key, ref in choices.items()
+    ):
+        raise AuraRuleError("Invalid prior Aura entry choices")
+    identities = aura_target_identities(host, tuple(choices.values())) if choices else {}
+    return {
+        key: {"source": host.state.cards[key].logical_object_id, "ref": ref, "target": identities[ref]}
+        for key, ref in sorted(choices.items())
+    }
+
+
 def issue_aura_entry_choice(
     host: AuraDecisionHost,
     *,
@@ -321,10 +336,15 @@ def issue_aura_entry_choice(
     required: AuraEntryChoiceRequired,
 ) -> None:
     plan = required.plan
+    pins = _prior_attachment_pins(host, effect)
     frame = host._semantic_frame(
         item,
         instruction_pointer=instruction_pointer,
-        locals={"aura_source": plan.source_object_id},
+        locals={
+            "aura_source": plan.source_object_id,
+            **({"prior_attachments": pins} if pins else {}),
+            "aura_target_identities": aura_target_identities(host, plan.legal_target_refs),
+        },
     )
     payload = aura_entry_choice_payload(plan, stack_ref=item.ref, aura_ref=host.state.cards[plan.source_object_id].ref)
     chosen = effect.get("_aura_target_refs")
@@ -431,15 +451,27 @@ def complete_aura_entry_choice(
     )
     response = decision.responses[seat]
     selected = response.get("aura_target", response.get("target"))
+    frame_locals = restored.semantic_frame.get("locals")
+    identities = frame_locals.get("aura_target_identities") if isinstance(frame_locals, Mapping) else None
+    if (not isinstance(selected, str) or selected not in restored.advertised_targets
+            or not isinstance(identities, Mapping)
+            or set(identities) != set(restored.advertised_targets)):
+        raise error_type("Selected Aura entry target is no longer legal")
+    try:
+        pins = _prior_attachment_pins(host, restored.effect)
+        if thaw_value(frame_locals).get("prior_attachments", {}) != pins:
+            raise AuraRuleError("Prior Aura entry choice changed")
+        current_identity = aura_target_identities(host, (selected,))[selected]
+    except AuraRuleError as exc:
+        raise error_type(str(exc)) from exc
+    if (identities[selected] != current_identity
+            or not aura_choice_refs(host, restored.controller, (selected,))):
+        raise error_type("Selected Aura entry target is no longer legal")
     from ..copied_aura_entry import complete_copied_aura_entry_choice
     if complete_copied_aura_entry_choice(host, item=item, restored=restored, source=source,
             spec=spec, selected=selected, error_type=error_type):
         return
-    if (
-        not isinstance(selected, str)
-        or selected not in restored.advertised_targets
-        or selected not in current
-    ):
+    if selected not in current:
         raise error_type(
             "Selected Aura entry target is no longer legal"
         )
@@ -458,7 +490,9 @@ def complete_aura_entry_choice(
         LINKED_ABILITY_TIMING, LINKED_EXILE_RETURN_OPERATION, is_public_linked_return, is_exiled_target_search_return,
     )
     from ..public_zone_moves import PUBLIC_AURA_ENTRY_VERSIONS
+    from ..rules.laezels_acrobatics import MARKER_FIELD as ACROBATICS_MARKER
     if (effect.get("op") == SELECTED_HAND_ENTRY_OPERATION
+            or ACROBATICS_MARKER in effect
             or is_public_linked_return(effect)
             or is_exiled_target_search_return(effect)
             or is_death_battlefield_return(effect)

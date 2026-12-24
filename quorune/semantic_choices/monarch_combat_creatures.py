@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.monarch_combat_creatures import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import PlaceCountersIntent,SetPermanentsTappedIntent
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _current(query,members):
@@ -43,11 +44,17 @@ class MonarchDamageTapStunHandler:
         refs=_current(context.query,effect['members']);stage=effect.get('stage','tap')
         if stage=='tap':
             intents=(SetPermanentsTappedIntent(refs,context.actor,True,context.stack_label),) if refs else ()
-            return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=intents,
-                auto_continue=AutoContinue('Tap the original sources before placing stun counters.',
-                    prepend_effects=(FrozenMap({**effect,'stage':'counter'}),)))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=intents,
+                reason='Tap the original sources before placing stun counters.',
+                prepend_effects=(FrozenMap({**effect,'stage':'counter'}),),
+            )
         intents=(PlaceCountersIntent(context.actor,refs,'stun',1,context.stack_label,source_ref=context.source_ref),) if refs else ()
-        return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=intents,
-            auto_continue=AutoContinue('Place stun counters on surviving original sources.'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason='Place stun counters on surviving original sources.',
+        )
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Monarch damage result needs no player choice')

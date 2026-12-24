@@ -63,6 +63,34 @@ _FAMILIES = {
 }
 
 
+def has_compiled_changeling(card) -> bool:
+    """Only the front face's verified characteristic definition applies before play."""
+    from ..oracle_ir import compile_oracle_card
+    from ..rules.capabilities import load_default_capability_registry
+
+    family = _FAMILIES[CHANGELING_MECHANIC_ID]
+    if not any(keyword.casefold() == family.mechanic_id for keyword in card.keywords):
+        return False
+    registry = load_default_capability_registry()
+    ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
+    from ..characteristic_evaluation import defines_all_creature_types
+    from ..ability_fragments import canonical_ability_fragments
+
+    expected = family.lowerer(family.mechanic_id, (family.mechanic_id,))
+    if not ir.faces or expected is None or not expected.handlers:
+        return False
+    for node in ir.faces[0].nodes:
+        if (node.exact and node.lowerable and not node.residual_ids
+                and node.template_id == family.template_id and node.active_zone == "all"
+                and node.capability_dependencies == (family.capability_id,)
+                and node.handlers == expected.handlers
+                and registry.closure(node.capability_dependencies, profile="commander_review").trusted):
+            return defines_all_creature_types(canonical_ability_fragments(
+                [handler["fragment"] for handler in node.handlers]
+            ))
+    return False
+
+
 def characteristic_definition_keyword_node(
     *,
     node_id: str,
@@ -148,14 +176,7 @@ def characteristic_definition_keyword_node(
         runtime_coverage=(family.runtime_coverage,) if ordinary else (),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            closure.reachable if closure is not None else ()
-        ),
-        capability_profile=(closure.profile if closure is not None else None),
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

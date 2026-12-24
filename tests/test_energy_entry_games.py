@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
@@ -26,9 +27,7 @@ class EnergyEntryGames(InheritedNativeFixture, unittest.TestCase):
                          seat="B" if dragon else "A", ref="second-dinosaur")
         if not dragon:
             self.add(session.engine, "Generic Bound Plains", zone="library", ref="scan-land")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 6})
         self.cast(session, "A", source)
         self.resolve_top(session)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -74,8 +73,7 @@ class EnergyEntryGames(InheritedNativeFixture, unittest.TestCase):
             response = {"action_id": "choose", "choice": choice}
             if choice == "cast":
                 response["cast"] = {"cost_option": option["id"]}
-            result = game.act("pilot:A", response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", response)
             self.assertEqual("exile" if choice == "decline" else "stack", game.state.cards[other].zone)
             self.assertEqual(2 if choice == "decline" else 0, game.state.players["A"].energy)
             if choice == "cast":

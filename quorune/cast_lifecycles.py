@@ -797,17 +797,23 @@ def combat_return_cost_descriptor(
 class FixedZoneCastDesignation:
     """One identity-pinned Foretell or Plot designation in exile."""
 
-    lifecycle: FixedCastLifecycleSpec
+    lifecycle: FixedCastLifecycleSpec | None
     logical_object_id: str
     created_turn_sequence: int
     schema_version: int = 1
 
+    @property
+    def kind(self) -> FixedCastLifecycleKind:
+        # Version 2 records an effect designation with no granted price.
+        return FixedCastLifecycleKind.FORETELL if self.lifecycle is None else self.lifecycle.kind
+
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 1:
+        expected_version = 2 if self.lifecycle is None else 1
+        if type(self.schema_version) is not int or self.schema_version != expected_version:
             raise FixedCastLifecycleError(
                 "Fixed zone-cast designation version is unsupported"
             )
-        if self.lifecycle.kind not in {
+        if self.kind not in {
             FixedCastLifecycleKind.FORETELL,
             FixedCastLifecycleKind.PLOT,
         }:
@@ -829,7 +835,7 @@ class FixedZoneCastDesignation:
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": self.schema_version,
-            "lifecycle": self.lifecycle.to_dict(),
+            "lifecycle": self.lifecycle.to_dict() if self.lifecycle is not None else None,
             "logical_object_id": self.logical_object_id,
             "created_turn_sequence": self.created_turn_sequence,
         }
@@ -850,13 +856,13 @@ class FixedZoneCastDesignation:
                 "Fixed zone-cast designation fields are closed"
             )
         lifecycle = value["lifecycle"]
-        if not isinstance(lifecycle, Mapping):
+        if lifecycle is not None and not isinstance(lifecycle, Mapping):
             raise FixedCastLifecycleError(
                 "Fixed zone-cast designation lifecycle is malformed"
             )
         return cls(
             schema_version=value["schema_version"],
-            lifecycle=FixedCastLifecycleSpec.from_dict(lifecycle),
+            lifecycle=FixedCastLifecycleSpec.from_dict(lifecycle) if lifecycle is not None else None,
             logical_object_id=value["logical_object_id"],
             created_turn_sequence=value["created_turn_sequence"],
         )
@@ -876,11 +882,11 @@ def current_fixed_zone_cast_designation(card: CardInstance) -> FixedZoneCastDesi
         or card.object_kind != "card"
         or designation.logical_object_id != card.logical_object_id
         or (
-            designation.lifecycle.kind is FixedCastLifecycleKind.FORETELL
+            designation.kind is FixedCastLifecycleKind.FORETELL
             and (not card.face_down or card.known_to != [card.owner])
         )
         or (
-            designation.lifecycle.kind is FixedCastLifecycleKind.PLOT
+            designation.kind is FixedCastLifecycleKind.PLOT
             and card.face_down
         )
     ):
@@ -888,16 +894,40 @@ def current_fixed_zone_cast_designation(card: CardInstance) -> FixedZoneCastDesi
     return designation
 
 
-def fixed_zone_cast_designation(
+def current_foretell(card: CardInstance) -> FixedZoneCastDesignation | None:
+    """A current foretell designation need not grant a price."""
+    designation = current_fixed_zone_cast_designation(card)
+    if designation is not None and designation.kind is FixedCastLifecycleKind.FORETELL:
+        return designation
+    return None
+
+
+def was_foretold(item: StackItem) -> bool:
+    """Only the original spell can use the pre-move history marker."""
+    return (
+        item.kind == "spell" and item.card_object_id is not None
+        and item.context.get("was_foretold") is True
+    )
+
+
+def eligible_zone_designation(
     state: Any,
     card: CardInstance,
     *,
     actor: str,
 ) -> FixedZoneCastDesignation | None:
     designation = current_fixed_zone_cast_designation(card)
-    if designation is None or card.owner != actor or state.turn_sequence <= designation.created_turn_sequence:
+    if (designation is None or card.owner != actor
+            or state.turn_sequence <= designation.created_turn_sequence):
         return None
     return designation
+
+
+def fixed_zone_cast_designation(
+    state: Any, card: CardInstance, *, actor: str,
+) -> FixedZoneCastDesignation | None:
+    designation = eligible_zone_designation(state, card, actor=actor)
+    return designation if designation and designation.lifecycle is not None else None
 
 
 def fixed_zone_cast_timing_is_legal(
@@ -906,7 +936,9 @@ def fixed_zone_cast_timing_is_legal(
     *,
     actor: str,
 ) -> bool:
-    if designation.lifecycle.kind is not FixedCastLifecycleKind.PLOT:
+    if designation.lifecycle is None:
+        return False
+    if designation.kind is not FixedCastLifecycleKind.PLOT:
         return True
     return bool(
         state.active_player == actor
@@ -940,13 +972,19 @@ class FixedCastLifecycleHost(Protocol):
 def fixed_cast_lifecycle_resolution_destination(
     item: StackItem,
     destination: str | None,
+    *,
+    replacement_prepared: bool = False,
 ) -> str | None:
     """Apply lifecycle destinations that are not replacement choices."""
 
     from .adventure import adventure_resolution_destination
+    from .rules.casting.beam_me_up import beam_me_up_leave_stack_destination
     from .omen import omen_resolution_destination
 
-    destination = omen_resolution_destination(item, adventure_resolution_destination(item, destination))
+    destination = beam_me_up_leave_stack_destination(
+        item,
+        omen_resolution_destination(item, adventure_resolution_destination(item, destination)),
+    )
     raw = item.context.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if not isinstance(raw, Mapping):
         return destination
@@ -955,6 +993,9 @@ def fixed_cast_lifecycle_resolution_destination(
         return "exile"
     if (
         spec.kind is FixedCastLifecycleKind.BUYBACK
+        # The prepared event must be committed against its original request.
+        # A second redirect here would invalidate even a successful choice.
+        and not replacement_prepared
         and destination in {None, "graveyard"}
     ):
         return "hand"
@@ -1087,16 +1128,18 @@ def fixed_cast_lifecycle_subject_replacements(
     cards: Mapping[str, CardInstance],
     object_ids: Sequence[str],
 ) -> tuple[ReplacementEffect, ...]:
-    return tuple(
-        replacement
-        for object_id in object_ids
-        if (
-            replacement := fixed_cast_lifecycle_stack_replacement(
-                cards.get(object_id)
-            )
-        )
-        is not None
-    )
+    from .rules.casting.beam_me_up import beam_me_up_stack_replacement
+
+    replacements: list[ReplacementEffect] = []
+    for object_id in object_ids:
+        card = cards.get(object_id)
+        beam_replacement = beam_me_up_stack_replacement(card)
+        if beam_replacement is not None:
+            replacements.append(beam_replacement)
+        replacement = fixed_cast_lifecycle_stack_replacement(card)
+        if replacement is not None:
+            replacements.append(replacement)
+    return tuple(replacements)
 
 
 def _grant_lifecycle_haste(
@@ -1144,9 +1187,14 @@ def _complete_rebound_resolution(
         and card.object_kind == "card"
     ):
         return
+    # The replacement belonged to the spell. The exiled card is a
+    # different incarnation, tracked separately for the optional recast.
+    from .trigger_processing import DelayedTriggerOrigin
+
+    origin = DelayedTriggerOrigin("replacement", item.controller, card.object_id, resolved_logical_object_id)
     schedule_delayed_trigger(
         host,
-        controller=item.controller,
+        controller=origin.controller,
         label=f"{card.printed_name} — cast from Rebound",
         event_kind="step.begin",
         condition={
@@ -1158,7 +1206,8 @@ def _complete_rebound_resolution(
             "label": f"{card.printed_name} — cast from Rebound",
             "semantic_key": REBOUND_CAST_SEMANTIC_KEY,
             "context": {
-                "source_logical_object_id": card.logical_object_id,
+                "source_logical_object_id": origin.logical_id,
+                "rebound_exile_identity": card.logical_object_id,
                 "rebound_spec": spec.to_dict(),
             },
         },
@@ -1188,29 +1237,20 @@ def _complete_sneak_resolution(
         raise FixedCastLifecycleError(
             "Sneak resolution requires its paid attack recipient"
         )
-    from .combat_relationship_state import (
-        AttackDeclarationAssignment,
-        commit_attack_declaration,
-    )
+    from .combat_relationship_state import AttackDeclarationAssignment
+    from .rules.attacking_card_entry import AttackingEntryRecipient, commit_attacking_entry
 
-    commit_attack_declaration(
-        host.state.combat,
-        host.state.cards,
-        controller=item.controller,
-        assignments=(
-            AttackDeclarationAssignment(
-                attacker_object_id=card.object_id,
-                target=str(target.get("target") or ""),
-                target_kind=str(target.get("kind") or ""),
-                defending_player=str(target.get("defending_player") or ""),
-                target_logical_object_id=(
-                    str(target["logical_object_id"])
-                    if target.get("logical_object_id") is not None
-                    else None
-                ),
-            ),
-        ),
+    # Validate the paid assignment, but refresh the defender at entry. An
+    # earlier incarnation no longer qualifies and unrelated bands must survive.
+    paid = AttackDeclarationAssignment(
+        attacker_object_id=card.object_id,
+        target=target.get("target"),
+        target_kind=target.get("kind"),
+        defending_player=target.get("defending_player"),
+        target_logical_object_id=target.get("logical_object_id"),
     )
+    if card.controller == item.controller:
+        commit_attacking_entry(host, card, AttackingEntryRecipient(paid.target, paid.target_logical_object_id))
 
 
 def _complete_blitz_resolution(
@@ -1299,6 +1339,21 @@ def _intrinsic_blitz_ability_key(host, card, spec):
     return ability_programs[0].key
 
 
+def warp_exile_grant(card: CardInstance, turn_sequence: int) -> TemporaryCastPermissionGrant:
+    return TemporaryCastPermissionGrant(
+        player=card.owner,
+        duration=ImpulseAccessDuration.UNTIL_USED,
+        not_before_turn_sequence=turn_sequence + 1,
+        without_mana_cost=False,
+        source=f"warp:{card.logical_object_id}",
+    )
+
+
+def is_warped_in_exile(card: CardInstance) -> bool:
+    return (card.zone == "exile" and card.object_kind == "card"
+            and card.annotations.get("warped_exile_identity") == card.logical_object_id)
+
+
 def _complete_dash_or_warp_resolution(
     host: FixedCastLifecycleHost,
     *,
@@ -1318,12 +1373,11 @@ def _complete_dash_or_warp_resolution(
         "expected_object_identity": card.logical_object_id,
     }
     if spec.kind is FixedCastLifecycleKind.WARP:
-        move_effect["then_cast_permission"] = TemporaryCastPermissionGrant(
-            player=item.controller,
-            duration=ImpulseAccessDuration.UNTIL_USED,
-            not_before_turn_sequence=host.state.turn_sequence + 1,
-            without_mana_cost=False,
-            source=f"warp:{card.logical_object_id}",
+        # A trigger copy can have a different controller. Authenticate its
+        # origin with the paid permanent incarnation, independently of actor.
+        card.annotations["pending_warp_identity"] = card.logical_object_id
+        move_effect["then_cast_permission"] = warp_exile_grant(
+            card, host.state.turn_sequence,
         ).to_dict()
     schedule_delayed_trigger(
         host,
@@ -1361,9 +1415,9 @@ def _validate_resolving_suspend_haste(item: StackItem, card: CardInstance, suspe
 
 
 def expire_granted_suspend_haste(item: StackItem) -> None:
-    suspended = item.context.get(SUSPEND_HASTE_CONTEXT_FIELD)
-    if isinstance(suspended, Mapping) and "grants_suspend" in suspended:
-        item.context.pop(SUSPEND_HASTE_CONTEXT_FIELD)
+    # CR 702.62a ends haste on the first control break regardless of
+    # how the card acquired suspend. Returning control cannot restore it.
+    item.context.pop(SUSPEND_HASTE_CONTEXT_FIELD, None)
 
 
 def complete_fixed_cast_lifecycle_resolution(
@@ -1379,8 +1433,11 @@ def complete_fixed_cast_lifecycle_resolution(
 
     from .semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
 
+    # CR 608.3g. Every entry-bound lifecycle uses the committed zone,
+    # including granted Blitz. Rebound below instead checks exile.
+    entered = card.zone == "battlefield" and card.object_kind == "card"
     if GRANTED_BLITZ_FIELD in item.context:
-        if card.zone == "battlefield" and card.object_kind == "card":
+        if entered:
             _complete_blitz_resolution(host, item=item, card=card, spec=None, schedule_cleanup=granted_blitz_cleanup)
         return
     suspended = item.context.get(SUSPEND_HASTE_CONTEXT_FIELD)
@@ -1417,7 +1474,7 @@ def complete_fixed_cast_lifecycle_resolution(
         FixedCastLifecycleKind.WARP,
     }:
         return
-    if card.zone != "battlefield" or card.object_kind != "card":
+    if not entered:
         return
     if spec.kind is FixedCastLifecycleKind.BLITZ:
         _complete_blitz_resolution(host, item=item, card=card, spec=spec)
@@ -1430,6 +1487,8 @@ __all__ = [
     "compile_fixed_cast_lifecycle",
     "complete_fixed_cast_lifecycle_resolution",
     "current_fixed_zone_cast_designation",
+    "current_foretell",
+    "was_foretold",
     "FixedCastLifecycleError",
     "FixedCastLifecycleHost",
     "FixedCastLifecycleKind",

@@ -1,23 +1,19 @@
 """Actual cast-triggered targeting restriction for the live creature set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_creature_target_prohibition_model import (
     TURN_CREATURE_TARGET_PROHIBITION_CAPABILITY, TURN_CREATURE_TARGET_PROHIBITION_WINDOW,
     turn_creature_target_prohibition_instruction,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,26 +21,18 @@ PROFILE = "commander_review"
 
 
 class ControllerCreatureTargetProhibitionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-creature-target-prohibition.sqlite3"
-        fixture = ROOT / "tests/fixtures/controller-creature-target-prohibition-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Current creature targeting", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controller-creature-target-prohibition.sqlite3",
+        sources=("controller-creature-target-prohibition-cards.json",),
+        deck_name="Current creature targeting",
+    )
 
     def ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 1, "U": 3, "W": 1})
-        self.prepare(game, mana={"G": 1, "C": 1, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1, "U": 3})
 
     def target_offer(self, game, seat, *, action=None, source=None):
         self.priority(game, seat)

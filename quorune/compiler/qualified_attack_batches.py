@@ -30,19 +30,38 @@ def _batch_query(subject):
             TargetNumericCharacteristic(numeric['stat'].casefold()),TargetNumericComparison.AT_LEAST if numeric['bound'].casefold()=='greater' else TargetNumericComparison.AT_MOST,int(numeric['n']))),query[1])
     parsed=fixed_characteristic_battlefield_query_subject(subject+' you control')
     if parsed is None:
-        terms=tuple(part.strip() for part in re.split(r',?\s+or\s+|,\s*',subject,flags=re.I))
+        terms=tuple(part.strip() for part in re.split(r',?\s+(?:and/)?or\s+|,\s*',subject,flags=re.I))
         if terms and all(canonical_creature_subtype_surface(term) is not None for term in terms):
             parsed=fixed_characteristic_battlefield_query_subject(' or '.join(canonical_creature_subtype_surface(term) for term in terms)+' creatures you control')
     if parsed is None:
         # Counter-qualified public sets print their controller before the qualifier.
         controlled=re.sub(r'^(creatures)( with .+)$',r'\1 you control\2',subject,flags=re.I)
         parsed=fixed_characteristic_battlefield_query_subject(controlled)
-    if parsed is None or parsed[0]!='source_controller':return None
+    if parsed is None or parsed[0]!='source_controller' or parsed[1].any_of:return None
     return replace(parsed[1],types_all=tuple(sorted(set(parsed[1].types_all)|{'creature'}))),parsed[2]
 
 
 def qualified_attack_batch_binding_spec(text):
     from .fixed_public_event_trigger_bindings import _spec,_all_conditions
+    from ..attack_batch_model import AttackedPermanentSpec, ATTACKED_PERMANENT_CAPABILITY
+    from ..attack_recipient_model import AttackRecipientKind
+    from ..qualified_attack_model import QUALIFIED_ATTACK_VARIANT
+
+    # The attacked permanent is the source, irrespective of who controls
+    # the attackers or protects the battle. Keep other outcomes residual.
+    attacked = re.fullmatch(
+        r"Whenever (?:a creature attacks this (?P<each>planeswalker|battle)|"
+        r"this (?P<group>planeswalker|battle) is attacked), (?P<body>draw a card\.)",
+        text, re.I,
+    )
+    if attacked is not None:
+        kind = AttackRecipientKind((attacked["each"] or attacked["group"]).casefold())
+        spec = AttackedPermanentSpec(kind, attacked["group"] is not None)
+        return _spec(
+            "creature.attacks", QUALIFIED_ATTACK_BATCH_VARIANT if spec.grouped else QUALIFIED_ATTACK_VARIANT,
+            attacked["body"], "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+            condition=spec.condition(), capabilities=(ATTACKED_PERMANENT_CAPABILITY,),
+        )
 
     opponent = re.fullmatch(
         r"Whenever one or more creatures attack one of your opponents or a planeswalker they control, "
@@ -115,9 +134,8 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
             dependencies, condition, template = result.DEPENDENCIES, result.condition(), result.TEMPLATE
         gate = explicit_capabilities_gate(dependencies,
             capability_registry=capability_registry, capability_profile=capability_profile)
-        blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-            reason="The draw requires its exact declaring attacker and a qualifying coattacker",
-            blockers=gate.blockers),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(residuals, text=line, span=span,
+            reason="The draw requires its exact declaring attacker and a qualifying coattacker",)
         closure = gate.closure
         return OracleNode(
             node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -157,11 +175,10 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
     gate = explicit_capabilities_gate(
         required, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="A source-or-commander declaration needs its sealed attack and opponent token authority",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",

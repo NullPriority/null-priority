@@ -20,6 +20,9 @@ POISON_PRIVATE_TOP_EXILE_VERSION = 6
 TARGET_OPPONENT_PRIVATE_TOP_VERSION = 7
 PRIVATE_BOTTOM_VERSION = 8
 PRIVATE_BOTTOM_CAPABILITY = "library.exile.each_opponent_bottom_private_permanent_cast"
+FREE_ONE_TURN_PLAY_VERSION = 9
+FREE_ONE_TURN_PLAY_CAPABILITY = "library.exile.each_opponent_top_free_one_turn_play"
+FREE_ONE_TURN_PLAY_MECHANIC = "each-opponent-top-exile-free-one-turn-play"
 TARGET_OPPONENT_PRIVATE_TOP_CAPABILITY = "library.exile.target_opponent_top_two_private_play"
 DAMAGED_PLAYER_PRIVATE_TOP_EVENT = "damage.dealt"
 DAMAGED_PLAYER_PRIVATE_TOP_VARIANT = "equipped_creature_combat_damage_a_player"
@@ -134,6 +137,14 @@ def poison_private_top_exile_effect(controller='$controller'):
             "controller": controller}
 
 
+def free_one_turn_play_effect(controller: str = "$controller") -> dict:
+    return {
+        "op": EACH_OPPONENT_TOP_EXILE_OPERATION,
+        "schema_version": FREE_ONE_TURN_PLAY_VERSION,
+        "controller": controller,
+    }
+
+
 def target_opponent_private_top_schema():
     return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
 
@@ -159,6 +170,11 @@ def validate_each_opponent_top_exile(effect: Mapping, *, actor: str | None = Non
     if effect['schema_version'] == PRIVATE_BOTTOM_VERSION:
         if dict(effect) != private_bottom_effect(actor if actor is not None else '$controller'):
             raise ValueError('Private bottom exile requires its exact cast restriction and controller')
+        return True
+    if effect["schema_version"] == FREE_ONE_TURN_PLAY_VERSION:
+        expected = free_one_turn_play_effect(actor if actor is not None else "$controller")
+        if dict(effect) != expected:
+            raise ValueError("Free-one opponent-library exile requires its exact controller")
         return True
     if effect['schema_version'] == POISON_PRIVATE_TOP_EXILE_VERSION:
         expected = poison_private_top_exile_effect(actor if actor is not None else '$controller')

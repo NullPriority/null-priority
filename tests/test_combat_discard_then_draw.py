@@ -1,34 +1,25 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-discard-then-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/combat-discard-then-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat discard then draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-discard-then-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "combat-discard-then-draw-cards.json",
+        ),
+        deck_name="Combat discard then draw",
+        land="Generic Bound Plains",
+    )
 
     def test_order_is_specific_to_the_combat_player_recipient(self):
         record = self.db.lookup("Dimir Cutpurse", fuzzy=False)
@@ -65,8 +56,7 @@ class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
         program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
         with self.assertRaises(ValueError):
             event_player_discard_result_runtime_dependencies(replace(program, effects=tuple(reversed(program.effects))))
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         before = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
         self.attack(game, [(source, "B")])
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
@@ -79,8 +69,7 @@ class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
         snapshot = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(snapshot, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
         self.assertEqual({**before, "A": before["A"] + 1, "B": before["B"] - 1},

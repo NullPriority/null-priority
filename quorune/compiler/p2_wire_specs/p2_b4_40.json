@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-40-cruel-entertainment",
+      "card_name": "Cruel Entertainment",
+      "face_name": "Cruel Entertainment",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target player and another target player. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-40-cruel-entertainment-v1",
+          "effects": [
+            {
+              "op": "p2_b4_40_cruel_entertainment",
+              "p2_b4_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-40",
+            "cr-115-3",
+            "cr-608-2b",
+            "cr-718-1",
+            "cr-718-1a",
+            "cr-718-4"
+          ],
+          "capability_deps": [
+            "spell.cruel_entertainment.mutual_next_turn_player_control"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CruelEntertainmentChoiceHandler and CruelEntertainmentIntent: chooses two distinct target players and queues mutual CR 718 next-turn player-control riders on PlayerState.stats (independent per player, timestamp-ordered, surviving skipped turns, and cleanly ignored if the controlling player has left the game)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-40-grab-the-reins",
+      "card_name": "Grab the Reins",
+      "face_name": "Grab the Reins",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-40-grab-the-reins-v1",
+          "effects": [
+            {
+              "op": "p2_b4_40_grab_the_reins",
+              "p2_b4_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-40",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-613-layer-2",
+            "cr-613-layer-6",
+            "cr-700-2",
+            "cr-701-17",
+            "cr-702-42"
+          ],
+          "capability_deps": [
+            "spell.grab_the_reins.modal_entwine_threaten_fling"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GrabTheReinsChoiceHandler and GrabTheReinsIntent: modal instant with Entwine {2}{R} (CR 702.42). Mode 1 applies Layer 2 set_controller and Layer 6 add_ability haste until end of turn without untapping. Mode 2 sacrifices a creature chosen at resolution (may be the creature stolen in Mode 1 when entwined) and deals damage equal to its LKI power (CR 608.2h) to any target."
+        },
+        {
+          "match": {
+            "exact_material": "• Until end of turn, you gain control of target creature and it gains haste."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-40-grab-the-reins-mode-1-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-40",
+            "cr-613-layer-2",
+            "cr-613-layer-6",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "spell.grab_the_reins.modal_entwine_threaten_fling"
+          ],
+          "lowerable": false,
+          "reason": "Modal option 1 executed by p2-b4-40-grab-the-reins-v1."
+        },
+        {
+          "match": {
+            "exact_material": "• Sacrifice a creature. Grab the Reins deals damage equal to that creature's power to any target."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-40-grab-the-reins-mode-2-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-40",
+            "cr-608-2h",
+            "cr-700-2",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.grab_the_reins.modal_entwine_threaten_fling"
+          ],
+          "lowerable": false,
+          "reason": "Modal option 2 executed by p2-b4-40-grab-the-reins-v1."
+        },
+        {
+          "match": {
+            "exact_material": "Entwine {2}{R}"
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-40-grab-the-reins-entwine-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-40",
+            "cr-702-42"
+          ],
+          "capability_deps": [
+            "spell.grab_the_reins.modal_entwine_threaten_fling"
+          ],
+          "lowerable": false,
+          "reason": "Entwine keyword cost handled by p2-b4-40-grab-the-reins-v1."
+        }
+      ]
+    }
+  ]
+}

@@ -1,38 +1,29 @@
 """Exact first-combat provenance and the complete set of current attackers."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class HexplateWallbreakerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "hexplate-wallbreaker.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "hexplate-wallbreaker-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hexplate", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="hexplate-wallbreaker.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "hexplate-wallbreaker-cards.json",
+        ),
+        deck_name="Hexplate",
+    )
 
     def test_hexplate_untaps_all_current_attackers_in_the_first_combat_only(self):
         for attacker_leaves in (False, True):
@@ -49,9 +40,7 @@ class HexplateWallbreakerTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(session.engine, "Island", seat="B", ref="hexplate-unsummon-land")
                 attach_objects(session.state.cards, equipment, original,
                                source_timestamp=equipment.zone_timestamp, players=session.state.players)
-                self.assert_closed(session, equipment)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, equipment)
                 self.attack(session, [(original, "B"), (other, "C")])
                 self.assertEqual(1, self.trigger_count(session, equipment))
                 self.assertTrue(session.state.cards[original.object_id].tapped)
@@ -78,7 +67,7 @@ class HexplateWallbreakerTests(InheritedNativeFixture, unittest.TestCase):
         options = {"capability_profile": "commander_review"}
         original = compile_oracle_card(record, capability_registry=self.registry, **options)
         self.assertEqual("exact", original.status, original.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [entry for entry in raw["capabilities"]
                                if entry["id"] != EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_CAPABILITY]
         withheld = CapabilityRegistry(raw)

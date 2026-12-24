@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614.4/614.12: an existing source modifies prospective entry."""
 
@@ -11,8 +13,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.capabilities import CapabilityRegistry
@@ -29,6 +29,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE=ROOT/'tests/fixtures/external-entry-tapped-cards.json'
@@ -57,7 +58,7 @@ class ExternalEntryTappedCompilerTests(unittest.TestCase):
                 self.assertEqual(relation,node.handlers[0]['source_relation'])
                 self.assertEqual(types,tuple(node.handlers[0]['types_any']))
                 self.assertIn('current_ability_fragment_required',node.runtime_coverage)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (EXTERNAL_ENTRY_STATE_CAPABILITY,'zone.entry.tapped_state'):
             changed=deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['entry owner omitted'])
@@ -113,19 +114,15 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',
             ROOT/'tests/fixtures/escaped-entry-counter-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('External entry',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='External entry')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_kismet_cast_affects_every_opponent_but_not_its_controller(self):
         session=self.session(61400401);engine=session.engine
         source=self.add(engine,'Kismet',zone='hand')
         private=self.add(engine,'Generic Bound Growth',seat='C',zone='hand',ref='entry-private')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'W':1})
         self.cast(session,'A',source);self.resolve(session)
         self.assertEqual('battlefield',source.zone)
         self.assertFalse(source.tapped)
@@ -205,8 +202,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         source=self.add(engine,'Orb of Dreams',zone='hand')
         creature=self.add(engine,'Woe Strider',zone='graveyard')
         fodder=[self.add(engine,'Generic Bound Plains',zone='graveyard',ref=f'orb-escape-fodder-{i}') for i in range(4)]
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3})
         self.cast(session,'A',source);self.resolve(session)
         self.assertEqual('battlefield',source.zone);self.assertFalse(source.tapped)
         self.replay(session,load=True)
@@ -220,8 +216,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         while session.state.pending_decision is not None and session.state.pending_decision.kind=='replacement.order':
             for viewer in 'BCD':self.assertIsNone(session.packet('pilot:'+viewer,full=True)['decision'])
             choice=session.packet('pilot:A',full=True)['decision']['ctx']['options'][0]['id']
-            result=session.act('pilot:A',{'action_id':'choose','replacement':choice})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','replacement':choice})
             self.resolve(session)
         creature=session.state.cards[creature.object_id]
         self.assertEqual('battlefield',creature.zone);self.assertTrue(creature.tapped)
@@ -237,8 +232,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
                 orb=self.add(engine,'Orb of Dreams',ref='orb-order')
                 untap=self.add(engine,'Generic Controlled Untapped Entry',seat='B',ref='untapped-order')
                 land=self.add(engine,'Generic Bound Plains',seat='B',zone='hand',ref='order-land')
-                self.assert_closed(session,orb);self.assert_closed(session,untap)
-                self.prepare(session,actor='B',active='B');self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, orb, untap, actor='B', active='B')
                 action=next(row for row in session.packet('pilot:B',full=True)['decision']['ctx']['legal']['actions'] if row['id']=='play-land:'+land.ref)
                 accepted=session.act('pilot:B',{'action_id':action['id']});self.assertTrue(accepted.ok,accepted.summary)
                 self.assertEqual('replacement.order',session.state.pending_decision.kind)
@@ -273,8 +267,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         target=self.add(engine,'Memnite')
         clone=self.add(engine,'Clone',seat='B',zone='hand')
         plain=self.add(engine,'Generic Bound Body',seat='B',zone='hand',ref='root-plain')
-        self.assert_closed(session,root);self.assert_closed(session,target)
-        self.prepare(session,actor='B',active='B',mana={'C':3,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, root, target, actor='B', active='B', mana={'C':3,'U':1})
         self.cast(session,'B',clone);decision=self.resolve(session)
         self.assertEqual('replacement.order',decision.kind)
         session=self.replay(session,load=True)
@@ -295,8 +288,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         clone=self.add(engine,'Clone',zone='hand')
         bounce=self.add(engine,'Unsummon',zone='hand')
         humble=self.add(engine,'Humble',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':3,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3,'U':1})
         self.cast(session,'A',clone);decision=self.resolve(session)
         self.assertEqual('replacement.order',decision.kind)
         session=self.replay(session,load=True)

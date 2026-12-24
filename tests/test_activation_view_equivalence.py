@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,14 +13,12 @@ from quorune.activation_condition_model import (
     PUBLIC_ACTIVATION_CAPABILITY, PUBLIC_ACTIVATION_FIELD, PublicActivationTiming,
     public_activation_descriptor, public_activation_program_timing,
 )
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.compiler.activated_ability_catalog import with_activated_ability_catalog
 from scripts.build_test_database import build_fixture_database
 import test_static_player_restrictions as controls
 import test_ability_label_composition as journeys
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Sai, Master Thopterist',"Gonti's Aether Heart")
 
@@ -43,11 +43,9 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activation-view-equivalence-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Owned activation views',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Owned activation views')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self,s,source,*,costs=(),payment=None,seat='A',valid=True):
         self.priority(s,seat);row=next(r for r in self.actions(s,seat) if r['id'].startswith('activate:'+source.ref+':'))
@@ -190,7 +188,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 public_activation_program_timing(SimpleNamespace(**{**valid, **update}))
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PUBLIC_ACTIVATION_CAPABILITY).update(
             status="blocked", blockers=["Withdrawn for the independent permission witness"])
         registry = CapabilityRegistry(raw)
@@ -240,8 +238,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
         command = {"action_id": offer["id"], "targets": [own.ref], "pay": "manual", "payment": {"C": 2}}
         self.reject(session, command, seat="C")
         self.reject(session, {**command, "targets": [foreign.ref]})
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("A", session.state.stack[-1].controller)
         self.assertIsNone(self.resolve(session))
         self.assertIn("flying", engine._combat_keywords(session.state.cards[own.object_id]))
@@ -270,8 +267,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
                     continue
                 offer, = offers
                 self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
-                result = session.act("pilot:A", {**command, "action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "action_id": offer["id"]})
                 self.assertEqual("A", session.state.stack[-1].controller)
                 self.assertIsNone(self.resolve(session))
                 self.assertIn(target.object_id, session.state.players["C"].zones["hand"])
@@ -287,8 +283,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
         own = self.add(engine, "Forest", ref="public-activation-own-land")
         foreign = self.add(engine, "Forest", seat="B", ref="public-activation-foreign-land")
         self.assert_public_activation_closed(session, excavation)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         ability, = engine._activated_abilities(excavation)
         source_price = replace(ability, sacrifice_source=True, choices=())
         self.assertEqual(("unavailable", "sacrifice_source_not_controlled"),

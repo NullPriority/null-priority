@@ -1,10 +1,12 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from dataclasses import replace
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
+from native_database_fixture import native_database_teardown
 
 
 class RampageCompilerTests(unittest.TestCase):
@@ -14,7 +16,7 @@ class RampageCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from unittest.mock import patch
         card = replace(query_amount_record('Rampage 2', suffix=365206002, type_line='Creature — Giant'), keywords=('Rampage',))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'combat.trigger.rampage').update(status='blocked', blockers=['Rampage withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(card, capability_registry=CapabilityRegistry(raw)).status)
         for text in ('Rampage X', 'Rampage 0', 'Rampage 2 or 3'):
@@ -92,10 +94,7 @@ class RampageActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Rampage', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live

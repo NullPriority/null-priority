@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-08-warp-world",
+      "card_name": "Warp World",
+      "face_name": "Warp World",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each player shuffles all permanents they own into their library, then reveals that many cards from the top of their library. Each player puts all artifact, creature, and land cards revealed this way onto the battlefield, then does the same for enchantment cards, then puts all cards revealed this way that weren't put onto the battlefield on the bottom of their library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-08-warp-world-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_08_warp_world_resolve",
+              "p2_b2_08_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-08",
+            "cr-111-7-tokens",
+            "cr-303-4f-aura-entry",
+            "cr-608-2c-resolution",
+            "cr-701-20-shuffle",
+            "cr-903-9b-commander-replacement"
+          ],
+          "capability_deps": [
+            "spell.warp_world.shuffle_reveal_enter_layered",
+            "library.shuffle.fixed_controller",
+            "zone.return.ordered_enchantment_and_aura_sets",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WarpWorldResolveHandler and execute_warp_world_intent; awaiting trust-prom promotion of spell.warp_world.shuffle_reveal_enter_layered."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-08-clavileno-first-of-the-blessed",
+      "card_name": "Clavileño, First of the Blessed",
+      "face_name": "Clavileño, First of the Blessed",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack, target attacking Vampire that isn't a Demon becomes a Demon in addition to its other types. It gains \"When this creature dies, draw a card and create a tapped 4/3 white and black Vampire Demon creature token with flying.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          },
+          "template_id": "p2-b2-08-clavileno-attack-bless-vampire-v1",
+          "effects": [
+            {
+              "op": "p2_b2_08_clavileno_attack_bless",
+              "p2_b2_08_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-08",
+            "cr-508-3d-player-attacks",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-1d-type-changing",
+            "cr-613-1f-ability-granting",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "trigger.attack.target_vampire_becomes_demon_death_token_draw",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "token.creation.fixed_definition",
+            "zone.draw.library_to_hand",
+            "trigger.event.normalized_zone_change"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ClavilenoAttackChoiceHandler, execute_clavileno_grant_intent, and ClavilenoDemonDiesHandler; awaiting trust-prom promotion of trigger.attack.target_vampire_becomes_demon_death_token_draw."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-08-deeproot-historian",
+      "card_name": "Deeproot Historian",
+      "face_name": "Deeproot Historian",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Merfolk and Druid cards in your graveyard have retrace."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "cast.cost",
+          "template_id": "p2-b2-08-deeproot-historian-retrace-v1",
+          "effects": [],
+          "handlers": [],
+          "runtime_coverage": [
+            "current_ability_fragment_required"
+          ],
+          "mechanics": [
+            "p2-b2-08",
+            "cr-113-6",
+            "cr-118-8-additional-costs",
+            "cr-601-2b",
+            "cr-601-2f",
+            "cr-702-81a-retrace"
+          ],
+          "capability_deps": [
+            "casting.permission.source_graveyard_subtype_retrace",
+            "casting.permission.source_graveyard_retrace",
+            "casting.additional_cost.zone_change.fixed_discard",
+            "casting.additional_cost.fixed_discard_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TurnCastGrantScope.RETRACE_SUBTYPES_ANY_TURN in quorune.rules.casting.turn_cast_grants; awaiting trust-prom promotion of casting.permission.source_graveyard_subtype_retrace."
+        }
+      ]
+    }
+  ]
+}

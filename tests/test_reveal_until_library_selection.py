@@ -1,4 +1,6 @@
 """Independent reveal-until prefix and existing partition-owner contracts."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 from pathlib import Path
@@ -13,6 +15,7 @@ from quorune.reveal_until_library_selection_model import (
     reveal_until_selection_payload_dependencies,
 )
 from quorune.semantic_choices.reveal_until_library_selection import RevealUntilLibrarySelectionHandler
+from native_database_fixture import native_database_teardown
 
 
 def query_rows(kinds):
@@ -149,7 +152,7 @@ class RevealUntilSelectionOwnerTests(unittest.TestCase):
         self.assertIn('library.select.reveal_until_controller',activated_ir.faces[0].nodes[0].capability_dependencies)
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
-        baseline = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        baseline = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.select.reveal_until_controller','library.select.fixed_controller'):
             raw = deepcopy(baseline)
             next(row for row in raw['capabilities'] if row['id']==dependency).update(
@@ -196,10 +199,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Reveal until',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, name, library, *, zone='hand', seed=648001):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
@@ -228,8 +228,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B',{'action_id':offer['id'],'pay':'auto'}).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
-        result = session.act('pilot:A',{'action_id':offer['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offer['id'],'pay':'auto'})
 
     def _concede_during_ordinary_priority(self, game, seat):
         principal = 'pilot:' + seat
@@ -240,8 +239,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
                 return
             self.assertEqual('priority', game.state.pending_decision.kind)
-            result = game.act(actors[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, actors[0], {'action_id': 'pass'})
         self.fail('Ordinary priority never reached the departing player')
 
     def test_open_the_way_native_cast_cap_and_committed_x_survive_a_player_leaving(self):
@@ -626,8 +624,7 @@ class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
             first = self.add(game.engine, "Uncovered Device", seat=seat, zone="library", ref=f"before-{seat}")
             groups[seat] = (first, land)
         groups["D"] = (self.add(game.engine, "Uncovered Device", seat="D", zone="library", ref="no-land-D"),)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "C", opponent_spell)
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, source))
@@ -650,8 +647,7 @@ class OpponentLandPrefixNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:" + seat, {**command, "cards": desired[:1]}).ok)
             self.assertEqual(prior, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            result = game.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         for seat, rows in groups.items():
             expected = [row.object_id for row in reversed(rows)]
             self.assertEqual(expected, game.state.players[seat].zones["graveyard"][-len(rows):])

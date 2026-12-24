@@ -1,4 +1,5 @@
 """Actual one-per-opponent selection, partial resolution and copied choices."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
@@ -57,8 +58,7 @@ class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
         command = {'action_id': action_id, 'face': back, 'cost_option': 'disturb',
             'targets': [b1.ref], 'pay': 'auto'}
         self.reject(s, 'D', command)
-        accepted = s.act('pilot:B', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B', command)
         self.resolve_top(s)
         self.assertEqual(('battlefield', back, b1.object_id), (
             s.state.cards[aura.object_id].zone, s.state.cards[aura.object_id].active_face,
@@ -94,8 +94,7 @@ class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
             zone='hand', ref='typed-per-player-mill-cycle')
         for card in (spell, cycled):
             self.assert_closed(s, card)
-        self.prepare(s, mana={'C': 8, 'W': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 8, 'W': 3})
         before_draws = len(s.state.players['A'].draw_history)
         libraries = {seat: tuple(s.state.players[seat].zones['library']) for seat in 'ABCD'}
         self.reject(s, 'A', {'action_id': 'cast:' + spell.ref,
@@ -112,8 +111,7 @@ class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertFalse(activation.get('target_schema'))
         command = {'action_id': activation['id'], 'pay': 'auto'}
         self.reject(s, 'B', command)
-        accepted = s.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual('graveyard', s.state.cards[cycled.object_id].zone)
         self.assertEqual(2, len(s.state.stack))
         self.assertEqual('triggered_ability', s.state.stack[-1].kind)
@@ -146,9 +144,7 @@ class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_original_wave_keeps_targeted_spell_separate_from_cycling_trigger_and_draw(self):
         s, spell, own, b1, b2, c, d, private = self.board(115760821)
         cycled = self.add(s.engine, 'Dismantling Wave', zone='hand', ref='actual-cycling-wave')
-        self.assert_closed(s, cycled)
-        self.prepare(s, mana={'C': 8, 'W': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, cycled, mana={'C': 8, 'W': 3})
         before_draws = len(s.state.players['A'].draw_history)
         before_library = len(s.state.players['A'].zones['library'])
         drawn_id = s.state.players['A'].zones['library'][-1]
@@ -167,8 +163,7 @@ class PerPlayerTargetNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertFalse(activation.get('target_schema'))
         command = {'action_id': activation['id'], 'pay': 'auto'}
         self.reject(s, 'B', command)
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual('graveyard', s.state.cards[cycled.object_id].zone)
         self.assertEqual(before_draws, len(s.state.players['A'].draw_history))
         self.assertEqual(2, len(s.state.stack))

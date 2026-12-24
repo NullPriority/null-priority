@@ -1,5 +1,7 @@
 """Exact scheduled keyword sharing, resolution snapshots and saved replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,13 +12,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.rules.combat_keyword_share import CAPABILITY, CONDITION, VERSION, combat_keyword_share_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -51,13 +50,7 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
             fixture_paths.append(prepared)
         db_path = root / "combat-keyword-share.sqlite3"
         build_fixture_database(fixture_paths, db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Combat keyword share",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+        native_fixture.finish_native_database(cls, db_path, deck_name='Combat keyword share')
 
     def test_closed_schedule_and_result_reject_mutations_and_withdrawn_authority(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -113,8 +106,7 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="C")
         for idx in range(3):
             self.add(game.engine, "Swamp", seat="B", ref=f"odric-swamp-{idx}")
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.start_queued_combat(game, source)
         self.assertEqual(set(), self.keywords(game, recipient))
         foreign_keywords = self.keywords(game, foreign)
@@ -159,8 +151,7 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         donor = self.add(game.engine, "Knight of Grace")
         removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.start_queued_combat(game, source)
         self.cast(game, "B", removal, [donor.ref])
         self.resolve_top(game)
@@ -168,4 +159,41 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("hand", game.state.cards[donor.object_id].zone)
         self.assertEqual(set(), self.keywords(game, recipient))
         self.assertEqual({"flash", "flying"}, self.keywords(game, flying))
+        self.replay(game, load=True)
+
+    def test_dual_hexproof_donors_share_exact_counter_abilities_once_and_replay(self):
+        game = self.session(8440403)
+        source = self.add(game.engine, CARD)
+        donor = self.add(game.engine, "Knight of Grace")
+        donor.counters.update({"hexproof from white": 2, "hexproof from black": 1, "shadow": 1})
+        recipient = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Spectral Sailor", seat="C")
+        other.counters["hexproof from red"] = 1
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand")
+        murder = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for idx in range(3):
+            self.add(game.engine, "Swamp", seat="B", ref=f"dual-swamp-{idx}")
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
+        self.start_queued_combat(game, source)
+        shared = {"first strike", "hexproof from black", "hexproof from white"}
+        self.assertEqual(shared | {"shadow"}, self.keywords(game, donor))
+        self.assertEqual(set(), self.keywords(game, recipient))
+        self.resolve_top(game)
+        self.assertEqual(shared, self.keywords(game, recipient))
+        self.assertEqual(shared, self.keywords(game, source))
+        self.assertFalse(game.state.cards[recipient.object_id].counters)
+        self.assertEqual({"flash", "flying", "hexproof from red"}, self.keywords(game, other))
+        self.priority(game, "B")
+        before = authoritative_state_hash(game.state)
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", {
+            "action_id": "cast:" + murder.ref, "targets": [recipient.ref], "pay": "auto",
+        })
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))
+        game = self.replay(game, load=True)
+        self.assertEqual(shared, self.keywords(game, recipient))
+        self.finish_turn(game)
+        self.assertEqual(set(), self.keywords(game, recipient))
+        self.assertEqual(shared | {"shadow"}, self.keywords(game, donor))
         self.replay(game, load=True)

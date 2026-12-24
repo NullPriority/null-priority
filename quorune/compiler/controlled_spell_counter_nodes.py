@@ -44,9 +44,7 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
         event=CONTROLLED_SPELL_COUNTER_EVENT, event_condition=controlled_spell_counter_condition(),
         lowerable=True, exact=not residual_ids, template_id="fixed-controlled-spell-counter-loot-v1",
         effects=effects, mechanics=mechanics, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 
@@ -79,9 +77,7 @@ def _shortfall_node(*, node_id, line, span, trusted_mechanics, capability_regist
         lowerable=True, exact=not residual_ids, template_id=SHORTFALL_TEMPLATE,
         effects=effects, mechanics=mechanics,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 

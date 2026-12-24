@@ -21,7 +21,7 @@ from .casting_additional_cost_groups import (
     fixed_life_payment_additional_cost_node_capabilities,
     fixed_zone_change_additional_cost_capability,
 )
-from ..compiler.creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..compiler.direct_target import DirectPermanentTargetSpec
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS, FIXED_TARGET_COLOR_VERSION,
@@ -67,59 +67,70 @@ from .tap_state_capability_shapes import targeted_tap_state_node_capabilities
 _EXILE_MECHANIC = "exile"
 
 
+def _mechanic_set(mechanic_ids: Iterable[str]) -> set[str]:
+    return {str(value).casefold() for value in mechanic_ids}
+
+
+def _single_additional_cost(cost_schema: Mapping[str, Any] | None, cost_type: type[Any]) -> Any | None:
+    if not isinstance(cost_schema, Mapping) or set(cost_schema) != {"additional_costs"}:
+        return None
+    raw_costs = cost_schema.get("additional_costs")
+    if not isinstance(raw_costs, list) or len(raw_costs) != 1:
+        return None
+    try:
+        return cost_type.from_descriptor(raw_costs[0])
+    except (AdditionalCostError, TypeError):
+        return None
+
+
+def _is_modify_stats_effect(
+    effect: Mapping[str, Any], *, target_key: str, target_value: str,
+) -> bool:
+    return (
+        effect.get("op") == "modify_stats_until_end_of_turn"
+        and set(effect) == {"op", target_key, "power", "toughness"}
+        and effect.get(target_key) == target_value
+        and type(effect.get("power")) is int
+        and type(effect.get("toughness")) is int
+        and (effect["power"] != 0 or effect["toughness"] != 0)
+    )
+
+
+def _is_grant_keyword_effect(
+    effect: Mapping[str, Any], *, target_value: str, granted: set[str],
+) -> bool:
+    keyword = effect.get("keyword")
+    return (
+        effect.get("op") == "grant_keyword_until_end_of_turn"
+        and set(effect) == {"op", "card", "keyword"}
+        and effect.get("card") == target_value
+        and keyword in _FIXED_TARGET_SEQUENCE_KEYWORDS
+        and keyword not in granted
+    )
+
+
 def fixed_counter_additional_cost_node_capabilities(
     *, cost_schema: Mapping[str, Any] | None
 ) -> tuple[str, ...]:
     """Recognize exactly one mandatory fixed counter casting cost."""
-
-    if not isinstance(cost_schema, Mapping) or set(cost_schema) != {
-        "additional_costs"
-    }:
-        return ()
-    raw_costs = cost_schema.get("additional_costs")
-    if not isinstance(raw_costs, list) or len(raw_costs) != 1:
-        return ()
-    try:
-        cost = FixedCounterPlacementAdditionalCost.from_descriptor(raw_costs[0])
-    except (AdditionalCostError, TypeError):
-        return ()
-    return ("casting.additional_cost.fixed_counter_placement",) if cost.schema_version == 1 else ()
+    cost = _single_additional_cost(cost_schema, FixedCounterPlacementAdditionalCost)
+    return ("casting.additional_cost.fixed_counter_placement",) if cost is not None and cost.schema_version == 1 else ()
 
 
 def fixed_sacrifice_additional_cost_node_capabilities(
     *, cost_schema: Mapping[str, Any] | None
 ) -> tuple[str, ...]:
     """Recognize exactly one mandatory fixed sacrifice casting cost."""
-
-    if not isinstance(cost_schema, Mapping) or set(cost_schema) != {
-        "additional_costs"
-    }:
-        return ()
-    raw_costs = cost_schema.get("additional_costs")
-    if not isinstance(raw_costs, list) or len(raw_costs) != 1:
-        return ()
-    try:
-        FixedSacrificeAdditionalCost.from_descriptor(raw_costs[0])
-    except (AdditionalCostError, TypeError):
-        return ()
-    return ("casting.additional_cost.fixed_sacrifice",)
+    cost = _single_additional_cost(cost_schema, FixedSacrificeAdditionalCost)
+    return ("casting.additional_cost.fixed_sacrifice",) if cost is not None else ()
 
 
 def fixed_zone_change_additional_cost_node_capabilities(
     *, cost_schema: Mapping[str, Any] | None
 ) -> tuple[str, ...]:
     """Recognize one typed single-object zone-change casting cost."""
-
-    if not isinstance(cost_schema, Mapping) or set(cost_schema) != {
-        "additional_costs"
-    }:
-        return ()
-    raw_costs = cost_schema.get("additional_costs")
-    if not isinstance(raw_costs, list) or len(raw_costs) != 1:
-        return ()
-    try:
-        cost = FixedZoneChangeAdditionalCost.from_descriptor(raw_costs[0])
-    except (AdditionalCostError, TypeError):
+    cost = _single_additional_cost(cost_schema, FixedZoneChangeAdditionalCost)
+    if cost is None:
         return ()
     capability = fixed_zone_change_additional_cost_capability(cost)
     if cost.schema_version == DAMAGE_QUALIFIED_SACRIFICE_VERSION:
@@ -186,6 +197,10 @@ def _positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _strict_positive_int(value: Any) -> bool:
+    return type(value) is int and value > 0
+
+
 def fixed_draw_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -194,7 +209,7 @@ def fixed_draw_node_capabilities(
 ) -> tuple[str, ...]:
     """Return the draw capability only for the closed fixed-count grammar."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if "cr-121-drawing-a-card" not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
@@ -231,30 +246,18 @@ def fixed_draw_node_capabilities(
         ):
             return ("zone.draw.library_to_hand", "zone.draw.specifically_drawn_card_actions")
         return ()
-    if (
-        target_schema is None
-        and operation == "draw_each_player"
-        and set(effect) == {"op", "count", "scope", "controller_count"}
-        and effect.get("scope") == "controller_and_opponents"
-        and _positive_int(effect.get("controller_count"))
-        and _positive_int(effect.get("count"))
-    ):
-        return ("zone.draw.library_to_hand",)
-    if (
-        target_schema is None
-        and operation == "draw_each_player"
-        and set(effect) == {"op", "count", "scope"}
-        and effect.get("scope") == "controller_opponents"
-        and _positive_int(effect.get("count"))
-    ):
-        return ("zone.draw.library_to_hand",)
-    if (
-        target_schema is None
-        and operation == "draw_each_player"
-        and set(effect) == {"op", "count"}
-        and _positive_int(effect.get("count"))
-    ):
-        return ("zone.draw.library_to_hand",)
+    if target_schema is None and operation == "draw_each_player" and _positive_int(effect.get("count")):
+        keys = set(effect)
+        if (
+            keys == {"op", "count"}
+            or (keys == {"op", "count", "scope"} and effect.get("scope") == "controller_opponents")
+            or (
+                keys == {"op", "count", "scope", "controller_count"}
+                and effect.get("scope") == "controller_and_opponents"
+                and _positive_int(effect.get("controller_count"))
+            )
+        ):
+            return ("zone.draw.library_to_hand",)
     if (
         operation == "draw_each_player"
         and set(effect) == {"op", "players", "count"}
@@ -311,7 +314,7 @@ def fixed_scry_node_capabilities(
 ) -> tuple[str, ...]:
     """Return the Scry capability only for one fixed controller instruction."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if "scry" not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
@@ -334,7 +337,7 @@ def single_explore_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for one permanent exploring once."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if "explore" not in mechanics or len(effects) != 1:
         return ()
     from .entry_explore import entry_explore_node_capabilities
@@ -350,7 +353,7 @@ def single_explore_node_capabilities(
     if (
         target_schema is None
         and effect.get("player") == "$source.controller"
-        and effect.get("card") == "$source"
+        and effect.get("card") in ("$source", "$source.zone_object")
     ):
         return ("keyword_action.explore.single",)
     if (
@@ -374,7 +377,7 @@ def single_proliferate_node_capabilities(
 ) -> tuple[str, ...]:
     """Return the capability for one unmodified Proliferate instruction."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if (
         "proliferate" not in mechanics
         or target_schema is not None
@@ -402,7 +405,7 @@ def fixed_self_counter_keyword_action_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for one exact fixed self-counter keyword action."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     from .controlled_counter_monstrosity import (
         CONTROLLED_COUNTER_MONSTROSITY_MECHANIC, controlled_counter_monstrosity_node_capabilities,
     )
@@ -444,7 +447,7 @@ def fixed_bolster_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for one exact fixed positive Bolster action."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if (
         target_schema is not None
         or len(effects) != 1
@@ -512,19 +515,18 @@ def targeted_return_to_hand_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct battlefield grammar."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    direct_target = (
-        DirectPermanentTargetSpec.from_target_schema(target_schema)
-        if direct_permanent_target_schema_is_closed(target_schema)
-        else None
-    )
+    if len(effects) != 1:
+        return ()
+    mechanics = _mechanic_set(mechanic_ids)
+    if not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics):
+        return ()
+    try:
+        direct_target = DirectPermanentTargetSpec.from_target_schema(target_schema)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        direct_target = None
     if (
-        not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)
-        or len(effects) != 1
-        or (
-            dict(target_schema or {}) not in _TARGETED_RETURN_TO_HAND_SCHEMAS
-            and direct_target is None
-        )
+        dict(target_schema or {}) not in _TARGETED_RETURN_TO_HAND_SCHEMAS
+        and direct_target is None
     ):
         return ()
     effect = effects[0]
@@ -557,10 +559,13 @@ def targeted_exile_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for the closed battlefield exile shapes."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     from .exile_distributed_copy import MARKER, node_capabilities
     if any(MARKER in effect for effect in effects):
         return node_capabilities(effects, target_schema, mechanics)
+    from .exile_unless_subtype_life import FIELD as SUBTYPE_LIFE_FIELD, exile_unless_subtype_life_node_capabilities
+    if any(SUBTYPE_LIFE_FIELD in effect for effect in effects):
+        return exile_unless_subtype_life_node_capabilities(effects, target_schema, mechanics)
     from ..relative_power_target import GREATEST_CREATURE_POWER_PREDICATE
     from .damage_permanent_recipients import damaged_creature_exile_node_capabilities
 
@@ -625,13 +630,17 @@ def targeted_counter_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct stack-counter grammar."""
 
-    from ..stack_counter import COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_LOSS_FIELD
+    from ..stack_counter import (
+        COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD,
+        COUNTERED_ABILITY_SOURCE_LOSS_FIELD,
+    )
 
     from .stack_counter_name_scan import COUNTER_NAME_SCAN_OPERATION
 
     if effects and (
         effects[0].get("op") in {"resolve_stack_counter_followup", COUNTER_NAME_SCAN_OPERATION}
         or COUNTERED_ABILITY_SOURCE_LOSS_FIELD in effects[0]
+        or COUNTERED_ABILITY_SOURCE_DESTROY_FIELD in effects[0]
         or COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in effects[0]
     ):
         from .stack_counter_followup import stack_counter_followup_node_capabilities
@@ -640,7 +649,7 @@ def targeted_counter_node_capabilities(
         from .stack_controller_payment_shapes import stack_controller_payment_node_capabilities
         return stack_controller_payment_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if not {"counter", "cr-115-targets"}.issubset(mechanics) or len(effects) != 1:
         return ()
     from ..stack_spell_targeting import (
@@ -667,25 +676,27 @@ def targeted_counter_node_capabilities(
         except (ValueError, TypeError):
             return ()
     from ..stack_counter import (
-        ANNOUNCED_X_COUNTER_FIELD, CREATURE_COUNT_COUNTER_FIELD, NO_MANA_SPENT_COUNTER_FIELD,
-        announced_x_counter_capabilities, no_mana_spent_counter_capabilities, resolve_creature_count_counter_capabilities,
+        ANNOUNCED_X_COUNTER_FIELD, CONTROLLER_POISONED_COUNTER_FIELD,
+        CREATURE_COUNT_COUNTER_FIELD, GREATEST_PERMANENT_MV_COUNTER_FIELD,
+        NO_MANA_SPENT_COUNTER_FIELD, SHARED_CREATURE_COLOR_COUNTER_FIELD,
+        announced_x_counter_capabilities, no_mana_spent_counter_capabilities,
+        resolve_controller_poisoned_counter_capabilities, resolve_creature_count_counter_capabilities,
+        resolve_greatest_permanent_mv_counter_capabilities, resolve_shared_creature_color_counter_capabilities,
     )
 
-    if CREATURE_COUNT_COUNTER_FIELD in effect:
-        try:
-            return resolve_creature_count_counter_capabilities(effect, target_schema)
-        except (ValueError, TypeError):
-            return ()
-    if ANNOUNCED_X_COUNTER_FIELD in effect:
-        try:
-            return announced_x_counter_capabilities(effect, target_schema)
-        except (ValueError, TypeError):
-            return ()
-    if NO_MANA_SPENT_COUNTER_FIELD in effect:
-        try:
-            return no_mana_spent_counter_capabilities(effect, target_schema)
-        except (ValueError, TypeError):
-            return ()
+    for field, resolver in (
+        (SHARED_CREATURE_COLOR_COUNTER_FIELD, resolve_shared_creature_color_counter_capabilities),
+        (GREATEST_PERMANENT_MV_COUNTER_FIELD, resolve_greatest_permanent_mv_counter_capabilities),
+        (CONTROLLER_POISONED_COUNTER_FIELD, resolve_controller_poisoned_counter_capabilities),
+        (CREATURE_COUNT_COUNTER_FIELD, resolve_creature_count_counter_capabilities),
+        (ANNOUNCED_X_COUNTER_FIELD, announced_x_counter_capabilities),
+        (NO_MANA_SPENT_COUNTER_FIELD, no_mana_spent_counter_capabilities),
+    ):
+        if field in effect:
+            try:
+                return resolver(effect, target_schema)
+            except (ValueError, TypeError):
+                return ()
     destination_present = COUNTER_DESTINATION_FIELD in effect
     fields = {"op", "stack"} | ({COUNTER_DESTINATION_FIELD} if destination_present else set())
     if (
@@ -717,8 +728,6 @@ def stack_counter_covered_mechanics(supplied: set[str]) -> set[str]:
     return covered
 
 
-
-
 def fixed_counter_placement_batch_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -731,7 +740,7 @@ def fixed_counter_placement_batch_node_capabilities(
     if any(GRAVEYARD_BATCH in effect for effect in effects):
         return graveyard_batch_dependencies(effects, target_schema)
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if "cr-122-counters" not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
@@ -761,8 +770,7 @@ def fixed_counter_placement_batch_node_capabilities(
             or not counter_name
             or counter_name != " ".join(counter_name.casefold().split())
             or counter_name in names
-            or type(amount) is not int
-            or amount <= 0
+            or not _strict_positive_int(amount)
         ):
             return ()
         names.add(counter_name)
@@ -799,7 +807,7 @@ def fixed_source_effect_sequence_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership for one closed source-threaded counter sequence."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if (
         target_schema is not None
         or not {
@@ -807,7 +815,7 @@ def fixed_source_effect_sequence_node_capabilities(
             "cr-122-counters",
             "cr-611-continuous-effects",
         }.issubset(mechanics)
-        or not 2 <= len(effects) <= 3
+        or not 2 <= len(effects) <= 4
     ):
         return ()
     counter = effects[0]
@@ -817,8 +825,7 @@ def fixed_source_effect_sequence_node_capabilities(
         or counter.get("card") != SOURCE_ZONE_OBJECT
         or type(counter.get("counter")) is not str
         or not counter.get("counter")
-        or type(counter.get("amount")) is not int
-        or counter.get("amount", 0) <= 0
+        or not _strict_positive_int(counter.get("amount"))
         or counter.get("source") != "$source"
     ):
         return ()
@@ -827,29 +834,10 @@ def fixed_source_effect_sequence_node_capabilities(
         return ()
     grants: set[str] = set()
     for effect in effects[1:]:
-        operation = effect.get("op")
-        if operation == "modify_stats_until_end_of_turn":
-            if (
-                set(effect) != {"op", "card", "power", "toughness"}
-                or effect.get("card") != SOURCE_ZONE_OBJECT
-                or type(effect.get("power")) is not int
-                or type(effect.get("toughness")) is not int
-                or (
-                    effect.get("power") == 0
-                    and effect.get("toughness") == 0
-                )
-            ):
-                return ()
+        if _is_modify_stats_effect(effect, target_key="card", target_value=SOURCE_ZONE_OBJECT):
             continue
-        if operation == "grant_keyword_until_end_of_turn":
-            keyword = effect.get("keyword")
-            if (
-                set(effect) != {"op", "card", "keyword"}
-                or effect.get("card") != SOURCE_ZONE_OBJECT
-                or keyword not in _FIXED_TARGET_SEQUENCE_KEYWORDS
-                or keyword in grants
-            ):
-                return ()
+        if _is_grant_keyword_effect(effect, target_value=SOURCE_ZONE_OBJECT, granted=grants):
+            keyword = effect["keyword"]
             keyword_mechanic = keyword_counter_mechanic(keyword)
             if keyword_mechanic is not None and keyword_mechanic not in mechanics:
                 return ()
@@ -888,39 +876,43 @@ def fixed_target_characteristics_node_capabilities(
     if any(effect.get('schema_version') == 6 and effect.get('op') == 'apply_source_characteristics_until_end_of_turn' for effect in effects):
         from .target_characteristic_sets import target_characteristic_set_capabilities
         return target_characteristic_set_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if not {
         "cr-115-targets",
         "cr-611-continuous-effects",
     }.issubset(mechanics) or not 1 <= len(effects) <= 3:
         return ()
     schema = dict(target_schema or {})
+    if len(effects) == 2 and (
+        _is_modify_stats_effect(effects[0], target_key="cards", target_value="$targets")
+        and effects[1].get("op") == "grant_declaration_restriction_until_end_of_turn"
+        and set(effects[1]) == {"op", "cards", "restriction"}
+        and effects[1].get("cards") == "$targets"
+        and effects[1].get("restriction") in TEMPORARY_DECLARATION_RESTRICTION_KINDS
+    ):
+        single = single_target_schema_from_declaration_group(schema)
+        if single is not None and direct_permanent_target_schema_is_closed(single) and (
+            "creature" in single.get("types_all", ()) or single.get("types_any") == ["creature"]
+        ):
+            required = {"cr-115-targets", "cr-611-continuous-effects", *temporary_declaration_restriction(str(effects[1]["restriction"])).mechanics}
+            if required.issubset(mechanics):
+                return (
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "combat.declaration.typed_components",
+                    "continuous.resolution.declaration_rules_until_end_of_turn",
+                    *direct_target_predicate_capabilities(single),
+                    "target.revalidate_resolution",
+                )
+        return ()
     if not direct_permanent_target_schema_is_closed(schema):
         return ()
     DirectPermanentTargetSpec.from_target_schema(schema)
     granted_keywords: set[str] = set()
     for effect in effects:
-        operation = effect.get("op")
-        if operation == "modify_stats_until_end_of_turn":
-            if (
-                set(effect) != {"op", "card", "power", "toughness"}
-                or effect.get("card") != "$target.0"
-                or type(effect.get("power")) is not int
-                or type(effect.get("toughness")) is not int
-                or (effect.get("power") == 0 and effect.get("toughness") == 0)
-            ):
-                return ()
+        if _is_modify_stats_effect(effect, target_key="card", target_value="$target.0"):
             continue
-        if operation == "grant_keyword_until_end_of_turn":
-            keyword = effect.get("keyword")
-            if (
-                set(effect) != {"op", "card", "keyword"}
-                or effect.get("card") != "$target.0"
-                or keyword not in _FIXED_TARGET_SEQUENCE_KEYWORDS
-                or keyword in granted_keywords
-            ):
-                return ()
-            granted_keywords.add(keyword)
+        if _is_grant_keyword_effect(effect, target_value="$target.0", granted=granted_keywords):
+            granted_keywords.add(effect["keyword"])
             continue
         return ()
     return (
@@ -1015,7 +1007,7 @@ def fixed_source_characteristics_node_capabilities(
         from .resolution_characteristic_shapes import fixed_resolution_characteristic_capabilities
         return fixed_resolution_characteristic_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if (
         target_schema is not None
         or FIXED_SOURCE_CHARACTERISTIC_MECHANIC not in mechanics
@@ -1200,7 +1192,7 @@ def temporary_declaration_restriction_node_capabilities(
         required = {"cr-611-continuous-effects", *temporary_declaration_restriction(str(kind)).mechanics}
         if group_target:
             required.add("cr-115-targets")
-        if not required.issubset({str(value).casefold() for value in mechanic_ids}):
+        if not required.issubset(_mechanic_set(mechanic_ids)):
             return ()
         return ("combat.declaration.typed_components", "continuous.resolution.declaration_rules_until_end_of_turn",
                 *(direct_target_predicate_capabilities(single) if group_target else public_state_query_capabilities(spec.query.state_predicate)),
@@ -1229,8 +1221,7 @@ def temporary_declaration_restriction_node_capabilities(
     }
     if target_subject:
         required_mechanics.add("cr-115-targets")
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if not required_mechanics.issubset(mechanics):
+    if not required_mechanics.issubset(_mechanic_set(mechanic_ids)):
         return ()
     return (
         "combat.declaration.typed_components",
@@ -1238,8 +1229,6 @@ def temporary_declaration_restriction_node_capabilities(
         *(direct_target_predicate_capabilities(target_schema) if target_subject else ()),
         *(("target.revalidate_resolution",) if target_subject else ()),
     )
-
-
 
 
 def fixed_counter_placement_target_set_node_capabilities(
@@ -1250,7 +1239,7 @@ def fixed_counter_placement_target_set_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for one closed optional permanent target set."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     support = "support" in mechanics
     if not {"cr-122-counters", "cr-115-targets"}.issubset(mechanics):
         return ()
@@ -1271,12 +1260,10 @@ def fixed_counter_placement_target_set_node_capabilities(
         or effect.get("op") != "place_counters_on_targets"
         or effect.get("cards") != "$targets"
         or effect.get("source") != "$source"
-        or type(maximum) is not int
-        or maximum <= 0
+        or not _strict_positive_int(maximum)
         or type(effect.get("counter")) is not str
-        or not str(effect.get("counter") or "").strip()
-        or type(effect.get("amount")) is not int
-        or effect.get("amount", 0) <= 0
+        or not effect["counter"].strip()
+        or not _strict_positive_int(effect.get("amount"))
     ):
         return ()
     counter_mechanic = keyword_counter_mechanic(effect.get("counter"))
@@ -1391,7 +1378,7 @@ def fixed_player_counter_placement_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for one closed player-counter placement."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
+    mechanics = _mechanic_set(mechanic_ids)
     if "cr-122-counters" not in mechanics or len(effects) != 1:
         return ()
     effect = effects[0]
@@ -1414,9 +1401,8 @@ def fixed_player_counter_placement_node_capabilities(
         or subject
         not in {"controller", "target", "each-player", "each-opponent"}
         or type(effect.get("counter")) is not str
-        or not str(effect.get("counter") or "").strip()
-        or type(effect.get("amount")) is not int
-        or effect.get("amount", 0) <= 0
+        or not effect["counter"].strip()
+        or not _strict_positive_int(effect.get("amount"))
         or effect.get("source") != "$source"
     ):
         return ()

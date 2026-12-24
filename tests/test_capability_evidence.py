@@ -79,8 +79,8 @@ class EvidenceTestDiscoveryTests(unittest.TestCase):
 class CapabilityEvidenceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
+        cls.registry_value = capability_owner.read_capability_registry_document(
+            REGISTRY_PATH
         )
         cls.declaration_source = read_evidence_document(DECLARATIONS_PATH)
         cls.discovered = discover_tests(ROOT)
@@ -308,17 +308,19 @@ from quorune.rules import evidence, evidence_storage
 class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_source = Path("quorune/rules/capability-registry.json").read_text(encoding="utf-8")
-        cls.evidence_source = evidence.DEFAULT_CAPABILITY_EVIDENCE.read_text(encoding="utf-8")
+        from quorune.rules.capabilities import read_capability_registry_document
+        cls.registry_value = read_capability_registry_document("quorune/rules/capability-registry.json")
+        cls.evidence_value = evidence_storage.read_evidence_document(evidence.DEFAULT_CAPABILITY_EVIDENCE)
         cls.base = Path(tempfile.gettempdir()).resolve()
 
     def setUp(self):
+        from quorune.rules.capabilities import write_capability_registry_document
         self.directory = tempfile.TemporaryDirectory(prefix="quorune-evidence-cache-")
         self.root = Path(self.directory.name).resolve()
         self.registry_path = self.root / "registry.json"
         self.evidence_path = self.root / "evidence.json"
-        self.registry_path.write_text(self.registry_source, encoding="utf-8", newline="\n")
-        self.evidence_path.write_text(self.evidence_source, encoding="utf-8", newline="\n")
+        write_capability_registry_document(self.registry_path, self.registry_value)
+        evidence_storage.write_evidence_document(self.evidence_path, self.evidence_value)
         self.registry = CapabilityRegistry.from_path(self.registry_path)
         self.cache = evidence._VerifiedEvidenceFingerprintCache()
 
@@ -337,7 +339,7 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
         self.assertIsInstance(first, str)
 
     def test_owned_decoded_document_preserves_validation_and_its_input(self):
-        document = evidence_storage.unpack_evidence_document(json.loads(self.evidence_source))
+        document = deepcopy(self.evidence_value)
         original = deepcopy(document)
         expected = document["fingerprint"]
         self.assertEqual(expected, evidence.validate_capability_evidence_index(
@@ -358,9 +360,10 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
 
     def test_same_size_and_mtime_changed_content_cannot_reuse_trust(self):
         fingerprint = self.cache.fingerprint(self.registry, self.evidence_path)
+        evidence_text = self.evidence_path.read_text(encoding="utf-8")
         stat = self.evidence_path.stat()
-        self.assertEqual(1, self.evidence_source.count(fingerprint))
-        changed = self.evidence_source.replace(fingerprint, "0" * len(fingerprint), 1)
+        self.assertEqual(1, evidence_text.count(fingerprint))
+        changed = evidence_text.replace(fingerprint, "0" * len(fingerprint), 1)
         self.evidence_path.write_text(changed, encoding="utf-8", newline="\n")
         os.utime(self.evidence_path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         self.assertEqual(stat.st_size, self.evidence_path.stat().st_size)
@@ -370,7 +373,7 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
 
     def test_changed_registry_cannot_borrow_the_other_registry_certificate(self):
         self.cache.fingerprint(self.registry, self.evidence_path)
-        value = json.loads(self.registry_source)
+        value = deepcopy(self.registry_value)
         value["registry_version"] += 1
         other = CapabilityRegistry(value)
         self.assertNotEqual(self.registry.fingerprint, other.fingerprint)
@@ -379,11 +382,12 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
 
     def test_invalid_content_is_never_cached_and_restoring_valid_content_works(self):
         fingerprint = self.cache.fingerprint(self.registry, self.evidence_path)
+        original_manifest = self.evidence_path.read_text(encoding="utf-8")
         self.evidence_path.write_text("{malformed", encoding="utf-8")
         for _ in range(2):
-            with self.assertRaises(json.JSONDecodeError):
+            with self.assertRaises(evidence_storage.EvidenceStorageError):
                 self.cache.fingerprint(self.registry, self.evidence_path)
-        self.evidence_path.write_text(self.evidence_source, encoding="utf-8", newline="\n")
+        self.evidence_path.write_text(original_manifest, encoding="utf-8", newline="\n")
         self.assertEqual(fingerprint, self.cache.fingerprint(self.registry, self.evidence_path))
 
     def test_current_validator_and_decoder_replacements_do_not_hit_old_certificates(self):
@@ -415,7 +419,7 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
         cache = evidence._VerifiedEvidenceFingerprintCache(capacity=2)
         paths = [self.root / (str(i) + ".json") for i in range(3)]
         for path in paths:
-            path.write_text(self.evidence_source, encoding="utf-8", newline="\n")
+            evidence_storage.write_evidence_document(path, self.evidence_value)
         original = evidence.validate_capability_evidence_index
         with patch.object(evidence, "validate_capability_evidence_index", wraps=original) as validate:
             for path in paths:
@@ -509,7 +513,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
             "schema_version": 1, "registry_version": 1, "effective_date": "2026-08-07", "source_sha256": "0" * 64,
             "profiles": ["commander_review"], "aggregates": [], "capabilities": [row],
         }
-        self.path.write_text(json.dumps(value), encoding="utf-8")
+        capability_owner.write_capability_registry_document(self.path, value)
         reference = CapabilityRegistry.from_path(self.path)
         index = {
             "schema_version": 1, "registry_fingerprint": reference.fingerprint,
@@ -521,7 +525,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
             ],
         }
         index["fingerprint"] = capability_evidence_fingerprint(index)
-        self.index.write_text(json.dumps(index), encoding="utf-8")
+        evidence_storage.write_evidence_document(self.index, index)
 
     def load(self):
         return evidence._load_verified_default_capability_registry(self.path)
@@ -631,13 +635,13 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         previous = first.closure(requested, profile=profile)
         previous_graph = capability_owner._NATIVE_CAPABILITY_GRAPHS[first]
 
-        index = json.loads(self.index.read_text(encoding="utf-8"))
+        index = evidence_storage.read_evidence_document(self.index)
         index["declarations"][0]["applicability_note"] = "New fixture evidence"
-        self.index.write_text(json.dumps(index), encoding="utf-8")
+        evidence_storage.write_evidence_document(self.index, index)
         with self.assertRaises(CapabilityEvidenceError):
             self.load()
         index["fingerprint"] = capability_evidence_fingerprint(index)
-        self.index.write_text(json.dumps(index), encoding="utf-8")
+        evidence_storage.write_evidence_document(self.index, index)
         refreshed = self.load()
         second = self.load()
         changed = second.closure(requested, profile=profile)
@@ -678,8 +682,7 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
             ordinary = self.load()
         self.assertIn("_capability_rows", vars(ordinary))
         self.assertNotIn("_verified_backing", vars(ordinary))
-        with patch.object(capability_owner, "_quorune_rules_native", None):
-            self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
+        self.assertEqual(expected, ordinary.closure([self.CAPABILITY], profile="commander_review"))
 
     def test_same_size_restored_timestamp_and_new_shadow_cannot_reuse_backing(self):
         expected = self.load().fingerprint
@@ -720,6 +723,105 @@ class VerifiedRegistryBackingTests(unittest.TestCase):
         finally:
             validate.__code__ = original
         self.assertEqual(expected, self.load().fingerprint)
+
+
+class PersistedComponentExportCacheTests(unittest.TestCase):
+    def test_persisted_export_cache_reuses_and_fails_closed_on_invalidation(self):
+        from quorune.rules import component_resolution
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / "quorune"
+            (package / "rules").mkdir(parents=True)
+            (package / "witness").mkdir()
+            module = package / "witness" / "__init__.py"
+            shadow = package / "witness.py"
+            origin = "class Export: pass\n"
+            module.write_text(origin, encoding="utf-8", newline="\n")
+            stamp = module.stat()
+            resolver = str(package / "rules" / "resolver.py")
+            cache_file = component_resolution._export_cache_path(package)
+            component = "quorune.witness.Export"
+
+            with patch("quorune.rules.component_resolution.__file__", resolver):
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                self.assertTrue(cache_file.is_file())
+
+                # Simulated cold restart: zero in-process caches; hits persisted JSON without ast.parse.
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with patch.object(component_resolution, "_module_exports", side_effect=AssertionError("should hit disk cache")):
+                    with component_resolution._component_source_snapshot(capture_bytes=True):
+                        self.assertTrue(component_resolution.implementation_component_resolves(component))
+
+                # Same-size edit with restored mtime_ns MUST miss persisted cache on cold restart.
+                module.write_text(origin.replace("Export", "Absent"), encoding="utf-8", newline="\n")
+                os.utime(module, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                self.assertEqual(stamp.st_size, module.stat().st_size)
+                self.assertEqual(stamp.st_mtime_ns, module.stat().st_mtime_ns)
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertFalse(component_resolution.implementation_component_resolves(component))
+
+                # Restore valid module, then introduce a shadow module that overrides the package.
+                module.write_text(origin, encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                shadow.write_text("class Absent: pass\n", encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertFalse(component_resolution.implementation_component_resolves(component))
+                shadow.unlink()
+
+                # Corrupt cache payloads fail closed and rebuild cleanly.
+                valid_payload = json.loads(cache_file.read_text(encoding="utf-8"))
+                bad_payloads = [
+                    "{not json",
+                    json.dumps({**valid_payload, "schema_version": True}),
+                    json.dumps({**valid_payload, "python_version": [0, 0]}),
+                    json.dumps({**valid_payload, "root": str(root / "moved")}),
+                    json.dumps({**valid_payload, "entries": {"witness/__init__.py": [1, "badhex", ["Export"]]}}),
+                    json.dumps({**valid_payload, "entries": {"witness/__init__.py": [1, "0" * 64, [123]]}}),
+                    json.dumps({**valid_payload, "extra": 1}),
+                ]
+                for payload in bad_payloads:
+                    cache_file.write_text(payload, encoding="utf-8")
+                    self.assertEqual({}, component_resolution._load_persisted_exports(package))
+                    component_resolution._reset_persisted_export_cache()
+                    component_resolution._cached_module_exports.cache_clear()
+                    with component_resolution._component_source_snapshot(capture_bytes=True):
+                        self.assertTrue(component_resolution.implementation_component_resolves(component))
+
+                # Missing cache file works and SyntaxError modules are never persisted.
+                cache_file.unlink()
+                syntax_mod = package / "broken.py"
+                syntax_mod.write_text("def broken(:\n", encoding="utf-8", newline="\n")
+                component_resolution._reset_persisted_export_cache()
+                component_resolution._cached_module_exports.cache_clear()
+                with component_resolution._component_source_snapshot(capture_bytes=True):
+                    self.assertTrue(component_resolution.implementation_component_resolves(component))
+                    self.assertFalse(component_resolution.implementation_component_resolves("quorune.broken.broken"))
+                persisted = json.loads(cache_file.read_text(encoding="utf-8"))
+                self.assertNotIn("broken.py", persisted["entries"])
+
+                # Moved root cannot reuse a copied cache file.
+                moved = root / "moved_copy"
+                moved_pkg = moved / "quorune"
+                (moved_pkg / "rules").mkdir(parents=True)
+                (moved_pkg / "witness").mkdir()
+                (moved_pkg / "witness" / "__init__.py").write_text(origin, encoding="utf-8", newline="\n")
+                moved_cache = component_resolution._export_cache_path(moved_pkg)
+                moved_cache.parent.mkdir(parents=True, exist_ok=True)
+                moved_cache.write_bytes(cache_file.read_bytes())
+                self.assertEqual({}, component_resolution._load_persisted_exports(moved_pkg))
+                component_resolution._reset_persisted_export_cache()
 
 
 

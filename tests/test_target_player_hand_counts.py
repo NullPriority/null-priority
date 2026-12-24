@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 402.3/608.2h: hand size belongs to the selected player at resolution."""
 
@@ -23,6 +25,7 @@ from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TargetHandCountModelTests(unittest.TestCase):
@@ -58,7 +61,7 @@ class TargetHandCountModelTests(unittest.TestCase):
                 text.replace('target player','two target players'),
                 text.replace("that player's hand.","that player's hand minus 4.")):
             self.assertNotEqual('exact',compile_oracle_card(record(bad),capability_registry=registry,capability_profile='commander_review').status,bad)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in (CAP,'quantity_expression.scalar_effect_amount','damage.source.stack_current_or_lki'):
             changed=deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn'])
@@ -84,12 +87,9 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'target-hand.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/target-player-hand-count-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target hand count',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Target hand count')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def private_hands(self,session):
         cards=[self.add(session.engine,'Generic Bound Growth',seat='B',zone='hand',ref='hand-count-b-'+str(i)) for i in range(3)]
@@ -208,8 +208,7 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
         denied=session.act('pilot:A',{'action_id':'choose','targets':['D']})
         self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        accepted=session.act('pilot:B',{'action_id':'choose','targets':['D']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'choose','targets':['D']})
         copied=next(item for item in session.state.stack if item.kind=='spell_copy')
         self.assertEqual((['D'],'B'),(copied.targets,copied.controller))
         self.assertEqual(['B'],next(item for item in session.state.stack if item.ref==original.ref).targets)
@@ -249,3 +248,89 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
                 capability_closure=self.registry.closure(dependencies,profile='commander_review').to_dict())
             bound=bind_semantic_program_runtime(changed,capability_registry=self.registry,profile='commander_review')
             self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+cap,bound['blockers'])
+
+    def test_recurring_insight_draws_target_opponent_hand_count_and_guards_fail_closed(self):
+        from pathlib import Path
+        import json, tempfile
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "recurring.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "Pinned Recurring Insight witness",
+                "cards": [{
+                    "oracle_id": "fixture:recurring-insight",
+                    "name": "Recurring Insight",
+                    "mana_cost": "{4}{U}{U}", "cmc": 6.0, "type_line": "Sorcery",
+                    "oracle_text": (
+                        "Draw cards equal to the number of cards in target opponent's hand.\n"
+                        "Rebound (If you cast this spell from your hand, exile it as it resolves. "
+                        "At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+                    ),
+                    "power": None, "toughness": None, "loyalty": None, "defense": None,
+                    "colors": ["U"], "color_identity": ["U"], "keywords": ["Rebound"],
+                    "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                    "released_at": "2010-04-23",
+                }],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "recurring.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                record = db.lookup("Recurring Insight", fuzzy=False)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                class NoRulings:
+                    def rulings(self, card): return ()
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                spell, = (a for a in program.abilities if a.event == "resolve")
+                self.assertTrue(target_hand_count_draw_node_capabilities(
+                    effects=spell.effects, target_schema=spell.target_schema,
+                ))
+                self.assertEqual((), target_hand_count_draw_node_capabilities(
+                    effects=spell.effects, target_schema=None,
+                ))
+                self.assertEqual((), target_hand_count_draw_node_capabilities(
+                    effects=[{**spell.effects[0], "player": "$target.0"}], target_schema=spell.target_schema,
+                ))
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Recurring Insight witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    session = self.session(94827331)
+                    source = self.add(session.engine, "Recurring Insight", zone="hand", ref="rec-insight")
+                    for i in range(3):
+                        self.add(session.engine, "Generic Bound Plains", seat="B", zone="hand", ref=f"b-hand-{i}")
+                    for i in range(12):
+                        self.add(session.engine, "Generic Bound Plains", zone="library", ref=f"a-lib-{i}")
+                    scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 4})
+                    before_hand = len(session.state.players["A"].zones["hand"]) - 1
+                    target_hand = len(session.state.players["B"].zones["hand"])
+                    self.assertGreaterEqual(target_hand, 3)
+                    accepted = session.act("pilot:A", {"action_id": f"cast:{source.ref}", "targets": ["B"], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    session = self.replay(session, load=True)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual(before_hand + target_hand, len(session.state.players["A"].zones["hand"]))
+                    self.assertEqual("exile", session.state.cards[source.object_id].zone)
+                    self.replay(session, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

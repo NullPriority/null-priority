@@ -1,4 +1,5 @@
 """Actual cast, private replacement and composed Cipher discard-result witnesses."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -64,9 +65,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                 s = self.session(701090510 + size)
                 self.hands(s, {'A': size})
                 source = self.add(s.engine, 'Tolarian Winds', zone='hand')
-                self.assert_closed(s, source)
-                self.prepare(s, mana={'C': 1, 'U': 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, mana={'C': 1, 'U': 1})
                 self.cast(s, 'A', source)
                 self.settle(s)
                 self.assertEqual(size, len(s.state.players['A'].zones['hand']))
@@ -80,9 +79,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
         self.add(s.engine, 'Dauthi Voidwalker', ref='first-discard-redirect')
         self.add(s.engine, 'Dauthi Voidwalker', ref='second-discard-redirect')
         source = self.add(s.engine, 'Windfall', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 2, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 2, 'U': 1})
         self.cast(s, 'A', source)
         self.assertEqual('replacement.order', self.resolve(s).kind)
         self.assertEqual([0, 2, 0, 0], [len(s.state.players[p].zones['hand']) for p in 'ABCD'])
@@ -95,8 +92,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
             before = authoritative_state_hash(s.state)
             self.assertFalse(s.act('pilot:D', command).ok)
             self.assertEqual(before, authoritative_state_hash(s.state))
-            accepted = s.act(principal, command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, s.act, principal, command)
         self.settle(s)
         self.assertEqual([2] * 4, [len(s.state.players[p].zones['hand']) for p in 'ABCD'])
         self.assertTrue(all(next(c for c in s.state.cards.values() if c.ref == f'private-B-{index}').zone == 'exile' for index in range(2)))
@@ -109,9 +105,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
         source = self.add(s.engine, 'Whispering Madness', zone='hand')
         creature = self.add(s.engine, 'Grizzly Bears')
         creature.acquired_control_turn_count = -1
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 2, 'U': 1, 'B': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 2, 'U': 1, 'B': 1})
         self.cast(s, 'A', source)
         self.assertEqual('semantic.choice', self.resolve(s).kind)
         self.assertEqual([2] * 4, [len(s.state.players[p].zones['hand']) for p in 'ABCD'])
@@ -136,17 +130,14 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                 self.hands(s, {'A': 2})
                 source = self.add(s.engine, name, zone='graveyard')
                 land = self.add(s.engine, 'Island', zone='hand', ref='private-retrace-price') if option == 'retrace' else None
-                self.assert_closed(s, source)
-                self.prepare(s, mana=mana)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, mana=mana)
                 offered = next(a for a in s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == source.ref and a['id'].startswith('cast:'))
                 command = {'action_id': offered['id'], 'cost_option': option, 'pay': 'auto'}
                 if land is not None:command['discard_cards'] = [land.ref]
                 before = authoritative_state_hash(s.state)
                 self.assertFalse(s.act('pilot:D', command).ok)
                 self.assertEqual(before, authoritative_state_hash(s.state))
-                accepted = s.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 if land is not None:self.assertEqual('graveyard', s.state.cards[land.object_id].zone)
                 s = self.replay(s, load=True)
                 self.settle(s)
@@ -174,8 +165,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                     before = authoritative_state_hash(s.state)
                     self.assertFalse(s.act('pilot:A', bad).ok)
                     self.assertEqual(before, authoritative_state_hash(s.state))
-                accepted = s.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 if lands:self.assertTrue(all(s.state.cards[c.object_id].zone == 'hand' for c in lands))
                 else:self.assertTrue(s.state.cards[source.object_id].tapped)
                 self.settle(s)
@@ -188,9 +178,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
         s = self.session(701090560)
         self.hands(s, {'A': 1, 'B': 3, 'C': 0, 'D': 2})
         source = self.add(s.engine, 'Incendiary Command', zone='hand')
-        self.assert_closed(s, source)
-        self.prepare(s, mana={'C': 3, 'R': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, mana={'C': 3, 'R': 2})
         offered = next(a for a in s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions'] if a.get('card') == source.ref and a['id'].startswith('cast:'))
         accepted = s.act('pilot:A', {'action_id': offered['id'], 'modes': ['mode_4', 'mode_1'], 'targets': ['B'], 'pay': 'auto'})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -209,9 +197,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                 source = self.add(s.engine, 'Incendiary Command', zone='hand')
                 land = self.add(s.engine, 'Tree of Tales', seat='B')
                 basic = self.add(s.engine, 'Island', seat='C')
-                self.assert_closed(s, source)
-                self.prepare(s, mana={'C': 3, 'R': 2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, source, mana={'C': 3, 'R': 2})
                 offered = next(a for a in s.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                     if a.get('card') == source.ref and a['id'].startswith('cast:'))
                 command = {'action_id': offered['id'], 'modes': ['mode_3', 'mode_4'],
@@ -221,8 +207,7 @@ class DiscardResultNativeTests(fixtures.CipherFixture, unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(s.state))
                 self.assertFalse(s.act('pilot:A', {**command, 'targets': [basic.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(s.state))
-                accepted = s.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 original = {seat: tuple(s.state.players[seat].zones['hand']) for seat in 'ABCD'}
                 s = self.replay(s, load=True)
                 if departed:

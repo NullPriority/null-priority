@@ -1,19 +1,14 @@
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Hate Mirage"
@@ -21,17 +16,14 @@ PROFILE = "commander_review"
 
 
 class HateMirageCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "twinflame.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/twinflame-copies-cards.json", ROOT / "tests/fixtures/precons-wave3-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced Strive copies", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="twinflame.sqlite3",
+        sources=(
+            "twinflame-copies-cards.json",
+            "precons-wave3-cards.json",
+        ),
+        deck_name="Announced Strive copies",
+    )
 
     def test_bounded_opposing_copies_only_revalidated_targets_and_exiles_the_exact_batch(self):
         for index, (count, blink) in enumerate(((0, False), (2, False), (2, True))):

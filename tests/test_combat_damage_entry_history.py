@@ -1,4 +1,7 @@
 """Native evidence for a combat damage dealer's exact entry this turn."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,12 +14,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler import public_trigger_conditions
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_damage_entry_history import (
     COMBAT_DAMAGE_ENTRY_CONTEXT, COMBAT_DAMAGE_ENTRY_COVERAGE, is_combat_damage_entry_condition,
 )
@@ -59,12 +59,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
             subsets.append(part)
         path = folder / "combat-damage-entry-history.sqlite3"
         build_fixture_database(subsets, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat dealer entry", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Combat dealer entry', land='Generic Bound Plains')
 
     def _original(self):
         card = self.db.lookup(SAMUT, fuzzy=False)
@@ -134,8 +129,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Expected a combat decision, got {decision.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Expected the actual qualifying damage trigger")
 
     def test_actual_samut_distinguishes_the_entering_dealer_from_itself_and_the_old_attacker(self):
@@ -144,8 +138,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         fresh = self.add(game.engine, GOBLIN, zone="hand")
         old = self.add(game.engine, "Walking Corpse")
         old.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 1, "R": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 2, "G": 1})
         self.priority(game, "A")
         offer = self.action(game, "A", samut)
         outcome = game.act("pilot:A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 1, "R": 1, "G": 1}})
@@ -174,8 +167,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         fresh = self.add(game.engine, GOBLIN, zone="hand")
         shock = self.add(game.engine, "Shock", seat="B", zone="hand")
         self.add(game.engine, "Mountain", seat="B")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", fresh)
         self.assertIsNone(self.resolve(game))
         before = self._hand(game)
@@ -228,7 +220,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (HISTORY, INTERVENING, DRAW):

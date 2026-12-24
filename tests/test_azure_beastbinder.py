@@ -1,20 +1,16 @@
 """Azure Beastbinder applies only the relevant layers until its trigger controller's next turn."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 import _quorune_rules_native as native
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effects import Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Azure Beastbinder"
@@ -34,26 +30,13 @@ class WithoutBaseSetting:
 
 
 class AzureBeastbinderTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "azure-beastbinder.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "azure-beastbinder-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Azure Beastbinder",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='azure-beastbinder.sqlite3',
+        sources=('bound-effect-program-cards.json', 'azure-beastbinder-cards.json'),
+        deck_name='Azure Beastbinder',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _attack(self, seed):
         game = self.session(seed)
@@ -63,9 +46,7 @@ class AzureBeastbinderTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, "Sol Ring", seat="B", ref="beastbinder-ring")
         ally = self.add(game.engine, "Serra Angel", ref="beastbinder-ally")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "C")])
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         return game, source, target, ring, ally

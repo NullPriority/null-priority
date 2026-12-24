@@ -1,23 +1,19 @@
 """Native target-controller information for ordinary destruction and fixed tokens."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_artifact_token_result import (
     DESTROY_CONTROLLED_ARTIFACT_DRAW_CAPABILITY, DESTROY_CONTROLLED_ARTIFACT_TOKEN_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,18 +22,11 @@ ARTIFACT_DRAW_ADVENTURE = "Kellan, Inquisitive Prodigy // Tail the Suspect"
 
 
 class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "destroy-original-controller-tokens.sqlite3"
-        fixture = ROOT / "tests/fixtures/destroy-original-controller-tokens-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Original artifact controller", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="destroy-original-controller-tokens.sqlite3",
+        sources=("destroy-original-controller-tokens-cards.json",),
+        deck_name="Original artifact controller",
+    )
 
     def ready(self, game, *cards, mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -131,8 +120,7 @@ class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestC
                     command = {"action_id": "choose", "replacement": options[0]["id"]}
                     self.reject(game, "B", command)
                     self.reject(game, "A", {**command, "replacement": "unoffered"})
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 pending = self.resolve(game)
                 if pending is not None:
                     self.assertEqual("replacement.order", pending.kind)
@@ -229,8 +217,7 @@ class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": offer["id"], "face": face, "pay": "auto"}
         if offer.get("cost_options"):
             command["cost_option"] = offer["cost_options"][0]["id"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_retained_investigate_and_extra_land_adventure_uses_normal_exile_and_replay(self):
         game = self.session(76351090)
@@ -252,8 +239,7 @@ class DestroyOriginalControllerTokenTests(InheritedNativeFixture, unittest.TestC
         game = self.replay(game, load=True)
         for land in lands[:2]:
             self.priority(game, "A")
-            result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.priority(game, "A")
         self.reject(game, "A", {"action_id": "play-land:" + lands[2].ref})
         self.cast_adventure_face(game, source, "Kellan, Inquisitive Prodigy")

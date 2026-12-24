@@ -12,6 +12,7 @@ from ..rules.event_counter_threshold import (
     validate_event_counter_threshold,
 )
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,9 +47,10 @@ class EventCounterThresholdHandler:
         reason = ("Check the original source's current depletion count."
                   if effect["schema_version"] == SOURCE_DEPLETION_THRESHOLD_VERSION
                   else "Check the event counter total for the source sacrifice.")
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason=reason, prepend_effects=children),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason=reason,
+            prepend_effects=children,
         )
 
     def complete(self, continuation, response, query):

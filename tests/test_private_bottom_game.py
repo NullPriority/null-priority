@@ -1,4 +1,5 @@
 """Original end-step trigger, private inspection, and paid permanent cast."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,14 +11,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.poison_private_exile import BOTTOM_DEPENDENCIES
 from quorune.rules.private_opponent_top_exile import current_private_top_exile_permission
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 NAME = "Arvinox, the Mind Flail"
 TEXT = ("Arvinox isn't a creature unless you control three or more permanents you don't own.\n"
@@ -52,10 +51,7 @@ class PrivateBottomGameTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf8')
         database = folder / 'bottom.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Private bottom', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-                                  DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Private bottom')
 
     def test_bottom_changed_contract_and_native_mutation(self):
         source = self.db.lookup(NAME, fuzzy=False)
@@ -108,8 +104,7 @@ class PrivateBottomGameTests(InheritedNativeFixture, unittest.TestCase):
         for card in bottoms[:2]:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = 'trusted_only'
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.until(game, lambda s: s.state.step == 'end_step' and any(
             item.source_object_id == source.object_id for item in s.state.stack))
         self.assertIsNone(self.resolve(game))
@@ -128,8 +123,7 @@ class PrivateBottomGameTests(InheritedNativeFixture, unittest.TestCase):
         def actions():
             return game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         activate = next(row for row in actions() if row['id'].startswith('activate:' + mana.ref + ':'))
-        paid = game.act('pilot:A', {'action_id': activate['id'], 'pay': 'auto'})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': activate['id'], 'pay': 'auto'})
         creature, instant, land = (game.state.cards[card.object_id] for card in bottoms)
         ids = {row['id'] for row in actions()}
         self.assertIn('cast:' + creature.ref, ids)

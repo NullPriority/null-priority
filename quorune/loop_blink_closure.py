@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from .entry_copy import copiable_oracle_id
 from .loop_entry_ping import life_independent_activation, off_board_programs_are_inert
 from .permissions import current_turn_controller
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD, CastCostProvenance, ObjectContinuationError
 from .semantic_runtime.soulbond import SoulbondPairedGrantHandler
 from .soulbond_model import SOULBOND_CHOICE_OPERATION
 from .untargeted_untap_model import FixedLandUntapChoiceSpec
@@ -15,6 +16,20 @@ if TYPE_CHECKING:
     from .engine import CommanderEngine
     from .loop_entry_ping import EntryPing, OpposingEntryGain
     from .loop_shortcut import _ObservedStep
+
+
+def _valid_cast_cost_provenance(card, value) -> bool:
+    if card.zone != "battlefield":
+        return False
+    try:
+        provenance = CastCostProvenance.from_dict(value)
+    except ObjectContinuationError:
+        return False
+    return provenance.binding.matches_current(
+        object_id=card.object_id,
+        zone=card.zone,
+        logical_object_id=card.logical_object_id,
+    )
 
 
 def _pairing_trigger_is_closed(program) -> bool:
@@ -94,7 +109,14 @@ def certify_blink_mana_cycle(
             continue
         if (card.object_kind != "card" or card.is_token or card.face_down or card.phased_out or card.active_face is not None
                 or card.permanent_composition is not None or card.shared_type_doors is not None
-                or card.annotations or card.attachments or card.attached_to or card.temporary_keywords
+                or any(
+                    not (
+                        (key == "last_permanent_activation" and value == [card.logical_object_id, state.turn_sequence])
+                        or (key == CAST_COST_PROVENANCE_FIELD and _valid_cast_cost_provenance(card, value))
+                    )
+                    for key, value in card.annotations.items()
+                )
+                or card.attachments or card.attached_to or card.temporary_keywords
                 or card.counters or card.marked_damage or card.deathtouch_damage or card.suspected_at is not None):
             return False
         zones = {card.zone, "all"}

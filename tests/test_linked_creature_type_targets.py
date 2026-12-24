@@ -1,4 +1,6 @@
 """The source's retained creature type qualifies two ordinary target slots."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -24,6 +26,7 @@ from quorune.rules.chosen_type_target_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 BOON = "Kindred Boon"
@@ -59,11 +62,7 @@ class LinkedCreatureTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(path)
         database = folder / "linked-creature-type-targets.sqlite3"
         build_fixture_database(parts, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked Creature Target", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Linked Creature Target")
 
     def test_originals_bind_complete_and_reject_missing_target_scope_authority(self):
         for name in (BOON, RUBBLE):
@@ -113,19 +112,16 @@ class LinkedCreatureTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:" + actor, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, command):
         self._reject(game, "D", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _cast_source(self, game, source, subtype="goblin"):
         self.cast(game, "A", source)
@@ -296,7 +292,7 @@ class LinkedCreatureTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped linked type target authority withdrawal"],

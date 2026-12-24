@@ -11,6 +11,7 @@ from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CommanderComponentReplacementModelTests(unittest.TestCase):
@@ -90,8 +91,7 @@ class CompositionCommanderReplacementTests(unittest.TestCase):
             DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],
             ['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def replacement_fixture(self,name,seed):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H

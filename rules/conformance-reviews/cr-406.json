@@ -106,19 +106,16 @@
       "rule_id": "406.3",
       "rule_text_sha256": "94555c88907d9dd6e84859148edea9dc8380b205c3e43f890b8f311fde8b783e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "CardInstance.known_to",
-        "CardInstance.revealed_to",
-        "CommanderEngine.move_card",
-        "StateProjector._card_visible"
+        "quorune.zone_object_state.face_down_exile_viewers",
+        "quorune.zone_object_state.mark_library_card_exiled_face_down"
       ],
       "executable_test_ids": [
-        "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped",
-        "tests.test_permissions_projection.ArbiterBoundaryTests.test_arbiter_does_not_learn_face_down_public_object_identity"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_406_3_face_down_exile_viewers_and_stay_lifecycle",
+        "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped"
       ],
       "required_scenarios": [
         "positive",
@@ -131,35 +128,39 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "multiplayer",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "generic_exile_face_down_instruction_missing",
-        "look_authorization_is_not_distinct_from_remembered_identity",
-        "persistent_face_down_exile_look_grant_lifecycle_missing",
-        "face_down_exile_visibility_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary exile entry is face up and public, while a manually represented face-down object is redacted from unauthorized pilots and the arbiter. The engine does not generically create face-down exile, distinguish permission to examine from prior knowledge, or persist and revoke that permission across all pile and zone transitions, so the complete rule remains blocked."
+        "Proves face-down exile viewer authorization is scoped to the exact (identity, timestamp, method, source, viewer) stay, unviewed stays expose no viewers, and stale identity/timestamp/elimination/zone-exit/turn-face-up revoke access."
       ]
     },
     {
       "rule_id": "406.3a",
       "rule_text_sha256": "18074d7ac11346c923051c43de9936860b9d55d2197799992b459804a078d347",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._target_candidate_rows",
-        "CommanderEngine._cast",
-        "CommanderEngine._reset_zone_change",
-        "StateProjector._obj"
+        "quorune.selection.targeting",
+        "quorune.rules.casting.commit._reveal_cast_source",
+        "quorune.rules.land_play_permissions.resolving_exile_land_play_response",
+        "quorune.engine.CommanderEngine._play_land",
+        "quorune.zone_object_state.reveal_exiled_card"
       ],
       "executable_test_ids": [
         "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free"
+        "tests.test_rules_fd_exile_targeting.FaceDownExileTargetingTests.test_authorized_viewer_cannot_target_fd_exile_by_type_or_characteristics",
+        "tests.test_rules_fd_exile_targeting.FaceDownExileTargetingTests.test_unrestricted_exile_keeps_fd_card_with_zeroed_characteristics_and_viewer_parity",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3a_pre_announcement_reveal_on_current_and_legacy_paths",
+        "tests.test_rules_b8w8_406_3a_draw.RulesB8W8Tests.test_b8w8_406_3a_non_hideaway_face_down_exile_land_play_reveals_before_entry_and_replays",
+        "tests.test_rules_b8w8_406_3a_draw.RulesB8W8Tests.test_b8w8_406_3a_face_down_exile_land_play_guards_privacy_ownership_timing_and_zone",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_406_3a_direct_play_land_reveals_face_down_exile_before_move_and_replays",
+        "tests.test_rules_b8w11_tail_6.RulesB8w11Tail6Tests.test_b8w11_406_3a_direct_play_land_unauthorized_and_multiplayer_privacy"
       ],
       "required_scenarios": [
         "positive",
@@ -169,33 +170,38 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
         "interaction",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "face_down_exile_cast_announcement_boundary_missing",
-        "generic_face_down_play_permission_missing",
-        "face_down_land_play_turn_face_up_boundary_missing",
-        "complete_cr_708_characteristic_matrix_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Unauthorized target generation uses no hidden front-face characteristics, and ordinary stack entry clears face-down status. Exact face-up Dauthi play permission is covered. The engine cannot yet turn a permitted face-down card face up at precisely the pre-announcement CR 601.2 boundary or support every face-down land and spell path."
+        "Unauthorized target generation uses no hidden front-face characteristics, and ordinary stack entry clears face-down status. Exact face-up Dauthi play permission is covered. The engine cannot yet turn a permitted face-down card face up at precisely the pre-announcement CR 601.2 boundary or support every face-down land and spell path.",
+        "Verified live across targeting, spell casting, and land play: face-down exiled cards expose no characteristics to unauthorized viewers or characteristic targeting; authorized spell casts reveal face up just before announcement on both current (cast_source_placement_version==1) and legacy paths while CR 708.4 face-down morph casts stay face down; authorized land plays reveal face up in exile before entry on both resolving and direct _play_land(..., resolving=None) paths (f17c7ba90); unauthorized callers fail closed without revealing, multiplayer packets redact to {'id': ref, 'n': '?', 'fd': 1}, and replay state hashes match identically."
       ]
     },
     {
       "rule_id": "406.3b",
       "rule_text_sha256": "3e576d53c45cb7528a1076208fee71a84503e20de2dd1fb1c31e1999fa58bbae",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._compiled_zone_cast_permission",
-        "CommanderEngine._priority_action_hints",
-        "CommanderEngine._target_candidate_rows"
+        "quorune.rules.exile_piles.validate_quality_constrained_face_down_cast",
+        "quorune.rules.casting.commit._extract_face_down_exile_quality_constraint",
+        "quorune.rules.casting.commit._revalidate_face_down_exile_quality",
+        "quorune.rules.casting.commit.FACE_DOWN_EXILE_QUALITY_CONSTRAINT_FIELD",
+        "quorune.zone_object_state.face_down_exile_viewers"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_authorized_cast_validates_resulting_spell_and_replays",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_unauthorized_and_mismatched_quality_fail_closed_without_leak",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_face_down_morph_cast_checks_resulting_creature_mv_zero",
+        "tests.test_rules_b8w7_406_3_121_8.RulesB8W7Tests.test_b8w7_406_3b_multiplayer_viewer_isolation_and_projection",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_cr_406_3b_quality_constrained_face_down_cast_privacy_and_checks",
         "tests.test_exile_rules.ExileRuleTests.test_default_exile_is_face_up_and_authorized_face_down_identity_is_scoped"
       ],
       "required_scenarios": [
@@ -206,34 +212,55 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "hidden_information"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "quality_constrained_face_down_exile_cast_permission_missing",
-        "look_permission_predicate_missing",
-        "resulting_spell_quality_validation_missing",
-        "face_down_exile_cast_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "The characteristic filter proves an unauthorized viewer cannot use a hidden front to satisfy a creature predicate. No generic permission combines an authorized look with resulting-spell quality validation, so this casting family remains blocked."
+        "Wired validate_quality_constrained_face_down_cast into quorune.rules.casting.commit._revalidate_cast_contracts before _reveal_cast_source. Unauthorized viewers never invoke the characteristic getter and fail closed with no hidden-card leak. Authorized casts validate resulting-spell type and mana value (including integral float->int normalization from mana_value_of_cost and CR 708.4 face-down creature/MV-0 spells), seal the constraint into _PlacedSpell.capture/item.context, and replay with matching authoritative_state_hash."
       ]
     },
     {
       "rule_id": "406.4",
       "rule_text_sha256": "2bc4716049486b756671f4854b0a356925d4ff20bfd5bb3431f84e78ac8bb26b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.face_down",
-        "StateProjector._zone",
-        "CommanderEngine._target_candidate_rows",
-        "PermissionManager"
+        "CommanderEngine.begin_exile_pile_choice",
+        "CommanderEngine._complete_exile_pile_choice",
+        "CommanderEngine._dispatch_completed_decision",
+        "CommanderEngine.select_random_from_exile_pile",
+        "CommanderEngine.verify_random_pile_receipt",
+        "CommanderEngine.exile_pile_rng_state",
+        "CommanderEngine.begin_exile_post_payment_reveal",
+        "CommanderEngine.commit_exile_post_payment_reveal",
+        "CommanderEngine.cancel_exile_post_payment_reveal",
+        "StateProjector._exile_piles_summary",
+        "quorune.rules.exile_piles.build_pile_choice_request",
+        "quorune.rules.exile_piles.validate_pile_choice",
+        "quorune.rules.exile_piles.select_random_from_exile_pile",
+        "quorune.rules.exile_piles.verify_random_pile_receipt",
+        "quorune.rules.exile_piles.mark_pending_post_payment_reveal",
+        "quorune.rules.exile_piles.commit_post_payment_reveal",
+        "quorune.rules.exile_piles.cancel_post_payment_reveal",
+        "quorune.permissions.CapabilityManager"
       ],
       "executable_test_ids": [
-        "tests.test_exile_rules.ExileRuleTests.test_face_down_exile_piles_and_random_selection_are_not_represented"
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_pile_choice_persisted_rng_and_post_payment_reveal_lifecycle",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_cancel_reveal_and_batch_atomicity_and_inactive_guards",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_4_sequential_rng_advances_and_disambiguates_duplicate_pile_ids",
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_delegated_turn_control_allows_graveyard_order_and_exile_pile_choice",
+        "tests.test_rules_b2w3_exile_proj.RulesB2w3ExilePileProjectionTests.test_projection_exposes_viewer_safe_exile_piles_without_leaking_hidden_refs",
+        "tests.test_rules_b2w3_exile_proj.RulesB2w3ExilePileProjectionTests.test_projection_hides_stale_public_reveal_in_tagged_exile_pile",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_tags_and_partitions_dual_face_down_piles_in_top_down_order",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_rng_state_validation_and_replayable_random_selection",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_random_pile_selection_seed_rng_replay_and_order_independence",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_post_cost_payment_reveal_marker_and_rollback"
       ],
       "required_scenarios": [
         "positive",
@@ -244,35 +271,46 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
+        "interaction",
         "multiplayer",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "face_down_exile_pile_identity_missing",
-        "pile_level_selection_schema_missing",
-        "server_random_card_selection_within_pile_missing",
-        "post_cost_payment_reveal_boundary_missing",
-        "face_down_pile_choice_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "The characterization shows two face-down cards as separately referenced public objects with no pile metadata and no ordering or random-selection decision. The required grouping, pile choice, server randomness, and delayed reveal after full payment are therefore explicitly blocked."
+        "CR 406.4 face-down exile piles, privacy-safe pile-level choice decisions (exile.pile_choice with duplicate pile_id disambiguation and turn-control delegation), deterministic random selection with checkpoint-persisted RNG state and receipts in state.annotations, and atomic deferred post-payment reveal/cancel boundaries are wired into CommanderEngine and verified end-to-end across 4-player hidden-information projection, rollback, and mid-decision JSON checkpoint replay. Existing characterization test test_face_down_exile_piles_and_random_selection_are_not_represented remains passing for untagged ad-hoc face-down cards.",
+        "Provenance review_file: rules/conformance-reviews/cr-406.json"
       ]
     },
     {
       "rule_id": "406.5",
       "rule_text_sha256": "e51e9e01f6471d048791192952a4e7bf04ea51c4f19bc3b5386a9c2a27c6d9eb",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.annotations",
-        "CommanderEngine._temporary_play_permission",
+        "CommanderEngine.move_card",
+        "CommanderEngine._reset_zone_change",
         "CommanderEngine.apply_effect",
-        "DelayedTrigger"
+        "CommanderEngine.tag_exile_provenance",
+        "CommanderEngine.exile_cards_with_provenance",
+        "quorune.rules.exile_piles.ExileProvenanceKind",
+        "quorune.rules.exile_piles.ExilePileKey",
+        "quorune.rules.exile_piles.tag_card_for_exile_pile",
+        "quorune.rules.exile_piles.tag_exile_pile_batch",
+        "quorune.rules.exile_piles.untag_card_from_exile_pile",
+        "quorune.rules.exile_piles.clear_stale_exile_pile_tags",
+        "quorune.rules.exile_piles.partition_exile_piles",
+        "quorune.rules.exile_piles.partition_cross_source_provenance"
       ],
       "executable_test_ids": [
+        "tests.test_rules_core4_406.RulesCore4ExileConformanceTests.test_406_5_return_instruction_and_own_ability_provenance_and_reexile_cleanup",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_cross_source_provenance_and_return_instruction_partition",
+        "tests.test_rules_b5w5_exile_piles.RulesB5w5ExilePilesTests.test_stale_reexile_and_zone_exit_invalidate_memberships",
+        "tests.test_rules_b5w6_exile_wire.RulesB5w6HostileNegotiationsExileWireTests.test_reexile_invalidates_stale_pile_tag_and_state_hash_is_deterministic",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free",
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_defeated_may_be_declined_after_exile"
       ],
@@ -286,34 +324,36 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "generic_exile_pile_provenance_missing",
-        "multiple_return_instruction_partition_missing",
-        "own_ability_exile_impact_partition_missing",
-        "cross_source_exile_pile_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Exact effects can attach a source-scoped temporary permission or continue a represented Siege action, but exile storage has no generic pile/provenance partition for arbitrary return instructions or abilities that operate from exile."
+        "CommanderEngine now supports incarnation-scoped CR 406.5 exile provenance tagging (RETURN_INSTRUCTION, OWN_ABILITY, FACE_DOWN_PILE, LINKED_EXILE, QUALITY_CAST_POOL) across move_card(..., exile_pile=...), apply_effect({'op': 'exile', 'exile_pile': ...}), tag_exile_provenance, and exile_cards_with_provenance. Multiple provenance tags coexist and partition cleanly per source/instruction, untagging one leaves others intact, malformed or non-exile inputs fail closed, _reset_zone_change eagerly prunes stale tags and pending reveals on CR 406.7 re-exile or zone exit, and JSON checkpoint/replay preserves exact tags and authoritative state hashes.",
+        "Provenance review_file: rules/conformance-reviews/cr-406.json"
       ]
     },
     {
       "rule_id": "406.6",
       "rule_text_sha256": "8508fef07364068acb4a896961c1419072c047cbc4dc358205826f51a5ddc6b9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.annotations",
-        "CommanderEngine.apply_effect",
-        "OracleIRCompiler",
-        "CR 607 conformance contract"
+        "quorune.linked_ability_exile_model.LinkedAbilityExile",
+        "quorune.linked_ability_exile_state.record_linked_ability_exile",
+        "quorune.linked_ability_exile_state.exile_batch_for_linked_ability",
+        "quorune.linked_ability_exile_state.current_linked_ability_exile",
+        "quorune.linked_ability_exile_state.card_has_current_exile_link",
+        "quorune.linked_ability_exile_state.public_linked_exile_refs",
+        "quorune.linked_ability_exile_state.return_linked_ability_exile"
       ],
       "executable_test_ids": [
-        "tests.test_linked_abilities.LinkedAbilityRuleTests.test_contract_traces_every_cr_607_rule",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_dauthi_replaces_graveyard_moves_and_casts_opponent_card_for_free"
+        "tests.test_rules_rw607_linked.RW607ExileLinkTests.test_rw607_406_6_exiled_with_identity_set_isolates_pairs_incarnations_and_replays",
+        "tests.test_linked_ability_exile_state.LinkedAbilityExileStateTests.test_copied_entry_links_multiple_cards_and_does_not_follow_reentry",
+        "tests.test_linked_ability_exile_state.LinkedAbilityExileStateTests.test_cross_object_link_payload_is_rejected"
       ],
       "required_scenarios": [
         "positive",
@@ -323,16 +363,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic_linked_ability_pair_recognition_missing",
-        "exiled_with_exact_source_identity_set_missing",
-        "copied_link_and_zone_change_behavior_missing",
-        "linked_exile_set_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Dauthi has an exact void-counter permission, but that witness is not generic recognition of printed linked abilities or an exiled-with identity set. CR 607 remains blocked for the required pairing, copying, and zone-change semantics."
+        "Promoted in rw-607: linked exile identity sets (CR 406.6 / CR 607) bind actual exiled incarnations to exact (source incarnation, ability pair) keys, exclude foreign sources and other pairs, reject duplicate batches atomically without mutation, gate face-down links out of public_linked_exile_refs, sever links across zone changes (CR 400.7/406.7), survive source departure without leaking to new source incarnations, return only current linked members in APNAP owner order, and match authoritative_state_hash on save/load/replay (verified live GREEN)."
       ]
     },
     {

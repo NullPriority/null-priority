@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -58,16 +60,11 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class PathTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paths.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                                ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paths", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='paths.sqlite3',
+        sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
+        deck_name='Paths',
+    )
 
     def test_planar_mutation_and_withdrawal(self):
         for suffix in ("Enigma", "Ghosthunter", "Schemer", "Pyromancer", "Animist"):
@@ -92,9 +89,7 @@ class PathTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, suffix, mana, targets=(), x=None):
         spell = self.add(game.engine, "Path of the " + suffix, zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana=mana)
         if x is None:
             self.cast_for(game, "A", spell, targets)
         else:
@@ -105,8 +100,7 @@ class PathTests(InheritedNativeFixture, unittest.TestCase):
         return spell
 
     def choose(self, game, actor, **fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def reject(self, game, actor, **fields):
         before = authoritative_state_hash(game.state)

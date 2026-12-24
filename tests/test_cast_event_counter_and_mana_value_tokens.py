@@ -1,5 +1,7 @@
 """The independent caster Bird result uses the original as-cast mana value."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -18,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_outcome_shapes import CAST_EVENT_COUNTER_BIRDS_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import native_database_teardown
 
 
 NAME = "Dovescape"
@@ -95,10 +98,7 @@ class CastEventCounterAndManaValueTokensTests(InheritedNativeFixture, unittest.T
         source = self.add(game.engine, NAME)
         spell = self.add(game.engine, spell_name, seat="B", zone="hand")
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="dovescape-private")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="B", active="B", mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, spell, actor="B", active="B", mana=mana)
         return game, source, spell, private
 
     def birds(self, game):
@@ -186,27 +186,18 @@ class CastEventCounterAndManaValueTokensTests(InheritedNativeFixture, unittest.T
                 self.test_actual_x_spell_counters_and_creates_exactly_as_cast_birds_for_its_caster()
 
 class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counterbalance.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "cast-event-counter-and-mana-value-tokens-cards.json",
-            FIXTURES / "fixed-stack-spell-copy-cards.json",
-            FIXTURES / "life-gain-prohibition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Optional reveal on cast", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='counterbalance.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'cast-event-counter-and-mana-value-tokens-cards.json',
+            'fixed-stack-spell-copy-cards.json',
+            'life-gain-prohibition-cards.json',
+        ),
+        deck_name='Optional reveal on cast',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def library_card(self, game, name, ref):
         card = self.add(game.engine, name, zone="library", ref=ref)
@@ -229,10 +220,9 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
     def cast_blaze_for_balance(self, game, spell):
         self.priority(game, "B")
         offer = self.action(game, "B", spell)
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": offer["id"], "targets": ["D"], "x": 1, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         cast, trigger = game.state.stack
         self.assertEqual((cast.ref, 2), (trigger.context["stack"], trigger.context["mana_value"]))
         self.assertFalse(trigger.targets)
@@ -253,8 +243,7 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
         return decision
 
     def submit_balance(self, game, choice):
-        result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
 
     def reveal_events(self, game):
         return [event for event in game.state.events if event.code == "library.top.reveal"]
@@ -293,8 +282,7 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(mode=mode):
                 top_name = {"decline": "Counterspell", "empty": None, "library_x": "Blaze"}[mode]
                 game, _, spell, top = self.counterbalance_scene(70163110 + index, top_name=top_name)
-                self.prepare(game, actor="B", active="B", mana={"C": 1, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "R": 1})
                 self.cast_blaze_for_balance(game, spell)
                 if top is not None:
                     self.balance_choice(game, hidden=top)
@@ -335,8 +323,7 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
             70163130, original="Supreme Verdict", top_name="Supreme Verdict",
         )
         bear = self.add(game.engine, "Grizzly Bears")
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "W": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "W": 2, "U": 1})
         self.cast(game, "B", spell)
         cast = game.state.stack[0]
         self.assertFalse(game.engine._stack_item_can_be_countered(cast))
@@ -374,11 +361,9 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
         game, source, split, top = self.counterbalance_scene(
             70163150, original="Fire // Ice", top_name="Fire // Ice",
         )
-        self.prepare(game, actor="B", active="B", mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1, "U": 1})
         command = {"action_id": f"cast:{split.ref}:face:Ice", "targets": [source.ref], "pay": "auto"}
-        cast = game.act("pilot:B", command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:B", command)
         original, trigger = game.state.stack
         self.assertEqual((original.ref, 2.0), (trigger.context["stack"], trigger.context["mana_value"]))
         self.balance_choice(game, hidden=top)

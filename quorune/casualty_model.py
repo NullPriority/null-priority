@@ -43,3 +43,54 @@ def validate_casualty_fact(value):
     if not isinstance(card, Mapping) or set(card) != {'ref', 'logical_object_id'} or any(type(v) is not str or not v for v in card.values()):
         raise ValueError('Casualty payment requires one retained creature incarnation')
     return {**spec.to_dict(), 'object': dict(card)}
+
+
+@dataclass(frozen=True, slots=True)
+class CasualtyPaymentSet:
+    """Paid instances in payment order, with one distinct incarnation per instance."""
+
+    entries: tuple[tuple[FixedCasualtySpec, str, str], ...]
+
+    def __post_init__(self):
+        if not isinstance(self.entries, tuple) or not self.entries:
+            raise ValueError('Expected at least one paid Casualty declaration')
+        for entry in self.entries:
+            if (not isinstance(entry, tuple) or len(entry) != 3
+                    or not isinstance(entry[0], FixedCasualtySpec)
+                    or any(type(value) is not str or not value for value in entry[1:])):
+                raise ValueError('Malformed Casualty payment')
+        self.require_distinct(tuple(spec for spec, _, _ in self.entries))
+        if any(len({entry[i] for entry in self.entries}) != len(self.entries) for i in (1, 2)):
+            raise ValueError('Casualty costs cannot share a creature')
+
+    @staticmethod
+    def require_distinct(specs):
+        if len({spec.instance_id for spec in specs}) != len(specs):
+            raise ValueError('Duplicate Casualty declaration')
+
+    @classmethod
+    def from_wire(cls, raw, declarations, *, exact=False):
+        # v1 singleton records retain their original spelling on replay.
+        if isinstance(raw, list):
+            if len(raw) < 2:
+                raise ValueError('A grouped Casualty payment needs multiple entries')
+            rows = raw
+        else:
+            rows = [raw]
+        cls.require_distinct(declarations)
+        allowed = {spec.instance_id: spec for spec in declarations}
+        entries = []
+        for row in rows:
+            fact = validate_casualty_fact(row)
+            spec = allowed.get(fact['instance_id'])
+            if spec is None or spec.minimum_power != fact['minimum_power']:
+                raise ValueError('Payment does not match a Casualty declaration')
+            entries.append((spec, fact['object']['ref'], fact['object']['logical_object_id']))
+        if exact and tuple(entry[0] for entry in entries) != declarations:
+            raise ValueError('Casualty payment order or count changed')
+        return cls(tuple(entries))
+
+    def to_wire(self):
+        rows = [spec.payment_fact({'ref': ref, 'logical_object_id': incarnation})
+                for spec, ref, incarnation in self.entries]
+        return rows[0] if len(rows) == 1 else rows

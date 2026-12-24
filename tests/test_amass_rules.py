@@ -1,6 +1,9 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +15,7 @@ from quorune.amass import (
     plural_amass_subtype,
 )
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.compiler.amass_templates import fixed_amass_effect_template
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import (
@@ -40,13 +44,28 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
+@contextmanager
+def observe_amass(engine):
+    """Trace the real discovery boundary while leaving trigger processing live."""
+    seen = []
+    dispatch = type(engine)._dispatch_semantic_event
+
+    def observe(host, event, context, **kwargs):
+        if event == "player.amasses":
+            seen.append((host.state.events[-1].code, dict(context)))
+        return dispatch(host, event, context, **kwargs)
+
+    with patch.object(type(engine), "_dispatch_semantic_event", autospec=True, side_effect=observe):
+        yield seen
+
+
 def amass_record(
     text: str,
     *,
     suffix: int,
     type_line: str = "Sorcery",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9001-{suffix:012d}",
         name=f"Generic Amass Fixture {suffix}",
         mana_cost="{2}",
@@ -55,26 +74,13 @@ def amass_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
 class AmassCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
         cls.database = CardDatabase(DB_PATH)
 
@@ -391,7 +397,7 @@ class AmassRuntimeTests(unittest.TestCase):
             self.database, session.engine.state
         )._decision(f"pilot:{seat}")
         selected = packet["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
@@ -400,7 +406,6 @@ class AmassRuntimeTests(unittest.TestCase):
                 "reason": "Choose the next applicable replacement effect.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def effective_subtypes(self, engine, card: CardInstance) -> set[str]:
         return engine._type_parts(
@@ -421,6 +426,61 @@ class AmassRuntimeTests(unittest.TestCase):
             promote_exact_runtime_handlers=True,
         )
         self.assertEqual(1, result["runtime_handlers_promoted"])
+
+    def test_amass_corrupt_completion_cannot_publish_or_mutate_the_journal(self):
+        from dataclasses import replace
+        from quorune.errors import GameRuleError
+        from quorune.semantic_choices.amass import AmassCompletion
+
+        engine = self.session(7014722).engine
+        chosen = self.add_permanent(engine, owner="A", name="Zombie Army", ref="chosen-army")
+        record = AmassCompletion(
+            "A", "S1", FixedAmassSpec("Orc", 2), chosen.ref, chosen.object_id, chosen.logical_object_id,
+        ).record()
+        for broken in (
+            replace(record, details={**record.details, "army_logical_object_id": None}),
+            replace(record, details={**record.details, "amount": True}),
+            replace(record, changed_object_refs=("unselected",)),
+            replace(record, visibility=("A",)),
+        ):
+            before = authoritative_state_hash(engine.state)
+            with observe_amass(engine) as seen, self.assertRaises(GameRuleError):
+                engine.record_choice_intent(broken)
+            self.assertEqual([], seen)
+            self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_no_created_army_still_commits_one_public_completion(self):
+        session = self.session(7014711, players=4)
+        engine = session.engine
+        self.add_permanent(engine, owner="A", name="Sensei's Divining Top", ref="amass-source")
+        start = engine.state.event_sequence
+        # Supply an impossible creation outcome at the token boundary.
+        # Keep the actual staged resolution, journal and projection intact.
+        with patch.object(type(engine), "create_token", autospec=True, return_value=[]) as create:
+            with observe_amass(engine) as seen:
+                self.stack_amass(engine)
+        (journal, facts), = seen
+        self.assertEqual("keyword_action.amass.completed", journal)
+        self.assertEqual(("A", None, None, None), (
+            facts["player"], facts["army"], facts["army_object_id"], facts["army_logical_object_id"],
+        ))
+        create.assert_called_once()
+        self.assertEqual("Orc Army", create.call_args.kwargs["name"])
+        self.assertEqual(1, create.call_args.kwargs["quantity"])
+        events = [event for event in engine.state.events if event.event_id > start]
+        self.assertFalse({"token.create", "counter.add", "permanent.subtype"} & {e.code for e in events})
+        completion, = [e for e in events if e.code == "keyword_action.amass.completed"]
+        self.assertEqual("A", completion.actor)
+        self.assertIsNone(completion.details["army"])
+        self.assertEqual(("Orc", 2), (completion.details["subtype"], completion.details["amount"]))
+        self.assertFalse(completion.changed_objects)
+        projector = StateProjector(self.database, engine.state)
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            rows = projector.event_page(viewer, after=start)["events"]
+            shown, = [row for row in rows if row["code"] == completion.code]
+            self.assertEqual(completion.event_id, shown["id"])
+            self.assertEqual("A amassed Orcs 2.", shown["summary"])
+            self.assertNotIn("details", shown)
 
     def test_amass_without_army_creates_then_counters_one_black_army(self):
         session = self.session(7014701)
@@ -541,8 +601,7 @@ class AmassRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = self.choose_army(session, "A", second.ref)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.choose_army, session, "A", second.ref)
         self.assertNotIn("+1/+1", first.counters)
         self.assertEqual(2, second.counters["+1/+1"])
         expected_hash = authoritative_state_hash(engine.state)
@@ -575,13 +634,68 @@ class AmassRuntimeTests(unittest.TestCase):
         engine.move_card(first.object_id, "battlefield", controller="A")
         before = authoritative_state_hash(engine.state)
 
-        result = self.choose_army(session, "A", first.ref)
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, self.choose_army, session, "A", first.ref)
         self.assertIn("identity set changed", result.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", first.counters)
         self.assertIsNotNone(engine.state.pending_decision)
+
+    def test_selected_army_survives_interactive_counter_replacement(self):
+        session = self.session(7014713, players=4)
+        engine = session.engine
+        providers = ("Vorinclex, Monstrous Raider", "Doc Samson, Super Psychiatrist")
+        register_current_fixture_programs(
+            self.database, engine.semantics, tuple(self.database.lookup(name) for name in providers)
+        )
+        for name, ref in zip(providers, ("double-counters", "add-counters")):
+            self.add_permanent(engine, owner="A", name=name, ref=ref)
+        first = self.add_permanent(engine, owner="A", name="Zombie Army", ref="first-army")
+        chosen = self.add_permanent(engine, owner="A", name="Goblin Army", ref="chosen-army")
+        # Keep both 0/0 creatures alive through stabilization.
+        for card in (first, chosen):
+            card.counters["+1/+1"] = 1
+        self.stack_amass(engine)
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        with observe_amass(engine) as before_replacement:
+            accepted = self.choose_army(session, "A", chosen.ref)
+        self.assertEqual([], before_replacement)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("replacement.order", engine.state.pending_decision.kind)
+        completed = "keyword_action.amass.completed"
+        self.assertNotIn(completed, [event.code for event in engine.state.events])
+        self.assertEqual(1, engine.state.cards[chosen.object_id].counters["+1/+1"])
+        self.assertNotIn("orc", self.effective_subtypes(engine, engine.state.cards[chosen.object_id]))
+        projector = StateProjector(self.database, engine.state)
+        for seat in "BCD":
+            self.assertIsNone(projector._decision(f"pilot:{seat}"))
+        with observe_amass(engine) as committed:
+            self.choose_replacement(session, "A")
+        (journal, facts), = committed
+        self.assertEqual(completed, journal)
+        self.assertEqual(("A", chosen.ref, chosen.object_id, chosen.logical_object_id), (
+            facts["player"], facts["army"], facts["army_object_id"], facts["army_logical_object_id"],
+        ))
+        events = list(engine.state.events)
+        completion, = [event for event in events if event.code == completed]
+        self.assertEqual(chosen.ref, completion.details["army"])
+        self.assertEqual([chosen.object_id], list(completion.changed_objects))
+        codes = [event.code for event in events]
+        self.assertLess(codes.index("counter.add"), codes.index("permanent.subtype"))
+        self.assertLess(codes.index("permanent.subtype"), codes.index(completed))
+        first, chosen = (engine.state.cards[card.object_id] for card in (first, chosen))
+        self.assertEqual(1, first.counters["+1/+1"])
+        self.assertNotIn("orc", self.effective_subtypes(engine, first))
+        self.assertEqual(7, chosen.counters["+1/+1"])
+        self.assertIn("orc", self.effective_subtypes(engine, chosen))
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "amass-selected-replacement"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.database, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(2, replay["commands"])
+        self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_amass_token_and_counter_replacements_suspend_in_rule_order_and_replay(
         self,
@@ -616,6 +730,8 @@ class AmassRuntimeTests(unittest.TestCase):
         }
         self.stack_amass(engine)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
+        completed = "keyword_action.amass.completed"
+        self.assertNotIn(completed, [event.code for event in engine.state.events])
         self.assertEqual(
             tokens_before,
             {
@@ -633,6 +749,7 @@ class AmassRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         self.choose_replacement(session, "A")
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
+        self.assertNotIn(completed, [event.code for event in engine.state.events])
         armies = [
             card
             for card in engine.state.cards.values()
@@ -657,6 +774,11 @@ class AmassRuntimeTests(unittest.TestCase):
         )
         codes = [event.code for event in engine.state.events]
         self.assertLess(codes.index("token.create"), codes.index("counter.add"))
+        self.assertEqual(1, codes.count(completed))
+        self.assertLess(codes.index("counter.add"), codes.index(completed))
+        completion = next(e for e in engine.state.events if e.code == completed)
+        self.assertEqual(army.ref, completion.details["army"])
+        self.assertEqual(2, completion.details["amount"])
         expected_hash = authoritative_state_hash(engine.state)
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -697,6 +819,12 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
              "oracle_text": "", "keywords": []},
         ]
         fixture = folder / "committed-cast-amass-original.json"
+        permissions = read_card_fixture(ROOT / "tests/fixtures/announced-reinforce-cards.json")
+        solemnity, = (card for card in permissions["cards"] if card["name"] == "Solemnity")
+        cards.append(solemnity)
+        definitions = read_card_fixture(ROOT / "tests/fixtures/per-opponent-attacking-token-cards.json")
+        visitation, = (card for card in definitions["cards"] if card["name"] == "Divine Visitation")
+        cards.append(visitation)
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         db = folder / "committed-cast-amass.sqlite3"
         build_fixture_database([original, fixture, ROOT / "tests/fixtures/lazotep-plating-cards.json"], db)
@@ -704,6 +832,97 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Original cast amount to Amass", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                   DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def test_replaced_army_creation_amasses_once_without_choosing_the_angel(self):
+        game = self.session(7014721)
+        game.state.config.semantic_policy = "trusted_only"
+        replacement = self.add(game.engine, "Divine Visitation")
+        spell = self.add(game.engine, "Lazotep Plating", zone="hand")
+        for card in (spell, replacement):
+            self.assert_closed(game, card)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
+        self.cast(game, "A", spell)
+        with observe_amass(game.engine) as seen:
+            self.assertIsNone(self.resolve(game))
+        (_, facts), = seen
+        self.assertIsNone(facts["army"])
+        self.assertEqual("A", facts["player"])
+        for resolved in (game, self.replay(game, load=True)):
+            angel, = [card for card in resolved.state.cards.values()
+                      if card.is_token and card.zone == "battlefield"]
+            self.assertEqual("Angel Token", angel.printed_name)
+            self.assertNotIn("+1/+1", angel.counters)
+            types = resolved.engine._effective_card_data(angel)["type_line"].casefold()
+            self.assertNotIn("army", types)
+            self.assertNotIn("zombie", types)
+            events = resolved.state.events
+            creation, = [e for e in events if e.code == "token.create"]
+            completion, = [e for e in events if e.code == "keyword_action.amass.completed"]
+            self.assertLess(creation.event_id, completion.event_id)
+            self.assertFalse(completion.changed_objects)
+            self.assertIsNone(completion.details["army"])
+            self.assertEqual(("A", "Zombie", 1), (
+                completion.actor, completion.details["subtype"], completion.details["amount"],
+            ))
+            self.assertNotIn("counter.add", [e.code for e in events])
+
+    def test_lazotep_amassed_army_is_the_choice_even_when_counters_are_prohibited(self):
+        game = self.session(7014712)
+        spell = self.add(game.engine, "Lazotep Plating", zone="hand")
+        first = self.add(game.engine, "Harbor Host", ref="first-host")
+        chosen = self.add(game.engine, "Harbor Host", ref="chosen-host")
+        prohibition = self.add(game.engine, "Solemnity", seat="C")
+        private = self.add(game.engine, "Harbor Host", zone="hand", ref="concealed-host")
+        for card in (spell, prohibition):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
+        self.cast(game, "A", spell)
+        self.assertIsNotNone(self.resolve(game))
+        completed = "keyword_action.amass.completed"
+        self.assertNotIn(completed, [e.code for e in game.state.events])
+        projector = StateProjector(self.db, game.state)
+        packet = projector._decision("pilot:A")
+        self.assertCountEqual([first.ref, chosen.ref], packet["legal_actions"][0]["choice_schema"]["legal_refs"])
+        self.assertNotIn(private.ref, json.dumps({k: v for k, v in packet.items() if k != "cap"}))
+        for observer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertIsNone(projector._decision(observer))
+        game = self.replay(game, load=True)
+        for seat, ref in (("B", first.ref), ("A", private.ref)):
+            before = authoritative_state_hash(game.state)
+            rejected = scenario.rejected_action_without_message(self, AmassRuntimeTests.choose_army, game, seat, ref)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        with observe_amass(game.engine) as seen:
+            result = AmassRuntimeTests.choose_army(game, "A", chosen.ref)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        (_, facts), = seen
+        self.assertEqual(chosen.logical_object_id, facts["army_logical_object_id"])
+        self.assertNotEqual(first.object_id, facts["army_object_id"])
+        for resolved in (game, self.replay(game, load=True)):
+            codes = [event.code for event in resolved.state.events]
+            self.assertFalse(any(
+                event.code == "counter.add" and (
+                    event.details.get("placed") != 0
+                    or event.details.get("before") != 0
+                    or event.details.get("after") != 0
+                )
+                for event in resolved.state.events
+            ))
+            self.assertLess(codes.index("permanent.subtype"), codes.index(completed))
+            event, = [e for e in resolved.state.events if e.code == completed]
+            self.assertEqual(chosen.ref, event.details["army"])
+            self.assertEqual([chosen.object_id], list(event.changed_objects))
+            self.assertEqual(1, event.details["amount"])
+            for original in (first, chosen):
+                current = resolved.state.cards[original.object_id]
+                self.assertNotIn("+1/+1", current.counters)
+                types = resolved.engine._effective_card_data(current)["type_line"].casefold()
+                self.assertEqual(original is chosen, "zombie" in types)
+                # Plating grants hexproof to all our permanents. Only the
+                # selected creature becomes a Zombie and is the amassed Army.
+                self.assertIn("hexproof", resolved.engine._combat_keywords(current))
+            self.assertNotIn("hexproof", resolved.engine._combat_keywords(resolved.state.cards[prohibition.object_id]))
 
     def test_original_lazotep_protects_its_caster_and_the_army_amassed_during_resolution(self):
         from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
@@ -717,8 +936,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, spell)
         self.assert_closed(game, shock)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         army, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
@@ -781,8 +999,17 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype(self):
         for existing in (False, True):
             game, source, army = self._cast_amount_game(122771 + existing, army=existing)
-            self.resolve_top(game)
+            with observe_amass(game.engine) as seen:
+                self.resolve_top(game)
+            completion, = [e for e in game.state.events if e.code == "keyword_action.amass.completed"]
+            (journal, facts), = seen
+            self.assertEqual(completion.code, journal)
+            self.assertEqual({"player": "A", **completion.details}, facts)
+            self.assertIsNotNone(facts["army_logical_object_id"])
+            self.assertEqual(("Goblin", 0), (completion.details["subtype"], completion.details["amount"]))
+            self.assertNotIn("counter.add", [e.code for e in game.state.events])
             if existing:
+                self.assertEqual(army.ref, completion.details["army"])
                 current = game.state.cards[army.object_id]
                 self.assertNotIn("+1/+1", current.counters)
                 types = game.engine._effective_card_data(current)["type_line"].casefold()
@@ -834,7 +1061,7 @@ class CommittedCastAmassNativeTests(InheritedNativeFixture, unittest.TestCase):
             return {**actual, "amount": 1} if actual["amount"] == 0 else actual
 
         with patch.object(native, "cast_amass_receipt", side_effect=replace_zero_with_one):
-            with self.assertRaisesRegex(AssertionError, "zero Army must die"):
+            with self.assertRaisesRegex(AssertionError, r"\('Goblin', 0\) != \('Goblin', 1\)|zero Army must die"):
                 self.test_committed_zero_creates_a_zero_army_and_adds_existing_army_subtype()
 
 

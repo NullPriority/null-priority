@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -131,9 +133,7 @@ class DefendingPlayerCreatureUntapTests(InheritedNativeFixture, unittest.TestCas
         for permanent in (blocker, stunned, other, artifact):
             permanent.tapped = True
         stunned.counters["stun"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "B"), (stay_b, "B"), (attack_c, "C")])
@@ -187,7 +187,7 @@ class DefendingPlayerCreatureUntapTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

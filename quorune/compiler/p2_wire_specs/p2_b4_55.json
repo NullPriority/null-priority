@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-55-sudden-demise",
+      "card_name": "Sudden Demise",
+      "face_name": "Sudden Demise",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a color. Sudden Demise deals X damage to each creature of the chosen color."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-55-sudden-demise-v1",
+          "effects": [
+            {
+              "op": "p2_b4_55_sudden_demise",
+              "p2_b4_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-55",
+            "cr-105-1",
+            "cr-105-2",
+            "cr-105-4",
+            "cr-120-3",
+            "cr-608-2c",
+            "cr-608-2d",
+            "cr-704-5g"
+          ],
+          "capability_deps": [
+            "spell.sudden_demise.choose_color_deal_x_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SuddenDemiseChoiceHandler and SuddenDemiseIntent: X is chosen as Sudden Demise is cast and color is chosen on resolution (CR 105.4, CR 608.2c); Sudden Demise deals X damage to each creature of the chosen color on the battlefield, including multicolored creatures that share that color."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-55-tempt-with-immortality",
+      "card_name": "Tempt with Immortality",
+      "face_name": "Tempt with Immortality",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tempting offer — Return a creature card from your graveyard to the battlefield. Each opponent may return a creature card from their graveyard to the battlefield. For each opponent who does, return a creature card from your graveyard to the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-55-tempt-with-immortality-v1",
+          "effects": [
+            {
+              "op": "p2_b4_55_tempt_with_immortality",
+              "p2_b4_55_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-55",
+            "cr-101-4",
+            "cr-400-7",
+            "cr-608-2c",
+            "cr-608-2d",
+            "cr-701-1",
+            "cr-701-4"
+          ],
+          "capability_deps": [
+            "spell.tempt_with_immortality.tempting_offer_reanimate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TemptWithImmortalityChoiceHandler and TemptWithImmortality intents: non-targeting tempting offer; controller returns a creature card from their graveyard to the battlefield, then each opponent in APNAP turn order decides whether to return a creature card (seeing prior decisions), all accepting opponents' creatures return simultaneously via move_cards_simultaneously, and then controller returns a creature card from their graveyard for each opponent who accepted."
+        }
+      ]
+    }
+  ]
+}

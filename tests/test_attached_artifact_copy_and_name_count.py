@@ -2,38 +2,28 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachment_references import SourceAttachmentSnapshot
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS, predefined_token_identity
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.upkeep_game_win import ARTIFACT_COPY_UPKEEP_WIN_CAPABILITY
 from quorune.token_copy_references import COPY_REFERENCE_CONTEXT
-from scripts.build_test_database import build_fixture_database
 import test_match_outcome_rules as outcome_fixture
 
 
 class AttachedArtifactCopyAndNameCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attached-artifact-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attached-artifact-copy-and-name-count-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Artifact copy witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attached-artifact-copy.sqlite3",
+        sources=("attached-artifact-copy-and-name-count-cards.json",),
+        deck_name="Artifact copy witness",
+    )
 
     def position(self, seed, artifact="Sol Ring"):
         game = self.session(seed)

@@ -41,6 +41,7 @@ from high_risk_interaction_support import (
     assert_high_risk_boundary_pairs,
 )
 from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_teardown
 
 
 class HighRiskInteractionAssuranceTests(unittest.TestCase):
@@ -134,9 +135,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(DB_PATH)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_promoted_original_emblem_and_reanimation_have_normal_complete_admission(self):
         from quorune.card_programs import bind_card_program_runtime
@@ -510,7 +509,7 @@ class HighRiskInteractionAssuranceTests(unittest.TestCase):
                 'capability.zone.move.fixed_public_set'),
             'Ob Nixilis, the Adversary': (
                 'capability.zone.draw.library_to_hand',
-                'residual.copy_or_face.multiple-granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs'),
+                'residual.copy_or_face.granted-instances-permanent-variable-copy-exceptions-and-mixed-consuming-costs'),
             'land-untap-replacement-boundary': (
                 'capability.permanent.untap.fixed_land_choice',
                 'residual.replacement.replacement-applicability',
@@ -1048,10 +1047,7 @@ class CountedSearchSagaCarrierTests(unittest.TestCase):
         build_fixture_database((fixture,), path)
         cls.db = CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_counted_search_promotion_preserves_saga_reanimation_boundary(self):
         from dataclasses import replace
@@ -1126,10 +1122,7 @@ class HighRiskPromotionSentinelTests(unittest.TestCase):
         )
         cls.db = CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_current_residual_boundaries_and_promoted_original_admission(self):
         HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission(self)

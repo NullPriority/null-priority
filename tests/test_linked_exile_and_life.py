@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -117,8 +119,7 @@ class LinkedExileAndLifeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         if reply is not None:
             self.assert_closed(game, reply)
-        self.prepare(game, active=active, actor="A", mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, actor="A", mana={"C": 6})
         life = game.state.players["A"].life
         self.cast(game, "A", source)
         pending = self.resolve(game)
@@ -190,7 +191,7 @@ class LinkedExileAndLifeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (LINK, LIFE):

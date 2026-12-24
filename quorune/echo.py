@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Closed Echo payment descriptors and the shared control-history query."""
 
@@ -69,10 +70,7 @@ class FixedManaEchoSpec:
             raise EchoError("Echo mana cost does not match the printed cost")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "cost_text": self.cost_text,
-            "mana_cost": thaw_value(self.mana_cost),
-        }
+        return _value_record_to_dict(self, __class__, convert={'mana_cost': 'thaw'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "FixedManaEchoSpec":

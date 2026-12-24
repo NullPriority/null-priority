@@ -1,36 +1,27 @@
 """CR 115.3 and 608.2b. Omission and losing a target preserve the other clause."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "independent.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/optional-independent-target-pairs.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional grouped targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="independent.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "optional-independent-target-pairs.json",
+        ),
+        deck_name="Optional grouped targets",
+        land="Generic Bound Plains",
+    )
 
     def test_optional_other_preserves_exact_source_exclusion(self):
         opts = dict(capability_registry=self.registry, capability_profile="commander_review")
@@ -54,8 +45,7 @@ class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         if second:
             targets.append({"group": "clause_1", "ref": second.ref})
-        result = game.act("pilot:A", {**command, "targets": targets})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": targets})
 
     def test_optional_second_creature_must_be_different(self):
         for include in (False, True):
@@ -64,9 +54,7 @@ class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(game.engine, "Mabel's Mettle", zone="hand")
                 first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first")
                 other = self.add(game.engine, "Grizzly Bears", seat="C", ref="second")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"W": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"W": 1, "C": 1})
                 self.cast_pair(game, spell, first, other if include else None, first)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
@@ -85,9 +73,7 @@ class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard", ref="foreign")
                 blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                 self.add(game.engine, "Plains", seat="B")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 3})
                 self.cast_pair(game, spell, first, None if mode == "omit" else own, foreign)
                 if mode == "blink":
                     self.cast(game, "B", blink, [first.ref])

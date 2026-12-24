@@ -1,42 +1,31 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.discover_model import SHUFFLED_NONLAND_REVEAL_CAPABILITY, SHUFFLED_NONLAND_REVEAL_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class ShuffledNonlandRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shuffled-nonland-reveal.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/shuffled-nonland-reveal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Shuffled nonland reveal", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="shuffled-nonland-reveal.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "shuffled-nonland-reveal-cards.json",
+        ),
+        deck_name="Shuffled nonland reveal",
+    )
 
     def choose(self, game, seat, **choices):
         command = {"action_id": "choose", **choices}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_native_shuffle_reveal_template_keeps_the_full_original_and_demonstrate(self):
         record = self.db.lookup("Creative Technique", fuzzy=False)
@@ -59,9 +48,7 @@ class ShuffledNonlandRevealTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", zone="library", ref="creative-foreign-body")
         own.known_to = own.revealed_to = []
         foreign.known_to = foreign.revealed_to = []
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "R": 1})
 
         self.cast(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)

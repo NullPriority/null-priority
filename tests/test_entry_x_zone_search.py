@@ -1,5 +1,6 @@
 """Entry-X mixed-zone search on a native Siege, with private command replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_x_zone_searches import verify_resolving_cast_x_zone_search
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Invasion of Ikoria // Zilortha, Apex of Ikoria"
@@ -66,10 +68,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -127,13 +126,11 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
         action = "cast:" + card.ref
         offered = self.packet(game)["legal"]["actions"]
         self.assertIn(action, {row["id"] for row in offered})
-        cast = game.act("pilot:A", {"action_id": action, "x": x, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "x": x, "pay": "auto"})
         self.assertEqual(x, game.state.stack[-1].x_value)
         self.assertEqual("battle.enter_protector", self.resolve(game).kind)
         self.reject(game, "pilot:A", {"action_id": "choose", "protector": "A"})
-        selection = game.act("pilot:A", {"action_id": "choose", "protector": "B"})
-        self.assertTrue(selection.ok, selection.summary)
+        selection = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "protector": "B"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         battle = game.state.cards[card.object_id]
         self.assertEqual(("battlefield", FRONT, "B", 6), (
@@ -158,8 +155,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
         for card in (battle, changeling, *bolts):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update(R=2)
-        self.prepare(game, mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 2, "C": 2})
         self.cast_siege(game, battle, 2)
         self.reject(game, "pilot:B", {"action_id": "choose", "choice": "both"})
         for seat in "ABCD":
@@ -200,8 +196,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battle.siege_defeated", self.resolve(game).kind)
         self.assertEqual("exile", game.state.cards[battle.object_id].zone)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "cast", "plan": "RULES_CHOICE"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast", "plan": "RULES_CHOICE"})
         self.assertIsNone(self.resolve(game))
         reverse = game.state.cards[battle.object_id]
         self.assertEqual(("battlefield", BACK), (reverse.zone, reverse.active_face))
@@ -214,9 +209,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
         battle = self.add(game.engine, CARD, zone="hand")
         eligible = self.add_private(game, "Dryad Arbor", "ikoria-hidden-zero")
         expensive = self.add_private(game, "Grizzly Bears", "ikoria-hidden-too-high")
-        self.assert_closed(game, battle)
-        self.prepare(game, mana={"G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, battle, mana={"G": 2})
         self.cast_siege(game, battle, 0)
         before = self.shuffles(game)
         self.choose_zone(game, "library")

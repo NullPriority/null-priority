@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=("Whenever you cast your first spell each turn, reveal the top card of your library. You may cast it without "
       "paying its mana cost if it's a spell with lesser mana value. If you don't cast it, put it into your hand.")
@@ -38,9 +36,7 @@ class FirstCastRevealTests(InheritedNativeFixture,unittest.TestCase):
         cards.append(copier)
         fixture=folder/'first-cast-reveal.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'first-cast-reveal.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('First spell reveal',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='First spell reveal')
 
     def test_original_source_and_native_complete_clause(self):
         record=self.db.lookup('Rashmi, Eternities Crafter',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

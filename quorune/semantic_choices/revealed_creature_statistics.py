@@ -12,6 +12,7 @@ from ..rules.revealed_creature_statistics import (
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from .fixed_library_selection import _current_library_top
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def revealed_creature_top_id(host, actor, effect):
@@ -55,19 +56,20 @@ class RevealedCreatureStatisticsHandler:
             revealed_creature_dependencies(effect, player=actor)
             top = _current_library_top(context.query, actor)
             if top is None:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect), auto_continue=AutoContinue("There is no library top to reveal."),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="There is no library top to reveal.",
                 )
             followups = revealed_creature_followups(top, player=actor)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            preparation_intents=(RevealLibraryCardsIntent(
+            intent=RevealLibraryCardsIntent(
                 actor, actor, actor, (top.ref,), context.stack_label, public=True, announce_public_top=True,
-            ),),
-            auto_continue=AutoContinue("Apply the revealed creature's statistics.", prepend_effects=followups),
+            ),
+            reason="Apply the revealed creature's statistics.",
+            prepend_effects=followups,
         )
 
     def complete(self, continuation, response, query):

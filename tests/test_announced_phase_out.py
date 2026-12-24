@@ -1,4 +1,6 @@
 """Ordinary cast and replay proof for phasing up to X selected creatures."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,9 +13,7 @@ import test_announced_target_cardinality as controls
 import test_phasing as phasing
 import test_splice as splice_tests
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.compiler.announced_target_sets import announced_target_set_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_TARGET_SET_CAPABILITY, announced_phase_out_effect, validate_phase_out_effect
 from quorune.record import authoritative_state_hash
@@ -22,6 +22,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 SOURCE = "Veil Current"
@@ -62,16 +63,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
             "fixed-stack-spell-copy-cards.json",
             "splice-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced phasing", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced phasing")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_paid_creature_set_and_indirect_attachment_phase_out_then_return_and_replay(self):
         session = self.session(702_267)
@@ -104,11 +98,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                  "pay": "manual", "payment": {"U": 1}}
         before = authoritative_state_hash(session.state)
         for refs in ([one.ref, one.ref], [one.ref, two.ref, third.ref], [equipment.ref]):
-            denied = session.act("pilot:A", {**draft, "targets": refs})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, "pilot:A", {**draft, "targets": refs})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**draft, "targets": [one.ref, two.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**draft, "targets": [one.ref, two.ref]})
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(2, session.state.stack[-1].context["target_schema_override"]["up_to"])
         session = self.replay(session, load=True)
@@ -140,13 +132,11 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                 remaining = self.add(session.engine, "Generic Bound Body", seat="D", ref="phase-remaining")
                 kill = self.add(session.engine, "Murder", seat="C", zone="hand")
                 session.state.players["C"].mana_pool.update({"B": 2, "C": 1})
-                self.prepare(session, mana={"U": 1, "C": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2})
                 action = self.action(session, source)
                 answer = {"action_id": action["id"], "targets": [removed.ref, remaining.ref] if select else [],
                           "x": 2, "pay": "auto"}
-                result = session.act("pilot:A", answer)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", answer)
                 if select:
                     self.cast(session, "C", kill, [removed.ref])
                 session = self.replay(session, load=True)
@@ -164,11 +154,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         copy_spell = self.add(session.engine, "Reverberate", zone="hand")
         one, two, three = (self.add(session.engine, "Generic Bound Body", seat=seat,
                                     ref="phase-copy-" + seat) for seat in "BCD")
-        self.prepare(session, mana={"U": 1, "C": 2, "R": 2})
-        self.checkpoint(session)
-        send = session.act("pilot:A", {"action_id": self.action(session, source)["id"],
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2, "R": 2})
+        send = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": self.action(session, source)["id"],
             "x": 2, "targets": [one.ref, two.ref], "pay": "manual", "payment": {"U": 1, "C": 2}})
-        self.assertTrue(send.ok, send.summary)
         original = session.state.stack[-1]
         self.cast(session, "A", copy_spell, [original.ref])
         pending = self.resolve(session)
@@ -177,8 +165,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         rejected = session.act("pilot:A", {"action_id": "choose", "targets": [one.ref, two.ref, three.ref]})
         self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        shorter = session.act("pilot:A", {"action_id": "choose", "targets": [one.ref]})
-        self.assertFalse(shorter.ok, shorter.summary)
+        shorter = scenario.rejected_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [one.ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
         accepted = session.act("pilot:A", {"action_id": "choose", "targets": [two.ref, three.ref]})
@@ -198,8 +185,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         one = self.add(session.engine, "Generic Bound Body", seat="B", ref="phase-splice-b")
         two = self.add(session.engine, "Generic Bound Body", seat="C", ref="phase-splice-c")
         taxed = self.add(session.engine, "Boreal Elemental", seat="D", ref="phase-splice-taxed")
-        self.prepare(session, mana={"U": 2, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 4})
         self.start_splice(session, source)
         self.add_splice(session, dream)
         option, = self.splice_actions(session)["cast"]["cost_options"]
@@ -207,9 +193,8 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
         self.assertEqual("x", option["target_schema"]["groups"][0]["maximum_from"])
         self.assertEqual({one.ref, two.ref, taxed.ref}, set(option["target_schema"]["legal_refs"]))
         library = len(session.state.players["A"].zones["library"])
-        result = session.act("pilot:A", {"action_id": "cast", "x": 2,
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast", "x": 2,
                                           "targets": [one.ref, two.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, session.state.stack[-1].x_value)
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
@@ -235,7 +220,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                         "Up to X target creatures phase out. Draw a card."):
             self.assertIsNone(announced_target_set_effect_template(outside))
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == PHASE_OUT_TARGET_SET_CAPABILITY)
         row.update(status="blocked", blockers=["Announced phasing authority withdrawn."])
         registry = CapabilityRegistry(raw)

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -120,9 +122,7 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         private = self.add(game.engine, "Murder", seat="D", zone="hand", ref="separate-private-spell")
         self.add(game.engine, "Island", seat="B")
         self.add(game.engine, "Generic Bound Plains", seat="B")
-        self.assert_closed(game, draw)
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, draw, mana={"U": 1, "B": 1})
         command = self.activation(game, source, "B")
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
@@ -131,8 +131,7 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         self.assertNotIn(witness.ref, json.dumps(game.packet("pilot:C", full=True)))
         initial_reveal = list(witness.revealed_to)
         initial_life = game.state.players["B"].life
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual(initial_life, game.state.players["B"].life)
@@ -170,10 +169,8 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         source = self.prepared_source(game)
         witness = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="lethal-witness-hand-card")
         game.state.players["B"].life = 1
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
-        paid = game.act("pilot:A", self.activation(game, source, "B"))
-        self.assertTrue(paid.ok, paid.summary)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "B": 1})
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, "B"))
         ordered = []
         inspect = game.engine.inspect_hand_intent
 
@@ -192,10 +189,8 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         game = self.session(76155712)
         source = self.prepared_source(game)
         private = self.add(game.engine, "Murder", seat="C", zone="hand", ref="unselected-private-hand-card")
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
-        paid = game.act("pilot:A", self.activation(game, source, "B"))
-        self.assertTrue(paid.ok, paid.summary)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "B": 1})
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.activation(game, source, "B"))
         self.priority(game, "B")
         departed = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
         self.assertTrue(departed.ok, departed.summary)
@@ -223,7 +218,7 @@ class TargetedLifeLossPublicHandObservationTests(InheritedNativeFixture, unittes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (HAND, TARGET_PLAYER_SEQUENCE_CAPABILITY):

@@ -17,11 +17,20 @@ _OCCURRENCE_POWER_DAMAGE = re.compile(r"(?:It|That creature) deals damage equal 
 
 
 def occurrence_power_damage_body(body):
+    from ..creature_power_damage_model import occurrence_power_opponent_damage_effect
+    from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC
     from .damage_templates import source_pronoun_damage_effect_template
 
     match = _OCCURRENCE_POWER_DAMAGE.fullmatch(body)
     if match is None:
         return None
+    if match["target"].casefold() == "each opponent":
+        return (
+            "occurrence-creature-power-opponent-damage-v1",
+            (occurrence_power_opponent_damage_effect(),),
+            None,
+            (CREATURE_POWER_DAMAGE_MECHANIC, SOURCE_POWER_OPPONENT_DAMAGE_MECHANIC, "cr-120-damage"),
+        )
     target = source_pronoun_damage_effect_template(f"It deals 1 damage to {match['target']}.")
     if target is None or target.target_schema is None:
         return None
@@ -80,8 +89,8 @@ def entry_permanent_result(binding, body):
     if exchange is not None:
         return exchange, False
     from ..rules.entry_permanent_results import (
-        ENTRY_ANIMATION_OPERATION, ENTRY_PERMANENT_RESULT_MECHANIC, TAPPED_ENTRY_UNTAP_OPERATION,
-        entry_permanent_result_binding, entry_permanent_result_effect,
+        ENTRY_ANIMATION_OPERATION, ENTRY_DESTROY_OPERATION, ENTRY_PERMANENT_RESULT_MECHANIC,
+        TAPPED_ENTRY_UNTAP_OPERATION, entry_permanent_result_binding, entry_permanent_result_effect,
     )
     from ..saddle import SADDLE_OPERATION
 
@@ -89,6 +98,7 @@ def entry_permanent_result(binding, body):
         "it becomes an artifact creature until end of turn.": ENTRY_ANIMATION_OPERATION,
         "it becomes saddled until end of turn.": SADDLE_OPERATION,
         "untap it.": TAPPED_ENTRY_UNTAP_OPERATION,
+        "destroy it.": ENTRY_DESTROY_OPERATION,
     }.get(body.casefold())
     if operation is None or not entry_permanent_result_binding(binding.event.value, binding.event_condition, operation):
         return None
@@ -222,10 +232,27 @@ def _optional_combat_dealer_blink_result(binding, body, *, card_name):
 
 
 def occurrence_object_result(binding,body,*,effect_template,card_name):
+    from ..rules.opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+        OPPONENT_MANA_TAP_LANDS_VARIANT,
+        opponent_mana_tap_lands_effect,
+    )
     from ..rules.tap_state_capability_shapes import MANA_TAPPED_LAND_UNTAP_VARIANT, mana_tapped_land_untap_effect
+    from ..triggered_mana_model import LAND_MANA_TAP_RETURN_VARIANT, land_mana_tap_return_effect
 
     if binding.variant == MANA_TAPPED_LAND_UNTAP_VARIANT and body == binding.body:
         return ("mana-tapped-land-untap-v1", (mana_tapped_land_untap_effect(),), None, ("tap-and-untap",)), True
+    if binding.variant == OPPONENT_MANA_TAP_LANDS_VARIANT and body == binding.body:
+        from .public_tap_state_set_templates import FIXED_PUBLIC_TAP_STATE_SET_MECHANIC
+
+        return (
+            OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+            (opponent_mana_tap_lands_effect(),),
+            None,
+            ("tap-and-untap", FIXED_PUBLIC_TAP_STATE_SET_MECHANIC),
+        ), True
+    if binding.variant == LAND_MANA_TAP_RETURN_VARIANT and body == binding.body:
+        return ("land-mana-tap-return-v1", (land_mana_tap_return_effect(),), None, ("return-to-owner-hand",)), True
     if blink := _optional_combat_dealer_blink_result(binding, body, card_name=card_name):
         return blink
     from ..rules.optional_counter_capability_shapes import (
@@ -256,7 +283,8 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         from _quorune_rules_native import DestructionCompiler
         from ..rules.damage_permanent_recipients import (
             DAMAGED_CREATURE_DESTROY_TEMPLATE, DAMAGED_CREATURE_EXILE_TEMPLATE,
-            damaged_creature_destroy_effect, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
+            damaged_creature_destroy_effect, damaged_creature_exile_effect,
+            is_combat_damage_to_creature_by_subtype, is_source_combat_damage_to_creature,
         )
 
         from ..native_rules import native
@@ -266,6 +294,16 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 and (counter := native.DamageEventBindings.damaged_creature_counter(body))):
             return ("combat-damaged-creature-counter-v1", (damaged_creature_counter_effect(counter),),
                     None, ("cr-122-counters",)), True
+        if (body == binding.body
+                and re.fullmatch(r"destroy that creature\. (?:it|the creature) can['’]t be regenerated\.", " ".join(body.split()), re.I)
+                and (is_source_combat_damage_to_creature(binding.event_condition)
+                     or is_combat_damage_to_creature_by_subtype(binding.event_condition))):
+            return (
+                DAMAGED_CREATURE_DESTROY_TEMPLATE,
+                (damaged_creature_destroy_effect(regeneration_prohibited=True),),
+                None,
+                ("destroy", "regeneration-prohibition"),
+            ), True
         action = DestructionCompiler.combat_damaged_creature_immediate_action(body)
         if action and is_source_combat_damage_to_creature(binding.event_condition):
             if action == "destroy":
@@ -289,6 +327,17 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
                 {'op': 'prohibit_next_untap', 'card': BLOCK_COUNTERPART_OBJECT},
             ), None, ('tap-and-untap',)), False
     if binding.variant == 'source_block_pair_counterpart':
+        if body.casefold().removesuffix('.') in {
+            'destroy both creatures',
+            'destroy that creature and this creature',
+        }:
+            return (
+                'fixed-block-counterpart-destroy-both-v1',
+                ({'op': 'destroy', 'card': '$source.zone_object'},
+                 {'op': 'destroy', 'card': BLOCK_COUNTERPART_OBJECT}),
+                None,
+                ('destroy',),
+            ), False
         moved=re.fullmatch(r"(?P<destroy>Destroy that creature\.)(?P<prohibit> It can['’]t be regenerated\.)?|(?P<bounce>Return that creature to its owner's hand\.)",body,re.I)
         if moved is not None:
             op='bounce' if moved['bounce'] else 'destroy'

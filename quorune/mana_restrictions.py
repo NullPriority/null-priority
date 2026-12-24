@@ -36,6 +36,10 @@ _LEGACY_RESTRICTION_TAILS = {
     ): "creature_spell_only",
     (
         "spend this mana only to",
+        "cast a spell with devoid",
+    ): "devoid_spell_only",
+    (
+        "spend this mana only to",
         "cast a legendary spell, and that spell can't be countered",
     ): "legendary_spell_uncounterable",
     (
@@ -83,6 +87,33 @@ def spell_mana_spend_context(type_line: str) -> str:
     """Encode public spell characteristics consumed by restriction predicates."""
 
     return _typed_context("spell", type_line)
+
+
+def with_devoid_spell_fact(spend_context: str) -> str:
+    if not isinstance(spend_context, str) or not spend_context.startswith(_SPELL_CONTEXT):
+        raise ValueError("Devoid mana spending requires an ordinary spell context")
+    return spend_context if ";devoid=1" in spend_context.split(";") else spend_context + ";devoid=1"
+
+
+def _has_devoid_spell_fact(spend_context: str | None) -> bool:
+    if not isinstance(spend_context, str):
+        return False
+    _payer, spend_context = _read_acquired_ability_any_color(spend_context)
+    if spend_context and spend_context.startswith(_EXILED_SPELL_ANY_TYPE_PREFIX):
+        parts = _read_exiled_spell_spending(spend_context)
+        spend_context = parts[1] if parts else None
+    if not spend_context:
+        return False
+    spend_context, _caster, _mode = _split_exile_play_caster(spend_context)
+    spend_context, _colors = split_spell_colors(spend_context)
+    if not spend_context.startswith(_SPELL_CONTEXT):
+        return False
+    if "devoid=1" in spend_context.split(";"):
+        return True
+    if ";cast-flags=" in spend_context:
+        _base, _, flags = spend_context.rpartition(";cast-flags=")
+        return _valid_cast_flags(flags) and "V" in flags
+    return False
 
 
 def with_exile_cast_origin(spend_context: str) -> str:
@@ -191,15 +222,84 @@ def acquired_ability_any_color_payer(context):
 def ability_mana_spend_context(
     type_line: str, *, source_zone: str | None = None, source_type_line: str | None = None,
     activation_id: str | None = None, payer: str | None = None,
+    source_colors=None, has_x: bool = False, has_c: bool = False,
 ) -> str:
     """Encode the ability's source and any payment permission of its current occurrence."""
     context = _typed_context("ability", type_line, source_zone=source_zone, source_type_line=source_type_line)
+    if has_x:
+        context += ";has-x=1"
+    if has_c:
+        context += ";has-c=1"
+    if source_colors is not None:
+        context += ";ability-colors=" + "".join(color for color in "WUBRG" if color in source_colors)
     if activation_id is not None:
         from .rules.activation.battlefield_grants import is_opponent_acquired_activation
 
         if is_opponent_acquired_activation(activation_id):
             return _bind_acquired_ability_any_color(context, payer)
     return context
+
+
+def ability_has_x_if_relevant(host, seat, ability) -> bool:
+    """Return True only for X-cost abilities when an x_cost_only restriction is live."""
+    if not getattr(ability, "chooses_activation_x", False):
+        return False
+    from .mana_provenance import mana_provenance_lots
+
+    player = host.state.players.get(seat)
+    if player is None:
+        return False
+    if any(lot.restriction == "x_cost_only" for lot in mana_provenance_lots(player)):
+        return True
+    return any(
+        candidate.mana_spend_restriction == "x_cost_only"
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for candidate in host._activated_abilities(card)
+    )
+
+
+def ability_has_c_if_relevant(host, seat, ability) -> bool:
+    """Return True only for {C}-cost abilities when a colorless_or_c_cost_only restriction is live."""
+    mana = getattr(ability, "mana", None) or {}
+    if int(mana.get("C", 0)) <= 0:
+        return False
+    from .mana_provenance import mana_provenance_lots
+
+    player = host.state.players.get(seat)
+    if player is None:
+        return False
+    if any(lot.restriction == "colorless_or_c_cost_only" for lot in mana_provenance_lots(player)):
+        return True
+    return any(
+        candidate.mana_spend_restriction == "colorless_or_c_cost_only"
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for candidate in host._activated_abilities(card)
+    )
+
+
+def ability_source_colors_if_relevant(host, seat, source):
+    """Return source colors only when a colorless-permanent mana restriction is live."""
+    from .mana_provenance import mana_provenance_lots
+
+    tracked = ("colorless_eldrazi_spell_or_ability", "colorless_or_c_cost_only")
+    player = host.state.players.get(seat)
+    if player is None or not hasattr(player, "stats"):
+        return None
+    if any(lot.restriction in tracked for lot in mana_provenance_lots(player)):
+        return tuple(host._effective_card_data(source).get("colors") or ())
+    if any(
+        ability.mana_spend_restriction in tracked
+        for oid in player.zones["battlefield"]
+        for card in (host.state.cards[oid],)
+        if not card.phased_out and card.controller == seat
+        for ability in host._activated_abilities(card)
+    ):
+        return tuple(host._effective_card_data(source).get("colors") or ())
+    return None
 
 
 def legacy_mana_spend_restriction_for_tail(
@@ -236,9 +336,19 @@ def split_spell_colors(context):
     return rest, tuple(colors)
 
 
+_CAST_FLAG_ORDER = "KDFGVCM"
+
+
+def _valid_cast_flags(cast_flags: str) -> bool:
+    return (
+        type(cast_flags) is str
+        and cast_flags == "".join(ch for ch in _CAST_FLAG_ORDER if ch in cast_flags)
+    )
+
+
 def with_spell_spend_colors(spend_context, colors, *, face_down=False, cast_flags="", nonhand=False, spell_cost=""):
     """Attach canonical color facts without changing other spending authorities."""
-    if cast_flags not in ("", "K", "D", "F", "KD", "KF", "DF", "KDF"):
+    if not _valid_cast_flags(cast_flags):
         raise ValueError("Unsupported spell payment flags")
     suffix = (";cast-flags=" + cast_flags if cast_flags else "") + (";face-down=1" if face_down else "")
     if nonhand:
@@ -307,10 +417,14 @@ def _context_facts(
         spend_context = spend_context.removesuffix(";face-down=1")
     if spend_context.startswith(_SPELL_CONTEXT) and ";cast-flags=" in spend_context:
         base, _, flags = spend_context.rpartition(";cast-flags=")
-        if flags in ("K", "D", "F", "KD", "KF", "DF", "KDF"):
+        if flags and _valid_cast_flags(flags):
             spend_context = base
     if spend_context.startswith(_SPELL_CONTEXT):
         spend_context = spend_context.removesuffix(";nonhand=1")
+        if ";devoid=1" in spend_context:
+            parts = spend_context.split(";")
+            if parts.count("devoid=1") == 1:
+                spend_context = ";".join(part for part in parts if part != "devoid=1")
         base, separator, value = spend_context.rpartition(";spell-cost=")
         if separator and value in {"4", "5+", "X"}:
             spend_context = base
@@ -320,6 +434,14 @@ def _context_facts(
         return 'class_level', frozenset(), frozenset(), frozenset(), False, False
     if spend_context.startswith((_CONTEXT_PREFIX + ";kind=ability;",
                                  _BATTLEFIELD_CREATURE_ABILITY_CONTEXT_PREFIX + ";kind=ability;")):
+        if ";ability-colors=" in spend_context:
+            base, _, raw_colors = spend_context.rpartition(";ability-colors=")
+            if raw_colors == "".join(color for color in "WUBRG" if color in raw_colors):
+                spend_context = base
+        if spend_context.endswith(";has-c=1"):
+            spend_context = spend_context.removesuffix(";has-c=1")
+        if spend_context.endswith(";has-x=1"):
+            spend_context = spend_context.removesuffix(";has-x=1")
         if spend_context.endswith(";power-up=1"):
             spend_context = spend_context.removesuffix(";power-up=1")
         else:
@@ -389,10 +511,12 @@ def mana_restriction_allows(
     kind, types, subtypes, supertypes, battlefield_creature_ability, spell_from_exile = _context_facts(spend_context)
     from .rules.class_level_restricted_mana import RESTRICTION as CLASS_LEVEL_RESTRICTION,native_sorcerer_mana_allowed
     if restriction in {"turn_face_up_only", "equipment_spell_or_equip", "power_up_only",
-                       "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+                       "colorless_spell_only", "colorless_spell_or_ability", "colorless_eldrazi_spell_or_ability",
+                       "face_down_or_turn_creature_up",
                        "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked",
                        "instant_sorcery_or_disturb", "prohibit_spell_from_hand", "nonhand_spell_only",
-                       "spell_five_or_x", "creature_four_or_x"}:
+                       "graveyard_spell_only", "commander_spell_only", "colorless_or_c_cost_only",
+                       "spell_five_or_x", "creature_four_or_x", "x_cost_only"}:
         from .native_rules import native
 
         _, original = _read_acquired_ability_any_color(spend_context)
@@ -427,6 +551,8 @@ def mana_restriction_allows(
         return is_spell and is_artifact
     if restriction == "creature_spell_only":
         return is_spell and is_creature
+    if restriction == "devoid_spell_only":
+        return is_spell and _has_devoid_spell_fact(spend_context)
     if restriction == "nonartifact_spell_prohibited":
         return not (is_spell and not is_artifact)
     if restriction == "legendary_spell_uncounterable":

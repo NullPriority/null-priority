@@ -22,7 +22,15 @@ def kicked_target_capabilities(*,effects,target_schema,mechanic_ids,cost_schema=
     mechanics=set(mechanic_ids)
     if not {'fixed-resolution-public-condition','fixed-cast-fact-condition'}<=mechanics:return ()
     groups={g['id']:g for g in binding['groups']};prefix=effects[:-1]
-    if bool(prefix)!=bool(wrapper['prefix_mechanic_ids']) or not set((*wrapper['mechanic_ids'],*wrapper['prefix_mechanic_ids']))<=mechanics:return ()
+    from ..damage_prevention_permission import validate_temporary_damage_prevention_prohibition
+    prefix_unpreventable = False
+    if len(prefix) == 1 and not wrapper['prefix_mechanic_ids']:
+        try:
+            validate_temporary_damage_prevention_prohibition(prefix[0])
+            prefix_unpreventable = True
+        except (TypeError, ValueError):
+            pass
+    if (bool(prefix) != bool(wrapper['prefix_mechanic_ids']) and not prefix_unpreventable) or not set((*wrapper['mechanic_ids'],*wrapper['prefix_mechanic_ids']))<=mechanics:return ()
     if target_roles(prefix) and ('target_0' not in groups or target_roles(prefix)!={'$target_group.target_0.0'}):return ()
     from ..kicked_target_model import fixed_damage_projection
     projected = fixed_damage_projection(children)

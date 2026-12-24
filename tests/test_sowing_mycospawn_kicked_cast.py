@@ -1,5 +1,7 @@
 """Kicked self-cast land exile through the normal cast and target owners."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,12 +11,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_cast_events import SOURCE_KICKED_CAST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -30,10 +29,7 @@ class SourceKickedCastTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         db = Path(cls.temporary.name) / "kicked-cast.sqlite3"
         build_fixture_database(ROOT / "tests/fixtures/sowing-mycospawn-kicked-cast-cards.json", db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Kicked cast", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Kicked cast')
 
     def test_paid_source_cast_requires_its_own_spell_and_exact_condition(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -87,8 +83,7 @@ class SourceKickedCastTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 self.assert_closed(game, spell)
                 game.state.players["C"].mana_pool.update({"U": 2})
-                self.prepare(game, mana={"C": 5, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1})
                 self.prepare_cast(game, spell, kicked)
                 original, = [row for row in game.state.stack if row.card_object_id == spell.object_id]
                 if kicked:

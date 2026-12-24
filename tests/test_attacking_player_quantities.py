@@ -1,12 +1,11 @@
 """CR508.1b: count direct player attacks at resolution, independently of controller."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace,asdict
 from types import SimpleNamespace
 from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -23,6 +22,7 @@ from quorune.live_battlefield_quantities import current_live_battlefield_count
 from quorune.object_predicate import ObjectQuerySpec,PermanentStatePredicateSpec
 from quorune.characteristic_fragments import characteristic_quantity_capabilities
 from quorune.model import CardInstance
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/attacking-player-quantity-cards.json'
 
@@ -97,7 +97,7 @@ class AttackingPlayerQuantityCompilerTests(unittest.TestCase):
         for bad in (text.replace('creatures attacking you','creatures attacking you or planeswalkers you control'),text+' Draw a card for each chosen creature.'):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.query_amount_record(bad,suffix=365201102),capability_registry=self.registry).status)
     def test_new_producer_withdrawal_preserves_the_existing_all_attacker_count(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Direct-player count withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for body,exact in (('Draw a card for each creature attacking you.',False),('Draw a card for each attacking creature.',True)):
@@ -127,10 +127,8 @@ class AttackingPlayerQuantityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'attacking-player.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Direct player attack counts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Direct player attack counts')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_full_original_and_old_all_attackers_control_bind_normally_while_selected_exception_stays_unready(self):
         s=self.start(791000)
         for name in ('Arachnogenesis','Blessed Reversal','Galadhrim Ambush','Jace Beleren','Giant Spider'):
@@ -201,7 +199,7 @@ class AttackingPlayerQuantityRuntimeTests(unittest.TestCase):
     def test_marker_requires_new_runtime_authority_even_without_coverage_or_declared_dependencies(self):
         s=self.start(791030);source=self.add(s.engine,'Arachnogenesis',zone='hand')
         program=next(p for p in s.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Direct-player count withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):

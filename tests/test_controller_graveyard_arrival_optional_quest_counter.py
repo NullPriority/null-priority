@@ -1,5 +1,7 @@
 """CR 603.6c observes actual owned card arrivals across their original zones."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -30,23 +32,17 @@ BLOODCHIEF = "Bloodchief Ascension"
 
 
 class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opposing-graveyard-quest.sqlite3"
-        build_fixture_database([
-            FIXTURES / "controller-graveyard-arrival-optional-quest-counter-cards.json",
-            FIXTURES / "graveyard-exile-replacement-cards.json",
-            FIXTURES / "additional-conditional-modifier-cards.json",
-            FIXTURES / "activated-self-transform-cards.json",
-            FIXTURES / "attachment-death-transform-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opposing graveyard arrivals", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='opposing-graveyard-quest.sqlite3',
+        sources=(
+            'controller-graveyard-arrival-optional-quest-counter-cards.json',
+            'graveyard-exile-replacement-cards.json',
+            'additional-conditional-modifier-cards.json',
+            'activated-self-transform-cards.json',
+            'attachment-death-transform-cards.json',
+        ),
+        deck_name='Opposing graveyard arrivals',
+    )
 
     def test_bloodchief_exact_optional_life_and_end_step_quest_abilities(self):
         options = {"capability_registry": self.registry, "capability_profile": PROFILE}
@@ -98,8 +94,7 @@ class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase)
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
             self.assertEqual(journal_size, len(game.commands))
-        result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
 
     def source(self, game):
         card = self.add(game.engine, BLOODCHIEF)
@@ -117,8 +112,7 @@ class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase)
         disenchant = self.add(game.engine, "Disenchant", zone="hand")
         mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 9, "B": 2, "R": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "B": 2, "R": 1, "W": 2})
 
         self.cast_for(game, "A", steal, [creature.ref])
         self.assertIsNone(self.resolve(game))
@@ -139,8 +133,7 @@ class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase)
         ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
         refs = [row["id"] for row in ctx["triggers"]]
         self.assertEqual(3, len(refs))
-        ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertCountEqual([("library", "C"), ("library", "C"), ("stack", "B")],
                               [(item.context["from"], item.context["owner"]) for item in game.state.stack])
         self.cast_for(game, "A", disenchant, [source.ref])
@@ -170,8 +163,7 @@ class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase)
         kill = self.add(game.engine, "Murder", zone="hand")
         shock = self.add(game.engine, "Shock", zone="hand", ref="low-threshold-shock")
         face = self.add(game.engine, "Shock", zone="hand", ref="end-step-shock")
-        self.prepare(game, mana={"C": 3, "B": 3, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 3, "R": 4})
 
         self.cast_for(game, "A", kill, [first.ref], reserve={"R": 2})
         self.resolve_top(game)
@@ -202,9 +194,7 @@ class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase)
         source = self.source(game)
         victims = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"swept-{seat}") for seat in "BC"]
         sweep = self.add(game.engine, "Planar Cleansing", zone="hand")
-        self.assert_closed(game, sweep)
-        self.prepare(game, mana={"C": 3, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sweep, mana={"C": 3, "W": 3})
         self.cast_for(game, "A", sweep)
         self.assertIsNone(self.resolve(game))
         for card in (source, *victims):
@@ -296,17 +286,14 @@ class ControllerGraveyardArrivalQuestCounterTests(InheritedNativeFixture, unitte
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_own_spell_arrival_offers_original_source_put_or_decline(self):
         game = self.session(603604011)
         quest = self.add(game.engine, NAME)
         quest.counters["quest"] = 4
         spell = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.assert_closed(game, quest)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, quest, mana={"R": 1})
         self.cast_for(game, "A", spell, ["D"])
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
@@ -323,17 +310,14 @@ class ControllerGraveyardArrivalQuestCounterTests(InheritedNativeFixture, unitte
         mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
         public = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="quest-public-card")
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="quest-private-card")
-        self.assert_closed(game, quest)
-        self.prepare(game, actor="B", active="B", mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, quest, actor="B", active="B", mana={"U": 1})
         self.cast_for(game, "B", mill, ["A"])
         pending = self.resolve(game)
         self.assertEqual(("trigger.order", ["A"]), (pending.kind, list(pending.actors)))
         private_view = game.packet("pilot:A", full=True)["decision"]["ctx"]
         refs = [row["id"] for row in private_view["triggers"]]
         self.assertEqual(2, len(refs))
-        result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.counter_choice(game, "put")
         self.counter_choice(game, "put")
         self.assertIsNone(self.resolve(game))
@@ -378,10 +362,7 @@ class ControllerGraveyardArrivalQuestCounterTests(InheritedNativeFixture, unitte
         quest = self.add(game.engine, NAME)
         rip = self.add(game.engine, "Rest in Peace")
         mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
-        self.assert_closed(game, quest)
-        self.assert_closed(game, rip)
-        self.prepare(game, actor="B", active="B", mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, quest, rip, actor="B", active="B", mana={"U": 1})
         self.cast_for(game, "B", mill, ["A"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, len(game.state.players["A"].zones["exile"]))

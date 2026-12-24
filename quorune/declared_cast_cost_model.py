@@ -11,6 +11,7 @@ DECLARED_CAST_COST_MECHANIC = 'declared-cast-cost-fact'
 
 class DeclaredCastCostKind(str, Enum):
     BARGAIN = 'bargain'
+    TEAMWORK = 'teamwork'
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +64,7 @@ class DeclaredCastCostFacts:
         return found[0].chosen
 
     def chosen_instances(self):
-        return tuple(c.instance_id for c in self.choices if c.chosen)
+        return tuple(c.instance_id for c in self.choices if c.chosen and c.kind is DeclaredCastCostKind.BARGAIN)
 
 
 def declared_cost_event_dependencies(condition):
@@ -94,7 +95,13 @@ def declared_cost_copy_fields(context):
 
     from .cast_event_amounts import inherited_cast_locked_copy_fields
 
+    from .multikicker_model import MULTIKICKER_FIELD, validate_multikicker_fact
+
     fields = inherited_cast_locked_copy_fields(context)
+    # The announced repetition count follows the copied spell. Mana spent
+    # and other receipts for the original cast do not.
+    if MULTIKICKER_FIELD in context:
+        fields[MULTIKICKER_FIELD] = validate_multikicker_fact(context[MULTIKICKER_FIELD])
     if GIFT_CARD_PROMISE_FIELD in context:
         fields[GIFT_CARD_PROMISE_FIELD] = GiftCardPromise.from_dict(context[GIFT_CARD_PROMISE_FIELD]).to_dict()
     if PAID_DISCARD_CONTEXT in context:

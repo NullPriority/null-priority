@@ -1,22 +1,17 @@
 """Native committed loyalty, named Cadet, and selective mass creature damage."""
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.creature_ability_activation import (
     LOYALTY_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATION_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Ajani Unrelenting"
@@ -24,17 +19,11 @@ PROFILE = "commander_review"
 
 
 class LoyaltyActivationCadetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name)/"loyalty-cadet.sqlite3"
-        build_fixture_database([ROOT/"tests/fixtures/loyalty-activation-cadet-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Cadet activation", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="loyalty-cadet.sqlite3",
+        sources=("loyalty-activation-cadet-cards.json",),
+        deck_name="Cadet activation",
+    )
 
     def act(self, game, actor, command, *, accepted=True):
         snapshot = authoritative_state_hash(game.state)

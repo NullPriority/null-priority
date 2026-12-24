@@ -1,5 +1,7 @@
 """Wild Ricochet first retargets the original and then retargets its separate copy."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.stack_target_change_model import optional_instant_sorcery_retarget_and_copy
 from scripts.build_test_database import build_fixture_database
 
@@ -44,11 +43,7 @@ class WildRicochetTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "wild-ricochet.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(RICOCHET, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Wild Ricochet', land='Generic Bound Plains')
 
     def test_ricochet_keeps_the_two_target_choices_and_their_controllers_distinct(self):
         for change_original in (False, True):
@@ -72,15 +67,13 @@ class WildRicochetTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", first).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", first)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", first)
                 current = next(item for item in game.state.stack if item.ref == original.ref)
                 original_seat = "C" if change_original else "D"
                 self.assertEqual(("B", [original_seat]), (current.controller, current.targets))
                 self.assertEqual("semantic.choice", game.state.pending_decision.kind)
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
                 copied, = (item for item in game.state.stack if item.kind == "spell_copy")
                 self.assertEqual(("A", ["B"]), (copied.controller, copied.targets))
                 self.settle(game)

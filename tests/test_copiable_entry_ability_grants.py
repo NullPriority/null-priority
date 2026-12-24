@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -9,7 +11,6 @@ from unittest import mock
 
 from common import ROOT
 from quorune.carddb import CardDatabase,CardRecord
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.model import CombatState
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
@@ -20,6 +21,7 @@ from quorune.semantics import SemanticProgram,SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_copy_type_exceptions as copies
 import test_attack_counter_triggers as attacks
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/copiable-entry-ability-grant-cards.json'
 
@@ -82,12 +84,9 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'copy-abilities.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copiable abilities',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Copiable abilities')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def return_actions(self,session,card):
         return [row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
@@ -124,8 +123,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:C',{'action_id':actions[0]['id'],'pay':'auto'}).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
         for viewer in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+viewer,full=True)))
-        result=session.act('pilot:A',{'action_id':actions[0]['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':actions[0]['id'],'pay':'auto'})
         session=self.replay(session,load=True);self.resolve(session)
         self.assertEqual('hand',session.state.cards[clone.object_id].zone)
         self.assertNotIn('copy_overrides',session.state.cards[clone.object_id].annotations)
@@ -145,8 +143,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         session=self.session(70709202);engine=session.engine
         foreign=self.add(engine,'Generic Bound Body',seat='B')
         source=self.add(engine,'Mercurial Pretender',zone='hand')
-        self.assert_closed(session,source)
-        self.prepare(session,mana={'C':4,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':4,'U':1})
         self.cast(session,'A',source);self.resolve(session)
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.assertEqual('battlefield',session.state.cards[foreign.object_id].zone)
@@ -218,7 +215,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         expected = {
             "Mercurial Pretender", "Phantasmal Image", "Copycrook", "Machine God's Effigy",
             "Vesuvan Doppelganger", "Estrid's Invocation", "Sakashima of a Thousand Faces",
-            "Sakashima the Impostor",
+            "Sakashima the Impostor", "Pirated Copy",
         }
         controls={'Clone','Humble','Unsummon','Fervor'}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
@@ -234,7 +231,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
                 binding=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
                 self.assertEqual(raw['name'] in expected,binding['strict_capability_ready'],binding['blockers'])
         for capability in ('zone.entry.fixed_copy','permanent.return.owner_hand'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(status='blocked',blockers=['required copied ability owner omitted'])
             registry=CapabilityRegistry(raw)
             program=compile_best_available_card_program(self.db,self.db.lookup('Mercurial Pretender'),

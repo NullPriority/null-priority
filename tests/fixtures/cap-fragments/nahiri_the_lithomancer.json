@@ -1,0 +1,88 @@
+{
+  "wave": "card-nahiri-the-lithomancer",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-nahiri-lithomancer",
+  "branch": "card-nahiri-lithomancer",
+  "status": "ready-to-wire",
+  "scope": "Nahiri, the Lithomancer (C14 Forged in Stone) loyalty abilities (+2 Kor Soldier + optional Equipment attach, -2 optional Equipment from hand/graveyard to battlefield, -10 Stoneforged Blade Equipment token); commander ability already exact via format.commander.printed_eligibility",
+  "cards": [
+    {
+      "name": "Nahiri, the Lithomancer",
+      "oracle_id": "a554aa2c-d947-4fc6-929d-d5891f467615",
+      "set": "C14"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "activation.loyalty.create_kor_soldier_optional_attach_equipment",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.3", "301.5", "301.5c", "606.4", "608.2c", "701.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "activation.loyalty.positive_counter_cost",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_create_kor_soldier",
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_attach_equipment",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriKorSoldierAttachChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_compile_exact_with_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fail_closed_without_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_plus_two_creates_kor_soldier_and_attaches_equipment",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_plus_two_optional_decline_and_no_equipment",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_plus_two_skips_creature_equipment_and_reattaches_from_old_host"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.loyalty.optional_put_equipment_from_hand_or_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["301.5b", "400.7", "606.4", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "zone.change.destination_replacement"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_put_equipment",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriPutEquipmentChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_compile_exact_with_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fail_closed_without_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_minus_two_puts_equipment_from_hand_or_graveyard_unattached",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_minus_two_privacy_hides_hand_candidates_and_rejects_illegal"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.loyalty.create_stoneforged_blade_equipment_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.3", "301.5", "606.4", "702.4", "702.6a", "702.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_create_stoneforged_blade",
+        "quorune.semantic_runtime.nahiri_the_lithomancer.equip_stoneforged_blade_zero",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriStoneforgedBladeChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_compile_exact_with_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fail_closed_without_fragment_caps",
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerRuntimeTests.test_minus_ten_creates_stoneforged_blade_and_equip_zero"
+      ],
+      "blockers": []
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 """Whole-card counter admission and original-card replacement consequences."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,12 +10,12 @@ from common import ROOT
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / "tests/fixtures/counter-admission-regression-cards.json"
@@ -57,25 +59,17 @@ class CounterAdmissionRuntimeTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counter-admission-native.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/counter-replacement-cards.json",
-            FIXTURE,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter admission witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='counter-admission-native.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-replacement-cards.json',
+            'counter-admission-regression-cards.json',
+        ),
+        deck_name='Counter admission witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_unleash_real_cast_preserves_entry_choice_quantity_and_block_legality(self):
         for index, apply_counter in enumerate((True, False)):
@@ -110,8 +104,7 @@ class CounterAdmissionRuntimeTests(unittest.TestCase):
                     and getattr(s.state.pending_decision, "kind", None) == "combat.attackers")
                 command = {"action_id": "attack", "atk": {attacker.ref: "A"}}
                 self.reject(session, command, seat="D")
-                result = session.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.advance(session, lambda s: getattr(s.state.pending_decision, "kind", None) == "combat.blockers")
                 blocked = {"action_id": "block", "blocks": {source.ref: attacker.ref}}
                 if apply_counter:
@@ -119,8 +112,7 @@ class CounterAdmissionRuntimeTests(unittest.TestCase):
                     blocked = {"action_id": "block", "blocks": {}}
                 else:
                     self.reject(session, blocked, seat="D")
-                result = session.act("pilot:A", blocked)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", blocked)
                 self.advance(session, lambda s: s.state.active_player == "B" and s.state.phase == "postcombat_main")
                 self.assertEqual(38 if apply_counter else 40, session.state.players["A"].life)
                 self.replay(session, load=True)

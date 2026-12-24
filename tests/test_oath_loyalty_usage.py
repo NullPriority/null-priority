@@ -1,4 +1,5 @@
 """Native counted loyalty usage, legacy markers, and Oath's live ceiling."""
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -8,15 +9,12 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.loyalty_usage import (
     CountedLoyaltyUsage, LOYALTY_TURN_MARKER_FIELD, LOYALTY_USAGE_FIELD,
     committed_loyalty_uses, loyalty_usage_after_payment,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.action_permissions import CONTROLLED_LOYALTY_TWICE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -35,10 +33,7 @@ class OathLoyaltyUsageTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_OATH_TEST_FIXTURE",
                                        ROOT/"tests/fixtures/oath-loyalty-usage-cards.json"))
         build_fixture_database([fixture],db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty usage", [DeckEntry(commander,1,"commander"),DeckEntry("Plains",30)],[commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Loyalty usage')
 
     def act(self, game, seat, command, *, accepted=True):
         state = authoritative_state_hash(game.state)

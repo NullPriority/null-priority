@@ -1,4 +1,5 @@
 """Pinned Kopala/Strong Back rulings distinguish public subjects and payers."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -25,6 +26,7 @@ from quorune.targeted_spell_costs import (TargetedSpellCostSpec, TargetedCostSub
     PUBLIC_TARGET_COST_CAPABILITY, TARGETED_SPELL_COST_HANDLER)
 from quorune.compiler.targeted_spell_costs import targeted_spell_cost_template
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 KOPALA = 'Spells your opponents cast that target a Merfolk you control cost {2} more to cast.'
@@ -109,7 +111,7 @@ class PublicTargetSpellCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for omitted in (PUBLIC_TARGET_COST_CAPABILITY,'casting.cost.targeted_fixed_generic','variant.monarch.designate'):
@@ -137,12 +139,9 @@ class PublicTargetSpellCostNativeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'public-target-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/public-target-spell-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public target cost',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public target cost', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def priority(self,session,seat):
         for _ in range(12):

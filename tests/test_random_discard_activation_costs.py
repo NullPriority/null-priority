@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.3/118.11/701.9: exact random hand costs precede activation results."""
 
@@ -22,12 +23,13 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_energy_activation_costs as energy_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RandomDiscardActivationCompilerTests(unittest.TestCase):
     def test_withdrawn_random_cost_capability_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='activation.random_discard.fixed').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Discard a card at random: Draw a card.','Artifact'),
@@ -116,12 +118,9 @@ class RandomDiscardActivationRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json',
             ROOT/'tests/fixtures/random-discard-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random activation witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random activation witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def random_action(self,session,source,amount,*,actor='A',required=True):
         rows=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']

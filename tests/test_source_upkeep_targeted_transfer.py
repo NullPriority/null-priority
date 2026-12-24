@@ -1,34 +1,24 @@
 """Native targeted upkeep transfer and source-incarnation replay evidence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_distribution import SOURCE_COUNTER_TRANSFER_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceUpkeepTargetedTransferTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-upkeep-targeted-transfer.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-upkeep-targeted-transfer-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Targeted upkeep transfer", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-upkeep-targeted-transfer.sqlite3",
+        sources=("source-upkeep-targeted-transfer-cards.json",),
+        deck_name="Targeted upkeep transfer",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -63,8 +53,7 @@ class SourceUpkeepTargetedTransferTests(InheritedNativeFixture, unittest.TestCas
                 bind = bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile="commander_review")
                 self.assertFalse(bind["strict"], bind)
 
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
@@ -89,16 +78,14 @@ class SourceUpkeepTargetedTransferTests(InheritedNativeFixture, unittest.TestCas
             self.assert_closed(game, reply)
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda current: current.state.active_player == "A" and current.state.step == "upkeep"
                    and current.state.pending_decision is not None and current.state.pending_decision.kind == "semantic.target")
         return game, donor, target, distractor, land, reply
 
     def reject(self, game, seat, **choice):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": "choose", **choice})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choice})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_amount(self, game, allocation):

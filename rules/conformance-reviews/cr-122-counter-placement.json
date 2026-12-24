@@ -5,6 +5,27 @@
   "family": "CR 122 — Counter Placement",
   "cases": [
     {
+      "rule_id": "122",
+      "rule_text_sha256": "e5a4fa99e74a75bd1880565e4d50906199bc40c0649ae4f22a8a2a72fd795af9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_counter_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The section heading and nine immediate children are checked against the November source. No child inherits behavioral credit."
+      ]
+    },
+    {
       "rule_id": "122.1",
       "rule_text_sha256": "f4d1484edb1d687cfa41145f7e0454ef52e7212bc283f75e15b0332558eb7df6",
       "classification": "definition_only",
@@ -43,7 +64,7 @@
         "semantic_runtime.counter_placement_handlers.FixedCounterPlacementHandler",
         "rules.activation.commit._commit_resource_costs",
         "rules.casting.commit._commit_counter_placement_additional_cost",
-        "casting_additional_costs.FixedCounterPlacementAdditionalCost",
+        "quorune.rules.casting_additional_costs.FixedCounterPlacementAdditionalCost",
         "semantic_runtime.counter_replacements.resolve_counter_placement_replacements",
         "semantic_runtime.zone_replacements.prepare_zone_change_replacement"
       ],
@@ -85,12 +106,16 @@
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects.ReplaceableEvent.affected_object_controller",
-        "counter_placement.CounterPlacementRequest.placing_player"
+        "quorune.replacement.model.AffectedObject.controller",
+        "counter_placement.CounterPlacementRequest.placing_player",
+        "quorune.entry_counter_model.resolve_entry_counter_placing_player",
+        "quorune.entry_counters.intrinsic_entry_counter_effects",
+        "quorune.entry_counters.effect_entry_counter_effects"
       ],
       "executable_test_ids": [
         "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacements_apply_in_affected_players_chosen_order",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap"
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_122_6a_placing_player_defaults_to_entering_controller_and_allows_override"
       ],
       "required_scenarios": [
         "positive",
@@ -106,7 +131,8 @@
         "prospective controller and default placing-player derivation are not yet integrated for every permanent entering with counters"
       ],
       "notes": [
-        "The transaction records the placing player and the affected permanent's controller explicitly. Universal default derivation for enters-with-counter events remains blocked."
+        "Added canonical exact-case resolve_entry_counter_placing_player helper in quorune/entry_counter_model.py (defaults unspecified player to destination_controller, preserves explicit overrides, rejects malformed/whitespace seats) and verified intrinsic/effect entry counter lowering. Audited existing EffectEntryCounter call sites (death_battlefield_return, linked_death_upkeep, reanimation_followup) which already pass destination controller.",
+        "Remains honestly blocked until every unrepresented as-enters counter producer routes through this shared derivation."
       ]
     }
   ]

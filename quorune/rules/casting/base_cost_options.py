@@ -48,6 +48,35 @@ def initial_cast_base_authority(host, seat, card, alternative_base, *, force_wit
     return temporary_permission, intrinsic_disturb, alternative_base, cast_without_mana, separately_payable
 
 
+def _ordinary_zone_price_allowed(host, seat, card):
+    """Can the caster choose a price independently of the zone permission?"""
+    if card.zone not in {"graveyard", "exile"}:
+        return True
+    if compiled_ordinary_zone_cast_permission(host, seat, card):
+        return True
+    if card.zone == "graveyard" and card.owner == seat:
+        from ...semantic_runtime.static_control_07_runtime import eighth_doctor_spell_cast_permission
+        if eighth_doctor_spell_cast_permission(host, seat, card):
+            return True
+    if card.zone != "exile":
+        return False
+    from ...preparation import preparation_cast_permission
+    from ...adventure import adventure_cast_permission
+    from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+    from ..invasion_of_gobakhan import gobakhan_exile_play_permission
+    from ..owner_cast_exile import soul_partition_play_permission
+    from ..summon_brynhildr import brynhildr_lore_play_permission
+
+    return (
+        preparation_cast_permission(host, seat, card)
+        or adventure_cast_permission(host, seat, card)
+        or bool(controller_linked_exile_play_permissions(host, seat, card))
+        or soul_partition_play_permission(card, seat) is not None
+        or brynhildr_lore_play_permission(host, seat, card) is not None
+        or gobakhan_exile_play_permission(card, seat) is not None
+    )
+
+
 def _flashback_base_options(
     host: CastCostHost,
     seat: str,
@@ -70,7 +99,7 @@ def _flashback_base_options(
     if (
         card.zone == "graveyard"
         and not cast_without_mana and not resolving_graveyard_authority
-        and not compiled_ordinary_zone_cast_permission(host, seat, card)
+        and not _ordinary_zone_price_allowed(host, seat, card)
     ):
         result.clear()
     if flashback is not None and not force_without_mana_cost:
@@ -94,6 +123,7 @@ def _zone_cast_base_options(
     suppress_source_costs: bool,
     resolving_paid_zone: str | None = None,
 ) -> list[dict[str, Any]]:
+    # The proposal already enforces compiled intrinsic timing on the selected face.
     base = _flashback_base_options(
         host,
         seat,
@@ -104,18 +134,37 @@ def _zone_cast_base_options(
         suppress_source_costs=suppress_source_costs,
         resolving_graveyard_authority=resolving_paid_zone == "graveyard",
     )
-    from ...preparation import preparation_cast_permission
-    from ...adventure import adventure_cast_permission
     if (
         card.zone == "exile"
-        and not compiled_ordinary_zone_cast_permission(host, seat, card)
-        and not preparation_cast_permission(host,seat,card)
-        and not adventure_cast_permission(host,seat,card)
+        and not _ordinary_zone_price_allowed(host, seat, card)
         and not force_without_mana_cost
         and alternative_base is None
         and resolving_paid_zone != "exile"
     ):
         base.clear()
+    elif (
+        card.zone == "exile"
+        and not force_without_mana_cost
+        and alternative_base is None
+        and resolving_paid_zone != "exile"
+        and not compiled_ordinary_zone_cast_permission(host, seat, card)
+    ):
+        from ...preparation import preparation_cast_permission
+        from ...adventure import adventure_cast_permission
+        from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+        from ..invasion_of_gobakhan import gobakhan_exile_cast_tax
+        from ..owner_cast_exile import soul_partition_opponent_tax
+
+        tax = soul_partition_opponent_tax(card, seat) + gobakhan_exile_cast_tax(card, seat)
+        if tax and not (
+            preparation_cast_permission(host, seat, card)
+            or adventure_cast_permission(host, seat, card)
+            or controller_linked_exile_play_permissions(host, seat, card)
+        ):
+            for option in base:
+                requirements = host._mana_vector(option.get("requirements"))
+                requirements["GENERIC"] += tax
+                option["requirements"] = requirements
     common = {
         "cast_without_mana": cast_without_mana,
         "force_without_mana_cost": force_without_mana_cost,
@@ -127,6 +176,9 @@ def _zone_cast_base_options(
     base.extend(
         zone_lifecycle_base_options(host, seat, card, printed, **common)
     )
+    from .beam_me_up import beam_me_up_base_options
+
+    base.extend(beam_me_up_base_options(host, seat, card, **common))
     return base
 
 
@@ -135,6 +187,11 @@ def declared_alternative_base_options(host, seat, card, schema, *, commander_tax
     result = []
     for raw in schema.get("alternate_costs", []):
         alternative = dict(raw)
+        # A price-bound permission like Flashback cannot fund Sneak.
+        from ...compiled_cast_lifecycles import selected_sneak_cost
+
+        if selected_sneak_cost(alternative) and not _ordinary_zone_price_allowed(host, seat, card):
+            continue
         if (
             alternative.get("source_zone") is not None
             and str(alternative["source_zone"]) != card.zone

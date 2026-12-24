@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-51-ghost-of-ramirez-depietro",
+      "card_name": "Ghost of Ramirez DePietro",
+      "face_name": "Ghost of Ramirez DePietro",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever Ghost of Ramirez DePietro deals combat damage to a player, choose up to one target card in a graveyard that was discarded or put there from a library this turn. Put that card into its owner's hand."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "p2-b2-51-ghost-of-ramirez-depietro-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b2_51_ramirez_return",
+              "p2_b2_51_version": 1,
+              "controller": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-51",
+            "cr-603-handling-triggered-abilities",
+            "cr-400-7",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.ramirez_return_discarded_or_milled_to_hand",
+            "trigger.placement.apnap",
+            "zone.single_owner_move.fixed_destination",
+            "zone.change.destination_replacement",
+            "damage.result.player_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GhostOfRamirezReturnHandler and GhostOfRamirezChoiceHandler checking current-turn card_discarded, card_arrived_graveyard (origin=library), and card_milled_graveyard history incarnations; siblings (toughness>=3 blocker evasion and partner) are native trusted.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-51-the-cyber-controller",
+      "card_name": "The Cyber-Controller",
+      "face_name": "The Cyber-Controller",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When The Cyber-Controller enters, each opponent mills X cards. Put all creature cards milled this way onto the battlefield face down under your control. They're 2/2 Cyberman artifact creatures."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "p2-b2-51-the-cyber-controller-etb-v1",
+          "effects": [
+            {
+              "op": "p2_b2_51_cyber_controller_etb",
+              "p2_b2_51_version": 1,
+              "controller": "$controller",
+              "mill_count": {
+                "kind": "source_entry_x_amount",
+                "schema_version": 1,
+                "coefficient": 1
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b2-51",
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-normalized-zone-change",
+            "source-entry-x-result-amount"
+          ],
+          "capability_deps": [
+            "trigger.etb.cyber_controller_mill_x_cybermen",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "quantity_expression.source_entry_x",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CyberControllerEtbHandler reusing mill_cards, EntryXInformation (source_entry_x_amount), effect_face_down entry without MANIFEST_MARKER, and CYBERSHIP_EFFECT_PREFIX Layer 4 Artifact/Cyberman effect; sibling (+1/+1 other artifact creatures anthem) is native trusted."
+        }
+      ]
+    }
+  ]
+}

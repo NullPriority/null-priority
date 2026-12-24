@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -7,14 +8,12 @@ from types import SimpleNamespace
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_myrel_composition as controls
 import test_ability_label_composition as journeys
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='casting.prohibition.source_attachment'
 BASE='actions.restriction.static_player'
@@ -42,11 +41,9 @@ class AttachedCastRestrictionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'attached-cast.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-cast-restriction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached casting restriction',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Attached casting restriction')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self,s,source,*,targets=(),payment=None,needle=None):
         self.priority(s,'A');rows=[r for r in self.actions(s) if r['id'].startswith('activate:'+source.ref+':')]
@@ -79,7 +76,7 @@ class AttachedCastRestrictionTests(unittest.TestCase):
 
     def test_current_attachment_query_rejects_one_sided_departed_and_noncreature(self):
         from quorune.semantic_runtime.static_cast_rules import source_is_attached_to_creature
-        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body')
+        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body',attachments=[])
         target=SimpleNamespace(object_id='body',logical_object_id='body-lid',zone='battlefield',phased_out=False,attachments=[])
         from quorune.continuous_effect_model import Layer
         types={'body':'Creature — Human'};layers=[]
@@ -153,7 +150,7 @@ class AttachedCastRestrictionTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap in (CAP,BASE):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn attached casting authority'],dependency_fail_closed_status='not_run')
             registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

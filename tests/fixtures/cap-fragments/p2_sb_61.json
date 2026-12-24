@@ -1,0 +1,209 @@
+{
+  "bundle": "p2-sb-61",
+  "worker": "p2-sb-61",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b3_01.json",
+  "capabilities": [
+    {
+      "id": "trigger.the_rani.etb_or_attack_mark_aura_token",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "303.4",
+        "603.2",
+        "701.6",
+        "701.38"
+      ],
+      "dependencies": [
+        "combat.goad.attached_creature"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "The Rani ETB/attack trigger: creates a red Aura enchantment token named Mark of the Rani attached to another target creature, granting +2/+2 via ContinuousEffect(Layer.POWER_TOUGHNESS, 7c, UNTIL_UNATTACHED) and goading the enchanted creature.",
+        "inputs": [
+          "resolving The Rani ETB or attack trigger stack item"
+        ],
+        "outputs": [
+          "Mark of the Rani Aura token attached to target creature with +2/+2 and goad designation"
+        ],
+        "exclusions": [
+          "cannot target The Rani itself",
+          "auto-continues if no other battlefield creature exists"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_rani_mark_token_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheRaniMarkTokenChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_cannot_target_self_and_autocontinues_when_alone_p2_sb_61"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_61.P2Sb61MetadataAndFragmentTests.test_the_rani_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_mark_token_creates_attached_aura_plus2_goad_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_61.P2Sb61MetadataAndFragmentTests.test_fragment_and_registry_handlers_p2_sb_61"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_replay_hash_deterministic_p2_sb_61"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.the_rani.goaded_combat_damage_investigate",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "603.2",
+        "701.35",
+        "701.38"
+      ],
+      "dependencies": [
+        "keyword_action.investigate.fixed"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "The Rani triggered ability: whenever a goaded creature deals combat damage to one of your opponents, investigate (create a Clue token).",
+        "inputs": [
+          "damage.dealt trigger context with combat=True, target_kind='player', opponent seat, and goaded damage dealer"
+        ],
+        "outputs": [
+          "Clue token created under The Rani's controller"
+        ],
+        "exclusions": [
+          "does not trigger on ungoaded creatures or noncombat damage"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_p2_b3_01_investigate_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheRaniInvestigateChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_ungoaded_or_noncombat_does_not_investigate_p2_sb_61"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_61.P2Sb61MetadataAndFragmentTests.test_the_rani_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_goaded_combat_damage_investigates_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_61.P2Sb61MetadataAndFragmentTests.test_fragment_and_registry_handlers_p2_sb_61"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheRaniTests.test_the_rani_replay_hash_deterministic_p2_sb_61"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.the_seventh_doctor.attack_guess_mv_free_cast_or_investigate",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "118.9",
+        "508.1",
+        "603.2",
+        "608.2c",
+        "701.35"
+      ],
+      "dependencies": [
+        "keyword_action.investigate.fixed"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "",
+      "applicability": {
+        "summary": "The Seventh Doctor attack trigger: controller secretly chooses a card in hand; defending player guesses whether its mana value is greater than the number of artifacts controller controls. On wrong guess, controller may cast it without paying its mana cost; otherwise investigates (creates a Clue token).",
+        "inputs": [
+          "resolving The Seventh Doctor attack trigger stack item"
+        ],
+        "outputs": [
+          "RecordChoiceIntent reveal + optional free cast or Clue token creation"
+        ],
+        "exclusions": [
+          "chosen card identity and mana value are not exposed in public_context prior to reveal",
+          "lands cannot be cast and cause investigate instead"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b3_01",
+        "quorune.semantic_runtime.p2_b3_01_runtime.bind_p2_b3_01_effect",
+        "quorune.semantic_runtime.p2_b3_01_runtime.execute_the_seventh_doctor_cast_intent",
+        "quorune.semantic_choices.p2_b3_01_choices.TheSeventhDoctorAttackChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_decline_investigates_p2_sb_61"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_correct_guess_investigates_p2_sb_61",
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_land_wrong_guess_investigates_p2_sb_61"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_61.P2Sb61MetadataAndFragmentTests.test_the_seventh_doctor_compiles_with_spec_p2_sb_61"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_61.P2Sb61TheSeventhDoctorTests.test_the_seventh_doctor_replay_hash_deterministic_p2_sb_61"
+      ],
+      "blockers": []
+    }
+  ]
+}

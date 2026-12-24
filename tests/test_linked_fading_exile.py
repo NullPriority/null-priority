@@ -1,4 +1,6 @@
 """Native Fading exile activations with independent source-departure returns."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -55,8 +57,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, *spells):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 2, "W": 2})
-        self.prepare(game, mana={"C": 5, "U": 2, "W": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2, "W": 2, "B": 2})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.assertEqual(5, game.state.cards[source.object_id].counters.get("fade"))
@@ -69,8 +70,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
 
     def _activate(self, game, source, target):
         command = self._activation(game, source, target)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _assert_zone(self, game, zone, *cards):
         for card in cards:
@@ -107,9 +107,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         untaps = [self.add(game.engine, "Burst of Energy", zone="hand", ref=f"farm-untap-{n}") for n in range(3)]
         game.engine.change_control(first.object_id, "B", reason="B controls A's creature")
         game.engine.change_control(invalid.object_id, "A", reason="A controls B's creature")
-        self.assert_closed(game, farm)
-        self.prepare(game, mana={"C": 10, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, farm, mana={"C": 10, "W": 3})
         before = game.state.players["A"].mana_pool["C"]
         self._farm_action(game, farm, "mana")
         self.assertEqual(before + 1, game.state.players["A"].mana_pool["C"])
@@ -130,8 +128,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
         self.assertEqual({first.ref, second.ref}, {row["id"] for row in choices})
         game = self.replay(game, load=True)
-        choice = game.act("pilot:A", {"action_id": "choose", "card": first.ref})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": first.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("battlefield", "A"), (game.state.cards[first.object_id].zone, game.state.cards[first.object_id].controller))
         self.assertIn(second.object_id, game.state.players["A"].zones["hand"])
@@ -144,8 +141,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, self.land)
         old = self.add(game.engine, self.body, ref="farm-old-source-link")
         blink = self.add(game.engine, "Ghostly Flicker", zone="hand")
-        self.prepare(game, mana={"C": 6, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 1})
         original = farm.logical_object_id
         self._farm_action(game, farm, "exile", old.ref)
         self.assertIsNone(self.resolve(game))
@@ -164,9 +160,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         canopy = self.add(game.engine, "Living Lands")
         forest = self.add(game.engine, "Forest")
         untap = self.add(game.engine, "Burst of Energy", zone="hand")
-        self.assert_closed(game, canopy)
-        self.prepare(game, mana={"C": 4, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, canopy, mana={"C": 4, "W": 1})
         self._farm_action(game, farm, "exile", forest.ref)
         self.assertIsNone(self.resolve(game))
         self._assert_zone(game, "exile", forest)
@@ -182,8 +176,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         farm = self.add(game.engine, "Northampton Farm")
         make = self.add(game.engine, "Raise the Alarm", zone="hand")
         untap = self.add(game.engine, "Burst of Energy", zone="hand")
-        self.prepare(game, mana={"C": 6, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 3})
         self.cast(game, "A", make)
         self.assertIsNone(self.resolve(game))
         tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -309,8 +302,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", pick).ok)
         self.assertFalse(game.act("pilot:B", {**pick, "cards": [foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", pick)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", pick)
         self.assertIsNone(self.resolve(game))
         self._assert_zone(game, "exile", selected)
         self._assert_zone(game, "hand", other, foreign)
@@ -322,7 +314,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_linked_fading_compiler_and_runtime_require_exact_pair_and_cost(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == LINKED_FADING_EXILE_CAPABILITY)
         row.update(status="blocked", blockers=["linked Fading authority withdrawn"])
         blocked = CapabilityRegistry(raw)

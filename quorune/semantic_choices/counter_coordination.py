@@ -224,15 +224,16 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
     from ..rules.surveil_nonland_return import FIELD as RECOVERY_FIELD, graveyard_recovery_effects, is_recovery_surveil, validate_recovery_surveil
 
     if is_recovery_surveil(effect):
-        if not isinstance(intent, SurveilLibraryIntent) or index != len(completion.intents) - 1:
+        if (not isinstance(intent, SurveilLibraryIntent) or index != 0 or len(completion.intents) != 1
+                or completion.prepend_effects or completion.repeat_effect is not None):
             raise SemanticChoiceError("Surveil recovery requires its final committed arrangement")
-        scope = {key: effect[key] for key in ("op", "player", "count", RECOVERY_FIELD)}
+        scope = {key: effect.get(key) for key in ("op", "player", "count", RECOVERY_FIELD)}
         try:
             validate_recovery_surveil(scope, intent.actor)
             effects = graveyard_recovery_effects(host, intent, result)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return replace(completion, prepend_effects=(*effects, *completion.prepend_effects))
+        return replace(completion, prepend_effects=effects)
     if (isinstance(intent, DiscardWholeHandsResultIntent) and intent.graveyard_orders is not None
             and intent.require_graveyard_order):
         if not isinstance(result, PlayerDiscardCounts) or index != len(completion.intents) - 1:
@@ -278,6 +279,13 @@ def _with_committed_quantity_followup(host, completion, intent, index, result, *
                 validate_loyalty_removal_impulse(followup)
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
+    from ..semantic_runtime.tokens_counters_04_runtime import VAULT_112_CH3_OP, Vault112PayShuffleExileIntent
+    if isinstance(intent, Vault112PayShuffleExileIntent):
+        allowed_parent = (
+            effect.get("op") == VAULT_112_CH3_OP
+            and len(result.effects) <= 1
+            and all(f.get("op") == VAULT_112_CH3_OP and f.get("stage") == "play" for f in result.effects)
+        )
     if not allowed_parent or index != len(completion.intents) - 1:
         raise SemanticChoiceError("A committed result follow-up needs its exact final typed parent")
     return replace(completion, prepend_effects=(*result.effects, *completion.prepend_effects))
@@ -336,6 +344,17 @@ def continue_semantic_completion(
     from ..rules.casting.assist_payment import AssistCastStart, issue_assist_choice
     from ..rules.casting.assist_costs import ASSIST_HELPER_FIELD
     from ..targeted_graveyard_cast_model import any_type_paid_graveyard_cast
+    from .blight import BlightCompleted, dispatch_blight_completions, pending_blight_selection
+
+    blight_choice = None
+    if start_index == 0 and intents:
+        def blight_query():
+            return host._semantic_choice_query(
+                actor, effect=continuation.effect, response=response,
+                source_ref=_source_ref(host, item), stack_item=item,
+            )
+
+        blight_choice = pending_blight_selection(blight_query, continuation, actor, response, intents)
 
     for index in range(start_index, len(intents)):
         intent = intents[index]
@@ -363,6 +382,10 @@ def continue_semantic_completion(
                 else:
                     result = execute_completion_with_entry_tap(host,item,continuation.effect,IntentPlan(operation=str(continuation.effect.get('op') or ''),
                         handler_id=continuation.handler_id,intents=(intent,)))
+            if index == 0 and blight_choice is not None:
+                # CR 701.68d. Replacement suspension skips this point. A successful
+                # placement with zero surviving counter events still completes Blight.
+                dispatch_blight_completions(host, (BlightCompleted(blight_choice, intent.amount),))
             if continuation.effect.get("op") == "choose_mana":
                 from .resolution_mana import record_optional_target_mana_committed
 
@@ -444,6 +467,8 @@ def continue_semantic_completion(
 def _continue_completed_choice_resolution(host, continuation, completion):
     if not any(candidate.ref == continuation.stack_ref for candidate in host.state.stack):
         return True
+    from .manifest import commit_manifest_dread
+    commit_manifest_dread(host, continuation.effect)
     remaining = [
         *(thaw_value(value) for value in completion.prepend_effects),
         *(thaw_value(value) for value in continuation.remaining),

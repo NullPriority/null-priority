@@ -1,5 +1,7 @@
 """The enchanted player's actual all-origin graveyard arrivals drive Mill."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -9,10 +11,7 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.enchanted_player_graveyard_mill import (
     CAPABILITY, FIELD, enchantment_end_step_mill_capabilities,
 )
@@ -43,12 +42,7 @@ class EnchantedPlayerGraveyardMillTests(InheritedNativeFixture, unittest.TestCas
             files.append(file)
         path = folder / "enchanted-player-graveyard-mill.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(FRAYING, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Fraying Sanity', land='Generic Bound Plains')
 
     def tap_for_mana(self, game, seat, lands):
         self.priority(game, seat)
@@ -70,10 +64,7 @@ class EnchantedPlayerGraveyardMillTests(InheritedNativeFixture, unittest.TestCas
                 mana_lands = [
                     self.add(game.engine, "Plains", seat="C", ref=f"fraying-response-land-{i}") for i in range(2)
                 ] if remove_aura else [self.add(game.engine, "Swamp", seat="B", ref="fraying-response-land")]
-                self.assert_closed(game, fraying)
-                self.assert_closed(game, millstone)
-                self.prepare(game, mana={"C": 4, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, fraying, millstone, mana={"C": 4, "U": 1})
                 self.cast_for(game, "A", fraying, ["B"])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("player:B", game.state.cards[fraying.object_id].attached_to)

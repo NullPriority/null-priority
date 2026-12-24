@@ -1,4 +1,6 @@
 """CR701.8/608.2h/903.3: fixed qualified simultaneous destruction sets."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.compiler.destruction_templates import fixed_affected_permanent_query,mass_destruction_effect_template
 from quorune.oracle_ir import compile_oracle_card
@@ -81,7 +83,7 @@ class QualifiedDestructionCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.rules.capabilities import capability_dependencies_for_node
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         template=mass_destruction_effect_template('Destroy all nonwhite creatures.')
         self.assertIn('permanent.destroy.qualified_fixed_set',capability_dependencies_for_node(
@@ -217,13 +219,11 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
         self.checkpoint(game)
 
-        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         animate, = [row for row in actions if row["id"].startswith(f"activate:{land.ref}:") and "becomes" in row["label"]]
-        result = game.act("pilot:A", {"action_id": animate["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": animate["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertIn("creature", game.engine._effective_type_parts(game.state.cards[land.object_id])[0])
 
@@ -294,8 +294,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assert_closed(game, source)
                 if is_loyalty:
                     source.counters["loyalty"] = 5
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 if is_loyalty:
                     self.priority(game, "A")
                     actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -317,9 +316,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
                 spell = self.add(game.engine, name, zone="hand")
                 target = self.add(game.engine, "Sol Ring", seat="B")
                 top = self.add(game.engine, "Generic Bound Growth", zone="library")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 4, "G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "G": 2})
                 self.cast(game, "A", spell, [target.ref])
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
@@ -384,9 +381,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         for card in (regenerating, shielded):
             create_regeneration_shield(s.engine, card.ref, actor=card.controller,
                 reason='Winds witness', logical_object_id=card.logical_object_id)
-        self.assert_closed(s, wipe)
-        self.prepare(s, mana={'C': 3, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, wipe, mana={'C': 3, 'W': 2})
         wrong = s.act('pilot:D', {'action_id': 'cast:' + wipe.ref, 'pay': 'auto'})
         self.assertFalse(wrong.ok)
         self.cast(s, 'A', wipe, [])
@@ -419,8 +414,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertIsNotNone(failed_principal)
         self.assertEqual(1, s.state.cards[shielded.object_id].counters['shield'])
         s = self.replay_winds(s, 'pre-destruction', load=True)
-        result = s.act(failed_principal, {'action_id': 'pass'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, failed_principal, {'action_id': 'pass'})
         self.assertIsNone(self.resolve(s))
         for card in (regenerating, equipped, wipe):
             self.assertEqual('graveyard', s.state.cards[card.object_id].zone)
@@ -448,8 +442,7 @@ class QualifiedDestructionNativeTests(InheritedNativeFixture,unittest.TestCase):
         for card in (wipe, heart):
             self.assert_closed(s, card)
         s.state.players['B'].mana_pool.update({'C': 1, 'G': 1})
-        self.prepare(s, mana={'C': 3, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'W': 2})
         self.cast(s, 'A', wipe, [])
         self.cast(s, 'B', heart, [])
         self.resolve_top(s)

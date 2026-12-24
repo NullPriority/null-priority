@@ -1,23 +1,19 @@
 """Exercise the original Escalate spell through the ordinary cast and payment paths."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.escalate_tap_model import ESCALATE_TAP_CAPABILITY, ESCALATE_TAP_FIELD
 from quorune.haste import is_summoning_sick
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,22 +22,15 @@ PROFILE = "commander_review"
 
 
 class EscalateTapTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "escalate-tap.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "grouped-choose-one-cards.json",
-            fixtures / "escalate-tap-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Escalate native proof", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="escalate-tap.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "grouped-choose-one-cards.json",
+            "escalate-tap-cards.json",
+        ),
+        deck_name="Escalate native proof",
+    )
 
     def test_complete_original_retains_ordered_modes_and_infers_its_payment_owner(self):
         card = self.db.lookup(EFFORT, fuzzy=False)
@@ -72,8 +61,7 @@ class EscalateTapTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(changed, **args).status)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -93,8 +81,7 @@ class EscalateTapTests(InheritedNativeFixture, unittest.TestCase):
         enchantment = self.add(game.engine, "Hardened Scales", seat="B")
         for card in (spell, fresh, enchantment):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 2})
         self.cast_for(game, "A", fresh)
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[fresh.object_id].zone)

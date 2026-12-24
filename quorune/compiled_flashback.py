@@ -7,6 +7,7 @@ from .card_programs.admission import program_has_complete_card_program_admission
 from .flashback import (
     FixedManaFlashbackSpec,
     FixedSacrificeFlashbackSpec, SACRIFICE_FLASHBACK_HANDLER_ID,
+    FixedTapFlashbackSpec, TAP_FLASHBACK_HANDLER_ID,
     FLASHBACK_HANDLER_ID, FLASHBACK_MECHANIC_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
@@ -57,6 +58,10 @@ def compiled_ordinary_zone_cast_permission(
 
     if owned_graveyard_turn_play_permission(host, seat, card):
         return True
+    from .semantic_runtime.graveyard_adventure import graveyard_adventure_cast_permission
+
+    if card.zone == "graveyard" and graveyard_adventure_cast_permission(host, seat, card, require_face=True):
+        return True
     if card.zone in set(card.annotations.get("cast_from") or []):
         return True
     if compiled_self_zone_cast_permission(host, seat, card):
@@ -70,10 +75,15 @@ def compiled_ordinary_zone_cast_permission(
 def compiled_fixed_mana_flashback_spec(
     host: CompiledFlashbackHost,
     card: Any,
-) -> FixedManaFlashbackSpec | FixedSacrificeFlashbackSpec | None:
+) -> FixedManaFlashbackSpec | FixedSacrificeFlashbackSpec | FixedTapFlashbackSpec | None:
     """Return one current, complete-card-admitted printed Flashback spec."""
 
-    return _compiled_graveyard_alternative(host, card, keyword=FLASHBACK_MECHANIC_ID, handler_ids=(FLASHBACK_HANDLER_ID, SACRIFICE_FLASHBACK_HANDLER_ID))
+    return _compiled_graveyard_alternative(
+        host,
+        card,
+        keyword=FLASHBACK_MECHANIC_ID,
+        handler_ids=(FLASHBACK_HANDLER_ID, SACRIFICE_FLASHBACK_HANDLER_ID, TAP_FLASHBACK_HANDLER_ID),
+    )
 
 
 def compiled_harmonize_spec(host: CompiledFlashbackHost, card: Any) -> HarmonizeSpec | None:

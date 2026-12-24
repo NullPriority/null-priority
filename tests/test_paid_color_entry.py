@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 400.7d/614.1c: actual paid-color counts govern self-entry counters."""
 
 from pathlib import Path
@@ -17,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PaidColorEntryTests(unittest.TestCase):
@@ -37,13 +39,9 @@ class PaidColorEntryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'paid-color-entry.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/paid-color-entry-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Actual paid-color entry',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Actual paid-color entry')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_ardenvale_cast_counts_three_paid_white_and_enters_with_one_counter(self):
         session=self.session(747100);source=self.add(session.engine,'Ardenvale Paladin',zone='hand')
@@ -89,8 +87,7 @@ class PaidColorEntryTests(unittest.TestCase):
                         target.counters["+1/+1"] = 2
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {base: 1, color if paid else "C": generic}
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment)
                     decision = self.resolve(game)
                     if paid and result != "haste":
@@ -101,8 +98,7 @@ class PaidColorEntryTests(unittest.TestCase):
                         self.assertFalse(game.act("pilot:C", command).ok)
                         self.assertEqual(before, authoritative_state_hash(game.state))
                         game = self.replay(game, load=True)
-                        accepted = game.act("pilot:A", command)
-                        self.assertTrue(accepted.ok, accepted.summary)
+                        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                         decision = self.resolve(game)
                     if paid and result == "discard":
                         self.assertEqual(["B"], decision.actors)
@@ -132,8 +128,7 @@ class PaidColorEntryTests(unittest.TestCase):
                     body = self.add(game.engine, "Grizzly Bears")
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {base: 1, color if paid else "C": generic}
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment)
                     decision = self.resolve(game)
                     self.assertEqual("trigger.order", decision.kind)
@@ -141,8 +136,7 @@ class PaidColorEntryTests(unittest.TestCase):
                     self.assertEqual(2, len(rows))
                     game = self.replay(game, load=True)
                     command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("battlefield" if paid else "graveyard", game.state.cards[source.object_id].zone)
                     self.assertEqual(44 if index == 1 else 40, game.state.players["A"].life)
@@ -344,7 +338,8 @@ class PaidColorEntryTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';base=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';base=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         def verified(raw):
@@ -353,7 +348,7 @@ class PaidColorEntryTests(unittest.TestCase):
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Ardenvale Paladin'),capability_registry=verified(base)).status)
         for cap in ('counter.producer.paid_color_self_entry','casting.payment.mana_unit_counts','counter.producer.dynamic_self_entry','counter.placement.quantity_replacement'):
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-entry authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-entry authority'])
             ir=compile_oracle_card(self.db.lookup('Ardenvale Paladin'),capability_registry=verified(raw))
             self.assertNotEqual('exact',ir.status)
             blockers=[b for residual in ir.material_residuals for b in residual.blockers]

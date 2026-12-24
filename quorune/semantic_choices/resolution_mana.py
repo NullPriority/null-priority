@@ -11,6 +11,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import AddManaIntent
 from .model import (ManaBundleChoice,ScalarChoice,SemanticChoiceError,SemanticChoiceRequest,
     SemanticChoicePreparation,SemanticChoiceCompletion,AutoContinue)
+from .model import automatic_preparation, requested_preparation
 
 
 def _validated(effect,query,*,continuation=False):
@@ -34,18 +35,20 @@ def prepare_resolution_mana(effect,context):
     if actor!=context.actor or effect['source']!=source_ref:
         raise SemanticChoiceError('Resolution mana controller or source does not match its parent')
     colors = spec.colors
-    if spec.amount==0:return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),auto_continue=AutoContinue(reason='Zero mana requires no color choice'))
+    if spec.amount==0:return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Zero mana requires no color choice')
     optional = isinstance(spec, VariableResolutionManaChoiceSpec) and spec.optional
     scalar_values = (*colors, "decline") if optional else colors
     choice=(ScalarChoice(field_name='choice',legal_values=scalar_values) if spec.selection=='one_color'
         else ManaBundleChoice(field_name='mana',colors=colors,amount=spec.amount,schema_version=2 if isinstance(spec,(VariableResolutionManaChoiceSpec, RetainedColorChoice)) else 1))
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+    return requested_preparation(
         prompt=('Choose a color to add the mana or decline.' if optional else
             'Choose the color of the mana.' if spec.selection=='one_color' else 'Choose how to divide the mana among colors.'),
-        choice=choice,public_context=FrozenMap({'stack':context.stack_ref,'operation':'choose_mana',
-            'selection':spec.selection,'amount':spec.amount,'colors':colors})),
+        choice=choice,
+        public_context=FrozenMap({'stack':context.stack_ref,'operation':'choose_mana',
+            'selection':spec.selection,'amount':spec.amount,'colors':colors}),
         continuation_effect=FrozenMap({**dict(effect),'_choice_actor':actor,'_source_ref':source_ref,
-            **({"_retained_stack": context.stack_ref} if isinstance(spec, RetainedColorChoice) else {})}))
+            **({"_retained_stack": context.stack_ref} if isinstance(spec, RetainedColorChoice) else {})}),
+    )
 
 
 def record_optional_target_mana_committed(host, item, actor, effect, intent, result):

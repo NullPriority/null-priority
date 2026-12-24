@@ -1,4 +1,5 @@
 """Pinned CR 400.7, 603.3b and 702.74a: Evoke retains its entered object."""
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ from quorune.evoke import (
     is_evoked_annotation, validate_evoke_payment_marker,
 )
 from quorune.errors import GameRuleError
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedManaEvokeIdentityModelTests(unittest.TestCase):
@@ -50,13 +52,17 @@ class FixedManaEvokeIdentityModelTests(unittest.TestCase):
         self.assertFalse(validate_evoke_payment_marker({**marker, 'client_source': 'new-object'}))
 
     def test_current_source_identity_control_zone_and_phase_all_remain_required(self):
-        context = {'evoke': True, 'evoke_source_identity_version': 2,
+        context = {'evoke': True, 'evoke_source_identity_version': 3,
                    'source_logical_object_id': 'entered@1'}
         source = SimpleNamespace(zone='battlefield', phased_out=False,
                                  logical_object_id='entered@1', controller='A')
         self.assertEqual({'op': 'sacrifice_if_present', 'card': '$source.zone_object'},
             evoke_sacrifice_effect(context, source=source, controller='A'))
-        for changes in ({'logical_object_id': 'returned@3'}, {'controller': 'B'},
+        donated = SimpleNamespace(**{**vars(source), 'controller': 'B', 'object_id': 'obj', 'ref': 'C1'})
+        effect = evoke_sacrifice_effect(context, source=donated, controller='A')
+        self.assertIs(True, effect['current_controller_sacrifices'])
+        self.assertEqual('entered@1', effect['object_identity']['logical_object_id'])
+        for changes in ({'logical_object_id': 'returned@3'}, {'logical_object_id': 'returned@3', 'controller': 'B'},
                         {'zone': 'hand'}, {'phased_out': True}):
             with self.subTest(changes=changes):
                 changed = SimpleNamespace(**{**vars(source), **changes})
@@ -90,16 +96,9 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         path = Path(cls.temp.name) / 'evoke-identity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-mana-evoke-identity-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Evoke identity', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Evoke identity')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def order(self, session, *, body_first):
         rows = session.packet(session.pending_principals()[0], full=True)['decision']['ctx']['triggers']
@@ -107,8 +106,7 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
             ('evoke' not in row['label'].casefold()) if body_first else
             ('evoke' in row['label'].casefold()))
         command = {'action_id': 'order', 'triggers': [row['id'] for row in rows]}
-        result = session.act(session.pending_principals()[0], command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
 
     def leave_only_sacrifice(self, session):
         for _ in range(40):
@@ -131,13 +129,11 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for card in (source, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 2, 'U': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'W': 1})
         offered = self.action(session, 'A', source)
         command = {'action_id': offered['id'], 'cost_option': 'evoke', 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         session = self.replay(session, load=True)
         self.leave_only_sacrifice(session)
         before = session.state.cards[source.object_id].logical_object_id
@@ -186,14 +182,11 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
                 session = self.session(70274100 + index)
                 source = self.add(session.engine, 'Mulldrifter', zone='hand')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
                 hand = len(session.state.players['A'].zones['hand'])
                 offered = self.action(session, 'A', source)
-                result = session.act('pilot:A', {'action_id': offered['id'],
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'],
                     'cost_option': 'evoke', 'targets': [], 'pay': 'auto'})
-                self.assertTrue(result.ok, result.summary)
                 while True:
                     decision = self.resolve(session)
                     if decision is None:break
@@ -208,9 +201,7 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         session = self.session(70274110)
         source = self.add(session.engine, 'Mulldrifter', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'U': 1})
         hand = len(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
@@ -219,24 +210,55 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         self.finish(session, private)
 
     def test_former_controller_cannot_sacrifice_the_actual_donated_incarnation(self):
+        self.donation_replay(legacy=False)
+
+    def test_evoke_provenance_rejects_malformed_versions(self):
+        from quorune.record_state_provenance import format_state_versions
+        state = self.session(70274121).state
+        versions = format_state_versions(state)
+        self.assertEqual(3, versions['evoke_resolution_version'])
+        from quorune.model import read_evoke_resolution_version
+        for bad in (True, None, 3.0, 2, '3'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                read_evoke_resolution_version({'evoke_resolution_version': bad})
+
+    def test_historical_v2_donation_replay_keeps_the_permanent(self):
+        self.donation_replay(legacy=True)
+
+    def donation_replay(self, *, legacy):
         session = self.session(70274120)
+        if legacy:
+            session.state.evoke_resolution_version = None
         source = self.add(session.engine, 'Mulldrifter', zone='hand')
         donation = self.add(session.engine, 'Donate', zone='hand')
         flash = self.add(session.engine, 'Vedalken Orrery')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for card in (source, donation, flash):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 6, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 6, 'U': 2})
         offered = self.action(session, 'A', source)
-        result = session.act('pilot:A', {'action_id': offered['id'],
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'],
             'cost_option': 'evoke', 'targets': [], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.leave_only_sacrifice(session)
         self.cast(session, 'A', donation, ['B', source.ref])
         self.resolve_top(session)
         self.assertEqual('B', session.state.cards[source.object_id].controller)
         session = self.replay(session, load=True)
-        self.assertIsNone(self.resolve(session))
-        self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
-        self.assertEqual('B', session.state.cards[source.object_id].controller)
+        current = session.state.cards[source.object_id]
+        self.assertEqual(current.logical_object_id, session.state.stack[-1].context['source_logical_object_id'])
+        self.assertEqual(2 if legacy else 3, session.state.stack[-1].context['evoke_source_identity_version'])
+        self.assertEqual(None if legacy else 3, session.state.evoke_resolution_version)
+        actors = []
+        engine_type = type(session.engine)
+        apply = engine_type.apply_effect
+
+        def observe(engine, effect, *, actor, **kwargs):
+            if effect.get('op') == 'sacrifice' and effect.get('card') == current.ref:
+                actors.append((actor, current.logical_object_id))
+            return apply(engine, effect, actor=actor, **kwargs)
+
+        expected = [] if legacy else [('B', current.logical_object_id)]
+        with patch.object(engine_type, 'apply_effect', observe):
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual(expected, actors)
+        self.assertEqual('battlefield' if legacy else 'graveyard', session.state.cards[source.object_id].zone)
         self.finish(session, private)

@@ -35,6 +35,16 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
     ):
         battle_output = PublicQuantityManaOutput("choose_one", tuple(sorted("WUBRG")), OpponentsAttacked())
 
+    if ability.cost_text == "{T}" and " ".join(ability.effect_text.split()).casefold() == (
+        "add x mana of any one color, where x is the greatest mana value among commanders you control."
+    ):
+        from ..public_quantity_mana_model import CONTROLLED_COMMANDER_MANA_VERSION, controlled_commander_mana_value
+
+        battle_output = PublicQuantityManaOutput(
+            "choose_one", tuple(sorted("WUBRG")), controlled_commander_mana_value(),
+            schema_version=CONTROLLED_COMMANDER_MANA_VERSION,
+        )
+
     output = (battle_output or paid_sacrifice_activation_mana_output(ability)
               or public_board_mana_template(ability.effect_text)
               or chosen_devotion_mana_template(
@@ -69,10 +79,9 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
         *characteristic_quantity_capabilities(output.amount.to_dict()),
         *object_query_capabilities(output.amount.to_dict()))
     gate=explicit_capabilities_gate(capabilities,capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Public quantity activated mana lacks trusted capability closure',blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Public quantity activated mana lacks trusted capability closure',)
     return ability,OracleNode(node_id=node_id,kind='mana_ability',text=line,span=span,active_zone='battlefield',event='activate',
         lowerable=True,exact=not gate.blockers,template_id='activated-mana-public-quantity-v1',cost=activated_ability_cost(ability),
         handlers=(public_quantity_mana_handler_descriptor(spec),),mechanics=(),residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        **gate.node_capabilities(),)

@@ -9,6 +9,11 @@ from ..amass import (
     FixedAmassSpec,
     plural_amass_subtype,
 )
+from ..compiler.amass_templates import (
+    AMASSED_ARMY_RESULT_REF,
+    AmassedArmyResultBinding,
+    bind_amassed_army_reference,
+)
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..rules.amass_capability_shapes import CAST_AMASS_RECEIPT
@@ -25,14 +30,13 @@ from .context import (
     SemanticChoiceQuery,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _STAGE_FIELD = "_amass_stage"
@@ -75,9 +79,14 @@ def _armies(
     actor: str,
 ) -> tuple[ChoiceObjectView, ...]:
     return tuple(
-        row
-        for row in query.objects(zones=("battlefield",), controller=actor)
-        if native.amass_army_characteristics(row)
+        sorted(
+            (
+                row
+                for row in query.objects(zones=("battlefield",), controller=actor)
+                if native.amass_army_characteristics(row)
+            ),
+            key=lambda row: (row.ref, row.object_id, row.logical_object_id),
+        )
     )
 
 
@@ -102,6 +111,112 @@ def _army_snapshot(armies: tuple[ChoiceObjectView, ...]) -> tuple[FrozenMap, ...
     )
 
 
+AMASS_COMPLETED = "keyword_action.amass.completed"
+
+
+@dataclass(frozen=True, slots=True)
+class AmassCompletion:
+    """CR 701.47b–c. Retain the choice across the replacement boundary."""
+
+    actor: str
+    stack: str
+    spec: FixedAmassSpec
+    army: str | None
+    army_object_id: str | None
+    army_logical_object_id: str | None
+
+    def record(self) -> RecordChoiceIntent:
+        # The completed-choice codec already supports this closed wire type.
+        destination = "" if self.army is None else f" onto {self.army}"
+        return RecordChoiceIntent(
+            actor=self.actor,
+            event_code=AMASS_COMPLETED,
+            message=(
+                f"{self.actor} amassed {plural_amass_subtype(self.spec.subtype)} "
+                f"{self.spec.amount}{destination}."
+            ),
+            details=FrozenMap({
+                "stack": self.stack,
+                "army": self.army,
+                "army_object_id": self.army_object_id,
+                "army_logical_object_id": self.army_logical_object_id,
+                "subtype": self.spec.subtype,
+                "amount": self.spec.amount,
+            }),
+            importance=2,
+            changed_object_refs=() if self.army is None else (self.army,),
+        )
+
+    @classmethod
+    def from_record(cls, intent: RecordChoiceIntent) -> AmassCompletion:
+        data = intent.details
+        identity = tuple(data.get(key) for key in ("army", "army_object_id", "army_logical_object_id"))
+        if not (all(item is None for item in identity)
+                or all(type(item) is str and item for item in identity)):
+            raise SemanticChoiceError("Amass has an incomplete selected Army identity")
+        stack = data.get("stack")
+        if type(stack) is not str or not stack or type(intent.actor) is not str or not intent.actor:
+            raise SemanticChoiceError("Amass completion has no stack or actor")
+        try:
+            spec = FixedAmassSpec(data.get("subtype"), data.get("amount"), allow_zero=True)
+        except AmassError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        result = cls(intent.actor, stack, spec, *identity)
+        # Only the exact prior no-selection shape is losslessly recoverable.
+        # Never infer a selected Army's incarnation from the current battlefield.
+        if set(data) == {"stack", "army", "subtype", "amount"} and data["army"] is None:
+            from dataclasses import replace
+            intent = replace(intent, details=result.record().details)
+        if result.record() != intent:
+            raise SemanticChoiceError("Amass completion record is not canonical")
+        return result
+
+    def army_binding(self) -> AmassedArmyResultBinding | None:
+        """CR 701.47c. Return the typed binding for the Army you amassed."""
+        if (
+            self.army is None
+            or self.army_object_id is None
+            or self.army_logical_object_id is None
+        ):
+            return None
+        return AmassedArmyResultBinding(
+            object_id=self.army_object_id,
+            object_ref=self.army,
+            logical_object_id=self.army_logical_object_id,
+            subtype=self.spec.subtype,
+        )
+
+    def bind_follow_up(self, effect: Mapping[str, Any]) -> dict[str, Any] | None:
+        """Substitute '$amassed_army' in a follow-up effect when an Army was amassed."""
+        binding = self.army_binding()
+        if binding is None:
+            return None
+        return bind_amassed_army_reference(binding, effect)
+
+
+def commit_amass_completion(host, intent: RecordChoiceIntent) -> AmassedArmyResultBinding | None:
+    """Publish once at execution, never when preparing a replacement choice."""
+    from ..errors import GameRuleError
+
+    try:
+        result = AmassCompletion.from_record(intent)
+    except SemanticChoiceError as exc:
+        raise GameRuleError(str(exc)) from exc
+    changed = []
+    if result.army_object_id is not None:
+        current = host.state.cards.get(result.army_object_id)
+        if (current is not None and current.ref == result.army
+                and current.logical_object_id == result.army_logical_object_id):
+            changed.append(current.object_id)
+    details = dict(result.record().details)
+    host._log(
+        result.actor, intent.event_code, intent.message, details,
+        importance=intent.importance, changed_objects=changed,
+    )
+    host._dispatch_semantic_event("player.amasses", {"player": result.actor, **details})
+    return result.army_binding()
+
+
 def _completion_intents(
     *,
     actor: str,
@@ -112,39 +227,22 @@ def _completion_intents(
     stack_ref: str,
     stack_label: str,
 ) -> tuple[Any, ...]:
-    if army is None:
-        return (
-            RecordChoiceIntent(
-                actor=actor,
-                event_code="keyword_action.amass.completed",
-                message=(
-                    f"{actor} amassed {plural_amass_subtype(spec.subtype)} "
-                    f"{spec.amount}."
-                ),
-                details=FrozenMap(
-                    {
-                        "stack": stack_ref,
-                        "army": None,
-                        "subtype": spec.subtype,
-                        "amount": spec.amount,
-                    }
-                ),
-                importance=2,
-            ),
-        )
+    # CR 701.47b–c. Bind the choice before replacement, but commit the
+    # completion only after all possible operations (including resumed ones).
+    selected = army.ref if army is not None else None
     intents: list[Any] = []
-    if spec.amount:
+    if selected is not None and spec.amount:
         intents.append(
             PlaceCountersIntent(
                 actor=actor,
-                object_refs=(army.ref,),
+                object_refs=(selected,),
                 counter_name=AMASS_COUNTER_NAME,
                 amount=spec.amount,
                 reason=stack_label,
                 source_ref=source_ref,
             )
         )
-    if spec.subtype.casefold() not in army.subtypes:
+    if army is not None and spec.subtype.casefold() not in army.subtypes:
         intents.append(
             AddSubtypeIntent(
                 actor=actor,
@@ -154,27 +252,15 @@ def _completion_intents(
                 reason=stack_label,
             )
         )
-    intents.append(
-        RecordChoiceIntent(
-            actor=actor,
-            event_code="keyword_action.amass.completed",
-            message=(
-                f"{actor} amassed {plural_amass_subtype(spec.subtype)} "
-                f"{spec.amount} onto "
-                f"{army.ref}."
-            ),
-            details=FrozenMap(
-                {
-                    "stack": stack_ref,
-                    "army": army.ref,
-                    "subtype": spec.subtype,
-                    "amount": spec.amount,
-                }
-            ),
-            importance=2,
-            changed_object_refs=(army.ref,),
-        )
+    completion = AmassCompletion(
+        actor=actor,
+        stack=stack_ref,
+        spec=spec,
+        army=selected,
+        army_object_id=army.object_id if army is not None else None,
+        army_logical_object_id=army.logical_object_id if army is not None else None,
     )
+    intents.append(completion.record())
     return tuple(intents)
 
 
@@ -229,45 +315,40 @@ class FixedAmassChoiceHandler:
         staged = _STAGE_FIELD in effect
         spec = _spec(effect, staged=staged, stack_ref=context.stack_ref, actor=context.actor)
         cast_receipt = _cast_receipt(effect)
-        if not staged and not _armies(context.query, context.actor):
-            return SemanticChoicePreparation(
-                request=None,
+        armies = _armies(context.query, context.actor)
+        if not staged and not armies:
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(
-                    CreateTokenIntent(
-                        actor=context.actor,
-                        controller=context.actor,
-                        name=f"{spec.subtype} Army",
-                        quantity=1,
-                        characteristics=FrozenMap(
-                            {
-                                "type_line": (
-                                    f"Token Creature — {spec.subtype} Army"
-                                ),
-                                "colors": ("B",),
-                                "power": "0",
-                                "toughness": "0",
-                            }
-                        ),
-                        reason=context.stack_label,
+                intent=CreateTokenIntent(
+                    actor=context.actor,
+                    controller=context.actor,
+                    name=f"{spec.subtype} Army",
+                    quantity=1,
+                    characteristics=FrozenMap(
+                        {
+                            "type_line": (
+                                f"Token Creature — {spec.subtype} Army"
+                            ),
+                            "colors": ("B",),
+                            "power": "0",
+                            "toughness": "0",
+                        }
                     ),
+                    reason=context.stack_label,
                 ),
-                auto_continue=AutoContinue(
-                    reason="create an Army before choosing one",
-                    prepend_effects=(
-                        FrozenMap(
-                            {
-                                "op": self.operation,
-                                "subtype": spec.subtype,
-                                "amount": spec.amount,
-                                _STAGE_FIELD: _CHOOSE_STAGE,
-                                **cast_receipt,
-                            }
-                        ),
+                reason="create an Army before choosing one",
+                prepend_effects=(
+                    FrozenMap(
+                        {
+                            "op": self.operation,
+                            "subtype": spec.subtype,
+                            "amount": spec.amount,
+                            _STAGE_FIELD: _CHOOSE_STAGE,
+                            **cast_receipt,
+                        }
                     ),
                 ),
             )
-        armies = _armies(context.query, context.actor)
         staged_effect = FrozenMap(
             {
                 "op": self.operation,
@@ -278,10 +359,9 @@ class FixedAmassChoiceHandler:
             }
         )
         if len(armies) <= 1:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=staged_effect,
-                preparation_intents=_completion_intents(
+                intents=_completion_intents(
                     actor=context.actor,
                     spec=spec,
                     army=armies[0] if armies else None,
@@ -295,12 +375,10 @@ class FixedAmassChoiceHandler:
                     stack_ref=context.stack_ref,
                     stack_label=context.stack_label,
                 ),
-                auto_continue=AutoContinue(
-                    reason=(
-                        "Amass has one legal Army"
-                        if armies
-                        else "Amass has no possible Army choice"
-                    )
+                reason=(
+                    "Amass has one legal Army"
+                    if armies
+                    else "Amass has no possible Army choice"
                 ),
             )
         continuation = FrozenMap(
@@ -322,31 +400,29 @@ class FixedAmassChoiceHandler:
             }
         )
         legal_refs = tuple(row.ref for row in armies)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose an Army to amass "
-                    f"{plural_amass_subtype(spec.subtype)} {spec.amount}."
+        return requested_preparation(
+            prompt=(
+                "Choose an Army to amass "
+                f"{plural_amass_subtype(spec.subtype)} {spec.amount}."
+            ),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=legal_refs,
+                zones=("battlefield",),
+                controller_relation="actor",
+                predicates=FrozenMap(
+                    {"types": ("creature",), "subtypes": ("army",)}
                 ),
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=legal_refs,
-                    zones=("battlefield",),
-                    controller_relation="actor",
-                    predicates=FrozenMap(
-                        {"types": ("creature",), "subtypes": ("army",)}
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": tuple(
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in armies
                     ),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": tuple(
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in armies
-                        ),
-                    }
-                ),
+                }
             ),
             continuation_effect=continuation,
         )
@@ -426,4 +502,10 @@ class FixedAmassChoiceHandler:
 AMASS_CHOICE_HANDLERS = (FixedAmassChoiceHandler(),)
 
 
-__all__ = ["AMASS_CHOICE_HANDLERS", "FixedAmassChoiceHandler"]
+__all__ = [
+    "AMASSED_ARMY_RESULT_REF",
+    "AMASS_CHOICE_HANDLERS",
+    "AmassedArmyResultBinding",
+    "FixedAmassChoiceHandler",
+    "bind_amassed_army_reference",
+]

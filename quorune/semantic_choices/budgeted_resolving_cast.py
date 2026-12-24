@@ -6,6 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..resolving_cast_budget_model import CAPABILITY,CONTINUATION_FIELDS,OPERATION,ResolveBudgetedCastIntent,validate_effect
 from .model import (AutoContinue,CastOrDeclineChoice,SemanticChoiceCompletion,
                     SemanticChoiceError,SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,11 +29,12 @@ class BudgetedHandGraveyardCastHandler:
             raise SemanticChoiceError("The original resolving controller chooses these casts")
         options=tuple(context.query.authorized_cast_options())
         if not options:
-            return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue("No further eligible cast"))
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Cast one offered spell, or finish resolving.",CastOrDeclineChoice(options),
-                FrozenMap({"stack":context.stack_ref,"operation":self.operation,"cast_options":options})),
-            FrozenMap({**effect,"_options_fingerprint":discover_options_fingerprint(options)}),
+            return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No further eligible cast")
+        return requested_preparation(
+            prompt="Cast one offered spell, or finish resolving.",
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({"stack":context.stack_ref,"operation":self.operation,"cast_options":options}),
+            continuation_effect=FrozenMap({**effect,"_options_fingerprint":discover_options_fingerprint(options)}),
         )
 
     def complete(self,continuation,response,query):
@@ -55,4 +57,4 @@ class BudgetedHandGraveyardCastHandler:
         if option is None and len(options)==1:
             submitted["cost_option"]=options[0]["id"]
         intent=ResolveBudgetedCastIntent(actor,continuation.stack_ref,saved["_options_fingerprint"],FrozenMap(submitted))
-        return SemanticChoiceCompletion(intents=(intent,),prepend_effects=(FrozenMap(instruction),))
+        return intent_completion(intent=intent, prepend_effects=(FrozenMap(instruction),))

@@ -1,4 +1,5 @@
 """Unverified source witnesses for the self-entry paid opponent-target child."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 
@@ -112,9 +113,7 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
                 first = self.add(game.engine, 'Generic Bound Body', seat='B', ref='first-opponent-body')
                 same = self.add(game.engine, 'Generic Bound Body', seat='B', ref='same-opponent-body')
                 second = self.add(game.engine, 'Generic Bound Body', seat='C', ref='second-opponent-body')
-                self.assert_closed(game, source)
-                self.prepare(game, mana={'B': 1, 'C': 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={'B': 1, 'C': 2})
                 self.cast(game, 'A', source)
                 self.assertEqual('semantic.choice', self.resolve(game).kind)
                 parent = game.state.stack[-1]
@@ -123,8 +122,7 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act('pilot:B', {'action_id': 'choose', 'pay': pay}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 if not pay:
                     self.assertFalse(any(item.context.get('reflexive_parent') == parent.ref for item in game.state.stack))
                 else:

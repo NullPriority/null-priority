@@ -1,22 +1,18 @@
 """Prove the printed charge-counter modes and versioned Equipment attachment in native play."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, ATTACHMENT_INFORMATION_VERSION
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,21 +21,15 @@ PROFILE = "commander_review"
 
 
 class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "equipped-modal-stats.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "equipped-temporary-hexproof-cards.json",
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "equipped-modal-stats-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped modal stats", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-modal-stats.sqlite3",
+        sources=(
+            "equipped-temporary-hexproof-cards.json",
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "equipped-modal-stats-cards.json",
+        ),
+        deck_name="Equipped modal stats",
+    )
 
     def test_original_program_has_one_charge_payment_and_target_only_in_second_mode(self):
         card = self.db.lookup(JITTE, fuzzy=False)
@@ -75,8 +65,7 @@ class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
             )["strict"])
 
     def accept(self, game, command, seat="A"):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
@@ -108,9 +97,7 @@ class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
         blocker = self.add(game.engine, "Grizzly Bears", seat="C", ref="jitte-creature-target")
         public_land = self.add(game.engine, "Plains", seat="C", ref="jitte-invalid-target")
         body.acquired_control_turn_count = -1
-        self.assert_closed(game, gear)
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, gear, mana={"C": 4})
         self.cast_for(game, "A", gear)
         self.resolve_top(game)
         self.assertIsNone(self.modal(game, gear))
@@ -166,8 +153,7 @@ class EquippedModalStatsTests(InheritedNativeFixture, unittest.TestCase):
         for card in (gear, theft, removal):
             self.assert_closed(game, card)
         gear.counters["charge"] = 1
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         if attached:
             self.equip(game, gear, first)
         offered = self.modal(game, gear)

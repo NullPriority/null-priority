@@ -83,8 +83,33 @@ def announce_counter_allocation(schema, targets, response, *, trigger_creation):
     return {ANNOUNCED_COUNTER_CONTEXT: {"schema_version": 1, "shares": shares}}
 
 
+def validate_trigger_division(schema):
+    """Only offer divisions that have a bound total and a single allocation schema."""
+    from .announced_damage import VariableDamageAllocationSpec, damage_allocation_spec
+
+    damage = damage_allocation_spec(schema)
+    if isinstance(damage, VariableDamageAllocationSpec):
+        raise ValueError("Trigger damage requires a bound allocation total")
+    if COUNTER_ALLOCATION_FIELD in schema:
+        allocation = schema[COUNTER_ALLOCATION_FIELD]
+        if isinstance(allocation, Mapping) and allocation.get("schema_version") == 2:
+            from .rules.paid_counter_slots import counter_child
+
+            total = allocation.get("total")
+            child = counter_child(total)
+            if (not total or type(allocation.get("schema_version")) is not int
+                    or FrozenMap(schema) != child.target_schema
+                    or any(type(schema["groups"][0][field]) is not int for field in ("min", "max"))):
+                raise ValueError("Paid counters require the original trigger target schema")
+            return
+        validate_announced_counter_schema(schema)
+
+
 def announce_target_allocations(schema, targets, response, *, trigger_creation):
-    from .announced_damage import announced_allocation_details
+    from .announced_damage import DAMAGE_ALLOCATION_FIELD, announced_allocation_details
+
+    if trigger_creation and DAMAGE_ALLOCATION_FIELD in response and DAMAGE_ALLOCATION_FIELD not in schema:
+        raise ValueError("This trigger does not announce a damage allocation")
 
     return {
         **announced_allocation_details(schema, targets, response),

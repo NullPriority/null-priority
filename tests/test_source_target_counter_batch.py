@@ -1,19 +1,14 @@
 """Native witnesses for the original source and target counter batch."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,18 +18,12 @@ ARWEN = "Arwen, Mortal Queen"
 
 
 class SourceTargetCounterBatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-target-counter-batch.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-target-counter-batch-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source and target counters", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Forest", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-target-counter-batch.sqlite3",
+        sources=("source-target-counter-batch-cards.json",),
+        deck_name="Source and target counters",
+        land="Forest",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]

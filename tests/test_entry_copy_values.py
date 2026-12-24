@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json,unittest
 from dataclasses import replace
@@ -130,6 +131,7 @@ class EntryCopyValueModelTests(unittest.TestCase):
 
 
 import test_fixed_copy_type_exceptions as copies
+from native_database_fixture import native_database_teardown
 
 
 class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
@@ -140,7 +142,7 @@ class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
         from test_qualified_zone_event_queries import query_record
         record=query_record('You may have this creature enter as a copy of any creature on the battlefield, except it has haste and dethrone.')
         caps=load_default_capability_registry();self.assertEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('zone.entry.fixed_copy','combat.attack.haste','activation.tap_untap_cost.haste','counter.producer.dethrone'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['omitted copy child authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -163,7 +165,7 @@ class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
         spec = entry_copy_spec(text, source_name="Generic Copier")
         self.assertEqual(("klingon", "spy"), spec.exception.add_subtypes)
         self.assertEqual(("Menace",), spec.exception.add_keywords)
-        registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(item for item in registry["capabilities"] if item["id"] == "combat.block.menace").update(
             status="blocked", blockers=["omitted copied keyword authority"]
         )
@@ -211,12 +213,13 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         from quorune.rules.capabilities import load_default_capability_registry
         from scripts.build_test_database import build_fixture_database
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-copy-values.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-values-cards.json'],path)
+        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
+                                ROOT/'tests/fixtures/entry-copy-values-cards.json',
+                                ROOT/'tests/fixtures/spell-history-transformations-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Copy values',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def start(self,seed,name,*,target_zone='battlefield',target_seat='A',target_name='Elvish Visionary'):
         s=self.session(seed);e=s.engine
@@ -224,6 +227,28 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         source=self.add(e,name,zone='hand',ref='values-copier');self.assert_closed(s,source)
         self.prepare(s,mana={'U':10,'G':6,'B':6,'R':6,'C':20});self.checkpoint(s)
         return s,source,target
+
+    def test_graveyard_copy_establishes_day_without_acquiring_a_second_face(self):
+        from quorune.day_night import set_day_night_designation, synchronize_day_night
+        game, source, original = self.start(707245, "Body Double", target_zone="graveyard",
+                                            target_seat="B", target_name="Sunlit Adept")
+        self.assertIsNone(game.state.day_night)
+        self.cast(game, "A", source)
+        game = self.choose_copy(game, original)
+        copy = game.state.cards[source.object_id]
+        self.assertEqual("graveyard", game.state.cards[original.object_id].zone)
+        self.assertEqual("battlefield", copy.zone)
+        self.assertEqual("Sunlit Adept", game.engine.display_name(copy.object_id))
+        keywords = {k.casefold() for k in game.engine._effective_card_data(copy)["keywords"]}
+        self.assertTrue({"daybound", "vigilance"} <= keywords)
+        self.assertFalse({"nightbound", "trample"} & keywords)
+        self.assertEqual("day", game.state.day_night)
+        self.assertEqual(0, copy.transform_count)
+        self.replay(game, load=True)
+        self.assertEqual(("night", ()), set_day_night_designation(game.engine, "night", reason="test"))
+        self.assertEqual(("night", ()), synchronize_day_night(game.engine, reason="stable"))
+        self.assertEqual("Sunlit Adept", game.engine.display_name(copy.object_id))
+        self.assertEqual(0, copy.transform_count)
 
     def test_body_double_copies_public_graveyard_card_and_its_entry_draw_with_replay(self):
         s,source,target=self.start(707201,'Body Double',target_zone='graveyard',target_seat='B')

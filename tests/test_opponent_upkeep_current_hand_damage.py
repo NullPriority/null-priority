@@ -1,24 +1,20 @@
 """The opposing upkeep participant's current hand size is a public damage amount."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.upkeep_hand_difference_model import (
     HandDifferenceDirection, UPKEEP_HAND_DIFFERENCE_CAPABILITY, UpkeepHandDifferenceSpec,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_upkeep_hand_differences as upkeep_controls
 
@@ -38,16 +34,11 @@ class OpponentUpkeepCurrentHandDamageTests(InheritedNativeFixture, unittest.Test
     trigger = upkeep_controls.UpkeepHandDifferenceGameplayTests.trigger
     privacy = upkeep_controls.UpkeepHandDifferenceGameplayTests.privacy
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opposing-upkeep-current-hand-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-upkeep-current-hand-damage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent upkeep hand count", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opposing-upkeep-current-hand-damage.sqlite3",
+        sources=("opponent-upkeep-current-hand-damage-cards.json",),
+        deck_name="Opponent upkeep hand count",
+    )
 
     def programs(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -107,8 +98,7 @@ class OpponentUpkeepCurrentHandDamageTests(InheritedNativeFixture, unittest.Test
             card = self.add(game.engine, response, seat="B", zone="hand")
             self.lands(game, "B", "Island" if response == "Opportunity" else "Plains",
                        6 if response == "Opportunity" else 2)
-        self.prepare(game, mana={"C": 6, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "B": 1})
         self.cast_closed(game, "A", source)
         self.upkeep(game, "B")
         trigger = self.trigger(game, source)

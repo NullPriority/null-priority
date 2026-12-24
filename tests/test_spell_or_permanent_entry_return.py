@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,13 +8,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_spell_or_permanent_return import ENTRY_CAPABILITY, entry_target_schema
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SOURCE = "Venser, Shaper Savant"
@@ -26,11 +25,7 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
         db = Path(cls.temporary.name) / "entry-return.sqlite3"
         fixtures = ("bound-effect-program-cards", "spell-or-permanent-entry-return-cards", "target-land-controller-choice-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spell or permanent return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Spell or permanent return")
 
     def choose(self, game, target):
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
@@ -38,17 +33,14 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_flash_entry_returns_own_spell_through_both_target_boundaries(self):
         game = self.session(603630)
         source = self.add(game.engine, SOURCE, zone="hand")
         spell = self.add(game.engine, "Grizzly Bears", zone="hand")
         hidden = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="venser-hidden-response")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C":4, "G":1, "U":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":4, "G":1, "U":4})
         self.cast(game, "A", spell)
         original = game.state.stack[-1]
         self.cast(game, "A", source)
@@ -71,8 +63,7 @@ class SpellOrPermanentEntryReturnTests(InheritedNativeFixture, unittest.TestCase
                 land = self.add(game.engine, "Forest")
                 removal = self.add(game.engine, "Generic Land Removal", seat="B", zone="hand")
                 game.state.players["B"].mana_pool.update({"G":1,"C":1})
-                self.prepare(game, mana={"C":2,"U":2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C":2,"U":2})
                 self.cast(game, "A", source)
                 self.resolve_top(game)
                 self.choose(game, land.ref)

@@ -8,7 +8,8 @@ from .errors import GameRuleError
 from .impulse_access import temporary_play_permission_is_current
 from .impulse_access_model import ImpulseAccessDuration
 from .opponent_library_exile_model import (
-    ATTACKING_OPPONENT_TOP_EXILE_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_VERSION, PRIVATE_TOP_EXILE_VERSION,
+    ATTACKING_OPPONENT_TOP_EXILE_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_VERSION,
+    FREE_ONE_TURN_PLAY_VERSION, PRIVATE_TOP_EXILE_VERSION,
     TARGET_OPPONENT_PRIVATE_TOP_VERSION,
     validate_each_opponent_top_exile,
     validate_opponent_library_exile_play,
@@ -18,6 +19,7 @@ from .zone_transitions import ZoneTransitionOwner
 
 PLAY_PERMISSIONS_FIELD = "opponent_library_exile_play_permissions"
 INCARNATION_PLAY_FIELD = "opponent_library_exile_incarnation_play"
+FREE_ONE_BATCH_FIELD = "opponent_exile_free_one_batch"
 LEGACY_FREE_EXILE_CAST_FIELD = "legacy_free_exile_play"
 
 
@@ -44,24 +46,16 @@ def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
         from .rules.private_opponent_top_exile import apply_private_damage_top_exile
 
         return apply_private_damage_top_exile(host, effect, actor, reason)
-    from .rules.private_opponent_top_exile import PrivateTopExileBatch, library_top_changes
+    from .rules.private_opponent_top_exile import PrivateTopExileBatch, exile_opponents, library_top_changes
 
     if effect["schema_version"] == ATTACKING_OPPONENT_TOP_EXILE_VERSION:
         from .rules.attacking_opponent_library_exile import validate_attack_top_exile_source
 
         attacker = validate_attack_top_exile_source(host, effect, actor)
-        opponents = [attacker] if attacker in host.active_seats else []
-        changes = []
-        for seat in opponents:
-            library = host.state.players[seat].zones["library"]
-            if not library:
-                continue
-            card = host.state.cards.get(library[-1])
-            if card is None or card.zone != "library" or card.owner != seat or not card.is_card_object:
-                raise GameRuleError("An opposing library top lost its owned card identity")
-            changes.append((card.object_id, "exile"))
+        opponents = [attacker] if attacker in host.active_seats and attacker in exile_opponents(host, actor) else []
+        changes = library_top_changes(host, actor, attacker=attacker) if opponents else []
     else:
-        opponents = [seat for seat in host.apnap_order() if seat != actor]
+        opponents = exile_opponents(host, actor)
         changes = library_top_changes(host, actor)
     private = None
     if effect["schema_version"] == PRIVATE_TOP_EXILE_VERSION:
@@ -76,6 +70,27 @@ def apply_each_opponent_top_exile(host, effect, *, actor, operation, reason):
     )
     exiled = tuple(card for card in moved if card.zone == "exile")
     public = tuple(card for card in exiled if not card.face_down)
+    if grant_play and effect["schema_version"] == FREE_ONE_TURN_PLAY_VERSION:
+        if public:
+            batch_id = host._next_ref("EOB")
+            members = sorted(card.object_id for card in public)
+            for card in public:
+                card.annotations[FREE_ONE_BATCH_FIELD] = {
+                    "batch_id": batch_id,
+                    "actor": actor,
+                    "logical_object_id": card.logical_object_id,
+                    "expires_turn": host.state.turn_sequence,
+                    "members": members,
+                    "consumed": False,
+                }
+        host._log(
+            actor, "library.opponents_exile_top",
+            f"Opponents exiled {len(exiled)} card(s); {actor} may play one free until end of turn.",
+            {"count": len(exiled), "objects": [card.ref for card in public], "reason": reason},
+            importance=2, changed_objects=[card.object_id for card in public],
+            changed_players=[*opponents, actor] if public else opponents,
+        )
+        return len(exiled)
     if grant_play:
         for card in public:
             card.annotations[INCARNATION_PLAY_FIELD] = (actor, card.logical_object_id)
@@ -161,8 +176,73 @@ def _current_bounded_exile_play_permission(state, seat, card):
     return permission if temporary_play_permission_is_current(state, seat, card, permission) else None
 
 
+def current_free_one_batch_permission(state, seat, card):
+    if card.zone != "exile" or card.face_down or not card.is_card_object or seat not in state.players:
+        return None
+    entry = card.annotations.get(FREE_ONE_BATCH_FIELD)
+    if not isinstance(entry, Mapping):
+        return None
+    if set(entry) != {"batch_id", "actor", "logical_object_id", "expires_turn", "members", "consumed"}:
+        return None
+    player = state.players.get(seat)
+    if (
+        player is None or not player.in_game
+        or entry["actor"] != seat
+        or entry["logical_object_id"] != card.logical_object_id
+        or type(entry["expires_turn"]) is not int
+        or entry["expires_turn"] != state.turn_sequence
+        or entry["consumed"] is not False
+        or not isinstance(entry["batch_id"], str) or not entry["batch_id"]
+        or not isinstance(entry["members"], (list, tuple))
+    ):
+        return None
+    for member_id in entry["members"]:
+        member = state.cards.get(member_id)
+        if member is None:
+            continue
+        other = member.annotations.get(FREE_ONE_BATCH_FIELD)
+        if isinstance(other, Mapping) and other.get("batch_id") == entry["batch_id"] and other.get("consumed"):
+            return None
+    return {
+        "player": seat,
+        "zone": "exile",
+        "without_mana_cost": True,
+        "allow_land": True,
+        "allow_spell": True,
+        "duration": ImpulseAccessDuration.END_OF_TURN.value,
+        "expires_turn": entry["expires_turn"],
+        "free_one_batch_id": entry["batch_id"],
+    }
+
+
+def consume_free_one_batch(state, seat, card) -> bool:
+    entry = card.annotations.get(FREE_ONE_BATCH_FIELD)
+    if not isinstance(entry, Mapping):
+        return False
+    if (
+        entry.get("actor") != seat
+        or entry.get("logical_object_id") != card.logical_object_id
+        or entry.get("expires_turn") != state.turn_sequence
+        or entry.get("consumed") is not False
+    ):
+        return False
+    batch_id = entry["batch_id"]
+    members = list(entry["members"])
+    for member_id in members:
+        member = state.cards.get(member_id)
+        if member is None:
+            continue
+        other = member.annotations.get(FREE_ONE_BATCH_FIELD)
+        if isinstance(other, Mapping) and other.get("batch_id") == batch_id:
+            member.annotations[FREE_ONE_BATCH_FIELD] = {**other, "consumed": True}
+    return True
+
+
 def current_opponent_library_exile_play_permission(state, seat, card):
     """Return an ordinary-play grant limited to the original public exile object."""
+    free_one = current_free_one_batch_permission(state, seat, card)
+    if free_one is not None:
+        return free_one
     bounded = _current_bounded_exile_play_permission(state, seat, card)
     if bounded is not None:
         return bounded
@@ -208,8 +288,13 @@ def opponent_library_exile_spend_context(state, seat, card, spend_context, *, se
                   or current_opponent_library_exile_play_permission(state, seat, card))
 
     if permission is None and card.zone == "exile":
+        from .rules.p2_b1_w02 import BREECHES_EXILE_PLAY_INCARNATION_FIELD
+
         temporary = current_temporary_play_permission(state, seat, card)
-        if temporary is not None and COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary:
+        if temporary is not None and (
+            COMBAT_DAMAGE_COLOR_CAST_INCARNATION_FIELD in temporary
+            or BREECHES_EXILE_PLAY_INCARNATION_FIELD in temporary
+        ):
             return exile_play_mana_spend_context(spend_context, seat, color_only=True)
 
     if permission and permission.get("permanent_only"):
@@ -240,6 +325,7 @@ def opponent_library_exile_cast_mode(
     )
     separately_payable = (
         legacy_free and not force_without_mana_cost and alternative_base is None
+        and not permission.get("free_one_batch_id")
         and (ordinary_private_authority or current_opponent_library_exile_play_permission(state, seat, card) is not None)
     )
     return force_without_mana_cost or (legacy_free and not separately_payable), separately_payable
@@ -289,6 +375,15 @@ def expire_opponent_library_exile_play_permissions(state, *, active_player):
     exile = (object_id for owner in state.players.values() for object_id in owner.zones["exile"])
     for object_id in exile:
         card = state.cards[object_id]
+        batch = card.annotations.get(FREE_ONE_BATCH_FIELD)
+        if isinstance(batch, Mapping) and (
+            type(batch.get("expires_turn")) is not int
+            or batch["expires_turn"] <= state.turn_sequence
+            or batch.get("consumed") is True
+        ):
+            card.annotations.pop(FREE_ONE_BATCH_FIELD, None)
+            if card.zone == "exile" and not card.face_down:
+                changed.append(card.object_id)
         permissions = _existing_permissions(card)
         grant = permissions.get(active_player)
         if not isinstance(grant, Mapping):

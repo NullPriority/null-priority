@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
 from copy import deepcopy
@@ -15,11 +17,9 @@ from quorune.rules.node_capability_shapes import targeted_counter_node_capabilit
 from quorune.targets import TargetGroup
 import quorune.target_predicates as predicates
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as native
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class MixedStackCounterTargetTests(unittest.TestCase):
@@ -189,12 +189,9 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/mixed-stack-counter-cards.json',
             ROOT/'tests/fixtures/activated-stack-color-type.json',
             ROOT/'tests/fixtures/spell-union-counters.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mixed stack counter targets',[
-            DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mixed stack counter targets')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fixture(self,seed,name):
         s=self.session(seed);counter=self.add(s.engine,name,zone='hand')
@@ -259,8 +256,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 self.reject(s, {**command, "targets": [illegal]})
                 self.reject(s, command, seat="D")
                 life = s.state.players["A"].life
-                accepted = s.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, s.act, "pilot:A", command)
                 self.assertEqual(life - int(tap), s.state.players["A"].life)
                 self.assertEqual(tap, s.state.cards[source.object_id].tapped)
                 s = self.resume(s)
@@ -278,8 +274,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 s, counter, private = self.fixture(115100250 + i, 'Psychic Strike')
                 target = self.add(s.engine, name, seat='B', zone='hand')
                 self.assertTrue(self.binding(s, target)['strict_capability_ready'])
-                self.prepare(s, mana={'C': 1, 'U': 1, 'B': 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'C': 1, 'U': 1, 'B': 1})
                 self.cast(s, target, seat='B', payment=payment)
                 libraries = {seat: len(s.state.players[seat].zones['library']) for seat in 'ABCD'}
                 self.counter(s, counter, s.state.stack[-1].ref, payment={'C': 1, 'U': 1, 'B': 1})
@@ -296,8 +291,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 target = self.add(s.engine, 'Opt', seat='B', zone='hand')
                 response = self.add(s.engine, 'Counterspell', seat='C', zone='hand')
                 s.state.players['C'].mana_pool.update({'U': 2})
-                self.prepare(s, mana=payment)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=payment)
                 self.cast(s, target, seat='B', payment={'U': 1})
                 target_ref = s.state.stack[-1].ref
                 libraries = {seat: len(s.state.players[seat].zones['library']) for seat in 'AB'}
@@ -313,8 +307,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         s, counter, private = self.fixture(115100253, 'Dismal Failure')
         target = self.add(s.engine, 'Opt', seat='B', zone='hand')
         hidden = self.add(s.engine, 'Fugitive Wizard', seat='B', zone='hand', ref='bound-discard-choice')
-        self.prepare(s, mana={'C': 2, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'U': 2})
         self.cast(s, target, seat='B', payment={'U': 1})
         self.counter(s, counter, s.state.stack[-1].ref, payment={'C': 2, 'U': 2})
         decision = self.resolve(s)
@@ -327,8 +320,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         command = {'action_id': 'choose', 'cards': [hidden.ref]}
         self.reject(s, command, seat='A')
         s = self.replay(s, load=True)
-        result = s.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B', command)
         self.assertIsNone(self.settle(s))
         self.assertEqual('graveyard', s.state.cards[hidden.object_id].zone)
         self.private_replay(s, private)
@@ -340,8 +332,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 rod = self.add(s.engine, 'Rod of Ruin', seat='B')
                 for i in range(count):
                     self.add(s.engine, 'Fugitive Wizard', ref=f'counter-query-creature-{i}')
-                self.prepare(s, mana={'C': 1, 'W': 1, 'U': 1, 'B': 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 1, 'U': 1, 'B': 1})
                 self.activate(s, rod, seat='B', targets=['C'])
                 self.assertEqual('activated_ability', s.state.stack[-1].kind)
                 self.counter(s, counter, s.state.stack[-1].ref, payment={'C': 1, 'W': 1, 'U': 1, 'B': 1})
@@ -352,8 +343,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
     def test_dream_fracture_draws_for_the_stack_controller_then_the_resolver(self):
         s, counter, private = self.fixture(115100255, 'Dream Fracture')
         target = self.add(s.engine, 'Opt', seat='B', zone='hand')
-        self.prepare(s, mana={'C': 1, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'U': 2})
         self.cast(s, target, seat='B', payment={'U': 1})
         self.counter(s, counter, s.state.stack[-1].ref, payment={'C': 1, 'U': 2})
         hands = {seat: set(s.state.players[seat].zones['hand']) for seat in 'ABCD'}
@@ -384,7 +374,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         with patch('quorune.compiler.stack_counter_followup.stack_counter_followup_template', return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         dependency = 'stack.counter.effect'
         next(row for row in value['capabilities'] if row['id'] == dependency).update(
             status='blocked', blockers=['withdrawn counter authority'], dependency_fail_closed_status='not_run',
@@ -406,8 +396,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 s, counter, private = self.fixture(115100260 + i, 'Strix Serenade')
                 target = self.add(s.engine, target_name, seat='B', zone='hand')
                 self.assertTrue(self.binding(s, counter)['strict_capability_ready'])
-                self.prepare(s, mana={'U': 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'U': 1})
                 self.cast(s, target, targets, seat='B', payment=payment)
                 original = s.state.stack[-1].ref
                 if legal:
@@ -433,8 +422,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         target = self.add(s.engine, 'Opt', seat='B', zone='hand')
         next_spell = self.add(s.engine, 'Fugitive Wizard', seat='B', zone='hand')
         rod = self.add(s.engine, 'Rod of Ruin', seat='B')
-        self.prepare(s, mana={'W': 1, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'W': 1, 'U': 2})
         self.priority(s, 'B')
         action_id = 'cast:' + next_spell.ref
         self.assertIn(action_id, {row['id'] for row in self.actions(s, 'B')})
@@ -467,8 +455,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                     self.assertEqual("semantic.choice", self.settle(s).kind)
                     self.assertEqual(["pilot:B"], s.pending_principals())
                     s = self.resume(s)
-                    choice = s.act("pilot:B", {"action_id": "choose", "pay": pay})
-                    self.assertTrue(choice.ok, choice.summary)
+                    choice = scenario.accepted_action(self, s.act, "pilot:B", {"action_id": "choose", "pay": pay})
                 self.assertIsNone(self.settle(s))
                 self.assertEqual("graveyard" if pay is False else "battlefield", s.state.cards[spell.object_id].zone)
                 self.assertEqual("hand" if pay is None else "graveyard", s.state.cards[counter.object_id].zone)
@@ -482,8 +469,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                     game, crab, private = self.fixture(115102130+index*2+pay, "Mirrorshell Crab")
                     target = self.add(game.engine, name, seat="B", zone="battlefield" if index == 1 else "hand")
                     self.assertTrue(self.binding(game, crab)["strict_capability_ready"])
-                    self.prepare(game, mana={"C": 2, "U": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
                     if kind == "activation":
                         self.activate(game, target, seat="B", targets=["A"])
                     else:
@@ -503,8 +489,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                     game = self.resume(game)
                     before = sum(game.state.players["B"].mana_pool.values())
                     hand = len(game.state.players["B"].zones["hand"])
-                    choice = game.act("pilot:B", {"action_id": "choose", "pay": pay})
-                    self.assertTrue(choice.ok, choice.summary)
+                    choice = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": pay})
                     self.assertIsNone(self.settle(game))
                     self.assertEqual(before-3*pay, sum(game.state.players["B"].mana_pool.values()))
                     self.assertEqual("graveyard" if not index and not pay else "battlefield",
@@ -594,8 +579,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
             with self.subTest(target=target_name,payment=color):
                 s,counter,private=self.fixture(115100100+i,'Guttural Response')
                 target=self.add(s.engine,target_name,seat='B',zone='hand')
-                self.prepare(s,mana={'R':1,'G':1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'R':1,'G':1})
                 payment={'C':2,'U':1} if target_name=='Divination' else {'R':1} if target_name=='Shock' else {'U':1}
                 self.cast(s,target,['A'] if target_name=='Shock' else [],seat='B',payment=payment)
                 original=s.state.stack[-1].ref
@@ -623,8 +607,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
                 name='Elvish Visionary' if case=='trigger' else 'Rod of Ruin' if case=='activated' else 'Ornithopter' if case=='colorless_spell' else 'Fugitive Wizard'
                 target=self.add(s.engine,name,seat='B',zone='battlefield' if case=='activated' else 'hand')
                 target.acquired_control_turn_count=-1
-                self.prepare(s,mana={'U':1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'U':1})
                 hand=set(s.state.players['B'].zones['hand'])
                 if case=='activated':self.activate(s,target,seat='B',targets=['A'])
                 else:
@@ -743,7 +726,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
         names=('Consign to Memory',"Louisoix's Sacrifice","Tale's End",'Guttural Response')

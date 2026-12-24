@@ -1,5 +1,7 @@
 """Native Airbend announcements and original-source quest counter blink."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -10,13 +12,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.airbend import AIRBEND_EVENT, current_airbend_cast_permission
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY
 from quorune.engine import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
@@ -34,11 +33,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_AIRBENDER_FIXTURE", str(fallback)))
         database = Path(cls.temporary.name) / "airbender-ascension.sqlite3"
         build_fixture_database([fixture, ROOT / "tests/fixtures/precons-finish-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Airbend witnesses", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Airbend witnesses')
 
     def world(self, seed, *, count=None, seat="A"):
         game = self.session(seed)
@@ -66,8 +61,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.cards[card.object_id]
 
     def send(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         return result
 
     def reject(self, game, actor, command):
@@ -77,8 +71,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         visible = views()
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(visible, views())
 
@@ -173,6 +166,284 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         self.settle(game)
         self.assertEqual("battlefield", self.current(game, source).zone)
         self.replay(game, load=True)
+    def mixed_batch_world(self, seed):
+        from quorune.rules.airbend import AirbendBatch
+
+        game, _, secret = self.world(seed)
+        permanent = self.add(game.engine, "Grizzly Bears", seat="B")
+        game.engine.change_control(permanent.object_id, "A")
+        spell = self.add(game.engine, "Raise the Alarm", seat="C", zone="hand")
+        game.state.players["C"].mana_pool.update({"C": 1, "W": 1})
+        self.ready(game)
+        self.cast_for(game, "C", spell)
+        item = game.state.stack[-1]
+        self.assertEqual(spell.object_id, item.card_object_id)
+        batch = AirbendBatch.select(game.state, actor="A",
+                                    permanents=(self.current(game, permanent),), spell_refs=(item.ref,))
+        return game, secret, permanent, spell, batch
+
+    def test_mixed_airbend_one_occurrence_two_owners_replay(self):
+        from unittest.mock import patch
+        from quorune.rules.airbend import airbend_cast_option
+
+        game, secret, permanent, spell, batch = self.mixed_batch_world(6831501)
+        # Replay the real cast, then resolve the same typed instruction on each
+        # branch. No mixed-target card program is installed by this fixture.
+        restored = self.replay_state(game, secret)
+        outcomes = []
+        for branch in (game, restored):
+            engine = branch.engine
+            with patch.object(engine, "_dispatch_semantic_event", wraps=engine._dispatch_semantic_event) as dispatch:
+                refs = batch.apply(engine, reason="Airbend")
+            self.assertEqual((permanent.ref, spell.ref), refs)
+            self.assertFalse(branch.state.stack)
+            event, = self.airbends(branch)
+            expected = {"player": "A", "objects": list(refs), "count": 2}
+            self.assertEqual(expected, event.details)
+            self.assertEqual([expected], [call.args[1] for call in dispatch.call_args_list
+                                          if call.args and call.args[0] == AIRBEND_EVENT])
+            for original, owner in ((permanent, "B"), (spell, "C")):
+                card = self.current(branch, original)
+                self.assertEqual(("exile", owner), (card.zone, card.owner))
+                option = airbend_cast_option(card, owner)
+                self.assertEqual(("alternate", "exile"), (option["kind"], option["source_zone"]))
+                self.assertEqual({"GENERIC": 2}, {key: n for key, n in option["requirements"].items() if n})
+                for other in set("ABCD") - {owner}:
+                    self.assertIsNone(airbend_cast_option(card, other))
+            self.private(branch, secret)
+            outcomes.append(authoritative_state_hash(branch.state))
+        self.assertEqual(outcomes[0], outcomes[1])
+
+    def test_airbend_rejects_duplicate_stale_or_wrong_origin_before_moving(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.airbend import AirbendBatch, AirbendSubject
+
+        game, secret, permanent, spell, batch = self.mixed_batch_world(6831502)
+        game = self.replay_state(game, secret)
+        first, second = batch.subjects
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            AirbendBatch("A", (first, first))
+        with self.assertRaises(GameRuleError):
+            AirbendSubject.permanent(game.state, self.current(game, spell))
+        with self.assertRaises(GameRuleError):
+            AirbendSubject.spell(game.state, permanent.ref)
+        with self.assertRaises(GameRuleError):
+            replace(second, stack_ref="")
+        with self.assertRaises(GameRuleError):
+            replace(first, logical_object_id=None)
+        for wrong in (replace(second, logical_object_id=first.logical_object_id),
+                      replace(second, stack_ref=None), replace(second, stack_ref="stale")):
+            with self.subTest(subject=wrong), self.assertRaises(GameRuleError):
+                AirbendBatch("A", (first, wrong)).apply(game.engine, reason="Airbend")
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual("battlefield", self.current(game, permanent).zone)
+        self.assertEqual("stack", self.current(game, spell).zone)
+        self.assertFalse(self.airbends(game))
+        self.private(game, secret)
+
+    def test_airbend_replacement_destinations_control_occurrence_and_permission(self):
+        from unittest.mock import patch
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for redirected in (1, 2):
+            with self.subTest(redirected=redirected):
+                game, secret, permanent, spell, batch = self.mixed_batch_world(6831510 + redirected)
+                original_move = ZoneTransitionOwner.move_cards_simultaneously
+
+                def redirect(owner, changes, **kwargs):
+                    self.assertEqual([(permanent.object_id, "exile"), (spell.object_id, "exile")], changes)
+                    # Substitute the destination decision, retaining real zone
+                    # commits, stack departure, logging and permission checks.
+                    resolved = [(oid, "hand" if i < redirected else dest)
+                                for i, (oid, dest) in enumerate(changes)]
+                    return original_move(owner, resolved, **kwargs)
+
+                with (patch.object(ZoneTransitionOwner, "move_cards_simultaneously", redirect),
+                      patch.object(game.engine, "_dispatch_semantic_event",
+                                   wraps=game.engine._dispatch_semantic_event) as dispatch):
+                    refs = batch.apply(game.engine, reason="Airbend")
+                emitted = [call.args[1] for call in dispatch.call_args_list
+                           if call.args and call.args[0] == AIRBEND_EVENT]
+                self.assertEqual([{"player": "A", "count": 1, "objects": [spell.ref]}]
+                                 if redirected == 1 else [], emitted)
+                self.assertEqual("hand", self.current(game, permanent).zone)
+                self.assertIsNone(current_airbend_cast_permission(self.current(game, permanent), "B"))
+                self.assertEqual((spell.ref,) if redirected == 1 else (), refs)
+                self.assertEqual([list(refs)] if refs else [],
+                                 [event.details["objects"] for event in self.airbends(game)])
+                self.assertEqual(redirected == 1,
+                                 current_airbend_cast_permission(self.current(game, spell), "C") is not None)
+                self.private(game, secret)
+
+    def test_airbend_transaction_rollback_and_reentry_reject_old_permission(self):
+        from unittest.mock import patch
+        from quorune.errors import GameRuleError
+        from quorune.rules.airbend import PERMISSION_FIELD
+
+        game, secret, permanent, spell, batch = self.mixed_batch_world(6831521)
+        engine = game.engine
+        original = engine._dispatch_semantic_event
+
+        def fail_after_grants(event, *args, **kwargs):
+            if event == AIRBEND_EVENT:
+                self.assertIsNotNone(current_airbend_cast_permission(self.current(game, spell), "C"))
+                raise GameRuleError("interrupted occurrence")
+            return original(event, *args, **kwargs)
+
+        before = authoritative_state_hash(game.state)
+        with patch.object(engine, "_dispatch_semantic_event", fail_after_grants):
+            with self.assertRaisesRegex(GameRuleError, "interrupted occurrence"), engine.transaction():
+                batch.apply(engine, reason="Airbend")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertFalse(self.airbends(game))
+        batch.apply(engine, reason="Airbend")
+        old = self.current(game, permanent)
+        permission = dict(old.annotations[PERMISSION_FIELD])
+        engine.move_card(old.object_id, "hand", reason="return")
+        engine.move_card(old.object_id, "exile", reason="unrelated exile")
+        later = self.current(game, permanent)
+        self.assertNotEqual(permission["logical_object_id"], later.logical_object_id)
+        self.assertIsNone(current_airbend_cast_permission(later, "B"))
+        # Checkpoint the actual second exile before injecting the stale
+        # annotation. Loading this checkpoint must not reconstruct the grant.
+        self.checkpoint(game)
+        game = self.replay_state(game, secret)
+        later = self.current(game, permanent)
+        self.assertIsNone(current_airbend_cast_permission(later, "B"))
+        later.annotations[PERMISSION_FIELD] = permission
+        self.assertIsNone(current_airbend_cast_permission(later, "B"))
+        self.assertIsNotNone(current_airbend_cast_permission(self.current(game, spell), "C"))
+        self.assertEqual(1, len(self.airbends(game)))
+        self.private(game, secret)
+
+    def test_airbend_suspension_pins_subjects_actor_and_order(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from quorune.errors import GameRuleError
+        from quorune.replacement import ReplacementChoiceRequired
+        from quorune.rules.airbend import AirbendBatch, AirbendSubject
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, source, secret = self.world(6831522)
+        first = self.add(game.engine, "Grizzly Bears", seat="B")
+        second = self.add(game.engine, "Kavu Titan", seat="C")
+        self.ready(game, mana={"C": 1, "W": 1})
+        self.enter(game, source)
+        self.choose(game, "A", first)
+        item = game.state.stack[-1]
+        self.assertEqual("triggered_ability", item.kind)
+        with self.assertRaises(GameRuleError):
+            AirbendSubject.spell(game.state, item.ref)
+        self.private(game, secret)
+        # Exercise continuation checks below the trusted card schema. The
+        # native entry still has only one legal target per resolution.
+        item.context["currently_resolving"] = True
+        cards = (self.current(game, first), self.current(game, second))
+        batch = AirbendBatch.select(game.state, actor="A", permanents=cards)
+        choice = SimpleNamespace(choice=SimpleNamespace(chooser="B"))
+        pause = ReplacementChoiceRequired(batch=None, effects=(), pending=choice)
+        with patch.object(ZoneTransitionOwner, "move_cards_simultaneously", side_effect=pause):
+            with self.assertRaises(ReplacementChoiceRequired):
+                batch.resolve(game.engine, item=item, reason="Airbend")
+        self.assertEqual(["battlefield", "battlefield"], [card.zone for card in cards])
+        self.assertFalse(self.airbends(game))
+        item.context = json.loads(json.dumps(item.context))
+        before = authoritative_state_hash(game.state)
+        for retry in (replace(batch, actor="C"), replace(batch, subjects=batch.subjects[::-1]),
+                      replace(batch, subjects=batch.subjects[:1]), replace(batch, subjects=())):
+            with self.subTest(retry=retry), self.assertRaises(GameRuleError):
+                retry.resolve(game.engine, item=item, reason="Airbend")
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual((first.ref, second.ref), batch.resolve(game.engine, item=item, reason="Airbend"))
+        self.assertNotIn("pending_airbend_batch", item.context)
+        event, = self.airbends(game)
+        self.assertEqual(("A", 2), (event.details["player"], event.details["count"]))
+
+    def test_native_airbend_borrowed_creature_owner_only_after_replay(self):
+        from quorune.rules.airbend import airbend_cast_option
+
+        game, source, secret = self.world(6831523)
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B")
+        game.engine.change_control(borrowed.object_id, "A")
+        self.ready(game, mana={"C": 3, "W": 1})
+        self.enter(game, source)
+        self.assertEqual("A", self.current(game, borrowed).controller)
+        self.choose(game, "A", borrowed)
+        self.settle(game)
+        self.priority(game, "A")
+        game = self.replay_state(game, secret)
+        event, = self.airbends(game)
+        self.assertEqual(("A", "A", [borrowed.ref]),
+                         (event.actor, event.details["player"], event.details["objects"]))
+        card = self.current(game, borrowed)
+        self.assertEqual("exile", card.zone)
+        self.assertEqual(2, airbend_cast_option(card, "B")["requirements"]["GENERIC"])
+        self.assertIsNone(airbend_cast_option(card, "A"))
+        self.reject(game, "A", {"action_id": "cast:" + card.ref, "cost_option": "airbend", "pay": "auto"})
+        self.replay_state(game, secret)
+
+    def test_airbend_spell_copy_counts_without_granting_a_card_cast(self):
+        from quorune.rules.airbend import AirbendBatch, PERMISSION_FIELD
+
+        game, secret, permanent, spell, _ = self.mixed_batch_world(6831524)
+        original = game.state.stack[-1]
+        copied = game.engine._copy_stack_item(controller="B", target=original,
+                                              targets=[], target_groups={}, reason="copy spell")
+        copy_card = game.state.cards[copied.card_object_id]
+        self.assertTrue(copy_card.is_spell_copy)
+        copy_ref = copy_card.ref
+        batch = AirbendBatch.select(game.state, actor="A", spell_refs=(copied.ref,))
+        self.assertEqual((copy_ref,), batch.apply(game.engine, reason="Airbend"))
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertEqual("stack", self.current(game, spell).zone)
+        self.assertEqual("battlefield", self.current(game, permanent).zone)
+        event, = self.airbends(game)
+        self.assertEqual({"player": "A", "objects": [copy_ref], "count": 1}, event.details)
+        self.assertNotIn(PERMISSION_FIELD, copy_card.annotations)
+        self.assertIsNone(current_airbend_cast_permission(copy_card, "B"))
+        self.private(game, secret)
+
+    def test_airbend_stale_battlefield_incarnation_does_not_move_live_spell(self):
+        from quorune.errors import GameRuleError
+
+        game, secret, permanent, spell, batch = self.mixed_batch_world(6831525)
+        game.engine.move_card(permanent.object_id, "hand", reason="leave battlefield")
+        game.engine.move_card(permanent.object_id, "battlefield", reason="new permanent")
+        returned = self.current(game, permanent)
+        self.assertNotEqual(batch.subjects[0].logical_object_id, returned.logical_object_id)
+        before = authoritative_state_hash(game.state)
+        with self.assertRaises(GameRuleError):
+            batch.apply(game.engine, reason="Airbend")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual("battlefield", returned.zone)
+        self.assertEqual("stack", self.current(game, spell).zone)
+        self.assertFalse(self.airbends(game))
+        self.private(game, secret)
+
+    def test_airbend_excludes_collateral_zone_moves_from_both_results(self):
+        from unittest.mock import patch
+        from quorune.rules.airbend import AirbendBatch, PERMISSION_FIELD
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game, secret, permanent, spell, _ = self.mixed_batch_world(6831526)
+        batch = AirbendBatch.select(game.state, actor="A", spell_refs=(game.state.stack[-1].ref,))
+        original_move = ZoneTransitionOwner.move_cards_simultaneously
+
+        def expanded(owner, changes, **kwargs):
+            self.assertEqual([(spell.object_id, "exile")], changes)
+            return original_move(owner, [*changes, (permanent.object_id, "exile")], **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "move_cards_simultaneously", expanded):
+            self.assertEqual((spell.ref,), batch.apply(game.engine, reason="Airbend"))
+        collateral = self.current(game, permanent)
+        self.assertEqual("exile", collateral.zone)
+        self.assertNotIn(PERMISSION_FIELD, collateral.annotations)
+        self.assertIsNotNone(current_airbend_cast_permission(self.current(game, spell), "C"))
+        event, = self.airbends(game)
+        self.assertEqual({"player": "A", "objects": [spell.ref], "count": 1}, event.details)
+        self.assertEqual([spell.object_id], event.changed_objects)
+        self.private(game, secret)
 
     def test_exact_three_clauses_and_changed_threshold_unverified(self):
         card = self.db.by_oracle_id(self.ORACLE)

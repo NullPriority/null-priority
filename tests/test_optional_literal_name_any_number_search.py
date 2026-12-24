@@ -1,21 +1,17 @@
 """Native resolution of optional searches for any number of explicitly named cards."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ ORIGINALS = ("Battalion Foot Soldier", "Gathering Throng", "Legion Conquistador"
 
 
 class OptionalLiteralNameAnyNumberSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-named-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-literal-name-any-number-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional named search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-named-search.sqlite3",
+        sources=("optional-literal-name-any-number-search-cards.json",),
+        deck_name="Optional named search",
+    )
 
     def test_all_three_original_entry_triggers_register_and_preserve_the_printed_literal(self):
         for name in ORIGINALS:
@@ -92,9 +83,7 @@ class OptionalLiteralNameAnyNumberSearchTests(InheritedNativeFixture, unittest.T
         if restriction:
             control = self.add(engine, restriction, seat="B")
             self.assert_closed(game, control)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 1})
         self.cast_for(game, "A", source, [])
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -108,13 +97,11 @@ class OptionalLiteralNameAnyNumberSearchTests(InheritedNativeFixture, unittest.T
             self.assertTrue(all(card.ref not in packet for card in cards))
 
     def choose(self, game, **fields):
-        result = game.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **fields})
 
     def reject(self, game, principal, **fields):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, {"action_id": "choose", **fields})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, {"action_id": "choose", **fields})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def search_schema(self, game):

@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-57-vengeful-villagers",
+      "card_name": "Vengeful Villagers",
+      "face_name": "Vengeful Villagers",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, choose target creature an opponent controls. Tap it, then you may sacrifice an artifact or creature. If you do, put a stun counter on the chosen creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attacks",
+          "template_id": "p2-b5-57-vengeful-villagers-v1",
+          "effects": [
+            {
+              "op": "p2_b5_57_vengeful_villagers",
+              "p2_b5_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-57",
+            "cr-122-1",
+            "cr-508-1m",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "trigger.attacks.vengeful_villagers_tap_may_sac_stun"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VengefulVillagersChoiceHandler, VengefulVillagersSacChoiceHandler, VengefulVillagersTapIntent, and VengefulVillagersSacStunIntent: attack trigger tapping target opponent creature, then optionally sacrificing an artifact or creature to put a stun counter on the chosen creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-57-waterbenders-restoration",
+      "card_name": "Waterbender's Restoration",
+      "face_name": "Waterbender's Restoration",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, waterbend {X}."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-57-waterbenders-restoration-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b5_57_waterbenders_restoration_cost",
+              "p2_b5_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-57",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-701-67"
+          ],
+          "capability_deps": [
+            "cost.waterbenders_restoration.waterbend_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B additional cost metadata for waterbend {X}: controller may tap untapped artifacts and/or creatures (including summoning-sick creatures) to pay {1} each toward X."
+        },
+        {
+          "match": {
+            "exact_material": "Exile X target creatures you control. Return those cards to the battlefield under their owner's control at the beginning of the next end step."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-57-waterbenders-restoration-v1",
+          "effects": [
+            {
+              "op": "p2_b5_57_waterbenders_restoration",
+              "p2_b5_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-57",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-608-2b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.waterbenders_restoration.waterbend_x_blink_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via WaterbendersRestorationChoiceHandler, WaterbendersRestorationExileIntent, and WaterbendersRestorationReturnIntent: exiles X target creatures you control simultaneously and registers a CR 400.7 delayed end-step trigger returning each still-exiled card to the battlefield under its owner's control."
+        }
+      ]
+    }
+  ]
+}

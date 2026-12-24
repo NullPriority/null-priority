@@ -11,68 +11,161 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_expectations_are_independent_and_distinguish_wrong_results"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_expectations_are_independent_and_distinguish_wrong_results"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; attachment.action.fixed_source owns only the closed source-selected Equipment and Aura forms."]
+      "notes": [
+        "Keyword-action heading; attachment.action.fixed_source owns only the closed source-selected Equipment and Aura forms."
+      ]
     },
     {
       "rule_id": "701.3a",
       "rule_text_sha256": "6b48052f00c1e4a6da44840e5e0e2c913396a040f9125e798c8223bbe967c490",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.fixed_attachment_templates.fixed_source_attachment_effect_template", "quorune.rules.attachment_action_capability_shapes.is_closed_fixed_source_equipment_activation_program", "quorune.effect_runtime.zones_and_attachments._apply_attach", "quorune.aura.runtime.legal_aura_target_refs", "quorune.attachments.attach_objects"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_source_aura_attachment_separates_target_and_enchant_legality", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_equipment_entry_trigger_attaches_and_revalidates_target", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_uses_current_source_controller", "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_plating_uses_priority_and_revalidates_the_controlled_target", "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_bloodthirsty_blade_moves_the_live_goad_at_sorcery_speed", "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_mantle_attaches_on_second_draw_and_ignores_later_draws", "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_forebear_and_hylderblade_use_the_departure_at_their_own_times"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["target-selected attachment sources, multiple targets, noncreature destinations, reconfigure, fortify, and arbitrary attachment movement remain unsupported"],
-      "notes": ["The closed family resolves one source-pinned Aura or Equipment instruction through the existing reciprocal relation owner. Printed Equipment activations preserve their own price, timing, and creature target relation."]
+      "implementation_components": [
+        "quorune.compiler.fixed_attachment_templates.fixed_source_attachment_effect_template",
+        "quorune.rules.attachment_actions",
+        "quorune.attachments.attach_objects",
+        "quorune.attachments.fortify_abilities_from_lines",
+        "quorune.attachments.fortify_attachment_allowed",
+        "quorune.attachments.commit_fortify_attachment",
+        "quorune.effect_runtime.zones_and_attachments._apply_attach",
+        "quorune.aura.runtime.legal_aura_target_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_source_aura_attachment_separates_target_and_enchant_legality",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_equipment_entry_trigger_attaches_and_revalidates_target",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_uses_current_source_controller",
+        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_plating_uses_priority_and_revalidates_the_controlled_target",
+        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_bloodthirsty_blade_moves_the_live_goad_at_sorcery_speed",
+        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_mantle_attaches_on_second_draw_and_ignores_later_draws",
+        "tests.test_fixed_attachment_actions.PrintedSourceAttachmentNativeTests.test_actual_forebear_and_hylderblade_use_the_departure_at_their_own_times",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_3a_attach_movement_and_fortify_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B4w12 alongside existing FixedAttachmentAction test suites.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Live CommanderEngine tests verify Aura, Equipment, and Fortification attachment movement and legality (reciprocal attach_objects move from creature 1 to creature 2; Fortify ability parsing, land-only/controller-only/non-creature enforcement, atomic commit_fortify_attachment, and rejection of opponent land).",
+        "Provenance source_file: cr-701-3-fixed-source-attachment.json"
+      ]
     },
     {
       "rule_id": "701.3b",
       "rule_text_sha256": "4e0c024b527e1d75a529e1825135b982ba730472f62d74087a3269be13a92eb4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.effect_runtime.zones_and_attachments._apply_attach", "quorune.aura.runtime.legal_aura_target_refs"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_departed_or_reentered_source_does_not_attach"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["unrepresented attachment types and target predicates remain unsupported"],
-      "notes": ["An impossible current attachment instruction has no effect and cannot bind a replacement source incarnation."]
+      "implementation_components": [
+        "quorune.effect_runtime.zones_and_attachments._apply_attach",
+        "quorune.aura.runtime.legal_aura_target_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_departed_or_reentered_source_does_not_attach",
+        "tests.test_rules_b14w2_701_names.RulesB14W2Tests.test_b14w2_701_3b_attach_noop_for_illegal_same_and_non_attachment"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "An impossible current attachment instruction has no effect and cannot bind a replacement source incarnation.",
+        "Verified live in B14-w2: attaching to an illegal destination does not move the attachment, attaching to the object it is already attached to is a no-op (unchanged zone_timestamp and event count), and attaching a non-Aura/Equipment/Fortification object does nothing."
+      ]
     },
     {
       "rule_id": "701.3c",
       "rule_text_sha256": "2e6dc1d350f391e90e460924f7c9eaca480ee1eb7568314ab3488b4d61b1b521",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.attachments.attach_objects"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_equipment_entry_trigger_attaches_and_revalidates_target", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_four_player_attachment_target_projection_and_replay"],
-      "required_scenarios": ["positive", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["bulk attachment movement and effects with independently unsupported linked results remain unsupported"],
-      "notes": ["Changing the attached object uses the existing timestamped reciprocal attachment transaction."]
+      "implementation_components": [
+        "quorune.attachments.attach_objects",
+        "quorune.attachments.attach_to_player"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_attach_assigns_new_timestamp_on_retarget_only"
+      ],
+      "required_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: attaching to a different object or player assigns a new timestamp while re-attaching to the same object preserves the existing timestamp."
+      ]
     },
     {
       "rule_id": "701.3d",
       "rule_text_sha256": "e9bffbe6dea5e73b1c67790b855a538d9116c61966701b8d40371dee4a42b71b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.aura.runtime.legal_aura_target_refs", "quorune.effect_runtime.zones_and_attachments._apply_attach"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_aura_reattachment_rechecks_live_enchant_legality"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative", "interaction"],
-      "blockers": ["attachments to players and nonbattlefield cards remain outside this source-action family"],
-      "notes": ["Aura movement reuses its compiled Enchant restriction and current protection legality rather than bypassing Aura state validation."]
+      "implementation_components": [
+        "quorune.attachments.detach_object",
+        "quorune.rules.equipment_unattach_protection"
+      ],
+      "executable_test_ids": [
+        "tests.test_equipment_unattach_protection.EquipmentUnattachProtectionTests.test_exact_compiled_rule_keeps_player_grouping_and_untargeted_attachment_choice",
+        "tests.test_equipment_unattach_protection.EquipmentUnattachProtectionTests.test_original_activation_accepts_any_equipment_controller_and_keeps_other_attachments"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9 (test_equipment_unattach_protection 3/3 OK): unattaching an Equipment detaches it onto the battlefield while preserving unrelated attachments."
+      ]
     }
   ]
 }

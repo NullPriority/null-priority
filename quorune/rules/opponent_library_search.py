@@ -89,9 +89,14 @@ def opponent_library_search_runtime_dependencies(program):
 
 
 def _has_observer(host, searcher, owner):
-    return searcher == owner and searcher in host.active_seats and event_has_capability_subscriber(
+    if searcher != owner or searcher not in host.active_seats:
+        return False
+    if event_has_capability_subscriber(
         host, LIBRARY_SEARCHED_EVENT, OPPONENT_OWN_LIBRARY_SEARCH_CAPABILITY,
-    )
+    ):
+        return True
+    from ..semantic_runtime.draw_library_reverse_river_runtime import has_river_song_spoilers_observer
+    return has_river_song_spoilers_observer(host, searcher)
 
 
 def dispatch_own_library_search(host, *, searcher, owner):

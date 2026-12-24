@@ -1,40 +1,29 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_characteristic_model import CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class LinkedExileCharacteristicsTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "linked-exile-characteristics.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/linked-exile-characteristics-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public exile characteristics",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='linked-exile-characteristics.sqlite3',
+        sources=('bound-effect-program-cards.json', 'linked-exile-characteristics-cards.json'),
+        deck_name='Public exile characteristics',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -58,7 +47,7 @@ class LinkedExileCharacteristicsTests(unittest.TestCase):
         with patch("quorune.compiler.linked_exile_characteristics.paired_linked_exile_characteristics", side_effect=lambda nodes, *_a, **_k: nodes):
             with self.assertRaises(AssertionError):
                 assert_exact()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["linked characteristic source deliberately unavailable"])
         missing = CapabilityRegistry(raw)

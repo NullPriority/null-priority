@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 106/605: a mana ability uses its source's retained public color."""
 
@@ -11,8 +13,6 @@ import unittest
 
 from common import ROOT
 from quorune.abilities import ActivatedAbility
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'mana.production.source_chosen_color'
@@ -66,7 +67,7 @@ class ChosenColorManaCompilerTests(unittest.TestCase):
 
     def test_chosen_output_descriptor_and_dependency_withdrawal_fail_closed(self):
         text = '{T}: Add one mana of the chosen color.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'zone.entry.public_designation', 'mana.activated.fixed_output', 'mana.activated.restricted_fixed_output'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(
@@ -124,15 +125,9 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/event-player-subject-cards.json', ROOT / 'tests/fixtures/granted-skulk-cards.json',
             ROOT / 'tests/fixtures/chosen-color-mana-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Chosen mana witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Chosen mana witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_color(self, session, color):
         self.resolve(session)
@@ -166,9 +161,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, 'Sol Grail', zone='hand', ref='chosen-mana-original-grail')
                 spell = self.add(session.engine, 'Generic Chosen Red Spell', zone='hand', ref='chosen-mana-red-payment')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='chosen-mana-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 3})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 session = self.replay(session, load=True)
@@ -224,9 +217,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Coldsteel Heart', zone='hand', ref='chosen-mana-original-heart')
         untap = self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='chosen-mana-real-untap')
         bounce = self.add(session.engine, 'Generic Skulk Bounce', zone='hand', ref='chosen-mana-real-bounce')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4})
         self.cast(session, 'A', source)
         self.choose_color(session, 'U')
         self.assertTrue(source.tapped)
@@ -234,8 +225,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         self.cast(session, 'A', untap, [source.ref])
         self.resolve(session)
         action = self.action(session, source, 'ab3')
-        result = session.act('pilot:A', {'action_id': action['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id']})
         self.assertEqual(1, session.state.players['A'].mana_pool['U'])
         self.cast(session, 'A', bounce, [source.ref])
         self.resolve(session)
@@ -252,9 +242,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
                 session = self.session(414030 + selected)
                 source = self.add(session.engine, 'Generic Chosen Selected Sacrifice' if selected else 'Generic Chosen Source Sacrifice',
                                   zone='hand', ref='chosen-mana-paid-source')
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.cast(session, 'A', source)
                 self.choose_color(session, 'R')
                 action = self.action(session, source, 'ab2')

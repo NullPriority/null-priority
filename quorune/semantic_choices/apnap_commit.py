@@ -31,6 +31,7 @@ from .model import (
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 APNAP_OBJECT_COMMIT_OPERATION = "commit_apnap_object_choices"
@@ -90,6 +91,12 @@ def _intents(
     event_code = effect["event_code"]
     message = effect["message"]
     hand_top = event_code == HAND_TOP_APNAP_EVENT
+    discard = event_code == "choice.discard"
+    if discard and (
+        not isinstance(effect["object_refs"], (list, tuple))
+        or zones != ("hand",) or destination != "graveyard"
+    ):
+        raise SemanticChoiceError("Discard choices require hand references moving to the graveyard")
     if (
         any(type(value) is not str or not value for value in refs)
         or len(refs) != len(set(refs))
@@ -128,7 +135,7 @@ def _intents(
                 reason=reason,
                 transition_kind=(
                     ZoneTransitionKind.DISCARD
-                    if event_code == "choice.discard"
+                    if discard
                     else ZoneTransitionKind.SACRIFICE
                     if event_code == "choice.sacrifice"
                     else ZoneTransitionKind.ORDINARY
@@ -156,7 +163,7 @@ def _intents(
                                       destination=destination, reason=reason, event_code=event_code),)
     if SELECTED_DISCARD_DRAW_FIELD in effect:
         if (type(effect[SELECTED_DISCARD_DRAW_FIELD]) is not int or effect[SELECTED_DISCARD_DRAW_FIELD] != 1
-                or (zones, destination, event_code) != (("hand",), "graveyard", "choice.discard")):
+                or not discard):
             raise SemanticChoiceError("A private discard receipt requires its original hand movement")
         return move
     if hand_top:
@@ -164,8 +171,7 @@ def _intents(
     loss = ()
     if DECLINED_LIFE_LOSS in effect:
         players = effect['declining_players']
-        if ((zones, destination, event_code) not in ((('hand',), 'graveyard', 'choice.discard'),
-                                                    (('battlefield',), 'graveyard', 'choice.sacrifice'))
+        if ((not discard and (zones, destination, event_code) != (('battlefield',), 'graveyard', 'choice.sacrifice'))
                 or not isinstance(players, (list, tuple))
                 or any(type(seat) is not str or not seat for seat in players)):
             raise SemanticChoiceError('Declined APNAP payment needs its sealed player set')
@@ -239,9 +245,10 @@ class ApnapObjectCommitHandler:
                                              effect["greatest_discard_loss"], context.stack_label, context.source_ref)
             except ValueError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="Greatest committed discard loss applied"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Greatest committed discard loss applied",
             )
         if OPPONENT_BLIGHT_BATCH_KIND in effect:
             try:
@@ -252,9 +259,10 @@ class ApnapObjectCommitHandler:
                     raise ValueError("Opposing-player Blight lost its original controller or source")
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="Opposing-player Blight choices are complete."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="Opposing-player Blight choices are complete.",
             )
 
         intents = _intents(effect, source_ref=context.source_ref,

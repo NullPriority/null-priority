@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.16n exemptions belong to one protection instance and one Aura."""
 
@@ -14,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_qualified_hexproof as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AttachedProtectionExceptionTests(unittest.TestCase):
@@ -40,11 +42,9 @@ class AttachedProtectionExceptionTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/chosen-aura-protection-cards.json',ROOT/'tests/fixtures/fixed-type-aura-protection-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached protection',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Attached protection')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_white_ward_cast_survives_its_own_grant_and_blue_bounce_ends_it(self):
         session=self.session(750300);body=self.add(session.engine,'Grizzly Bears')
@@ -138,7 +138,7 @@ class AttachedProtectionExceptionTests(unittest.TestCase):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.oracle_ir import compile_oracle_card
         cap='protection.attachment.source_aura_exception'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):

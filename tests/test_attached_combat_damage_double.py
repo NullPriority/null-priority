@@ -1,37 +1,27 @@
 """The Aura doubles combat damage from its exact current enchanted creature."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_replacements import (
     ATTACHED_COMBAT_DOUBLE_CAPABILITY, AttachedCombatDamageDoubleHandler,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "sound-of-drums.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "sound-of-drums-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Drums", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="sound-of-drums.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "sound-of-drums-cards.json",
+        ),
+        deck_name="Drums",
+    )
 
     def test_drums_double_only_the_live_enchanted_creatures_combat_damage(self):
         session = self.session(601442)
@@ -42,9 +32,7 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
         companion.acquired_control_turn_count = -1
         wall = self.add(session.engine, "Wall of Omens", seat="D")
         fight = self.add(session.engine, "Prey Upon", zone="hand")
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={"C": 2, "R": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={"C": 2, "R": 1, "G": 1})
         self.cast_for(session, "A", aura, [creature.ref], reserve={"G": 1})
         self.resolve_top(session)
         self.assertEqual(creature.object_id, session.state.cards[aura.object_id].attached_to)
@@ -65,10 +53,7 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
                 creature = self.add(session.engine, "Goblin Piker")
                 creature.acquired_control_turn_count = -1
                 torbran = self.add(session.engine, "Torbran, Thane of Red Fell")
-                self.assert_closed(session, aura)
-                self.assert_closed(session, torbran)
-                self.prepare(session, mana={"C": 2, "R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, torbran, mana={"C": 2, "R": 1})
                 self.cast_for(session, "A", aura, [creature.ref])
                 self.resolve_top(session)
                 self.attack(session, [(creature, "B")])
@@ -85,8 +70,7 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.assertEqual(34 if drums_first else 32, session.state.players["B"].life)
                 self.replay(session, load=True)
 

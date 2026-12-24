@@ -30,19 +30,15 @@ def entry_death_shrink_node(*, node_id, line, material_line, span, card_name,
     gate = explicit_capabilities_gate(
         (CAPABILITY, *DEPENDS_ON), capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Own-entry shrink needs fixed creature recipients and a repeating same-turn death trigger",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter.self", lowerable=True, exact=not blocked,
         template_id="own-entry-repeating-creature-death-shrink-v1", effects=(shrink.effect("entry"),),
         mechanics=MECHANICS, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )

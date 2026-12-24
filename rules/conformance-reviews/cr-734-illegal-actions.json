@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 734 — Handling Illegal Actions",
+  "cases": [
+    {
+      "rule_id": "734",
+      "rule_text_sha256": "884f7a2ebe1146a8c8a18d39624157b17f3adab984cea065953a09613106f72d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_pure_manual_mana_activation_can_be_undone_in_same_window"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 734 Handling Illegal Actions."
+      ]
+    },
+    {
+      "rule_id": "734.1",
+      "rule_text_sha256": "53e473362fa2adc7fa7cd0ef1ad556ad0559cd985cf91dd93eb695adc927d2a7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_pure_manual_mana_activation_can_be_undone_in_same_window",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_mana_activation_with_side_effect_is_not_reversible",
+        "tests.test_repair288_link.ActivationHistoryTests.test_undo",
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back",
+        "tests.test_qualified_library_cast.QualifiedLibraryCastTests.test_actual_detach_private_search_direct_cast_shuffle_and_rollback"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Illegal or incomplete actions roll back transactionally canceling payments and triggers; pure manual mana activations undo while side-effect activations stay non-reversible. Digital engine enforces atomic pre-commit so irreversible library reveals/shuffles never escape on rejected commands."
+      ]
+    },
+    {
+      "rule_id": "734.2",
+      "rule_text_sha256": "2ebfd0bc78cbf65a4c853c1b5df9a53a703734daac06fdea3ed3de1fdf4bd720",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.mana_undo.available_mana_undo",
+        "quorune.mana_undo.undo_mana_activation",
+        "quorune.transaction_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_702_protection.ProtectionReplayTests.test_borrowed_player_aura_goes_to_owner_and_illegal_recast_rolls_back",
+        "tests.test_cast_creature_targets.CastCreatureTargetActionTests.test_actual_repartee_cast_checks_target_type_controller_and_invalid_command_rollback",
+        "tests.test_mana_abilities.ManaAbilityRuleTests.test_passing_priority_closes_manual_mana_rollback_window"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "After rolling back an illegal spell or action, the player retains priority to take another legal action or pass; passing closes the mana-undo window."
+      ]
+    }
+  ]
+}

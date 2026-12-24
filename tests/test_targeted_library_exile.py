@@ -1,4 +1,5 @@
 """Targeted search primitive contracts; no runtime admission or native proof claim."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import FrozenInstanceError
 from quorune.rules.targeted_library_exile import TargetLibraryExileSpec
@@ -608,7 +609,7 @@ class TargetLibraryWithdrawalTests(TargetLibraryNativeFixture,unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from scripts.build_test_database import build_fixture_database
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         with tempfile.TemporaryDirectory() as temporary:

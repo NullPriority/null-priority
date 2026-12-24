@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.15 — Goad",
+  "family": "CR 701.15 \u2014 Goad",
   "cases": [
     {
       "rule_id": "701.15",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/goad.json"],
-      "executable_test_ids": ["tests.test_goad_rules.GoadRuleTests.test_contract_traces_every_goad_rule"],
+      "implementation_components": [
+        "mechanics/contracts/goad.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_goad_rules.GoadRuleTests.test_contract_traces_every_goad_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 701.15a-d carry the behavioral rules."]
+      "notes": [
+        "Section heading; CR 701.15a-d carry the behavioral rules."
+      ]
     },
     {
       "rule_id": "701.15a",
@@ -25,17 +31,50 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "CommanderEngine.apply_effect", "CommanderEngine._expire_goad_designations", "TurnStepOwner", "oracle_ir._effect_template"],
+      "implementation_components": [
+        "GoadDesignation",
+        "CommanderEngine.apply_effect",
+        "CommanderEngine._expire_goad_designations",
+        "TurnStepOwner",
+        "oracle_ir._effect_template",
+        "quorune.rules.special_node_shapes.special_node_capabilities",
+        "quorune.rules.apnap_counter_attack_truce.counter_attack_truce_node_capabilities",
+        "quorune.rules.kw2_msc_helpers.compile_up_to_goad",
+        "quorune.rules.kw2_msc_helpers.apply_up_to_goad",
+        "quorune.compiler.p2_wire_kw2_msc.P2_FACE_HANDLERS"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn",
         "tests.test_goad_rules.GoadDepartedTurnTests.test_actual_goad_expires_before_survivors_extra_turn_after_departure",
         "tests.test_goad_rules.GoadRuleTests.test_departed_goad_waits_through_earlier_extra_turns_and_keeps_other_goader",
-        "tests.test_goad_rules.GoadRuleTests.test_oracle_compiler_lowers_only_anchored_target_goad_templates"
+        "tests.test_goad_rules.GoadRuleTests.test_oracle_compiler_lowers_only_anchored_target_goad_templates",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_agitator_ant_and_orzhov_advokist_compile_exact",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_special_node_shapes_dispatches_truce_goad_without_field_collision",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_fixed_goad_templates_positive_and_negative",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_up_to_goad_parser",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["complete_oracle_goad_grammar_not_implemented"],
-      "notes": ["Represented goad instructions create a typed designation and expire on the goading player's next ordinary or extra turn. Current games also observe the CR 800.4m boundary after departure."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "29/88 Commander-legal goad-mentioning cards still have goad-line compiler residuals (Coronation of Chaos, Day of the Moon, Death Kiss, Fell Beast's Shriek, Firkraag, Cunning Instigator, Frenzied Gorespawn, Havoc Eater, Kaima, Kros, Maeve, Nelly Borca, Renegade Silent, Reverend Mother Jessica, Seifer, Serene Sleuth, Sontaran General, The Beamtown Bullies, The Master, Mesmerist, etc.)",
+        "combat.goad.multi_target_up_to (Sifa Grent) is staged in cap-fragments/KW2_suspend_goad_msc_capabilities.json and pending Hub wiring"
+      ],
+      "notes": [
+        "Full-catalog Commander-legal audit (candidate287): 56/88 full-card exact, 58/88 goad-line exact (Farid, Enterprising Salvager and Bohn, Beguiling Balladeer have unrelated residuals), +1 wired via p2_wire_kw2_msc.py (Sifa Grent 'Goad up to two target creatures.') preserving fixed_goad_effect_template negative test at tests/test_rules_kw_goad_mssc.py:229. Kept honestly blocked due to 29 remaining goad-line residuals."
+      ]
     },
     {
       "rule_id": "701.15b",
@@ -44,7 +83,14 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "GoadProhibitionHandler", "AttachedGoadSpec", "active_goading_players", "DeclarationProblem", "StateProjector"],
+      "implementation_components": [
+        "GoadDesignation",
+        "GoadProhibitionHandler",
+        "AttachedGoadSpec",
+        "active_goading_players",
+        "DeclarationProblem",
+        "StateProjector"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_single_goad_requires_another_player_when_available_and_replays",
         "tests.test_goad_rules.GoadRuleTests.test_goad_in_duel_still_requires_attacking_the_goader",
@@ -52,12 +98,29 @@
         "tests.test_goad_rules.GoadRuleTests.test_typed_goad_prohibition_is_controller_scoped_and_replays",
         "tests.test_goad_rules.AttachedGoadNativeTests.test_actual_shiny_impetus_and_same_goader_instruction_follow_attachment_lifetime",
         "tests.test_goad_rules.AttachedGoadNativeTests.test_actual_predatory_impetus_requires_a_block_from_the_defending_player",
-        "tests.test_goad_rules.AttachedGoadCompilerTests.test_attached_goad_rejects_open_grammar_and_malformed_descriptors"
+        "tests.test_goad_rules.AttachedGoadCompilerTests.test_attached_goad_rejects_open_grammar_and_malformed_descriptors",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_fixed_goad_templates_positive_and_negative"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["unrepresented_continuous_goad_subjects_conditions_and_durations"],
-      "notes": ["Goad is public and noncopiable. Timed designations end on zone change. A current Aura or Equipment contributes its controller through the live attachment. The shared solver applies one pair of requirements per goading player. Other continuous goad subjects, conditions, and durations remain outside this slice."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "unrepresented continuous/durational goad subjects, conditions, and durations (Baeloth Barrityl, Entertainer, Balefang the Unslayable, Hot Pursuit, Immortal Obligation, Jon Irenicus, Shattered One, Life of the Party, Mocking Doppelganger, Nettling Nuisance, The Rani, The War Games, Vislor Turlough)"
+      ],
+      "notes": [
+        "Core CR 701.15b designation, redundancy, departure, zone-change removal, and declaration requirement engine is proven; kept honestly blocked because continuous/durational goad cards remain uncompiled."
+      ]
     },
     {
       "rule_id": "701.15c",
@@ -66,15 +129,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["GoadDesignation", "CommanderEngine._attack_declaration_problem", "DeclarationProblem"],
+      "implementation_components": [
+        "GoadDesignation",
+        "CommanderEngine._attack_declaration_problem",
+        "DeclarationProblem"
+      ],
       "executable_test_ids": [
         "tests.test_goad_rules.GoadRuleTests.test_multiple_goaders_create_independent_maximized_requirements",
         "tests.test_goad_rules.GoadRuleTests.test_goaded_by_every_opponent_accepts_any_maximal_attack"
       ],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "interaction", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["Each distinct goading player creates an independent pair of requirements; the exact finite solver selects declarations satisfying the maximum possible count."]
+      "notes": [
+        "Each distinct goading player creates an independent pair of requirements; the exact finite solver selects declarations satisfying the maximum possible count."
+      ]
     },
     {
       "rule_id": "701.15d",
@@ -83,12 +160,27 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.apply_effect", "GoadDesignation"],
-      "executable_test_ids": ["tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine.apply_effect",
+        "GoadDesignation"
+      ],
+      "executable_test_ids": [
+        "tests.test_goad_rules.GoadRuleTests.test_same_player_goad_is_redundant_and_expires_on_their_next_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["A second active designation from the same player has no effect and does not add attack requirements or extend the duration."]
+      "notes": [
+        "A second active designation from the same player has no effect and does not add attack requirements or extend the duration."
+      ]
     }
   ]
 }

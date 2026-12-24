@@ -1,35 +1,26 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DeathBlockingAndSpellCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "death-blocking-and-spell-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/actual-mana-spent-library-selection-cards.json",
-            ROOT / "tests/fixtures/second-ability-resolution-draw-cards.json",
-            ROOT / "tests/fixtures/death-blocking-and-spell-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Death and spell actions", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="death-blocking-and-spell-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "actual-mana-spent-library-selection-cards.json",
+            "second-ability-resolution-draw-cards.json",
+            "death-blocking-and-spell-copy-cards.json",
+        ),
+        deck_name="Death and spell actions",
+        land="Generic Bound Plains",
+    )
 
     def test_unknown_combat_history_and_unbound_action_recipients_do_not_compile(self):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -54,9 +45,7 @@ class DeathBlockingAndSpellCopyTests(InheritedNativeFixture, unittest.TestCase):
                 bear = self.add(game.engine, "Grizzly Bears", seat="A" if blocking else "B")
                 attacker, blocker = (bear, source) if blocking else (source, bear)
                 attacker.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 before = len(game.state.players[seat].draw_history)
                 self.attack(game, [(attacker, "B")])
                 self.until(game, lambda s: s.state.pending_decision is not None

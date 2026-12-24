@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Closed typed specifications for printed casting-payment keywords."""
 
@@ -8,6 +9,7 @@ from typing import Any, Mapping
 
 from .convoke import canonical_mana_requirements
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
+from .rules.general_object_qualities import CurrentQuality
 
 
 AFFINITY_MECHANIC_ID = "affinity"
@@ -47,28 +49,15 @@ _SUBTYPE_QUALITIES = {
     "spirits": "spirit",
     "swamps": "swamp",
     "towns": "town",
+    "vulcans": "vulcan",
 }
 _AFFINITY_QUERIES: dict[str, tuple[ObjectQuerySpec, ...]] = {
     "artifact creatures": (_query(types_all=("artifact", "creature")),),
     "artifacts": (_query(types_all=("artifact",)),),
     "creatures": (_query(types_all=("creature",)),),
     "enchantments": (_query(types_all=("enchantment",)),),
-    "historic permanents": (
-        _query(types_all=("artifact",)),
-        _query(supertypes_all=("legendary",)),
-        _query(subtypes_all=("saga",)),
-    ),
-    "outlaws": (
-        _query(
-            subtypes_any=(
-                "assassin",
-                "mercenary",
-                "pirate",
-                "rogue",
-                "warlock",
-            )
-        ),
-    ),
+    "historic permanents": CurrentQuality.HISTORIC.queries,
+    "outlaws": CurrentQuality.OUTLAW.queries,
     "planeswalkers": (_query(types_all=("planeswalker",)),),
     "snow lands": (
         _query(types_all=("land",), supertypes_all=("snow",)),
@@ -282,26 +271,15 @@ class DelveCandidate:
             )
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "ref": self.ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "DelveCandidate":
-        if not isinstance(value, Mapping) or set(value) != {
-            "ref",
-            "object_id",
-            "logical_object_id",
-        }:
-            raise CastingPaymentKeywordError(
-                "Delve candidates have a closed schema"
-            )
-        return cls(
-            ref=value["ref"],
-            object_id=value["object_id"],
-            logical_object_id=value["logical_object_id"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Delve candidates have a closed schema',
+            error_type=CastingPaymentKeywordError,
         )
 
 

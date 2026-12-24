@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-45-feast-on-the-fallen",
+      "card_name": "Feast on the Fallen",
+      "face_name": "Feast on the Fallen",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each upkeep, if an opponent lost life last turn, put a +1/+1 counter on target creature you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.upkeep",
+          "template_id": "p2-b6-45-feast-on-the-fallen-v1",
+          "effects": [
+            {
+              "op": "p2_b6_45_feast_on_the_fallen",
+              "p2_b6_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-45",
+            "cr-122-1",
+            "cr-603-4",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "trigger.feast_on_the_fallen.upkeep_opponent_lost_life_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FeastOnTheFallenChoiceHandler and FeastOnTheFallenIntent: at the beginning of each upkeep, checks intervening-if (whether any opponent lost life during the previous turn) both at prepare and at resolution; if true, puts a +1/+1 counter on target creature you control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-45-rampaging-growth",
+      "card_name": "Rampaging Growth",
+      "face_name": "Rampaging Growth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library for a basic land card, put it onto the battlefield, then shuffle. Until end of turn, that land becomes a 4/3 Insect creature with reach and haste. It's still a land."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-45-rampaging-growth-v1",
+          "effects": [
+            {
+              "op": "p2_b6_45_rampaging_growth",
+              "p2_b6_45_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-45",
+            "cr-205-4",
+            "cr-514-2",
+            "cr-613-1",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.rampaging_growth.search_basic_land_animate_4_3_insect_reach_haste"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RampagingGrowthChoiceHandler and RampagingGrowthIntent: searches controller's library for an optional basic land card (fail-to-find supported), puts it onto the battlefield untapped, deterministically shuffles the library even on fail-to-find, and animates that land until end of turn into a 4/3 Insect creature with reach and haste while remaining a land."
+        }
+      ]
+    }
+  ]
+}

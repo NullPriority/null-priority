@@ -4,6 +4,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.target_replacements import current_target_replacement_branch_capabilities, current_target_replacement_matches
 from ..target_replacement_model import validate_current_target_replacement
 from .model import AutoContinue, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def prepare_current_target_replacement(effect, context):
@@ -23,8 +24,10 @@ def prepare_current_target_replacement(effect, context):
             matched = (context.query.resolution_condition_matches(condition.to_dict())
                        if condition.scope == "night" else current_target_replacement_matches(condition, row))
             branch = effects if matched else effect["otherwise_effects"]
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="current target self-replacement",
-                                      prepend_effects=tuple(FrozenMap(child) for child in branch)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="current target self-replacement",
+            prepend_effects=tuple(FrozenMap(child) for child in branch),
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc

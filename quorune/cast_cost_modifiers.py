@@ -6,10 +6,9 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
-from quorune.native_rules import translated_wire as _generated_decode
 
 
 
@@ -51,21 +50,14 @@ class FixedSpellManaFloorSpec:
             raise CastCostModifierError("The untapped spell minimum requires its versioned three-mana floor")
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is FixedSpellManaFloorSpec:
-            native = _generated_wire("wire_fixed_spell_mana_floor_spec", self)
-            if native is not None:
-                return native
-        return {"minimum_mana": self.minimum_mana, "schema_version": self.schema_version}
+        return _native_codecs.wire_fixed_spell_mana_floor_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> FixedSpellManaFloorSpec:
-        if cls is FixedSpellManaFloorSpec:
-            native = _generated_decode("decode_fixed_spell_mana_floor_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"minimum_mana", "schema_version"}:
-            raise CastCostModifierError("The untapped spell minimum has a closed cost descriptor")
-        return cls(value["minimum_mana"], value["schema_version"])
+        fields = _native_codecs.decode_fixed_spell_mana_floor_spec(value)
+        if fields is None:
+            raise CastCostModifierError('The untapped spell minimum has a closed cost descriptor')
+        return cls(**fields)
 
 
 class CastCostAffectedController(str, Enum):
@@ -241,9 +233,39 @@ class PublicCastCostModifierSpec:
 
 
 ADVENTURE_PERMANENT_COST_CAPABILITY = "casting.cost.modifier.adventure_permanent"
+OMEN_PERMANENT_COST_CAPABILITY = "casting.cost.modifier.omen_permanent"
 MINIMUM_SPELL_POWER_COST_CAPABILITY = "casting.cost.modifier.minimum_spell_power"
+FIRST_X_SPELL_COST_CAPABILITY = "casting.cost.modifier.first_x_spell"
 ADVENTURE_PERMANENT_SPELL = "adventure_permanent"
-ADVENTURE_PERMANENT_TYPES = ("artifact", "battle", "creature", "enchantment", "planeswalker")
+QUALIFIED_PERMANENT_TYPES = ("artifact", "battle", "creature", "enchantment", "planeswalker")
+ADVENTURE_PERMANENT_TYPES = QUALIFIED_PERMANENT_TYPES
+
+
+class PermanentSpellQualification(Enum):
+    """A closed link between the printed clause, version, authority and predicate."""
+
+    ADVENTURE = ("adventure", 3, ADVENTURE_PERMANENT_SPELL, ADVENTURE_PERMANENT_COST_CAPABILITY)
+    OMEN = ("omen", 5, "omen_permanent", OMEN_PERMANENT_COST_CAPABILITY)
+
+    def __init__(self, noun: str, version: int, wire: str, capability: str):
+        self.noun = noun
+        self.version = version
+        self.wire = wire
+        self.capability = capability
+
+    @classmethod
+    def for_version(cls, version: int) -> PermanentSpellQualification | None:
+        return next((kind for kind in cls if kind.version == version), None)
+
+    def matches(self, host: Any, card: Any) -> bool:
+        from .adventure import has_adventure_card_face
+        from .omen import has_omen
+
+        if self is PermanentSpellQualification.OMEN:
+            return has_omen(card, host.card_db.by_oracle_id)
+        if self is PermanentSpellQualification.ADVENTURE:
+            return has_adventure_card_face(host.card_record(card))
+        raise CastCostModifierError("Unsupported permanent spell qualification")
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,6 +285,7 @@ class PublicCastCostModifierV2Spec:
     schema_version: int = 2
     spell_qualification: str | None = None
     minimum_spell_power: int | None = None
+    requires_x_cost: bool = False
 
     @classmethod
     def from_fixed_modifier(cls, value: PublicCastCostModifierSpec) -> "PublicCastCostModifierV2Spec":
@@ -275,7 +298,9 @@ class PublicCastCostModifierV2Spec:
             turn_relation=value.turn_relation,ordinal=value.ordinal)
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {2, 3, 4}:
+        if type(self.schema_version) is not int or (
+            self.schema_version not in {2, 4, 6} and self.qualification is None
+        ):
             raise CastCostModifierError(
                 "Unsupported public cast-cost modifier version"
             )
@@ -393,7 +418,16 @@ class PublicCastCostModifierV2Spec:
     def generic_reduction(self) -> int:
         return max(0, -self.generic_adjustment)
 
+    @property
+    def qualification(self) -> PermanentSpellQualification | None:
+        return PermanentSpellQualification.for_version(self.schema_version)
+
     def _validate_spell_qualification(self) -> None:
+        if self.schema_version == 6:
+            self._validate_first_x_cost()
+            return
+        if self.requires_x_cost:
+            raise CastCostModifierError("An {X}-cost spell modifier requires schema version 6")
         if self.schema_version == 4:
             self._validate_minimum_spell_power()
             return
@@ -401,16 +435,18 @@ class PublicCastCostModifierV2Spec:
             raise CastCostModifierError("A spell-power modifier requires the exact numeric descriptor")
         if self.schema_version == 2 and self.spell_qualification is None:
             return
+        qualification = self.qualification
         if (
-            self.schema_version != 3 or self.spell_qualification != ADVENTURE_PERMANENT_SPELL
+            qualification is None or type(self.spell_qualification) is not str
+            or self.spell_qualification != qualification.wire
             or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
-            or self.predicates_any != (ObjectQuerySpec(types_any=ADVENTURE_PERMANENT_TYPES),)
+            or self.predicates_any != (ObjectQuerySpec(types_any=QUALIFIED_PERMANENT_TYPES),)
             or self.mana_adjustment != (("GENERIC", -1),) or self.multiplier is not None
             or self.minimum_mana_value is not None or self.maximum_mana_value is not None
             or self.cast_origin_zones or self.excluded_cast_origin_zones
             or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY
         ):
-            raise CastCostModifierError("Unsupported prospective Adventure spell modifier")
+            raise CastCostModifierError("Unsupported prospective permanent spell modifier")
 
     def _validate_minimum_spell_power(self) -> None:
         if (
@@ -425,6 +461,28 @@ class PublicCastCostModifierV2Spec:
             or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY
         ):
             raise CastCostModifierError("Spell-power pricing requires a fixed generic reduction for the controller's creature spells")
+
+    def _validate_first_x_cost(self) -> None:
+        if (
+            self.requires_x_cost is not True
+            or self.spell_qualification is not None
+            or self.minimum_spell_power is not None
+            or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
+            or self.predicates_any != (ObjectQuerySpec(),)
+            or self.mana_adjustment != (("GENERIC", -1),)
+            or self.ordinal is not CastCostOrdinal.FIRST
+            or self.turn_relation is not CastCostTurnRelation.ANY
+            or self.cast_origin_zones
+            or self.excluded_cast_origin_zones
+            or self.minimum_mana_value is not None
+            or self.maximum_mana_value is not None
+            or not isinstance(self.multiplier, Mapping)
+            or self.multiplier.get("kind") != "source_counter_count"
+            or self.multiplier.get("counter_name") != "+1/+1"
+        ):
+            raise CastCostModifierError(
+                "First {X}-spell cost reduction requires the exact controller first-{X} source-counter vector"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         data = {
@@ -442,10 +500,12 @@ class PublicCastCostModifierV2Spec:
             "turn_relation": self.turn_relation.value,
             "ordinal": self.ordinal.value,
         }
-        if self.schema_version == 3:
+        if self.qualification is not None:
             data["spell_qualification"] = self.spell_qualification
         if self.schema_version == 4:
             data["minimum_spell_power"] = self.minimum_spell_power
+        if self.schema_version == 6:
+            data["requires_x_cost"] = self.requires_x_cost
         return data
 
     @classmethod
@@ -463,10 +523,12 @@ class PublicCastCostModifierV2Spec:
             "turn_relation",
             "ordinal",
         }
-        if isinstance(value, Mapping) and value.get("schema_version") == 3:
+        if isinstance(value, Mapping) and PermanentSpellQualification.for_version(value.get("schema_version")) is not None:
             expected.add("spell_qualification")
         if isinstance(value, Mapping) and value.get("schema_version") == 4:
             expected.add("minimum_spell_power")
+        if isinstance(value, Mapping) and value.get("schema_version") == 6:
+            expected.add("requires_x_cost")
         if not isinstance(value, Mapping) or set(value) != expected:
             raise CastCostModifierError(
                 "Public cast-cost modifier v2 descriptors have a closed schema"
@@ -505,6 +567,7 @@ class PublicCastCostModifierV2Spec:
                 ordinal=CastCostOrdinal(value["ordinal"]),
                 spell_qualification=value.get("spell_qualification"),
                 minimum_spell_power=value.get("minimum_spell_power"),
+                requires_x_cost=value.get("requires_x_cost", False),
             )
         except (
             TypeError,

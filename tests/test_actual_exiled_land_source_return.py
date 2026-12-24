@@ -1,21 +1,17 @@
 """Original cost, supplying opponent, and public-exile-gated source return."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.land_exile_source_return_model import LAND_EXILE_RETURN_CAPABILITY, land_exile_source_return_instruction
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,18 +19,11 @@ PROFILE = "commander_review"
 
 
 class ActualExiledLandSourceReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "exiled-land-source-return.sqlite3"
-        fixture = ROOT / "tests/fixtures/actual-exiled-land-source-return-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Exiled land return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="exiled-land-source-return.sqlite3",
+        sources=("actual-exiled-land-source-return-cards.json",),
+        deck_name="Exiled land return",
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -52,8 +41,7 @@ class ActualExiledLandSourceReturnTests(InheritedNativeFixture, unittest.TestCas
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def actions(self, game, seat="A"):
         self.priority(game, seat)
@@ -64,8 +52,7 @@ class ActualExiledLandSourceReturnTests(InheritedNativeFixture, unittest.TestCas
         offer, = (row for row in self.actions(game) if row["id"].startswith(prefix))
         command = {"action_id": offer["id"], "targets": ["B"], "pay": "auto"}
         self.reject(game, "A", {**command, "targets": ["A"]})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def actual_exile(self, game, hidden, other):
         current = game.state.cards[hidden.object_id]
@@ -111,8 +98,7 @@ class ActualExiledLandSourceReturnTests(InheritedNativeFixture, unittest.TestCas
                 self.reject(game, "A", {"action_id": "choose", "choice": "cast"})
                 game = self.replay(game, load=True)
                 choice = "return" if accept else "decline"
-                result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
                 self.assertIsNone(self.resolve(game))
                 current = game.state.cards[source.object_id]
                 self.assertEqual("hand" if accept else "battlefield", current.zone)

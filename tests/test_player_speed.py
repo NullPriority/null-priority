@@ -1,11 +1,10 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -14,6 +13,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PlayerSpeedCompilerTests(unittest.TestCase):
@@ -45,7 +45,7 @@ class PlayerSpeedCompilerTests(unittest.TestCase):
             with self.assertRaises(AbilityFragmentError):StaticComponentApplicabilitySpec('controller_speed_equals','controller_speed',value)
         spec=StaticComponentApplicabilitySpec('controller_speed_equals','controller_speed',4)
         self.assertTrue(spec.applies({'controller_speed':4}));self.assertFalse(spec.applies({'controller_speed':5}))
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));row=next(c for c in data['capabilities'] if c['id']==SPEED_CAPABILITY);row['status']='blocked';row['blockers']=['omitted-player-speed-owner']
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');row=next(c for c in data['capabilities'] if c['id']==SPEED_CAPABILITY);row['status']='blocked';row['blockers']=['omitted-player-speed-owner']
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Start your engines!'),keywords=('Start your engines!',)),capability_registry=registry).status)
 
@@ -55,16 +55,39 @@ class PlayerSpeedRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'speed.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/player-speed-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Player speed',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Player speed')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
     checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
     resolve=counter_witnesses.CounterPlacementEventRuntimeTests.resolve
     replay=witnesses.BoundEffectProgramRuntimeTests.replay
+
+    def test_start_once_per_controller_across_duplicate_and_phased_markers(self):
+        engine = self.session(704545).engine
+        state = engine.state
+        state.active_player = "B"
+        for index, seat in enumerate("AABCD"):
+            marker = self.add(engine, "Swiftwing Assailant", seat=seat, ref=f"starter-{index}")
+            marker.phased_out = seat == "C"
+        state.players["D"].stats["speed"] = 0
+        engine.permissions.invalidate_current()
+
+        def speeds():
+            return [player_speed(state.players[s]) for s in "ABCD"]
+
+        def starts():
+            return [(e.actor, e.details["before"], e.details["after"])
+                    for e in state.events if e.code == "player.speed"]
+
+        self.assertEqual([None, None, None, 0], speeds())
+        self.assertEqual([], starts())
+        for cycle in range(2):
+            with self.subTest(cycle=cycle):
+                engine._stabilize()
+                self.assertEqual([1, 1, None, 0], speeds())
+                self.assertEqual([("B", None, 1), ("A", None, 1)], starts())
 
     def test_speed_uses_control_before_simultaneous_owner_departure(self):
         from quorune.rules.player_speed_state import controlled_start_engines_players

@@ -1,18 +1,14 @@
 """Native evidence for an upkeep damage batch on other current controlled creatures."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.fixed_damage_set_model import FixedDamageSetError, FixedDamageSetSpec, PermanentControllerRelation
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_scheduled_player_triggers as scheduled_witnesses
 
@@ -21,17 +17,11 @@ ORIGINAL = "Cinder Giant"
 
 
 class UpkeepDamageOtherControlledCreaturesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "upkeep-damage-other-controlled-creatures.sqlite3"
-        fixture = ROOT / "tests/fixtures/upkeep-damage-other-controlled-creatures-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Upkeep grouped creature damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="upkeep-damage-other-controlled-creatures.sqlite3",
+        sources=("upkeep-damage-other-controlled-creatures-cards.json",),
+        deck_name="Upkeep grouped creature damage",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -135,8 +125,7 @@ class UpkeepDamageOtherControlledCreaturesTests(InheritedNativeFixture, unittest
         lignify = self.add(game.engine, "Lignify", zone="hand")
         for card in (source, lignify):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_for(game, "A", lignify, [source.ref])
         self.resolve_top(game)
         self.assertIn("Treefolk", game.engine._effective_card_data(source)["type_line"])

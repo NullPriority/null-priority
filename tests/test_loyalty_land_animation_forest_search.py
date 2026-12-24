@@ -1,23 +1,18 @@
 """Native loyalty, retained land layers, and private tapped Forest search."""
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.emblem_program_model import EMBLEM_THEN_LAND_SEARCH_CAPABILITY
 from quorune.library_search_model import ANY_NUMBER_TAPPED_LAND_TYPE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loyalty_land_animation import CAPABILITY as ANIMATION
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Nissa, Who Shakes the World"
@@ -25,20 +20,14 @@ PROFILE = "commander_review"
 
 
 class LoyaltyLandAnimationForestSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "loyalty-land-results.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/loyalty-land-animation-forest-search-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Retained land form and Forest search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="loyalty-land-results.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "loyalty-land-animation-forest-search-cards.json",
+        ),
+        deck_name="Retained land form and Forest search",
+    )
 
     def ready(self, game, source, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"

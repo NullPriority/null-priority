@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -98,7 +99,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         from quorune.protocol import apply_json_patch
 
         card = SimpleNamespace(oracle_id="aaaaaaaa-private")
-        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card}, players={}, stack=[], turn_history=None)
+        state = SimpleNamespace(revision=1, event_sequence=0, cards={"object": card}, players={}, stack=[], turn_history=None, pending_decision=None)
         projector = StateProjector(None, state)
         visible = {"cid": "aaaaaaaa", "labels": ["private"]}
         projector._snapshot = lambda principal: {
@@ -169,7 +170,7 @@ class ProjectionCollectionTests(unittest.TestCase):
         visible = SimpleNamespace(oracle_id="aaaaaaaa-public")
         other = SimpleNamespace(oracle_id="aaaaaaaa-other")
         state = SimpleNamespace(
-            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None,
+            revision=1, event_sequence=0, cards={"public": visible}, players={}, stack=[], turn_history=None, pending_decision=None,
         )
         projector = StateProjector(None, state)
         projector._snapshot = lambda _: {
@@ -830,7 +831,7 @@ class ProjectionCollectionTests(unittest.TestCase):
             card, item = pair
             state.stack.remove(item)
             card.zone, card.face_down = destination, False
-            card.zone_change_counter += (destination != "battlefield") if changes is None else changes
+            card.zone_change_counter += 1 if changes is None else changes
             players["A"].zones[destination].append(card.object_id)
             add_event(item, code, actor=actor, **details)
 
@@ -1422,13 +1423,15 @@ class PermissionProjectionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def test_stack_trace_exports_only_public_paid_facts_for_the_matching_item(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=61720)
+        session = make_session(self.db, self.mishra, self.zimone, seed=61720, prepared_rules_by_players=self._prepared_rules_by_players)
         hand = session.state.players["A"].zones["hand"]
         public_card_id, hidden_card_id, private_event_card_id = hand[:3]
         # This projection fixture supplies already-placed spell objects and their receipts.
@@ -1473,7 +1476,7 @@ class PermissionProjectionTests(unittest.TestCase):
             self.assertNotIn("PRIVATE-", json.dumps(traces))
 
     def test_wrong_principal_cannot_use_capability(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=21)
+        session = make_session(self.db, self.mishra, self.zimone, seed=21, prepared_rules_by_players=self._prepared_rules_by_players)
         cap = session.engine.permissions.capability_for("pilot:A")
         result = session.engine.try_submit(token=cap.token, principal="pilot:B", action="keep", payload={})
         self.assertFalse(result.ok)
@@ -1481,13 +1484,13 @@ class PermissionProjectionTests(unittest.TestCase):
         self.assertFalse(cap.consumed)
 
     def test_pilot_cannot_submit_arbiter_or_state_mutation_action(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=22)
+        session = make_session(self.db, self.mishra, self.zimone, seed=22, prepared_rules_by_players=self._prepared_rules_by_players)
         result = session.act("pilot:A", {"a": "resolve", "effects": [{"op": "draw"}]})
         self.assertFalse(result.ok)
         self.assertIn("outside capability scope", result.summary)
 
     def test_private_hands_are_seat_projected(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=23)
+        session = make_session(self.db, self.mishra, self.zimone, seed=23, prepared_rules_by_players=self._prepared_rules_by_players)
         packet = session.packet("pilot:A", full=True)
         self.assertIn("hand", packet["state"]["players"]["A"])
         self.assertNotIn("hand", packet["state"]["players"]["B"])
@@ -1502,7 +1505,7 @@ class PermissionProjectionTests(unittest.TestCase):
 
     def test_game_created_projection_keeps_shuffle_seed_in_its_record(self):
         seed = 20261129
-        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
+        session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed, prepared_rules_by_players=self._prepared_rules_by_players)
         public_details = {
             "decks": {"A": self.mishra.name, "B": self.zimone.name},
             "turn_order": ["A", "B"],
@@ -1539,7 +1542,7 @@ class PermissionProjectionTests(unittest.TestCase):
             self.assertEqual(expected_hash, authoritative_state_hash(restored.state))
 
     def test_commander_damage_is_public_and_names_its_source(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=231)
+        session = make_session(self.db, self.mishra, self.zimone, seed=231, prepared_rules_by_players=self._prepared_rules_by_players)
         commander = next(
             card
             for card in session.state.cards.values()
@@ -1597,7 +1600,7 @@ class PermissionProjectionTests(unittest.TestCase):
             create_resolution_continuous_effect, expire_end_of_turn_continuous_effects, resolution_effect_source,
         )
 
-        session = make_session(self.db, self.mishra, self.zimone, seed=232)
+        session = make_session(self.db, self.mishra, self.zimone, seed=232, prepared_rules_by_players=self._prepared_rules_by_players)
         commander = next(card for card in session.state.cards.values() if card.owner == "B" and card.is_commander)
         session.engine._remove_from_zone(commander)
         session.engine._reset_zone_change(commander, "battlefield")
@@ -1635,7 +1638,7 @@ class PermissionProjectionTests(unittest.TestCase):
             create_resolution_continuous_effect, expire_end_of_turn_continuous_effects, resolution_effect_source,
         )
 
-        session = make_session(self.db, self.mishra, self.zimone, seed=232)
+        session = make_session(self.db, self.mishra, self.zimone, seed=232, prepared_rules_by_players=self._prepared_rules_by_players)
         commander = next(
             card for card in session.state.cards.values()
             if card.owner == "A" and card.is_commander
@@ -1719,7 +1722,7 @@ class PermissionProjectionTests(unittest.TestCase):
     def test_public_spell_on_stack_includes_visible_card_definition(self):
         from quorune.model import StackItem
 
-        session = make_session(self.db, self.mishra, self.zimone, seed=230)
+        session = make_session(self.db, self.mishra, self.zimone, seed=230, prepared_rules_by_players=self._prepared_rules_by_players)
         object_id = session.state.players["A"].zones["hand"][0]
         card = session.state.cards[object_id]
         session.engine._remove_from_zone(card)
@@ -1744,14 +1747,14 @@ class PermissionProjectionTests(unittest.TestCase):
         self.assertIn(projected["cid"], {row["cid"] for row in packet["defs"]})
 
     def test_live_capability_is_repeated_in_delta_packets(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=24)
+        session = make_session(self.db, self.mishra, self.zimone, seed=24, prepared_rules_by_players=self._prepared_rules_by_players)
         first = session.packet("pilot:A", full=True)
         second = session.packet("pilot:A")
         self.assertEqual(first["decision"]["cap"], second["decision"]["cap"])
         self.assertEqual("delta", second["mode"])
 
     def test_delta_packet_is_smaller_than_bootstrap(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=25)
+        session = make_session(self.db, self.mishra, self.zimone, seed=25, prepared_rules_by_players=self._prepared_rules_by_players)
         full = session.packet("pilot:A", full=True)
         delta = session.packet("pilot:A")
         full_size = session.projector.measure(full)["compact_chars"]
@@ -1759,18 +1762,18 @@ class PermissionProjectionTests(unittest.TestCase):
         self.assertLess(delta_size, full_size * 0.55)
 
     def test_rules_lookup_accepts_object_refs(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=26)
+        session = make_session(self.db, self.mishra, self.zimone, seed=26, prepared_rules_by_players=self._prepared_rules_by_players)
         ref = session.state.cards[session.state.players["A"].zones["hand"][0]].ref
         digest = session.rules([ref], max_rulings_per_card=1)
         self.assertIn("### ", digest)
         self.assertIn(session.state.cards[session.state.players["A"].zones["hand"][0]].printed_name, digest)
 
     def test_service_checks_game_and_capability(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=27)
+        session = make_session(self.db, self.mishra, self.zimone, seed=27, prepared_rules_by_players=self._prepared_rules_by_players)
         service = GameService(session)
         cap = session.engine.permissions.capability_for("pilot:A")
         decision = session.state.pending_decision
-        bad = service.command(
+        bad = scenario.rejected_action_without_message(self, service.command,
             CommandEnvelope(
                 PROTOCOL_VERSION,
                 "wrong",
@@ -1783,8 +1786,7 @@ class PermissionProjectionTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertFalse(bad.ok)
-        good = service.command(
+        good = scenario.accepted_action_without_message(self, service.command,
             CommandEnvelope(
                 PROTOCOL_VERSION,
                 session.state.game_id,
@@ -1797,10 +1799,9 @@ class PermissionProjectionTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertTrue(good.ok)
 
     def test_save_and_load_preserves_cursor_and_state(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=28)
+        session = make_session(self.db, self.mishra, self.zimone, seed=28, prepared_rules_by_players=self._prepared_rules_by_players)
         session.packet("pilot:A", full=True)
         with tempfile.TemporaryDirectory() as tmp:
             session.save(tmp)
@@ -1811,7 +1812,7 @@ class PermissionProjectionTests(unittest.TestCase):
             self.assertEqual(session.state.event_sequence, loaded.state.event_sequence)
 
     def test_client_reducer_reconstructs_delta_and_rejects_wrong_base(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=281)
+        session = make_session(self.db, self.mishra, self.zimone, seed=281, prepared_rules_by_players=self._prepared_rules_by_players)
         client = ProjectedClientView("pilot:A")
         full = session.packet("pilot:A", full=True)
         first_state = client.ingest(full)
@@ -1832,7 +1833,7 @@ class PermissionProjectionTests(unittest.TestCase):
             client.ingest(bad)
 
     def test_client_full_resync_starts_a_new_packet_stream(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=282)
+        session = make_session(self.db, self.mishra, self.zimone, seed=282, prepared_rules_by_players=self._prepared_rules_by_players)
         client = ProjectedClientView("pilot:A")
         first_cursor = "network:pilot:A:first"
         reconnect_cursor = "network:pilot:A:reconnect"
@@ -1871,15 +1872,17 @@ class ArbiterBoundaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def test_arbiter_projection_does_not_receive_private_hands(self):
         from quorune.model import StackItem
         import uuid
-        session = make_session(self.db, self.mishra, self.zimone, seed=290)
+        session = make_session(self.db, self.mishra, self.zimone, seed=290, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -1893,7 +1896,7 @@ class ArbiterBoundaryTests(unittest.TestCase):
             self.assertEqual(7, packet["state"]["players"][seat]["hand_n"])
 
     def test_arbiter_does_not_learn_face_down_public_object_identity(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=292)
+        session = make_session(self.db, self.mishra, self.zimone, seed=292, prepared_rules_by_players=self._prepared_rules_by_players)
         engine = session.engine
         object_id = session.state.players["A"].zones["hand"][0]
         engine.move_card(object_id, "battlefield", log=False)
@@ -1908,7 +1911,7 @@ class ArbiterBoundaryTests(unittest.TestCase):
         from quorune.model import StackItem
         from quorune.semantics import SemanticProgram
         import uuid
-        session = make_session(self.db, self.mishra, self.zimone, seed=291)
+        session = make_session(self.db, self.mishra, self.zimone, seed=291, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()

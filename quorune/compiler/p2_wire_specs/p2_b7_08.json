@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-08-closing-statement",
+      "card_name": "Closing Statement",
+      "face_name": "Closing Statement",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This spell costs {2} less to cast during your end step."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cost.reduce",
+          "template_id": "p2-b7-08-closing-statement-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b7_08_closing_statement_cost_reduction",
+              "p2_b7_08_version": 1,
+              "player": "$controller",
+              "generic_reduction": 2,
+              "during_own_end_step": true
+            }
+          ],
+          "mechanics": [
+            "p2-b7-08",
+            "cr-513-1",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "spell.closing_statement.end_step_cost_reduction_destroy_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via closing_statement_cost_reduction helper: reduces generic casting cost by {2} during the caster's own end step ({3}{W}{B} -> {1}{W}{B})."
+        },
+        {
+          "match": {
+            "exact_material": "Destroy target creature or planeswalker you don't control. Put a +1/+1 counter on up to one target creature you control."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-08-closing-statement-v1",
+          "effects": [
+            {
+              "op": "p2_b7_08_closing_statement",
+              "p2_b7_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-08",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-608-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.closing_statement.end_step_cost_reduction_destroy_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ClosingStatementChoiceHandler: destroys target creature or planeswalker you don't control (respecting indestructible) and puts a +1/+1 counter on up to one target creature you control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-08-contact-other-plane",
+      "card_name": "Contact Other Plane",
+      "face_name": "Contact Other Plane",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Roll a d20.\n1—9 | Draw two cards.\n10—19 | Scry 2, then draw two cards.\n20 | Scry 3, then draw three cards."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-08-contact-other-plane-v1",
+          "effects": [
+            {
+              "op": "p2_b7_08_contact_other_plane",
+              "p2_b7_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-08",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-701-18",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.contact_other_plane.d20_scry_draw_table"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ContactOtherPlaneChoiceHandler: deterministically rolls a d20 using plan_fixed_die_roll; on 1-9 draws 2 cards, on 10-19 scries 2 then draws 2 cards, on 20 scries 3 then draws 3 cards."
+        }
+      ]
+    }
+  ]
+}

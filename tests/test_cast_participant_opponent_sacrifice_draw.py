@@ -1,21 +1,17 @@
 """Resolve an actual cast-bound source sacrifice before the private opponent draws."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ STANDSTILL = "Standstill"
 
 
 class CastParticipantOpponentSacrificeDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-sacrifice-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/cast-participant-opponent-sacrifice-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast sacrifice draw", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="cast-sacrifice-draw.sqlite3",
+        sources=("cast-participant-opponent-sacrifice-draw-cards.json",),
+        deck_name="Cast sacrifice draw",
+    )
 
     def test_complete_standstill_uses_one_untargeted_cast_program(self):
         card = self.db.lookup(STANDSTILL, fuzzy=False)
@@ -85,8 +76,7 @@ class CastParticipantOpponentSacrificeDrawTests(InheritedNativeFixture, unittest
     def enter(self, game, source, *others):
         for card in (source, *others):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -130,8 +120,7 @@ class CastParticipantOpponentSacrificeDrawTests(InheritedNativeFixture, unittest
         self.assertEqual(state, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         offset = len(game.state.events)
-        result = game.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual(["A"] * 3 + ["B"] * 3 + ["D"] * 3, self.drawn_by(game, offset))
         self.assertEqual({seat: count + (0 if seat == "C" else 3) for seat, count in before.items()}, self.hands(game))

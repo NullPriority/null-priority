@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614.12a/702.16n: source designation and protection belong to the Aura."""
 
@@ -15,6 +17,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ChosenAuraProtectionTests(unittest.TestCase):
@@ -36,11 +39,9 @@ class ChosenAuraProtectionTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'chosen-protection.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
                                 ROOT/'tests/fixtures/chosen-aura-protection-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Chosen Aura protection',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Chosen Aura protection')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose(self,session,color):
         self.assertEqual('replacement.order',self.resolve(session).kind)
@@ -131,7 +132,7 @@ class ChosenAuraProtectionTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         cap='protection.attachment.source_chosen_color'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(value):
@@ -228,10 +229,7 @@ class BenevolentBlessingTests(unittest.TestCase):
             DeckEntry(leader, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [leader])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attach_for_setup(self, game, attachment, body):
         from quorune.attachments import attach_objects
@@ -241,8 +239,7 @@ class BenevolentBlessingTests(unittest.TestCase):
 
     def reject(self, game, actor, action):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def white_blessing(self, game, aura, body):
@@ -305,8 +302,7 @@ class BenevolentBlessingTests(unittest.TestCase):
         later_gear = self.add(game.engine, "Barbed Spike", ref="LATER-WHITE-EQUIP")
         for attacker in (creature, companion):
             attacker.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 5, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 2})
         game = self.white_blessing(game, blessing, creature)
         self.priority(game, "A")
         self.reject(game, "A", {"action_id": "cast:" + later_aura.ref, "targets": [creature.ref], "pay": "auto"})
@@ -372,8 +368,7 @@ class BenevolentBlessingTests(unittest.TestCase):
                                 for card in (blessing, owned, foreign)))
             command = {"action_id": "choose", "aura_target": creature.ref}
             self.reject(game, "D", command)
-            chosen = game.act("pilot:" + actor, command)
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
             pending = self.resolve(game)
         self.assertEqual(["A", "A", "B"], actors)
         self.assertIsNone(pending)

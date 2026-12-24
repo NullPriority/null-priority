@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Closed descriptors shared by fixed token-producing Oracle grammar."""
 
+from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum
 import re
@@ -52,10 +53,90 @@ FOOD_TOKEN_CHARACTERISTICS = MappingProxyType({
     "display_text": "{2}, {T}, Sacrifice this token: You gain 3 life.",
     "activated_ability_profile": "two_tap_sac_gain_three_life_v1",
 })
+CLUE_TOKEN_CHARACTERISTICS = MappingProxyType({
+    "type_line": "Token Artifact — Clue",
+    "display_text": "{2}, Sacrifice this token: Draw a card.",
+    "activated_ability_profile": "two_sac_draw_card_v1",
+})
+BLOOD_TOKEN_CHARACTERISTICS = MappingProxyType({
+    "type_line": "Token Artifact — Blood",
+    "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
+    "activated_ability_profile": "one_tap_discard_sac_draw_card_v1",
+})
+SHARD_TOKEN_CHARACTERISTICS = MappingProxyType({
+    "type_line": "Token Enchantment — Shard",
+    "display_text": "{2}, Sacrifice this token: Scry 1, then draw a card.",
+    "activated_ability_profile": "two_sac_scry_one_draw_card_v1",
+})
+SHARD_RESOLUTION_KEY = "builtin:scry-one-then-draw-one"
+
+
+@dataclass(frozen=True, slots=True)
+class PredefinedToken:
+    name: str
+    characteristics: Mapping[str, Any]
+
+    def definition(self) -> dict[str, Any]:
+        return {"name": self.name, **self.characteristics}
+
+
 POWERSTONE_TOKEN_CHARACTERISTICS = MappingProxyType({
     "type_line": "Token Artifact — Powerstone",
     "display_text": "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
     "activated_ability_profile": "tap_colorless_restricted_v1",
+})
+
+
+PREDEFINED_TOKENS = MappingProxyType({
+    token.name.casefold() + " token": token
+    for token in (
+        PredefinedToken("Walker", MappingProxyType({
+            "type_line": "Token Creature — Zombie", "colors": ("B",),
+            "power": "2", "toughness": "2", TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+        })),
+        PredefinedToken("Food", FOOD_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Treasure", TREASURE_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Gold", GOLD_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Blood", BLOOD_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Clue", CLUE_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Lander", MappingProxyType({
+            "type_line": "Token Artifact — Lander",
+            "display_text": "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+            "activated_ability_profile": "two_tap_sac_basic_land_search_v1",
+        })),
+        PredefinedToken("Mutagen", MappingProxyType({
+            "type_line": "Token Artifact — Mutagen",
+            "display_text": "{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
+            "activated_ability_profile": "one_tap_sac_target_counter_v1",
+        })),
+        PredefinedToken("Map", MappingProxyType({
+            "type_line": "Token Artifact — Map",
+            "display_text": (
+                "{1}, {T}, Sacrifice this token: Target creature you control "
+                "explores. Activate only as a sorcery."
+            ),
+            "activated_ability_profile": "one_tap_sac_explore_controlled_creature_v1",
+        })),
+        PredefinedToken("Powerstone", POWERSTONE_TOKEN_CHARACTERISTICS),
+        PredefinedToken("Junk", MappingProxyType({
+            "type_line": "Token Artifact — Junk",
+            "display_text": (
+                "{T}, Sacrifice this token: Exile the top card of your library. "
+                "You may play that card this turn. Activate only as a sorcery."
+            ),
+            "activated_ability_profile": "tap_sac_impulse_one_v1",
+        })),
+        PredefinedToken("Vibranium", MappingProxyType({
+            "type_line": "Token Artifact — Vibranium",
+            "display_text": (
+                "{T}: Add {C}. This mana can't be spent to cast a nonartifact "
+                "spell."
+            ),
+            "keywords": ("Indestructible",),
+            "activated_ability_profile": "tap_colorless_restricted_v1",
+        })),
+        PredefinedToken("Shard", SHARD_TOKEN_CHARACTERISTICS),
+    )
 })
 
 
@@ -270,22 +351,27 @@ def fixed_creature_token_characteristics(
 
 def predefined_token_identity(
     subtype: str, characteristics: Mapping[str, Any], *, legacy_name: bool = False,
+    indestructible: bool = False,
 ) -> tuple[str, dict[str, Any]]:
-    """Materialize the name of an authored unnamed predefined artifact."""
-    if legacy_name:
-        return subtype, dict(characteristics)
-    return fixed_ordinary_token_name(subtype), {
-        **characteristics,
-        TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
-    }
+    """Isolate each creation and preserve explicitly authored names."""
+    values = deepcopy(dict(characteristics))
+    for key in ("colors", "keywords"):
+        if isinstance(values.get(key), tuple):
+            values[key] = list(values[key])
+    if indestructible:
+        keywords = values.setdefault("keywords", [])
+        if not any(keyword.casefold() == "indestructible" for keyword in keywords):
+            keywords.append("Indestructible")
+    if legacy_name or literal_token_name_version(values) == 1:
+        return subtype, values
+    values[TOKEN_LITERAL_NAME_VERSION_FIELD] = 1
+    return fixed_ordinary_token_name(subtype), values
 
 
 def treasure_token_identity(*, legacy_name: bool = False) -> tuple[str, dict[str, Any]]:
-    return predefined_token_identity("Treasure", {
-        "type_line": "Token Artifact — Treasure",
-        "oracle_text": "{T}, Sacrifice this token: Add one mana of any color.",
-        "activated_ability_profile": "tap_sac_any_color_mana_v1",
-    }, legacy_name=legacy_name)
+    values = dict(TREASURE_TOKEN_CHARACTERISTICS)
+    values["oracle_text"] = values.pop("display_text")
+    return predefined_token_identity("Treasure", values, legacy_name=legacy_name)
 
 
 def historical_unnamed_token_view(
@@ -318,11 +404,7 @@ def _fixed_count(value: object, *, label: str) -> int:
 def clue_token_effect(quantity: int, *, legacy_name: bool = False) -> dict[str, Any]:
     """Return the canonical fixed Clue definition for Investigate."""
 
-    name, characteristics = predefined_token_identity("Clue", {
-        "type_line": "Token Artifact — Clue",
-        "display_text": "{2}, Sacrifice this token: Draw a card.",
-        "activated_ability_profile": "two_sac_draw_card_v1",
-    }, legacy_name=legacy_name)
+    name, characteristics = predefined_token_identity("Clue", CLUE_TOKEN_CHARACTERISTICS, legacy_name=legacy_name)
     return {
         "op": "create_token",
         "controller": "$controller",
@@ -345,11 +427,7 @@ def food_token_effect(quantity: int) -> dict[str, Any]:
 
 
 def treasure_token_effect(quantity: int) -> dict[str, Any]:
-    name, characteristics = predefined_token_identity("Treasure", {
-        "type_line":"Token Artifact — Treasure",
-        "display_text":"{T}, Sacrifice this token: Add one mana of any color.",
-        "activated_ability_profile":"tap_sac_any_color_mana_v1",
-    })
+    name, characteristics = predefined_token_identity("Treasure", TREASURE_TOKEN_CHARACTERISTICS)
     return {"op":"create_token", "controller":"$controller", "name":name,
             "quantity":_fixed_count(quantity, label="Treasure"), "characteristics":characteristics}
 
@@ -485,7 +563,17 @@ def sequential_investigate_count(
     raise FixedTokenProductionError("Sequential Investigate requires a fixed or represented count")
 
 
+LARGER_HAND_INVESTIGATE_CAPABILITY = "trigger.upkeep.investigate_per_opponent_larger_hand"
+
+
+def larger_hand_investigate_amount(count):
+    return (isinstance(count, Mapping) and type(count.get("schema_version")) is int
+            and dict(count) == {"kind": "opponents_with_larger_hands", "schema_version": 1})
+
+
 def _known_investigate_amount(count: Mapping[str, Any]) -> bool:
+    if larger_hand_investigate_amount(count):
+        return True
     from .query_effect_amount_model import CAST_X_AMOUNT_KIND, CastXAmountSpec
     from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
     from .query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec

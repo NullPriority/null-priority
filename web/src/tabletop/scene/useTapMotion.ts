@@ -178,7 +178,7 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     } else delete canvas.dataset.turning;
   }, [canvas, owner, invalidate, motion, layout, size, perspective]);
 
-  useFrame(() => {
+  useFrame(state => {
     if (!owner || !tracks.current.size) return;
     const now = owner.performance.now();
     for (const [key, track] of tracks.current) {
@@ -193,6 +193,14 @@ export function useTapMotion({ motion, layout, size, perspective }: Presented) {
     else {
       delete canvas.dataset.turning;
       if (measureTap) delete canvas.dataset.tapMotion;
+      // A stationary pointer can end up over a different card when the
+      // battlefield reflows. Re-hit-test once using the final transforms.
+      const pointer = state.internal.lastEvent.current;
+      if (pointer?.type === "pointermove" && pointer.buttons === 0 &&
+          canvas.ownerDocument.elementFromPoint(pointer.clientX, pointer.clientY) === canvas) {
+        state.scene.updateMatrixWorld();
+        state.events.update?.();
+      }
     }
   });
 

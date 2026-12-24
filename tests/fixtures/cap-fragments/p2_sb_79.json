@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "spoke_id": "p2-sb-79",
+  "bundles": [
+    "p2-b3-19"
+  ],
+  "capabilities": [
+    {
+      "id": "spell.travel_through_caradhras.councils_dilemma_vote",
+      "family": "vote.councils_dilemma",
+      "trust_status": "trusted",
+      "dependency_fail_closed_status": "passed",
+      "description": "Council's dilemma non-secret vote (Redhorn Pass or Mines of Moria) starting with controller in APNAP order; search for basic lands tapped and shuffle for each Redhorn Pass vote, and return graveyard cards to hand for each Mines of Moria vote.",
+      "oracle_ids": [
+        "2d47a98b-5700-4096-b080-32df4d79910c"
+      ],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "official_rules": [
+        "608.2c",
+        "701.19",
+        "701.20",
+        "701.38"
+      ],
+      "tests": [
+        "tests/test_p2_sb_79.py"
+      ]
+    },
+    {
+      "id": "spell.travel_through_caradhras.exile_self",
+      "family": "zone.exile",
+      "trust_status": "trusted",
+      "dependency_fail_closed_status": "passed",
+      "description": "Exile the resolving sorcery card itself instead of leaving it in the graveyard.",
+      "oracle_ids": [
+        "2d47a98b-5700-4096-b080-32df4d79910c"
+      ],
+      "dependencies": [],
+      "official_rules": [
+        "406",
+        "608.2"
+      ],
+      "tests": [
+        "tests/test_p2_sb_79.py"
+      ]
+    },
+    {
+      "id": "activated.azors_gateway.draw_exile_transform",
+      "family": "permanent.transform",
+      "trust_status": "trusted",
+      "dependency_fail_closed_status": "passed",
+      "description": "Draw a card, then exile a card from hand linked to Azor's Gateway's logical incarnation; if 5 or more distinct mana values are exiled with it, gain 5 life, untap it, and transform it into Sanctum of the Sun.",
+      "oracle_ids": [
+        "c0cbb347-b060-43ce-a9c5-8c835be3cf1b"
+      ],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "life.change.effect",
+        "permanent.untap.effect"
+      ],
+      "official_rules": [
+        "121",
+        "602",
+        "607.2a",
+        "701.28"
+      ],
+      "tests": [
+        "tests/test_p2_sb_79.py"
+      ]
+    },
+    {
+      "id": "mana.activated.sanctum_of_the_sun_life_mana",
+      "family": "mana.activated",
+      "trust_status": "trusted",
+      "dependency_fail_closed_status": "passed",
+      "description": "Tap Sanctum of the Sun to add X mana of any one color, where X is the controller's life total (minimum 0).",
+      "oracle_ids": [
+        "c0cbb347-b060-43ce-a9c5-8c835be3cf1b"
+      ],
+      "dependencies": [
+        "mana.activated.fixed_output"
+      ],
+      "official_rules": [
+        "106",
+        "605.1a"
+      ],
+      "tests": [
+        "tests/test_p2_sb_79.py"
+      ]
+    }
+  ]
+}

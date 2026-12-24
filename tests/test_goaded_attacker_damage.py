@@ -1,5 +1,7 @@
 """Goaded attack damage uses the declaring creature and its live controller."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,11 +11,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import GOADED_ATTACK_DAMAGE_CAPABILITY, GOADED_ATTACK_FIELD
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -28,12 +27,7 @@ class GoadedAttackerDamageTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         db = Path(cls.temporary.name) / "goaded-attacker.sqlite3"
         build_fixture_database(ROOT / "tests/fixtures/goaded-attacker-damage-cards.json", db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Declared goad test", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Declared goad test')
 
     def test_goaded_attacker_damage_requires_its_exact_condition_and_event_dealer(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -79,8 +73,7 @@ class GoadedAttackerDamageTests(InheritedNativeFixture, unittest.TestCase):
                 for attacker in (bearer, other):
                     attacker.acquired_control_turn_count = -1
                 game.engine.apply_effect({"op": "goad", "card": bearer.ref}, actor="D")
-                self.prepare(game, actor="B", active="B", mana={"C": 0})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 0})
                 self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
                 attack = game.act("pilot:B", {"action_id": "attack", "attackers": {bearer.ref: "A", other.ref: "A"}})
                 self.assertTrue(attack.ok, attack.summary)

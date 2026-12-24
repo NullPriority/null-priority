@@ -1,5 +1,6 @@
 """Rootcast retains independent scopes for three selections from four printed modes."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -65,8 +66,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "modes": modes[:2]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(modes, game.state.stack[-1].modes)
         self.assertEqual(targets, game.state.stack[-1].targets)
 
@@ -82,9 +82,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", ref="rootcast-other-counter-target")
         artifact = self.add(game.engine, "Sol Ring", seat="B", ref="rootcast-artifact-sacrifice")
         spared = self.add(game.engine, "Sol Ring", seat="B", ref="rootcast-artifact-spared")
-        self.assert_closed(game, repeated)
-        self.prepare(game, mana={"C": 6, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, repeated, mana={"C": 6, "G": 2})
         self._cast_occurrences(game, repeated, ["mode_3", "mode_3_repeat_2", "mode_3_repeat_3"],
                                ["A", "B", "C"], reserve={"C": 3, "G": 1})
         self.settle(game)
@@ -104,8 +102,7 @@ class RootcastApprenticeshipTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)
         self.replay(game, load=True)

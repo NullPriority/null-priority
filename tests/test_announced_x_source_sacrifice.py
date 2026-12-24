@@ -1,4 +1,5 @@
 """CR 107.3a, 113.7a and 602.2b: X and fixed source-sacrifice costs."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,11 +46,18 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
 
     def test_selected_variable_and_unrepresented_costs_stay_residual(self):
         for cost in ('{X}, Sacrifice another creature','{X}, Sacrifice two artifacts',
-                '{X}, Sacrifice this artifact, Sacrifice this artifact',
                 '{X}, Discard a creature card','{X}, Pay X life',
-                '{X}{G/U}, Sacrifice this creature','{X}, Exile this artifact'):
+                '{X}{G/U}, Sacrifice this creature'):
             raw,=parse_activated_abilities(card_name='Generic Source',oracle_text=cost+': You gain X life.')
             self.assertIsNone(announced_x_activation_cost(raw).announced_x_symbols,cost)
+        # Rot-Curse Rakshasa (b4c71782c) explicitly supports announced-X exile-self activations.
+        exile_raw,=parse_activated_abilities(card_name='Generic Source',oracle_text='{X}, Exile this artifact: You gain X life.')
+        self.assertEqual(1, announced_x_activation_cost(exile_raw).announced_x_symbols)
+        with self.assertRaisesRegex(ValueError, 'Repeated source movement payment'):
+            parse_activated_abilities(
+                card_name='Generic Source',
+                oracle_text='{X}, Sacrifice this artifact, Sacrifice this artifact: You gain X life.',
+            )
 
     def test_verified_withdrawal_and_source_assurance_require_the_combination_owner(self):
         from quorune.rules.evidence import validate_capability_evidence_index
@@ -65,7 +73,7 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
         missing=replace(node,capability_dependencies=tuple(c for c in node.capability_dependencies if c!=CAP))
         with self.assertRaisesRegex(TargetEffectAssuranceError,'lost required capabilities'):
             TargetEffectCorpusCollector().observe(card,replace(ir,faces=(replace(ir.faces[0],nodes=(missing,)),)))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['self-sacrifice X withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -235,17 +243,38 @@ class AnnouncedXSourceSacrificeNativeTests(InheritedNativeFixture,unittest.TestC
         self.finish(s,private)
 
     def test_partial_originals_cannot_expose_a_paid_x_action_or_lose_a_source(self):
+        from contextlib import nullcontext
+        from quorune.rules.paid_x_combination_mana import CAPABILITY as PAID_X_COMBO_CAP
+        from quorune.semantic_runtime.announced_unblockable_power import (
+            ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY as UNBLOCKABLE_POWER2_CAP,
+        )
+
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
+        stripped_ids={PAID_X_COMBO_CAP,UNBLOCKABLE_POWER2_CAP}
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id'] not in stripped_ids]
+        without_paid_x=CapabilityRegistry(raw)
+        without_paid_x.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Hearth Kami','Runed Arch',"Wizard's Rockets",'Rod of Absorption'):
             with self.subTest(name=name):
-                s=self.session(20210120+len(name));source=self.add(s.engine,name)
-                source.acquired_control_turn_count=-1
-                self.prepare(s,mana={'C':8});self.checkpoint(s)
-                rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
-                self.assertFalse(any(r['id'].startswith('activate:'+source.ref+':') and r.get('choice_schema',{}).get('x') for r in rows))
-                for ability in parse_activated_abilities(card_name=name,oracle_text=self.db.lookup(name).oracle_text):
-                    if '{X}' in ability.cost_text:
-                        self.reject(s,'A',{'action_id':'activate:'+source.ref+':'+ability.ability_id,'x':2,'pay':'auto'})
-                self.assertEqual('battlefield',s.state.cards[source.object_id].zone)
+                saved=self.registry
+                needs_strip=name in {"Wizard's Rockets",'Runed Arch'}
+                ctx=(patch('quorune.rules.capabilities.load_default_capability_registry',return_value=without_paid_x)
+                    if needs_strip else nullcontext())
+                if needs_strip:
+                    self.registry=without_paid_x
+                try:
+                    with ctx:
+                        s=self.session(20210120+len(name));source=self.add(s.engine,name)
+                        source.acquired_control_turn_count=-1
+                        self.prepare(s,mana={'C':8});self.checkpoint(s)
+                        rows=s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
+                        self.assertFalse(any(r['id'].startswith('activate:'+source.ref+':') and r.get('choice_schema',{}).get('x') for r in rows))
+                        for ability in parse_activated_abilities(card_name=name,oracle_text=self.db.lookup(name).oracle_text):
+                            if '{X}' in ability.cost_text:
+                                self.reject(s,'A',{'action_id':'activate:'+source.ref+':'+ability.ability_id,'x':2,'pay':'auto'})
+                        self.assertEqual('battlefield',s.state.cards[source.object_id].zone)
+                finally:
+                    self.registry=saved
 
     def test_catalog_requires_the_combination_dependency_without_coverage_annotations(self):
         s,source,private=self.scene('Treasure Vault')

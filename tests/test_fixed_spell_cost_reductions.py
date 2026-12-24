@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -8,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -44,6 +48,8 @@ from quorune.self_cast_reductions import (
     CastReductionMetricKind,
     CastReductionObjectQuery,
     CastReductionQueryScope,
+    PartyRoles,
+    SelfCastReductionError,
     cast_reduction_multiplier,
 )
 from quorune.semantic_runtime.cast_costs import (
@@ -59,6 +65,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -70,26 +77,13 @@ SELF_REDUCTION_FIXTURE_PATH = (
 
 
 def _record(text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Fixed Spell Cost Fixture",
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -110,12 +104,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "event-damage-source-cards.json",
             fixtures / "cavern-hoard-dragon-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cavern-Hoard Dragon", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Cavern-Hoard Dragon")
 
     def add_artifacts(self, game, counts):
         return {
@@ -203,8 +192,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B", ref="hoard-bounce-island")
         for card in (dragon, donate, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
         self.cast_dragon(game, dragon, 3)
         keywords = game.engine._combat_keywords(game.state.cards[dragon.object_id])
@@ -236,8 +224,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(997_601_063)
         dragon = self.add(game.engine, CAVERN_HOARD_DRAGON, zone="hand")
         self.add_artifacts(game, (5, 2, 3, 3))
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 2})
         self.cast_dragon(game, dragon, 4)
         self.replay(game, load=True)
 
@@ -248,8 +235,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
         foreign = artifacts["A"][0]
         game.engine.change_control(foreign.object_id, "B")
         game.state.players["B"].life = 5
-        self.prepare(game, mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2})
         self.cast_dragon(game, dragon, 0)
         self.attack(game, [(dragon, "B")])
         self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
@@ -286,7 +272,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         program=compile_card_program(database,_record(text,363160101),capability_registry=self.capabilities,
             capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(program,capability_registry=self.capabilities,profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         altered=copy.deepcopy(raw)
         next(row for row in altered['capabilities'] if row['id']=='quantity_expression.public_characteristic_aggregate').update(status='blocked',blockers=['aggregate withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(_record(text,363160101),capability_registry=CapabilityRegistry(altered)).status)
@@ -311,7 +297,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
             text.replace('creature spells', 'As long as you have no cards in hand, creature spells'),
         ):
             self.assertIsNone(static_fixed_spell_cost_reduction_handler(altered))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (FIXED_SPELL_COST_REDUCTION_CAPABILITY_ID, 'continuous.characteristics.fixed_public_state'):
             altered = copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']==capability).update(status='blocked', blockers=['conditional cost dependency withdrawal'])
@@ -800,7 +786,7 @@ class FixedSpellCostReductionCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text, 601_537_016).status)
         with mock.patch("quorune.compiler.chosen_type_cast_costs.chosen_type_spell_cost_handler", return_value=None):
             self.assertNotEqual("exact", self.compile(text, 601_537_017).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CHOSEN_TYPE_CAST_COST_CAPABILITY).update(
             status="blocked", blockers=["Chosen type cost withdrawal witness"],
         )
@@ -951,8 +937,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         action = self.cast_action(engine, spell)
         option = next(value for value in action["cost_options"] if value["id"] == "normal")
         self.assertEqual(5, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual("graveyard", counted.zone)
 
@@ -1011,8 +996,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         committed_spell = engine._resolve_object(
             "B",
             spell.ref,
@@ -1025,11 +1009,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         )
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cast-cost-vector-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cast-cost-vector-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         party_session = self.session(601_520_012)
@@ -1068,6 +1048,284 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             self.cost_option(party_engine, party_spell)["requirements"][
                 "GENERIC"
             ],
+        )
+
+    def party_member(self, session, ref, roles, *, seat="B", zone="battlefield"):
+        card = self.add_card(
+            session, name="Birds of Paradise", ref=ref, zone=zone, seat=seat,
+        )
+        card.annotations["copy_overrides"] = {"type_line": f"Creature — {roles}"}
+        return card
+
+    def test_party_counts_automatically_from_zero_to_four(self):
+        from common import assert_fixture_replays
+
+        session = self.session(601_520_051, players=3)
+        engine = session.engine
+        spell = self.add_card(
+            session, name="Public Party Cost Spell Fixture", ref="PRIVATE-PARTY-SPELL",
+        )
+        members = [
+            self.party_member(session, f"PARTY-AUTO-{role}", role)
+            for role in ("Cleric", "Rogue", "Warrior", "Wizard")
+        ]
+        self.party_member(session, "OTHER-WIZARD", "Wizard", seat="A")
+        self.party_member(session, "UNRELATED", "Bird")
+        noncreature = self.party_member(session, "KINDRED", "Warrior")
+        noncreature.annotations["copy_overrides"] = {"type_line": "Kindred Artifact — Warrior"}
+        hidden = self.party_member(session, "PRIVATE-ROGUE", "Rogue", zone="hand")
+        engine.state.players["B"].mana_pool.update({"C": 5, "U": 1})
+        self.prepare_main(session)
+        for count in range(5):
+            with self.subTest(count=count):
+                for index, member in enumerate(members):
+                    member.phased_out = index >= count
+                engine.permissions.invalidate_current()
+                before = authoritative_state_hash(engine.state)
+                party = PartyRoles.for_player(engine, "B")
+                self.assertEqual(count, party.size)
+                self.assertIs(count == 4, party.full)
+                from quorune.turn_priority_owner import inspection_telemetry_scope
+                with inspection_telemetry_scope(engine.state):
+                    option = self.cost_option(engine, spell)
+                self.assertEqual(5 - count, option["requirements"]["GENERIC"])
+                self.assertEqual(1, option["requirements"]["U"])
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        # Identical subtypes on distinct bodies do not fill different slots.
+        for member in members:
+            member.annotations["copy_overrides"] = {"type_line": "Creature — Cleric"}
+        engine.permissions.invalidate_current()
+        party = PartyRoles.for_player(engine, "B")
+        self.assertEqual(1, party.size)
+        self.assertFalse(party.full)
+        self.assertEqual(4, self.cost_option(engine, spell)["requirements"]["GENERIC"])
+        # Cast at exactly the four-member price without declaring a party.
+        for member, role in zip(members, ("Cleric", "Rogue", "Warrior", "Wizard")):
+            member.annotations["copy_overrides"] = {"type_line": f"Creature — {role}"}
+        # A fifth eligible body cannot reduce the spell any further.
+        self.party_member(session, "PARTY-EXTRA", "Cleric Rogue Warrior Wizard")
+        engine.state.players["B"].mana_pool["C"] = 1
+        self.prepare_main(session)
+        self.assertEqual(4, PartyRoles.for_player(engine, "B").size)
+        self.assertEqual(1, self.cost_option(engine, spell)["requirements"]["GENERIC"])
+        observer = session.packet("pilot:C", full=True)
+        self.assertIsNone(observer["decision"])
+        self.assertNotIn(hidden.ref, json.dumps(observer))
+        self.assertNotIn(spell.ref, json.dumps(observer))
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(
+            item for item in actions
+            if item.get("kind") == "cast" and item.get("card") == spell.ref
+        )
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
+        self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("graveyard", engine.state.cards[spell.object_id].zone)
+        assert_fixture_replays(self, session, self.db, "automatic-full-party")
+
+    def test_party_multitype_count_matches_exhaustive_assignments(self):
+        from itertools import combinations, combinations_with_replacement, product
+
+        roles = ("cleric", "rogue", "warrior", "wizard")
+        # Every multiset of four subtype profiles, including empty slots for
+        # smaller parties. Enumerate choices independently of the mask solver.
+        profiles = [
+            subset
+            for n in range(len(roles) + 1)
+            for subset in combinations(roles, n)
+        ]
+        for group in combinations_with_replacement(profiles, 4):
+            choices = [(None, *profile) for profile in group]
+            expected = max(
+                len(set(assignment) - {None})
+                for assignment in product(*choices)
+            )
+            candidates = tuple(
+                (str(index), frozenset(profile))
+                for index, profile in enumerate(group) if profile
+            )
+            party = PartyRoles(candidates)
+            self.assertEqual(expected, party.size, group)
+            self.assertEqual(expected == 4, party.full, group)
+            self.assertEqual(expected, PartyRoles(candidates[::-1]).size, group)
+
+    def test_party_candidates_require_unique_identities_and_closed_roles(self):
+        flexible = ("one@0", frozenset(("wizard", "cleric")))
+        self.assertEqual(1, PartyRoles((flexible,)).size)
+        for candidates in (
+            (flexible, flexible),
+            (flexible, ("one@0", frozenset(("rogue",)))),
+            (("two@0", frozenset(("bird",))),),
+            (("two@0", frozenset()),),
+            (("two@0", {"wizard"}),),
+        ):
+            with self.subTest(candidates=candidates):
+                with self.assertRaises(SelfCastReductionError):
+                    PartyRoles(candidates)
+
+    def test_party_choices_are_optional_and_scoped_to_each_player(self):
+        from quorune import CommanderSession
+
+        session = self.session(601_520_052, players=3)
+        engine = session.engine
+        flexible = self.party_member(session, "CHOOSE-FLEX", "Cleric Wizard")
+        cleric = self.party_member(session, "CHOOSE-CLERIC", "Cleric")
+        warrior = self.party_member(session, "CHOOSE-WARRIOR", "Warrior")
+        rogue = self.party_member(session, "CHOOSE-ROGUE", "Rogue")
+        other = self.party_member(session, "CHOOSE-OTHER", "Rogue", seat="A")
+        third = self.party_member(session, "CHOOSE-THIRD", "Wizard", seat="C")
+        secret = self.party_member(session, "SECRET-WIZARD", "Wizard", zone="hand")
+        self.prepare_main(session)
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        before = authoritative_state_hash(engine.state)
+        wizard_choice = ("wizard", flexible.logical_object_id)
+        cleric_choice = ("cleric", cleric.logical_object_id)
+        warrior_choice = ("warrior", warrior.logical_object_id)
+        rogue_choice = ("rogue", rogue.logical_object_id)
+        for seat in ("A", "B", "C"):
+            self.assertEqual((), PartyRoles.choose(engine, seat, ()))
+        self.assertEqual(
+            (other.logical_object_id,),
+            PartyRoles.choose(engine, "A", (("rogue", other.logical_object_id),)),
+        )
+        self.assertEqual(
+            (third.logical_object_id,),
+            PartyRoles.choose(engine, "C", (("wizard", third.logical_object_id),)),
+        )
+        # Filling only one of four available slots is legal, even when that
+        # choice prevents a full matching. It cannot change the automatic size.
+        self.assertTrue(PartyRoles.for_player(engine, "B").full)
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "B", (("cleric", flexible.logical_object_id),)),
+        )
+        self.assertTrue(PartyRoles.for_player(engine, "B").full)
+        chosen = (wizard_choice, cleric_choice, warrior_choice, rogue_choice)
+        expected = tuple(
+            member.logical_object_id for member in (cleric, rogue, warrior, flexible)
+        )
+        self.assertEqual(expected, PartyRoles.choose(engine, "B", chosen))
+        self.assertEqual(expected, PartyRoles.choose(engine, "B", chosen[::-1]))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        observer = session.packet("pilot:C", full=True)
+        self.assertIsNone(observer["decision"])
+        self.assertNotIn(secret.ref, json.dumps(observer))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "optional-party"
+            session.save(path)
+            resumed = CommanderSession.load(self.db, path)
+            self.assertEqual(before, authoritative_state_hash(resumed.state))
+            self.assertEqual(expected, PartyRoles.choose(resumed.engine, "B", chosen))
+            self.assertTrue(PartyRoles.for_player(resumed.engine, "B").full)
+            # A logical ID alone does not preserve eligibility. Revalidate
+            # against current characteristics, even without a zone transition.
+            restored = resumed.engine
+            current = restored.state.cards[flexible.object_id]
+            metric = CastReductionMetric(kind=CastReductionMetricKind.PARTY_SIZE, schema_version=2)
+            for phased, type_line in (
+                (True, "Creature — Cleric Wizard"),
+                (False, "Creature — Cleric"),
+                (False, "Kindred Artifact — Wizard"),
+            ):
+                with self.subTest(phased=phased, type_line=type_line):
+                    current.phased_out = phased
+                    current.annotations["copy_overrides"] = {"type_line": type_line}
+                    restored.permissions.invalidate_current()
+                    before = authoritative_state_hash(restored.state)
+                    self.assertEqual(wizard_choice[1], current.logical_object_id)
+                    self.assertFalse(PartyRoles.for_player(restored, "B").full)
+                    self.assertEqual(3, cast_reduction_multiplier(restored, "B", metric))
+                    with self.assertRaises(SelfCastReductionError):
+                        PartyRoles.choose(restored, "B", chosen)
+                    self.assertEqual(before, authoritative_state_hash(restored.state))
+            current.annotations["copy_overrides"] = {"type_line": "Creature — Wizard"}
+            restored.permissions.invalidate_current()
+            self.assertEqual(4, cast_reduction_multiplier(restored, "B", metric))
+            self.assertEqual(expected, PartyRoles.choose(restored, "B", chosen))
+
+    def test_party_choices_reject_ineligible_and_stale_members_atomically(self):
+        session = self.session(601_520_053, players=3)
+        engine = session.engine
+        flexible = self.party_member(session, "INVALID-FLEX", "Cleric Wizard")
+        cleric = self.party_member(session, "INVALID-CLERIC", "Cleric")
+        rival = self.party_member(session, "INVALID-RIVAL", "Wizard", seat="C")
+        hidden = self.party_member(session, "INVALID-HIDDEN", "Wizard", zone="hand")
+        phased = self.party_member(session, "INVALID-PHASED", "Wizard")
+        phased.phased_out = True
+        self.prepare_main(session)
+        wizard = ("wizard", flexible.logical_object_id)
+        first = ("cleric", cleric.logical_object_id)
+        also_cleric = ("cleric", flexible.logical_object_id)
+        invalid = (
+            (first, also_cleric),
+            (wizard, also_cleric),
+            (first, ("wizard", rival.logical_object_id)),
+            (first, ("wizard", hidden.logical_object_id)),
+            (first, ("wizard", phased.logical_object_id)),
+            (first, ("warrior", flexible.logical_object_id)),
+            (first, ("bird", flexible.logical_object_id)),
+            (first, ("wizard", flexible.object_id)),
+            (first, ("wizard",)),
+            (first, ("wizard", None)),
+            (first, ("wizard", [])),
+            {"wizard": flexible.logical_object_id},
+        )
+        for choices in invalid:
+            with self.subTest(choices=choices):
+                before = authoritative_state_hash(engine.state)
+                with self.assertRaisesRegex(SelfCastReductionError, "Invalid party choice"):
+                    PartyRoles.choose(engine, "B", choices)
+                self.assertEqual(before, authoritative_state_hash(engine.state))
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "missing", ())
+
+        self.assertEqual(
+            (cleric.logical_object_id, flexible.logical_object_id),
+            PartyRoles.choose(engine, "B", (first, wizard)),
+        )
+        engine.move_card(flexible.object_id, "exile", reason="Leave the party")
+        flexible = engine.move_card(
+            flexible.object_id, "battlefield", controller="B", reason="Return to play",
+        )
+        flexible.annotations["copy_overrides"] = {"type_line": "Creature — Cleric Wizard"}
+        engine.permissions.invalidate_current()
+        self.assertNotEqual(wizard[1], flexible.logical_object_id)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "B", (first, wizard))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        current = ("wizard", flexible.logical_object_id)
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "B", (current,)),
+        )
+        # The caller may already have changed control while resolving an
+        # effect. A now-invalid selection must abort the whole transaction.
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(SelfCastReductionError, "Invalid party choice"):
+            with engine.transaction():
+                engine.change_control(flexible.object_id, "A", reason="Pending transfer")
+                self.assertEqual(1, PartyRoles.for_player(engine, "B").size)
+                PartyRoles.choose(engine, "B", (first, current))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        flexible = engine.state.cards[flexible.object_id]
+        self.assertEqual("B", flexible.controller)
+        self.assertEqual(2, PartyRoles.for_player(engine, "B").size)
+
+        engine.change_control(flexible.object_id, "A", reason="Party control change")
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaises(SelfCastReductionError):
+            PartyRoles.choose(engine, "B", (current,))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(
+            (flexible.logical_object_id,),
+            PartyRoles.choose(engine, "A", (current,)),
         )
 
     def test_party_size_uses_maximum_distinct_creature_assignment(self):
@@ -1206,11 +1464,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             reason="Party assignment stale-offer witness",
         )
         stale_before = authoritative_state_hash(engine.state)
-        stale = session.act(
+        stale = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"action_id": stale_action["id"], "pay": "auto"},
         )
-        self.assertFalse(stale.ok)
         self.assertEqual(stale_before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", engine.state.cards[spell_id].zone)
 
@@ -1254,19 +1511,14 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "pay": "auto"},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("stack", engine.state.cards[spell_id].zone)
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "party-assignment-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "party-assignment-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_any_opponent_graveyard_threshold_is_not_combined_across_opponents(
@@ -1295,9 +1547,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(4, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1374,15 +1624,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cost-history-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cost-history-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_cost_quantities_use_current_characteristic_boundary(self):
@@ -1551,18 +1796,12 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "any-opponent-zero-basic-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "any-opponent-zero-basic-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_combined_opponents_threshold_still_aggregates_when_oracle_wording_requires_it(
@@ -1591,9 +1830,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(2, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1622,9 +1859,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             value for value in action["cost_options"] if value["id"] == "normal"
         )
         self.assertEqual(2, option["requirements"]["GENERIC"])
-        result = session.act("pilot:B", {"action_id": action["id"]})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", spell.zone)
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
 
@@ -1654,8 +1889,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             reason="self-reduction stale-offer fixture",
         )
         before = authoritative_state_hash(engine.state)
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", spell.zone)
 
@@ -1772,15 +2006,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "self-cost-reduction-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "self-cost-reduction-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_self_reduction_compiler_and_runtime_mutants_are_killed(self):
@@ -1973,8 +2202,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertNotIn(
@@ -1983,11 +2211,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-spell-cost-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-spell-cost-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiler_and_runtime_reduction_mutants_are_killed(self):
@@ -2048,11 +2272,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
     def _replay_chosen_cost(self, session):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "chosen-cost"
-            session.save(path)
-            proof = replay_record(path, self.db, verify=True)
-        self.assertTrue(proof["ok"], proof)
+        proof = assert_saved_fixture_replay(self, session, "chosen-cost")
         self.assertEqual(authoritative_state_hash(session.state), proof["final_state_hash"])
 
     def _cast_chosen_type_provider(self, session, source, *, seat, choice, mana):
@@ -2061,8 +2281,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         self.prepare_main(session, seat)
         self._chosen_cost_checkpoint(session)
         offer = self._issued_chosen_cost_actions(session, seat)[f"cast:{source.ref}"]
-        cast = session.act(f"pilot:{seat}", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": offer["id"], "pay": "auto"})
         for _ in range(12):
             if session.state.pending_decision.kind == "replacement.order":
                 break
@@ -2076,8 +2295,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         other = "A" if seat == "B" else "B"
         self.assertFalse(session.act(f"pilot:{other}", response).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act(f"pilot:{seat}", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, f"pilot:{seat}", response)
         current = session.state.cards[source.object_id]
         self.assertEqual("battlefield", current.zone)
         self.assertEqual(choice, current.annotations["chosen_creature_type"])
@@ -2166,11 +2384,10 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
                 self.assertNotIn(f"cast:{shock.ref}", actions)
                 if method == "evoke":
                     self.assertNotIn("normal", options)
-                accepted = session.act("pilot:B", {
+                accepted = scenario.accepted_action(self, session.act, "pilot:B", {
                     "action_id": offer["id"], "cost_option": method, "pay": "auto",
                     "targets": [] if method == "evoke" else ["A"],
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual("stack", session.state.cards[spell.object_id].zone)
                 self.assertEqual(0, session.state.players["B"].mana_pool.get("C", 0))
                 self._replay_chosen_cost(session)
@@ -2181,22 +2398,16 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
 
 
 class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "minimum-spell-power-cost.sqlite3"
-        build_fixture_database([
-            FIXTURE_PATH,
-            ROOT / "tests/fixtures/creature-subset-mana-value-search-cards.json",
-            ROOT / "tests/fixtures/casualty-cards.json",
-            ROOT / "tests/fixtures/all-kind-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Spell power pricing", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='minimum-spell-power-cost.sqlite3',
+        sources=(
+            'fixed-spell-cost-reduction-cards.json',
+            'creature-subset-mana-value-search-cards.json',
+            'casualty-cards.json',
+            'all-kind-counter-cards.json',
+        ),
+        deck_name='Spell power pricing',
+    )
 
     def test_goreclaw_exact_price_and_combat_clauses_require_the_new_capability(self):
         from quorune.rules.capabilities import CapabilityRegistry
@@ -2236,7 +2447,7 @@ class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
                 })
 
         capability_path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(capability_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(capability_path)
         capability = next(row for row in raw["capabilities"] if row["id"] == MINIMUM_SPELL_POWER_COST_CAPABILITY)
         capability.update(status="blocked", blockers=["Scoped price authority withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -2292,8 +2503,7 @@ class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, goreclaw)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 6, "G": 2})
-        self.prepare(game, mana={"C": 17, "G": 6, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 17, "G": 6, "R": 1})
 
         self.assertEqual(5, len(game.state.players["A"].zones["hand"]))
         self.assertEqual({"G": 2}, self.price(self.cast_offer(game, maro)))
@@ -2433,8 +2643,7 @@ class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((), self.db.lookup(self.name).keywords)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 10, "U": 2, "R": 2})
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7})
 
         offer = self.action(game, "A", equipment)
         normal, = (option for option in offer["cost_options"] if option["id"] == "normal")

@@ -902,7 +902,8 @@ def _compiler_metrics(
     oracle = _load_json(ROOT / "coverage" / "oracle-coverage.json")
     commander = _load_json(ROOT / "coverage" / "oracle-coverage-commander.json")
     mechanics = _load_json(ROOT / "coverage" / "mechanics-coverage.json")
-    capabilities = _load_json(CAPABILITY_REGISTRY)
+    from quorune.rules.capabilities import read_capability_registry_document
+    capabilities = read_capability_registry_document(CAPABILITY_REGISTRY)
     from quorune.rules.evidence_storage import read_evidence_document
     capability_evidence = read_evidence_document(CAPABILITY_EVIDENCE)
     card_program_schema = _load_json(CARD_PROGRAM_SCHEMA)
@@ -1202,7 +1203,7 @@ def _regex_test_count(directory: Path, pattern: str) -> int:
     )
 
 
-def _discover_test_case_count() -> int:
+def _discover_test_case_count(*, inherited: list[str] | None = None) -> int:
     loader = unittest.TestLoader()
     suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
     if loader.errors:
@@ -1210,6 +1211,16 @@ def _discover_test_case_count() -> int:
             "Test discovery failed while generating architecture evidence:\n\n"
             + "\n\n".join(loader.errors)
         )
+    if inherited is not None:
+        # An inherited test runs once per concrete subclass, even though its
+        # definition occurs only once in the syntax inventory.
+        pending = list(suite)
+        while pending:
+            case = pending.pop()
+            if isinstance(case, unittest.TestSuite):
+                pending.extend(case)
+            elif case._testMethodName not in vars(type(case)):
+                inherited.append(case.id())
     return suite.countTestCases()
 
 
@@ -1219,7 +1230,8 @@ def _test_metrics() -> dict[str, Any]:
     root_text = str(ROOT)
     if root_text not in sys.path:
         sys.path.insert(0, root_text)
-    discovered = _discover_test_case_count()
+    inherited: list[str] = []
+    discovered = _discover_test_case_count(inherited=inherited)
     rules = _load_json(ROOT / "coverage" / "rules-conformance.json")
     generated_rules = int(rules.get("total_cases") or 0)
     requirements = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").casefold()
@@ -1235,7 +1247,8 @@ def _test_metrics() -> dict[str, Any]:
             "discovered_total": discovered,
             "conventional_ast_cases": conventional,
             "generated_rule_conformance_cases": generated_rules,
-            "reconciles": discovered == conventional + generated_rules,
+            "inherited_cases": len(inherited),
+            "reconciles": discovered == conventional + generated_rules + len(inherited),
             "test_files": len(tests),
             "named_cross_cutting_counts": dict(sorted(categories.items())),
         },
@@ -1674,6 +1687,7 @@ def render_architecture_status(report: Mapping[str, Any]) -> str:
             f"- Python discovered: {tests['python']['discovered_total']:,}",
             f"- Conventional Python cases: "
             f"{tests['python']['conventional_ast_cases']:,}",
+            f"- Inherited Python cases: {tests['python']['inherited_cases']:,}",
             f"- Generated CR conformance cases: "
             f"{tests['python']['generated_rule_conformance_cases']:,}",
             f"- Playwright journeys: {tests['browser']['playwright_e2e_journeys']}",
@@ -2071,19 +2085,43 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
+    mode.add_argument("--write-and-verify", action="store_true")
     mode.add_argument("--check", action="store_true")
+    mode.add_argument("--verify-metadata", action="store_true")
     mode.add_argument("--check-source-readiness", action="store_true")
     args = parser.parse_args()
-    if args.check_source_readiness:
+    if args.check_source_readiness or args.verify_metadata:
         errors = _source_readiness_errors(ROOT)
+        if args.verify_metadata and not errors:
+            for path in (JSON_OUTPUT, ARCHITECTURE_STATUS, COMPILER_STATUS):
+                if not path.is_file() or path.stat().st_size == 0:
+                    errors.append(f"Architecture output missing or empty: {path.relative_to(ROOT).as_posix()}")
+            if not errors:
+                report = json.loads(JSON_OUTPUT.read_text(encoding="utf-8"))
+                if report.get("schema_version") != 3:
+                    errors.append("Architecture audit schema_version is unsupported")
+                for path, expected in (
+                    (ARCHITECTURE_STATUS, render_compact_architecture_status(report)),
+                    (COMPILER_STATUS, render_compact_compiler_status(report)),
+                ):
+                    if path.read_text(encoding="utf-8") != expected:
+                        errors.append(f"Architecture summary mirror is stale: {path.relative_to(ROOT).as_posix()}")
         if errors:
             print("; ".join(errors), file=sys.stderr)
             return 1
-        print(json.dumps({"ok": True, "source_readiness_only": True}))
+        print(json.dumps({"ok": True, "source_readiness_only": args.check_source_readiness, "verified": "metadata" if args.verify_metadata else "source-readiness"}))
         return 0
     report = build_report()
-    if args.write:
+    if args.write or args.write_and_verify:
         _write_outputs(report)
+        if args.write_and_verify:
+            stale = _check_outputs(report)
+            if stale:
+                print(
+                    "architecture audit write verification failed: " + ", ".join(stale),
+                    file=sys.stderr,
+                )
+                return 1
         print(
             json.dumps(
                 {

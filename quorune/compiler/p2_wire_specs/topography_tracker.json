@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "topography-tracker-explore-twice",
+      "card_name": "Topography Tracker",
+      "face_name": "Topography Tracker",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If a creature you control would explore, instead it explores, then it explores again."
+          },
+          "node_index": 1,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "expected_event": "replace",
+          "template_id": "topography-tracker-explore-twice-v1",
+          "effects": [],
+          "handlers": [
+            {
+              "handler_id": "replacement.explore.twice.v1",
+              "schema_version": 1,
+              "event": "replace",
+              "condition": {
+                "affected_permanent": "controlled_creature"
+              },
+              "modification": {
+                "action": "explore_twice"
+              }
+            }
+          ],
+          "mechanics": [
+            "explore-twice-replacement",
+            "cr-614-5",
+            "cr-616-1",
+            "cr-701-44"
+          ],
+          "capability_deps": [
+            "replacement.explore.twice",
+            "keyword_action.explore.single"
+          ],
+          "lowerable": true,
+          "reason": "replacement/prevention ordering is not compiled"
+        }
+      ]
+    }
+  ]
+}

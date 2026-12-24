@@ -1,20 +1,17 @@
 """Native evidence for intrinsic prevention and its scaled life result."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,17 +19,11 @@ ORIGINAL = "Purity"
 
 
 class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "intrinsic-noncombat-prevention-life-gain.sqlite3"
-        fixture = ROOT / "tests/fixtures/intrinsic-noncombat-prevention-life-gain-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Intrinsic prevention and life", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="intrinsic-noncombat-prevention-life-gain.sqlite3",
+        sources=("intrinsic-noncombat-prevention-life-gain-cards.json",),
+        deck_name="Intrinsic prevention and life",
+    )
 
     def test_complete_original_keeps_flying_graveyard_shuffle_and_intrinsic_prevention(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -63,8 +54,7 @@ class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest
         attacker.acquired_control_turn_count = -1
         for card in (source, first, second, attacker):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C", mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"R": 2})
         a_life = game.state.players["A"].life
         b_life = game.state.players["B"].life
         self.assertIn("flying", game.engine._combat_keywords(source))
@@ -114,8 +104,7 @@ class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest
                 before = authoritative_state_hash(branch.state)
                 self.assertFalse(branch.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(branch.state))
-                applied = branch.act("pilot:A", command)
-                self.assertTrue(applied.ok, applied.summary)
+                applied = scenario.accepted_action(self, branch.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(branch))
                 self.assertEqual(original + expected, branch.state.players["A"].life)
                 self.assertFalse(branch.engine._current_turn_history("player_damaged"))
@@ -161,8 +150,7 @@ class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest
         self.cast_for(game, "B", palm)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        selected = game.act("pilot:B", {"action_id": "choose", "source": original.ref})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "source": original.ref})
         shield, = game.state.damage_prevention_shields
         self.assertEqual("B", shield.controller)
         game = self.replay(game, load=True)
@@ -207,7 +195,7 @@ class IntrinsicNoncombatPreventionLifeGainTests(InheritedNativeFixture, unittest
         card = self.db.lookup(ORIGINAL, fuzzy=False)
         control = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", control.status, control.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(value for value in raw["capabilities"] if value["id"] == NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY)
         row.update(status="blocked", blockers=["Intrinsic prevention authority withdrawn"])
         rejected = compile_oracle_card(card, capability_registry=CapabilityRegistry(raw),

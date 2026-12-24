@@ -38,11 +38,10 @@ def night_shift_token_node(*, node_id, line, material_line, span, capability_reg
     gate = explicit_capabilities_gate(
         TOKEN_DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="The final-six occurrence requires ordinary fixed token creation and trigger placement",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -50,8 +49,5 @@ def night_shift_token_node(*, node_id, line, material_line, span, capability_reg
         lowerable=True, exact=not residual_ids, template_id="controller-final-six-fixed-token-v1",
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities", *template.mechanics),
-        capability_dependencies=gate.capabilities, residual_ids=residual_ids,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(), residual_ids=residual_ids,
     )

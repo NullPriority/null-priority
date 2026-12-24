@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-14-last-night-together",
+      "card_name": "Last Night Together",
+      "face_name": "Last Night Together",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Choose two target creatures. Untap them. Put two +1/+1 counters on each of them. They gain vigilance, indestructible, and haste until end of turn. After this main phase, there is an additional combat phase. Only the chosen creatures can attack during that combat phase."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "count": 2,
+            "distinct": true
+          },
+          "template_id": "p2-b2-14-last-night-together-v1",
+          "effects": [
+            {
+              "op": "p2_b2_14_last_night_together",
+              "p2_b2_14_version": 1,
+              "counters": 2,
+              "keywords": [
+                "Vigilance",
+                "Indestructible",
+                "Haste"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-14",
+            "cr-500-8-extra-combat-phase",
+            "cr-608-2b-targets",
+            "cr-613-layer-6-ability-grants"
+          ],
+          "capability_deps": [
+            "spell.extra_combat.two_chosen_creatures_only",
+            "permanent.tap_state.fixed_set",
+            "counter.producer.fixed_effect",
+            "turn.phase.extra_combat_after_current"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LastNightTogetherHandler and extra-combat attacker allowlist; awaiting trust promotion of spell.extra_combat.two_chosen_creatures_only."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-14-memory-worm",
+      "card_name": "Memory Worm",
+      "face_name": "Memory Worm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Paradox — Whenever you cast a spell from anywhere other than your hand, this creature deals 2 damage to target player. That player discards a card, then draws a card. Put a +1/+1 counter on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "from",
+                "op": "ne",
+                "value": "hand"
+              }
+            ]
+          },
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b2-14-memory-worm-paradox-v1",
+          "effects": [
+            {
+              "op": "p2_b2_14_memory_worm_damage",
+              "p2_b2_14_version": 1,
+              "amount": 2
+            },
+            {
+              "op": "p2_b2_14_memory_worm_discard_draw_counter",
+              "p2_b2_14_version": 1,
+              "counter": "+1/+1"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-14",
+            "paradox",
+            "cr-120-damage",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2h-last-known-information"
+          ],
+          "capability_deps": [
+            "trigger.paradox.nonhand_cast_damage_loot_counter",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "zone.draw.library_to_hand",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MemoryWormDamageHandler and MemoryWormDiscardChoiceHandler; awaiting trust promotion of trigger.paradox.nonhand_cast_damage_loot_counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-14-missy",
+      "card_name": "Missy",
+      "face_name": "Missy",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "equals": "Whenever another nonartifact creature dies, return it to the battlefield under your control face down and tapped. It's a 2/2 Cyberman artifact creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "all": [
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              },
+              {
+                "not": {
+                  "field": "types",
+                  "op": "contains_any",
+                  "value": [
+                    "artifact"
+                  ]
+                }
+              },
+              {
+                "field": "card",
+                "op": "ne",
+                "value": "$source.ref"
+              }
+            ]
+          },
+          "template_id": "p2-b2-14-missy-dies-cyberman-return-v1",
+          "effects": [
+            {
+              "op": "p2_b2_14_missy_cyberman_return",
+              "p2_b2_14_version": 1,
+              "tapped": true
+            }
+          ],
+          "mechanics": [
+            "p2-b2-14",
+            "cr-603-handling-triggered-abilities",
+            "cr-708-face-down-permanents"
+          ],
+          "capability_deps": [
+            "trigger.dies.nonartifact_creature_return_face_down_tapped_cyberman",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MissyCybermanReturnHandler using face-down tapped entry and Layer 4 Cyberman artifact effect; awaiting trust promotion of trigger.dies.nonartifact_creature_return_face_down_tapped_cyberman."
+        },
+        {
+          "match": {
+            "equals": "At the beginning of your end step, each opponent faces a villainous choice — Each artifact creature you control deals 1 damage to that opponent, or you draw a card and chaos ensues."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b2-14-missy-end-step-villainous-v1",
+          "effects": [
+            {
+              "op": "p2_b2_14_missy_end_step_villainous",
+              "p2_b2_14_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-14",
+            "cr-311-7-chaos-ensues",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-55-villainous-choice"
+          ],
+          "capability_deps": [
+            "trigger.end_step.villainous_choice_artifact_damage_or_draw_chaos",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "zone.draw.library_to_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MissyEndStepVillainousChoiceHandler and MissyVillainousApplyHandler; awaiting trust promotion of trigger.end_step.villainous_choice_artifact_damage_or_draw_chaos."
+        }
+      ]
+    }
+  ]
+}

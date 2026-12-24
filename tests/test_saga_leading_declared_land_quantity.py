@@ -1,36 +1,25 @@
 """A printed Saga shares the existing bounded public quantity owner."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaLeadingDeclaredLandQuantityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "saga-leading-declared-land-quantity.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "reflexive-payment-cards.json",
-            fixtures / "saga-leading-declared-land-quantity-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga land quantity", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="saga-leading-declared-land-quantity.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "reflexive-payment-cards.json",
+            "saga-leading-declared-land-quantity-cards.json",
+        ),
+        deck_name="Saga land quantity",
+    )
 
     def test_leading_where_x_reuses_only_the_existing_closed_quantity_and_target(self):
         leading = ("Until end of turn, another target creature you control gains trample and gets +X/+X, "
@@ -62,10 +51,7 @@ class SagaLeadingDeclaredLandQuantityTests(InheritedNativeFixture, unittest.Test
         later = self.add(session.engine, "Land-count Response", zone="hand", seat="B", ref="titan-decrease-after")
         second_lore = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="titan-second-lore")
         final_lore = self.add(session.engine, "Generic Reflexive Lore", zone="hand", ref="titan-final-lore")
-        self.assert_closed(session, source)
-        self.assert_closed(session, response)
-        self.prepare(session, mana={"C": 12, "G": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, response, mana={"C": 12, "G": 5})
         library = session.state.players["A"].zones["library"]
         milled = tuple(library[-5:])
         self.cast(session, "A", source)

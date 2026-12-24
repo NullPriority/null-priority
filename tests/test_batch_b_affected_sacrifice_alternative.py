@@ -1,5 +1,6 @@
 """Original native affected-payer sacrifice witnesses for functional-01."""
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -9,11 +10,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -40,10 +39,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "affected-sacrifice.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Floodgate Workbench", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Floodgate Workbench")
 
     def act(self, game, seat, action, expect=True):
         before = authoritative_state_hash(game.state)
@@ -63,8 +59,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
         model = self.add(game.engine, "Caravan Apprentice", seat=payer) if eligible else None
         self.add(game.engine, "Mortar Laboratory", seat=payer)
         self.add(game.engine, "Caravan Apprentice", seat="C", ref="CARAVAN-C")
-        self.prepare(game, actor=preceding, active=preceding)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=preceding, active=preceding)
         self.until(game, lambda current: current.state.active_player == payer and current.state.step == "upkeep")
         return game, source, payer, model
 
@@ -98,8 +93,7 @@ class AffectedSacrificeAlternativeWitnesses(InheritedNativeFixture, unittest.Tes
         token_ref, = game.engine.create_token("B", name="Decoy Widget",
             characteristics={"type_line": "Token Artifact", "colors": []}, reason="Ineligible optional payment")
         foreign = self.add(game.engine, "Mortar Laboratory", seat="D", ref="MORTAR-D")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.target(game, "A", ["B"])
         decision = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (decision.kind, decision.actors))

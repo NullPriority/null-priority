@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -18,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_counter_doubling import permanent
 import test_quantified_counter_targets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Deepglow Skate','Vorel of the Hull Clade','Gilder Bairn','Zimone, Paradox Sculptor','Arcade Cabinet','The Thing')
 
@@ -41,11 +44,9 @@ class AllKindCounterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'all-kind.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/all-kind-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('All kind counters',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='All kind counters')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_all_kind_snapshot_freezes_every_positive_kind_and_rejects_malformed_maps(self):
         rows=(permanent(1,{'+1/+1':2,'charge':7,'flying':1,'stun':0}),permanent(2,{'charge':3}),permanent(3,{}))
@@ -279,7 +280,11 @@ class AllKindCounterTests(unittest.TestCase):
                             ('Miles Morales // Ultimate Spider-Man', False)):
             with self.subTest(name=name):
                 source = self.add(s.engine, name, zone='hand')
-                self.assertEqual(ready, self.binding(s, source)['strict_capability_ready'])
+                binding = self.binding(s, source)
+                self.assertEqual(ready, binding['strict_capability_ready'])
+                if name == 'Ferrafor, Young Yew':
+                    # Doubling counters cannot cover the independent Saproling trigger.
+                    self.assertIn('trust_basis:unresolved', binding['blockers'])
         for text in ('Double the number of each kind of counter on target player.',
                 'Triple the number of each kind of counter on target permanent.',
                 'Double the number of each kind of counter on each creature you control.',
@@ -290,7 +295,7 @@ class AllKindCounterTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn all-kind producer'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -322,17 +327,9 @@ class CounterInstructionOrderTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "all-kind-counter-cards.json", "counter-instruction-order-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter instruction order", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Counter instruction order")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_pir_source_requires_a_singleton_team_profile_and_exact_order_scope(self):
         from quorune.compiler.counter_replacement_templates import static_counter_quantity_replacement_handler
@@ -378,14 +375,12 @@ class CounterInstructionOrderTests(unittest.TestCase):
         chosen, = (row["id"] for row in context["options"] if row["source"] == effect_source.ref)
         command = {"action_id": "choose", "replacement": chosen}
         self.reject(game, command, "pilot:B")
-        outcome = game.act("pilot:" + actor, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def skate_placement(self, game, *targets):
         skate = self.add(game.engine, "Deepglow Skate", seat="B", zone="hand", ref="pir-skate")
         self.assertTrue(self.binding(game, skate)["strict_capability_ready"])
-        self.prepare(game, actor="B", active="B", mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"U": 1, "C": 4})
         self.cast(game, "B", skate)
         pending = self.resolve(game)
         self.assertEqual("semantic.target", pending.kind)
@@ -444,8 +439,7 @@ class CounterInstructionOrderTests(unittest.TestCase):
         for source in (pir, grumgully, goblin, rites):
             binding = self.binding(game, source)
             self.assertTrue(binding["strict_capability_ready"], (source.printed_name, binding["blockers"]))
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1})
         cast = game.act("pilot:A", {"action_id": f"cast:{rites.ref}", "sacrifice_cards": [goblin.ref], "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("replacement.order", self.resolve(game).kind)
@@ -457,3 +451,52 @@ class CounterInstructionOrderTests(unittest.TestCase):
         self.assertEqual("battlefield", entered.zone)
         self.assertEqual({}, entered.counters)
         self.replay(game, load=True)
+
+    def test_optimization_annex_adds_one_charge_counter_only_to_controlled_artifacts(self):
+        from quorune.compiler.counter_replacement_templates import static_counter_quantity_replacement_handler
+        from quorune.semantic_runtime.counter_replacements import (
+            CounterPlacementEventSpec, CounterQuantityReplacementV2Handler,
+            CounterReplacementSourceContext, resolve_counter_placement_replacements,
+        )
+
+        text = (
+            "If one or more charge counters would be put on an artifact you control, "
+            "that many plus one charge counters are put on it instead."
+        )
+        compiled = static_counter_quantity_replacement_handler(text)
+        self.assertIsNotNone(compiled)
+        template_id, descriptor, capability = compiled
+        self.assertEqual("static-counter-quantity-replacement-v2", template_id)
+        self.assertEqual("counter.placement.quantity_replacement", capability)
+        self.assertEqual(["artifact"], descriptor["condition"]["target_types_all"])
+        self.assertEqual(["charge"], descriptor["condition"]["counter_names"])
+        self.assertEqual(1, descriptor["modification"]["additional"])
+        # Negative: wrong subject / mismatched counter names fail closed.
+        self.assertIsNone(static_counter_quantity_replacement_handler(
+            "If one or more charge counters would be put on an artifact you control, "
+            "that many plus one +1/+1 counters are put on it instead."
+        ))
+        self.assertIsNone(static_counter_quantity_replacement_handler(
+            "If one or more lore counters would be put on an artifact you control, "
+            "that many plus one lore counters are put on it instead."
+        ))
+
+        handler = CounterQuantityReplacementV2Handler()
+        effect = handler.replacement_effect(descriptor, CounterReplacementSourceContext("annex", "A"))
+        def run_amount(subject_controller, types, counter_name, amount):
+            event = CounterPlacementEventSpec(
+                event_id="ev1", subject_kind="permanent", subject_id="obj1",
+                placing_player="A", counter_name=counter_name, amount=amount,
+                source_ref="src", effect_generated=True, owner=subject_controller,
+                controller=subject_controller, target_zone="battlefield",
+                target_types=types, logical_object_id="obj1@1",
+            )
+            res = resolve_counter_placement_replacements(
+                batch_id="opt-annex", events=(event.event(),), effects=(effect,),
+                apnap_order=("A", "B", "C", "D"),
+            )
+            return res.batch.events[0].payload["amount"]
+        self.assertEqual(3, run_amount("A", ("artifact",), "charge", 2))
+        self.assertEqual(2, run_amount("B", ("artifact",), "charge", 2))
+        self.assertEqual(2, run_amount("A", ("creature",), "charge", 2))
+        self.assertEqual(2, run_amount("A", ("artifact",), "+1/+1", 2))

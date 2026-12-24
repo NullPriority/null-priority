@@ -1,4 +1,6 @@
 """Native blockers, live combat changes, source incarnation, and replay."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -54,9 +56,7 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
         for index in range(len(responses)):
             self.add(game.engine, "Plains", seat="B", ref=f"response-mana-{index}")
         self.add(game.engine, "Wastes", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         return game, source, blockers, spells, hidden
 
     def block(self, game, source, blockers):
@@ -66,8 +66,7 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         trigger, = (item for item in game.state.stack if item.source_object_id == source.object_id)
         self.assertEqual("triggered_ability", trigger.kind)
         self.assertFalse(trigger.targets)
@@ -123,7 +122,7 @@ class CurrentCombatBlockerCountTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_live_blocker_count_changes_until_resolution_and_stays_fixed_afterward()
 
     def test_the_result_requires_the_source_trigger_and_the_named_capability(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = blocker_rule.CURRENT_BLOCKER_COUNT_CAPABILITY
         row = next(row for row in raw["capabilities"] if row["id"] == capability)
         row.update(status="blocked", blockers=["Current blocker count evidence withdrawn"])

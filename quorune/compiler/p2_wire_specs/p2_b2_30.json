@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-30-genesis-of-the-daleks",
+      "card_name": "Genesis of the Daleks",
+      "face_name": "Genesis of the Daleks",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "IV — Target opponent faces a villainous choice — Destroy all Dalek creatures and each of your opponents loses life equal to the total power of Daleks that died this turn, or destroy all non-Dalek creatures."
+          },
+          "node_index": 3,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.4",
+          "target_schema": {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1},
+          "template_id": "p2-b2-30-genesis-ch4-villainous-choice-v1",
+          "effects": [
+            {
+              "op": "p2_b2_30_genesis_ch4_villainous_choice",
+              "p2_b2_30_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-30",
+            "trigger-event-saga-chapter",
+            "cr-701-55-villainous-choice",
+            "cr-701-8-destroy",
+            "cr-700-4-dies",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "saga.chapter.genesis_of_the_daleks_villainous_choice",
+            "counter.producer.saga_lore",
+            "permanent.destroy.fixed_set",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GenesisCh4VillainousChoiceHandler and GenesisCh4VillainousIntent; awaiting trust promotion of saga.chapter.genesis_of_the_daleks_villainous_choice."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-30-the-flood-of-mars",
+      "card_name": "The Flood of Mars",
+      "face_name": "The Flood of Mars",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Water Always Wins — Whenever this creature attacks, put a flood counter on another target creature or land. If it's a creature, it becomes a copy of this creature. If it's a land, it becomes an Island in addition to its other types."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature", "land"], "source_exclusion": true, "count": 1},
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-30-flood-of-mars-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b2_30_flood_of_mars_attack",
+              "p2_b2_30_version": 1,
+              "counter": "flood"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-30",
+            "cr-122-counters",
+            "cr-305-7-basic-land-types",
+            "cr-603-handling-triggered-abilities",
+            "cr-613-layer-1",
+            "cr-613-layer-4",
+            "cr-707-2-copy"
+          ],
+          "capability_deps": [
+            "trigger.attack.flood_counter_copy_or_island",
+            "counter.producer.fixed_effect",
+            "continuous.resolution.fixed_target_basic_land_type",
+            "continuous.characteristics.fixed_public_state",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FloodOfMarsAttackChoiceHandler and FloodOfMarsAttackIntent; awaiting trust promotion of trigger.attack.flood_counter_copy_or_island."
+        }
+      ]
+    }
+  ]
+}

@@ -1,18 +1,14 @@
 """Exercise a targeted combat shield and two controller-relative untaps."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,16 +17,11 @@ RESTRAINT = "does_not_untap_next"
 
 
 class TargetCombatPreventionAndControllerUntapsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-combat-controller-untaps.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-combat-prevention-and-controller-untaps-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Two controller untaps", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-combat-controller-untaps.sqlite3",
+        sources=("target-combat-prevention-and-controller-untaps-cards.json",),
+        deck_name="Two controller untaps",
+    )
 
     def source_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -86,9 +77,7 @@ class TargetCombatPreventionAndControllerUntapsTests(InheritedNativeFixture, uni
         chosen.acquired_control_turn_count = -1
         other.acquired_control_turn_count = -1
         spell = self.add(game.engine, "Fend Off", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
         self.cast_for(game, "A", spell, [chosen.ref])
         self.resolve_top(game)
         shield, = game.state.damage_prevention_shields
@@ -112,8 +101,7 @@ class TargetCombatPreventionAndControllerUntapsTests(InheritedNativeFixture, uni
             self.add(engine, name, ref=f"telekinesis-combat-land-{index}")
         for card in (spell, fight, target):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(target, "B"), (other, "B")])
         self.assertFalse(game.state.cards[target.object_id].tapped)
         self.cast_for(game, "A", spell, [target.ref])
@@ -145,8 +133,7 @@ class TargetCombatPreventionAndControllerUntapsTests(InheritedNativeFixture, uni
             self.add(engine, "Island", seat="B", ref=f"telekinesis-controller-land-{index}")
         for card in (spell, gift, warp):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2})
         self.cast_for(game, "A", spell, [target.ref])
         self.resolve_top(game)
         self.assertEqual((True, 2), (game.state.cards[target.object_id].tapped,
@@ -179,8 +166,7 @@ class TargetCombatPreventionAndControllerUntapsTests(InheritedNativeFixture, uni
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         for card in (spell, blink):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "W": 1})
         original = target.logical_object_id
         self.cast_for(game, "A", spell, [target.ref])
         self.cast_for(game, "A", blink, [target.ref])

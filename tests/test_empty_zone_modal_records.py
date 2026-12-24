@@ -1,21 +1,19 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash, semantics_fingerprint
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeReplacementSnapshot, ZoneReplacementError
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.targets import available_modes, target_group_mappings
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class OrderedRegistryStorageTests(unittest.TestCase):
@@ -58,24 +56,13 @@ class EmptyZoneModalRecordTests(unittest.TestCase):
     settle = native.AbilitySourceCounterRuntimeTests.settle
     replay = native.AbilitySourceCounterRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "empty-zone-modal-records.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Empty zone and modal record fixtures", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='empty-zone-modal-records.sqlite3',
+        sources=('bound-effect-program-cards.json', 'scryfall-exact-lists.json'),
+        deck_name='Empty zone and modal record fixtures',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_empty_graveyard_exile_resolves_for_self_or_opponent_and_replays(self):
         for index, affected in enumerate("AB"):
@@ -83,17 +70,14 @@ class EmptyZoneModalRecordTests(unittest.TestCase):
                 session = self.session(965_910 + index)
                 source = self.add(session.engine, "Bojuka Bog", zone="hand")
                 session.state.players["A"].land_plays_remaining = 1
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 row = next(row for row in self.actions(session) if row.get("card") == source.ref)
                 self.reject(session, {"action_id": row["id"]}, seat="D")
-                result = session.act("pilot:A", {"action_id": row["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": row["id"]})
                 self.assertEqual("semantic.target", self.settle(session).kind)
                 command = {"action_id": "choose", "targets": [affected]}
                 self.reject(session, command, seat="D")
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 before = {oid: (card.zone, card.zone_change_counter) for oid, card in session.state.cards.items()}
                 self.assertIsNone(self.settle(session))
                 self.assertEqual(before, {oid: (card.zone, card.zone_change_counter) for oid, card in session.state.cards.items()})
@@ -130,27 +114,23 @@ class EmptyZoneModalRecordTests(unittest.TestCase):
         body = self.add(session.engine, "Generic Bound Body", seat="B")
         body.tapped = True
         session.state.players["A"].land_plays_remaining = 1
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
         self.cast(session, source)
         self.assertIsNone(self.settle(session))
         row = next(row for row in self.actions(session) if row.get("card") == land.ref)
-        result = session.act("pilot:A", {"action_id": row["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": row["id"]})
         self.assertEqual("semantic.target", self.settle(session).kind)
         session = self.replay(session, load=True)
         command = {"action_id": "choose", "modes": ["mode_1"], "targets": [body.ref]}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("semantic.choice", self.settle(session).kind)
         for seat in "BCD":
             self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
         session = self.replay(session, load=True)
         command = {"action_id": "choose", "choice": "untap"}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.settle(session))
         self.assertFalse(session.state.cards[body.object_id].tapped)
         self.replay(session, load=True)

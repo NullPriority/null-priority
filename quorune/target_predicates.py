@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Protocol, Set
 
+from .damage_recipient_types import damageable_types
 from .abilities import ActivatedAbility
 from .attachments import attached_object_identity
 from .continuous_effect_model import Layer
@@ -55,8 +56,10 @@ def _relative_power_matches(
     group: TargetGroup,
     row: Mapping[str, Any],
 ) -> bool:
+    from .selection.target_query import is_face_down_exile
+
     card = row.get("card")
-    if not isinstance(card, CardInstance):
+    if not isinstance(card, CardInstance) or is_face_down_exile(card):
         return False
     try:
         condition = bound_relative_power_condition(group.predicate, group.resolution_condition)
@@ -115,7 +118,7 @@ def _other_aura_attached(
     return False
 
 
-def _spell_target_subject_matches(
+def spell_target_subject_matches(
     host: TargetPredicateHost,
     predicate: StackSpellTargetPredicate,
     subject: str | CardInstance,
@@ -137,28 +140,22 @@ def _spell_targets_matching_subject(
     controller: str | None,
     source_incarnation: str | None,
 ) -> bool:
-    from .selection.target_query import current_spell_target_subjects
+    from .selection.target_query import TargetSlotQuery
 
     item = row.get("stack_item")
-    if not isinstance(item, StackItem):
+    if row.get("zone") != "stack" or not isinstance(item, StackItem):
         return False
-    spell = row.get("category") == "spell" and item.kind in {"spell", "spell_copy"}
-    ability = (
-        row.get("category") == "ability"
-        and item.kind in {"activated_ability", "triggered_ability"}
-        and predicate.includes_abilities
-    )
-    if not (spell or ability):
+    if not predicate.accepts_item(item, row.get("category"), stack=host.state.stack):
         return False
     if predicate is StackSpellTargetPredicate.INSTANT_OR_AURA_CONTROLLED_PERMANENT and (
         "instant" not in types and not ("enchantment" in types and "aura" in row.get("subtypes", ()))
     ):
         return False
     return any(
-        _spell_target_subject_matches(
+        spell_target_subject_matches(
             host, predicate, subject, controller=controller, source_incarnation=source_incarnation,
         )
-        for subject in current_spell_target_subjects(host, item)
+        for subject in TargetSlotQuery.for_item(item).players_and_permanents(host)
     )
 
 
@@ -204,6 +201,7 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
         return False
     from .ability_source_information import (
         ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER, ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES,
+        ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
         DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, ENCHANTMENT_ABILITY_SOURCE_FILTER,
     )
 
@@ -217,6 +215,8 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
                     and other.logical_object_id != source_incarnation)
     if predicate == ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER:
         return item.kind == "activated_ability" and bool(ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES.intersection(source_types))
+    if predicate == ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER:
+        return item.kind in {"activated_ability", "triggered_ability"} and bool({"artifact", "enchantment"}.intersection(source_types))
     if predicate=='activated_artifact_source':
         return item.kind=='activated_ability' and 'artifact' in source_types
     if predicate == 'artifact_ability_source':
@@ -328,6 +328,29 @@ def _scoped_artifact_target_matches(predicate, card, types, supertypes, derived)
     return None
 
 
+def _announced_target_match(host, predicate, row):
+    from .stack_target_change_model import (
+        ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET,
+        matches_announced_stack_target, matches_single_announced_stack_target,
+    )
+
+    from .rules.chefs_kiss import PREDICATE as SINGLE_SUBJECT_SPELL, eligible_spell
+
+    if predicate == SINGLE_SUBJECT_SPELL:
+        return row.get("zone") == "stack" and eligible_spell(host, row.get("stack_item"))
+    if predicate in {ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET}:
+        from .object_query import is_rules_object, stack_domain
+
+        item = row.get("stack_item")
+        domain = stack_domain(item)
+        if (row.get("zone") != "stack" or domain is None or domain.value != row.get("category")
+                or not is_rules_object(item, stack=host.state.stack)):
+            return False
+        if predicate == ANNOUNCED_STACK_TARGET:
+            return matches_announced_stack_target(item)
+        return matches_single_announced_stack_target(item)
+
+
 def target_predicate_matches(
     host: TargetPredicateHost,
     group: TargetGroup,
@@ -388,18 +411,9 @@ def target_predicate_matches(
             host, StackSpellTargetPredicate(predicate), row, types=types,
             controller=controller, source_incarnation=source_incarnation,
         )
-    from .stack_target_change_model import (
-        ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET,
-        matches_announced_stack_target, matches_single_announced_stack_target,
-    )
-
-    if predicate in {ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET}:
-        item = row.get("stack_item")
-        if row.get("zone") != "stack" or not isinstance(item, StackItem):
-            return False
-        if predicate == ANNOUNCED_STACK_TARGET:
-            return matches_announced_stack_target(item)
-        return matches_single_announced_stack_target(item)
+    announced = _announced_target_match(host, predicate, row)
+    if announced is not None:
+        return announced
     card = row.get("card")
     from .stack_counter import PRINTED_X_SPELL_TARGET
 
@@ -445,7 +459,7 @@ def target_predicate_matches(
             return False
         return bool(
             row["category"] == "player"
-            or types.intersection({"battle", "creature", "planeswalker"})
+            or damageable_types(types)
         )
     if predicate in {"player_or_planeswalker", "player_or_creature_or_planeswalker"}:
         return (row["category"] == "player" or "planeswalker" in types
@@ -475,6 +489,23 @@ def target_predicate_matches(
         )
     if predicate == "nonblue_spell":
         return row.get("category") == "spell" and "U" not in colors
+    if predicate == "creature_spell_power_or_toughness_le_2":
+        if row.get("zone") != "stack" or row.get("category") != "spell" or "creature" not in types:
+            return False
+        if not isinstance(card, CardInstance):
+            return False
+        effective = host._effective_card_data(card)
+        for stat in ("power", "toughness"):
+            raw = effective.get(stat)
+            if isinstance(raw, bool):
+                continue
+            if type(raw) is int and raw <= 2:
+                return True
+            if isinstance(raw, str):
+                text = raw.strip()
+                if text and (text.isdigit() or (text.startswith("-") and text[1:].isdigit())) and int(text) <= 2:
+                    return True
+        return False
     return _matches_attachment_target_predicate(host, card, group, predicate, row, source_ref)
 
 
@@ -503,5 +534,6 @@ def _matches_attachment_target_predicate(host, card, group, predicate, row, sour
 __all__ = [
     "TargetPredicateError",
     "TargetPredicateHost",
+    "spell_target_subject_matches",
     "target_predicate_matches",
 ]

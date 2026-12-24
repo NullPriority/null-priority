@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, Mapping, Protocol, Sequence
+from dataclasses import dataclass
+from typing import Any, Iterable, Literal, Mapping, Protocol, Sequence
+
+from .team import TeamLedger
+from .type_subtype_vocabulary import correlated_subtypes
 
 from .characteristic_evaluation import type_parts
 from .replacement import (
@@ -137,6 +141,66 @@ def maximum_exiled_card_mana_value(host: EntryCharacteristicsQuery) -> int:
     return maximum
 
 
+def _turn_history_entry_counter_value(
+    host: Any,
+    card: Any,
+    destination_controller: str,
+    source: DynamicEntryCounterValueSource,
+    *,
+    was_cast: bool,
+) -> int:
+    events = {
+        kind: current_turn_history_events(
+            host.state.turn_history,
+            turn_sequence=host.state.turn_sequence,
+            kind=kind,
+        )
+        for kind in (
+            "creature_attacked",
+            "creature_died",
+            "player_lost_life",
+            "spell_cast",
+        )
+    }
+    if source is DynamicEntryCounterValueSource.CONTROLLER_ATTACKED:
+        return int(
+            any(
+                event.actor == destination_controller
+                for event in events["creature_attacked"]
+            )
+        )
+    if source is DynamicEntryCounterValueSource.CONTROLLER_OTHER_SPELLS_CAST:
+        current_incarnation = card.logical_object_id if was_cast else None
+        return sum(
+            event.actor == destination_controller
+            and event.object_incarnation != current_incarnation
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.CONTROLLER_SPELLS_CAST:
+        return sum(
+            event.actor == destination_controller
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.CREATURES_DIED:
+        return len(events["creature_died"])
+    if source is DynamicEntryCounterValueSource.OTHER_SPELLS_CAST:
+        current_incarnation = card.logical_object_id if was_cast else None
+        return sum(
+            event.object_incarnation != current_incarnation
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.OPPONENTS_LIFE_LOST:
+        opponents = set(host.active_seats) - {destination_controller}
+        return sum(
+            event.amount
+            for event in events["player_lost_life"]
+            if event.target in opponents
+        )
+    raise EntryCounterError(
+        "Dynamic entry counter value source is unsupported"
+    )
+
+
 def dynamic_entry_counter_amount(
     host: Any,
     *,
@@ -151,28 +215,48 @@ def dynamic_entry_counter_amount(
         raise EntryCounterError(
             "Dynamic entry counter amounts require a destination controller"
         )
-    stack_items = tuple(
-        item
-        for item in host.state.stack
-        if item.kind in {"spell", "spell_copy"}
-        and item.card_object_id == card.object_id
-    )
-    if card.zone == "stack" and len(stack_items) != 1:
-        raise EntryCounterError(
-            "A cast dynamic entry counter requires one current stack object"
-        )
-    item = stack_items[0] if stack_items else None
+    from .rules.stack_controller_payment_cost import live_spell_for_card
+    from .rules.entry_cast_information import resolving_spell_payment
+
+    # Use the same live incarnation for every price and X reader. A card
+    # elsewhere cannot inherit a stale stack row, even by physical ID.
+    try:
+        cards = getattr(host.state, "cards", None)
+        current = cards.get(card.object_id) if cards is not None else None
+        target = (current if current is not None and current is not card
+                  and current.zone == card.zone and current.logical_object_id == card.logical_object_id
+                  and getattr(current, "ref", None) == getattr(card, "ref", None)
+                  and getattr(current, "owner", None) == getattr(card, "owner", None)
+                  else card)
+        item = live_spell_for_card(host, target, entry=True) if card.zone == "stack" else None
+        payment = resolving_spell_payment(target, item)
+    except (AttributeError, ValueError) as exc:
+        raise EntryCounterError("Invalid resolving spell or payment identity") from exc
     was_cast = item is not None and item.kind == "spell"
     source = amount_spec.value_source
     if source is DynamicEntryCounterValueSource.CAST_X:
-        value = int(item.x_value or 0) if item is not None else 0
+        # A nonstack entry cannot inherit a stale announcement. Copies
+        # carry X even though they were not themselves cast.
+        from .rules.casting_additional_costs import announced_cost_x
+
+        try:
+            value = announced_cost_x(item.x_value) if item is not None else 0
+        except ValueError as exc:
+            raise EntryCounterError("Invalid resolving spell X") from exc
     elif source is DynamicEntryCounterValueSource.MANA_COLORS_SPENT:
-        value = len(tuple(mana_colors_spent)) if was_cast else 0
+        if payment is not None:
+            value = sum(payment.count_for(card, color) > 0 for color in "WUBRG")
+        elif was_cast:
+            colors = tuple(mana_colors_spent)
+            if any(color not in tuple("WUBRG") for color in colors) or len(set(colors)) != len(colors):
+                raise EntryCounterError("Expected distinct colors spent on this cast")
+            value = len(colors)
+        else:
+            value = 0
     elif source is DynamicEntryCounterValueSource.MANA_OF_COLOR_SPENT:
-        fact=getattr(item,'mana_spent_counts',None) if was_cast and card.zone=='stack' else None
-        if was_cast and card.zone=='stack' and fact is None:
+        if was_cast and payment is None:
             raise EntryCounterError('Paid-color entry requires actual mana-unit payment provenance')
-        value=fact.count_for(card,amount_spec.mana_color) if fact is not None else 0
+        value = payment.count_for(card, amount_spec.mana_color) if payment is not None else 0
     elif source is DynamicEntryCounterValueSource.CONTROLLER_LIFE_TOTAL:
         player = host.state.players.get(destination_controller)
         if player is None or type(player.life) is not int:
@@ -194,24 +278,24 @@ def dynamic_entry_counter_amount(
             was_cast and item.context.get("cast_origin") == "hand"
         )
     elif source is DynamicEntryCounterValueSource.ESCAPED:
-        from .cast_lifecycles import FixedCastLifecycleKind, FixedCastLifecycleSpec
+        from .rules.entry_cast_information import stack_spell_used_escape
 
-        raw = item.context.get("fixed_cast_lifecycle") if was_cast else None
-        lifecycle = FixedCastLifecycleSpec.from_dict(raw) if raw is not None else None
-        value = int(
-            card.zone == "stack"
-            and was_cast
-            and item.context.get("cast_origin") == "graveyard"
-            and lifecycle is not None
-            and lifecycle.kind is FixedCastLifecycleKind.ESCAPE
-        )
+        escaped = stack_spell_used_escape(item, card=card)
+        value = int(card.zone == "stack" and was_cast and escaped)
     elif source is DynamicEntryCounterValueSource.MANA_WAS_SPENT:
         raw = item.context.get("mana_spent_total", 0) if was_cast else 0
         if type(raw) is not int or raw < 0:
             raise EntryCounterError(
                 "Dynamic entry mana-spent provenance is malformed"
             )
-        value = int(raw > 0)
+        value = int((payment.total_for(card) if payment is not None else raw) > 0)
+    elif source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL:
+        raw = item.context.get("mana_spent_total", 0) if was_cast else 0
+        if type(raw) is not int or raw < 0:
+            raise EntryCounterError(
+                "Dynamic entry mana-spent provenance is malformed"
+            )
+        value = payment.total_for(card) if payment is not None else raw
     elif source is DynamicEntryCounterValueSource.PUBLIC_QUERY:
         from .dynamic_characteristics import query_characteristic_count
 
@@ -232,64 +316,9 @@ def dynamic_entry_counter_amount(
     }:
         value = _current_history_entry_value(host, source, destination_controller)
     else:
-        events = {
-            kind: current_turn_history_events(
-                host.state.turn_history,
-                turn_sequence=host.state.turn_sequence,
-                kind=kind,
-            )
-            for kind in (
-                "creature_attacked",
-                "creature_died",
-                "player_lost_life",
-                "spell_cast",
-            )
-        }
-        if source is DynamicEntryCounterValueSource.CONTROLLER_ATTACKED:
-            value = int(
-                any(
-                    event.actor == destination_controller
-                    for event in events["creature_attacked"]
-                )
-            )
-        elif (
-            source
-            is DynamicEntryCounterValueSource.CONTROLLER_OTHER_SPELLS_CAST
-        ):
-            current_incarnation = (
-                card.logical_object_id if was_cast else None
-            )
-            value = sum(
-                event.actor == destination_controller
-                and event.object_incarnation != current_incarnation
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.CONTROLLER_SPELLS_CAST:
-            value = sum(
-                event.actor == destination_controller
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.CREATURES_DIED:
-            value = len(events["creature_died"])
-        elif source is DynamicEntryCounterValueSource.OTHER_SPELLS_CAST:
-            current_incarnation = (
-                card.logical_object_id if was_cast else None
-            )
-            value = sum(
-                event.object_incarnation != current_incarnation
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.OPPONENTS_LIFE_LOST:
-            opponents = set(host.active_seats) - {destination_controller}
-            value = sum(
-                event.amount
-                for event in events["player_lost_life"]
-                if event.target in opponents
-            )
-        else:
-            raise EntryCounterError(
-                "Dynamic entry counter value source is unsupported"
-            )
+        value = _turn_history_entry_counter_value(
+            host, card, destination_controller, source, was_cast=was_cast,
+        )
     return amount_spec.amount(value)
 
 
@@ -310,6 +339,9 @@ def capture_prospective_entry_characteristics(
         )
     if enter_face is not None:
         prospective_card.active_face = enter_face
+        if battlefield_entry:
+            # Keep a selected modal face on the isolated preview while the physical card is still in hand.
+            prospective_card.annotations["prospective_cast_face"] = True
     characteristics = host._effective_card_data(
         prospective_card,
         printed_entry_characteristics=True,
@@ -424,6 +456,62 @@ def effect_entry_counter_effects(
     return tuple(effects)
 
 
+@dataclass(frozen=True)
+class BattleProtectorPlan:
+    action: Literal["skip", "automatic", "choose", "graveyard"]
+    candidates: tuple[str, ...] = ()
+
+
+def battle_protector_plan(
+    *,
+    card_types: Iterable[str],
+    subtypes: Iterable[str],
+    controller: str,
+    protector: str | None,
+    active_seats: Sequence[str],
+    state: Any = None,
+    entry: bool,
+    attacked: bool = False,
+) -> BattleProtectorPlan:
+    """CR 310.9a, 310.11 and 310.12a using the current team topology."""
+    types = {value.casefold() for value in card_types}
+    if "battle" not in types:
+        return BattleProtectorPlan("skip")
+    terms = {value.casefold() for value in subtypes}
+    # A Battle Creature can have creature types. Reject unrecognized terms
+    # even alongside Siege, so a new battle type cannot silently pass.
+    unknown = terms - correlated_subtypes(terms, types)
+    battle_types = correlated_subtypes(terms, {"battle"})
+    unsupported = unknown | (battle_types - {"siege"})
+    if unsupported:
+        raise EntryCounterError(
+            "The protector predicate for Battle type(s) "
+            f"{sorted(unsupported)} is not compiled"
+        )
+    if controller not in active_seats:
+        raise EntryCounterError("A Battle requires an active controller")
+    siege = "siege" in battle_types
+    candidates = (controller,)
+    if siege:
+        try:
+            teams = TeamLedger.read(state)
+            candidates = tuple(
+                seat for seat in active_seats if teams.are_opponents(controller, seat)
+            )
+        except ValueError as exc:
+            raise EntryCounterError("Invalid Siege team topology") from exc
+    if not entry:
+        # CR 704.5x waits only for absence. A live, ineligible protector
+        # must be replaced under 704.5y even while the battle is attacked.
+        if protector in candidates or (attacked and protector not in active_seats):
+            return BattleProtectorPlan("skip")
+    if not candidates:
+        if entry:
+            raise EntryCounterError("No opponent is available to protect this Siege")
+        return BattleProtectorPlan("graveyard")
+    return BattleProtectorPlan("choose" if siege else "automatic", candidates)
+
+
 def validate_battle_entry_protector(
     *,
     card_types: Sequence[str],
@@ -431,28 +519,27 @@ def validate_battle_entry_protector(
     controller: str,
     supplied_protector: str | None,
     active_seats: Sequence[str],
+    state: Any = None,
 ) -> str | None:
     """Validate the represented ordinary Battle protector assignment."""
 
-    types = {str(value).casefold() for value in card_types}
-    if "battle" not in types:
+    plan = battle_protector_plan(
+        card_types=card_types,
+        subtypes=subtypes,
+        controller=controller,
+        protector=supplied_protector,
+        active_seats=active_seats, state=state,
+        entry=True,
+    )
+    if plan.action == "skip":
         return None
-    normalized_subtypes = {str(value).casefold() for value in subtypes}
-    if "siege" in normalized_subtypes:
-        if (
-            supplied_protector not in active_seats
-            or supplied_protector == controller
-        ):
-            raise EntryCounterError(
-                "A Siege must enter protected by one of its controller's opponents"
-            )
-        return supplied_protector
-    if normalized_subtypes:
+    if plan.action == "automatic":
+        return controller
+    if supplied_protector not in plan.candidates:
         raise EntryCounterError(
-            "The protector predicate for Battle type(s) "
-            f"{sorted(normalized_subtypes)} is not compiled"
+            "A Siege must enter protected by one of its controller's opponents"
         )
-    return controller
+    return supplied_protector
 
 
 def prospective_battle_entry_protector(
@@ -462,6 +549,7 @@ def prospective_battle_entry_protector(
     controller: str,
     supplied_protector: str | None,
     active_seats: Sequence[str],
+    state: Any = None,
     error_type: type[Exception],
 ) -> str | None:
     """Validate the Battle protector against prospective entry data."""
@@ -477,7 +565,7 @@ def prospective_battle_entry_protector(
             subtypes=tuple(sorted(subtypes)),
             controller=controller,
             supplied_protector=supplied_protector,
-            active_seats=active_seats,
+            active_seats=active_seats, state=state,
         )
     except EntryCounterError as exc:
         raise error_type(str(exc)) from exc
@@ -499,6 +587,8 @@ def mark_intrinsic_entry_counters_initialized(
 
 
 __all__ = [
+    "BattleProtectorPlan",
+    "battle_protector_plan",
     "capture_prospective_entry_characteristics",
     "dynamic_entry_counter_amount",
     "EntryCounterError",

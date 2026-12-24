@@ -1,20 +1,16 @@
 """The original spell uses one announced X and one same-target damage proposal."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.query_effect_amount_model import CastXAmountSpec, PublicQueryAmountError
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import validate_resolution_condition_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.query_effect_amounts import resolve_cast_x_amount
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,21 +18,15 @@ ORIGINAL = "Crater's Claws"
 
 
 class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "public-condition-announced-x-damage-bonus.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "public-condition-announced-x-damage-bonus-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced X and one damage result", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="public-condition-announced-x-damage-bonus.sqlite3",
+        sources=(
+            "public-condition-announced-x-damage-bonus-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Announced X and one damage result",
+    )
 
     def test_full_original_binds_one_unchanged_target_and_two_closed_announced_amounts(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -84,8 +74,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
         response = {
             "action_id": offer["id"], "x": x, "targets": [target], "pay": "auto", "reserve": reserve or {},
         }
-        cast = game.act("pilot:A", response)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual(x, game.state.stack[-1].x_value)
 
     def test_actual_zero_is_payable_and_positive_only_when_the_printed_condition_matches(self):
@@ -95,9 +84,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
                 source = self.add(game.engine, ORIGINAL, zone="hand")
                 if qualified:
                     self.add(game.engine, "Rumbling Baloth")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
                 self.priority(game, "A")
                 offer = self.action(game, "A", source)
                 before = authoritative_state_hash(game.state)
@@ -120,8 +107,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
         modifier = self.add(game.engine, "Torbran, Thane of Red Fell")
         for card in (source, growth, modifier):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 2, "G": 1})
         self.cast_x(game, source, 2, "B", reserve={"G": 1})
         self.cast_for(game, "A", growth, [qualifier.ref])
         self.resolve_top(game)
@@ -139,8 +125,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
         bounce = self.add(game.engine, "Unsummon", zone="hand")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "C": 3, "U": 1})
         self.cast_x(game, source, 3, "B", reserve={"U": 1})
         self.assertEqual((0, 0, 1), tuple(game.state.players["A"].mana_pool[color] for color in ("R", "C", "U")))
         self.cast_for(game, "A", bounce, [qualifier.ref])
@@ -158,8 +143,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
         bounce = self.add(game.engine, "Unsummon", zone="hand")
         for card in (source, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1, "U": 1})
         self.cast_x(game, source, 0, target.ref)
         self.cast_for(game, "A", bounce, [target.ref])
         self.resolve_top(game)

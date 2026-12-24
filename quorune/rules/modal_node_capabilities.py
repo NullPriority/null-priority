@@ -35,6 +35,10 @@ from .modal_selection import (
 def modal_schema_runtime_dependencies(schema, *, allow_pawprint_draw=False):
     """Derive current mode/branch authority without a producer annotation."""
     if not isinstance(schema,Mapping) or not isinstance(schema.get('modes'),Mapping):return ()
+    from .plunge_into_darkness import modal_dependencies as sacrifice_look_dependencies
+
+    if required := sacrifice_look_dependencies(schema):
+        return required
     definitions=tuple(schema['modes'].values())
     indexed=tuple(schema['modes'])==tuple(f'mode_{i}' for i in range(1,len(definitions)+1))
     current=('min_modes' in schema and indexed) or any(isinstance(d,Mapping) and 'mechanics' in d for d in definitions)
@@ -135,6 +139,10 @@ def modal_event_runtime_dependencies(program):
 
     from ..spree_model import tiered_runtime_dependencies
 
+    from .plunge_into_darkness import program_dependencies as sacrifice_look_program_dependencies
+
+    if sacrifice_look := sacrifice_look_program_dependencies(program):
+        return sacrifice_look
     required = set(resolution_target_color_program_dependencies(program))
     from .entry_permanent_results import tapped_land_entry_modal_runtime_dependencies
 
@@ -171,6 +179,11 @@ def modal_event_runtime_dependencies(program):
             if not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage):
                 raise ValueError("Graveyard departure modes require a current source and one committed batch")
         occurrence = "trigger.event.normalized_zone_change"
+        from .p2_b39 import dragon_mode_dependencies, uses_dragon_combat_modes
+
+        if uses_dragon_combat_modes(schema):
+            required.update(dragon_mode_dependencies(program))
+            occurrence = "trigger.event.normalized_damage"
         if uses_distinct_turn_pirate_attack_modes(schema):
             from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
             from ..qualified_attack_model import QUALIFIED_ATTACK_CAPABILITY
@@ -223,6 +236,12 @@ def fixed_modal_capability_dependencies(
     mechanics: Iterable[str],
     allow_pawprint_draw: bool = False,
 ) -> tuple[str, ...]:
+    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(target_schema):
+        if effects or not valid_distinct_turn_trigger_modes(target_schema):
+            return ()
+        return DRAGON_MODES_DEPENDENCIES
     from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
     from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
 
@@ -275,7 +294,11 @@ def fixed_modal_capability_dependencies(
     # The Pawprint cast path binds the draw recipient to each selected target slot.
     if branches is None or any(
         has_target_controller_search_role(effect)
-        or (has_target_controller_recipient(effect) and not (allow_pawprint_draw and effect.get("op") == "draw"))
+        or (
+            has_target_controller_recipient(effect)
+            and not (allow_pawprint_draw and effect.get("op") == "draw")
+            and effect.get("op") != "choose_owner_library_position"
+        )
         for branch in branches for effect in branch.effects
     ):
         return ()

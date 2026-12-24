@@ -8,6 +8,7 @@ from unittest.mock import patch
 from quorune import apply_json_patch, json_patch, view_hash
 from quorune import protocol
 from common import load_assets, make_session
+from native_database_fixture import native_database_teardown
 
 
 class ProtocolPatchTests(unittest.TestCase):
@@ -88,8 +89,13 @@ class ProtocolPatchTests(unittest.TestCase):
         self.assertIsNone(native.projected_oracle_prefixes((View(),)))
         self.assertEqual([], calls)
         extension_view = {"view": View(), "legacy": legacy, "numeric": {"cid": 17}}
-        self.assertEqual({"alternate", "legacy", "17"}, protocol.projected_oracle_prefixes(extension_view))
-        self.assertEqual(["cid", "comparison"], calls)
+        with self.assertRaises(protocol.ProtocolError):
+            protocol.projected_oracle_prefixes(extension_view)
+        self.assertEqual([], calls)
+        self.assertEqual(
+            {"alpha", "plain"},
+            protocol.projected_oracle_prefixes({"a": {"cid": "alpha"}, "list": [{"cid": "plain"}]}),
+        )
 
     def test_detached_projection_preserves_internal_aliases_and_custom_copy_hooks(self):
         shared = ["value"]
@@ -160,7 +166,8 @@ class ProtocolPatchTests(unittest.TestCase):
         for identity in (ExtendedIdentity("object"), chr(0xD800)):
             before = [{"changed": 1, "id": identity}]
             after = [{"changed": 2, "id": identity}]
-            self.assertEqual([{"op": "replace", "path": "/0/changed", "value": 2}], json_patch(before, after))
+            with self.assertRaises(protocol.ProtocolError):
+                json_patch(before, after)
 
 
 class PilotRunnerTests(unittest.TestCase):
@@ -168,9 +175,7 @@ class PilotRunnerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_shared_projection_reuses_public_display_and_redacts_other_hands(self):
         import json

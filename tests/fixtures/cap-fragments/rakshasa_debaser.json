@@ -1,0 +1,54 @@
+{
+  "wave": "attack-defender-graveyard-reanimate",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-rakshasa-debaser",
+  "branch": "card-rakshasa-debaser",
+  "status": "ready-to-wire",
+  "scope": "Rakshasa Debaser (SCD Chaos Incarnate) attack reanimation trigger wired via quorune/compiler/p2_wire_specs/attack_defender_graveyard_reanimate.json, preserving Encore sibling node exact.",
+  "cards": [
+    {
+      "name": "Rakshasa Debaser",
+      "oracle_id": "db286eef-f0df-4f7c-8e06-957447166950"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.target_defending_graveyard_creature_reanimate",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "115.1d",
+        "400.7",
+        "508.1",
+        "508.4",
+        "603.2",
+        "608.2b",
+        "608.2h",
+        "800.4a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution",
+        "zone.change.destination_replacement"
+      ],
+      "implementation_components": [
+        "quorune/compiler/p2_wire_specs/attack_defender_graveyard_reanimate.json",
+        "quorune.semantic_runtime.attack_defender_graveyard_reanimate.execute_attack_defender_graveyard_reanimate_intent",
+        "quorune.semantic_choices.attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateTests.test_compile_exact_with_fragment_cap_and_encore_sibling",
+        "tests.test_attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateTests.test_compile_fail_closed_without_cap",
+        "tests.test_attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateTests.test_reanimate_defender_graveyard_creature_under_controller",
+        "tests.test_attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateTests.test_multiplayer_defending_player_and_planeswalker_controller",
+        "tests.test_attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateTests.test_target_revalidation_rejects_zone_change_or_illegal_target"
+      ],
+      "blockers": []
+    }
+  ]
+}

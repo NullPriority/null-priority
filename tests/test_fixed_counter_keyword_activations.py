@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -56,6 +58,8 @@ from quorune.semantic_runtime.counter_keyword_abilities import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -155,13 +159,10 @@ class FixedCounterKeywordCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -420,10 +421,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -808,12 +806,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(
             mana_before - 2,
@@ -830,11 +826,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             [item.stack_id for item in engine.state.stack],
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "reinforce-card-program-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "reinforce-card-program-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_reinforce_invalid_inputs_are_atomic(self):
@@ -849,11 +841,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertNotIn(action_id, self.action_ids(insufficient))
         before = authoritative_state_hash(insufficient.state)
-        result = insufficient.act(
+        result = scenario.rejected_action_without_message(self, insufficient.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(insufficient.state))
         self.assertEqual("hand", source.zone)
 
@@ -870,11 +861,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         self.assertIn(stale_action, self.action_ids(stale))
         stale.engine.move_card(stale_source.object_id, "graveyard", log=False)
         stale_before = authoritative_state_hash(stale.state)
-        result = stale.act(
+        result = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {"action_id": stale_action, "targets": [stale_target.ref]},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(stale_before, authoritative_state_hash(stale.state))
 
         malformed_spec = compile_fixed_counter_keyword_ability(
@@ -952,8 +942,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                 }
                 if ability.target_schema is not None:
                     response["targets"] = [target.ref]
-                result = session.act("pilot:A", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", response)
                 if ability.tap_source:
                     self.assertTrue(source.tapped)
                 if ability.discard_source:
@@ -962,6 +951,105 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                     self.assertEqual("exile", source.zone)
                 self.pass_until(session, lambda: not engine.state.stack)
                 self.assertEqual(amount, target.counters.get(counter, 0))
+
+    def _activate_scavenge(self, seed, *, compiled=False):
+        session = self.session(seed, players=4)
+        source, target, ability = self.stage_keyword(
+            session, name="Deadbridge Goliath", source_zone="graveyard",
+            ref="A-scavenge-power", compiled_card_program=compiled,
+        )
+        engine = session.engine
+        before = sum(engine.state.players["A"].mana_pool.values())
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
+            "action_id": f"activate:{source.ref}:{ability.ability_id}",
+            "targets": [target.ref],
+        })
+        self.assertEqual("exile", source.zone)
+        self.assertEqual(before - 6, sum(engine.state.players["A"].mana_pool.values()))
+        self.assertEqual(0, target.counters.get("+1/+1", 0))
+        self.assertEqual(1, len(engine.state.stack))
+        return session, source, target
+
+    def test_scavenge_binds_exile_power_only_at_resolution(self):
+        for index, (power, expected) in enumerate(((8, 8), (0, 0), (-2, 0))):
+            with self.subTest(power=power):
+                session, source, target = self._activate_scavenge(
+                    7029700 + index, compiled=True,
+                )
+                # Supply an effective characteristic after payment without
+                # admitting a variable-power card through the fixed compiler.
+                source.annotations["continuous_power"] = power
+                self.pass_until(session, lambda: not session.engine.state.stack)
+                self.assertEqual(expected, target.counters.get("+1/+1", 0))
+                self.assertEqual("exile", source.zone)
+
+    def test_scavenge_reentered_target_keeps_payment_and_gets_nothing(self):
+        session, source, target = self._activate_scavenge(7029704)
+        engine = session.engine
+        paid = dict(engine.state.players["A"].mana_pool)
+        original = target.logical_object_id
+        engine.move_card(target.object_id, "hand", log=False)
+        engine.move_card(target.object_id, "battlefield", controller="A", log=False)
+        self.assertNotEqual(original, target.logical_object_id)
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual("exile", source.zone)
+        self.assertEqual(paid, engine.state.players["A"].mana_pool)
+        self.assertEqual(0, target.counters.get("+1/+1", 0))
+
+    def test_scavenge_invalid_target_rolls_back_graveyard_and_mana(self):
+        session = self.session(7029705, players=4)
+        source, _, ability = self.stage_keyword(
+            session, name="Deadbridge Goliath", source_zone="graveyard",
+            ref="A-scavenge-invalid",
+        )
+        state = session.engine.state
+        before = authoritative_state_hash(state)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
+            "action_id": f"activate:{source.ref}:{ability.ability_id}",
+            "targets": ["B"],
+        })
+        self.assertEqual(before, authoritative_state_hash(session.engine.state))
+        self.assertEqual("graveyard", session.engine.state.cards[source.object_id].zone)
+
+    def test_scavenge_departure_snapshot_ignores_returned_source(self):
+        from quorune.counter_keyword_abilities import pin_scavenge_departures, scavenge_power
+
+        session, source, target = self._activate_scavenge(7029706)
+        engine = session.engine
+        source.annotations["continuous_power"] = 7
+        item = engine.state.stack[-1]
+        self.assertEqual(7, scavenge_power(engine, item))
+        # Isolate the departure contract from the shared zone transaction.
+        pin_scavenge_departures(engine, (source,), error_type=GameRuleError)
+        engine.move_card(source.object_id, "library", log=False)
+        projector = StateProjector(self.db, engine.state)
+        for seat in engine.seats:
+            principal = f"pilot:{seat}"
+            self.assertEqual(seat == "A", projector._card_visible(source, principal))
+            row = projector._stack_snapshot(principal)[0]
+            self.assertEqual([target.ref], row["targets"])
+            self.assertNotIn("scavenge_exile_power_v1", json.dumps(row))
+        engine.move_card(source.object_id, "exile", log=False)
+        source.annotations["continuous_power"] = 11
+        pin_scavenge_departures(engine, (source,), error_type=GameRuleError)
+        self.assertEqual(7, scavenge_power(engine, item))
+        self.pass_until(session, lambda: not engine.state.stack)
+        self.assertEqual(7, target.counters.get("+1/+1", 0))
+
+    def test_scavenge_rejects_wrong_incarnation_and_malformed_lki(self):
+        from quorune.counter_keyword_abilities import scavenge_power
+
+        session, source, _ = self._activate_scavenge(7029707)
+        engine = session.engine
+        item = engine.state.stack[-1]
+        paid_identity = source.logical_object_id
+        engine.move_card(source.object_id, "hand", log=False)
+        for fact in (None, {"identity": source.logical_object_id, "power": 20},
+                     {"identity": paid_identity, "power": True}):
+            with self.subTest(fact=fact):
+                item.context["scavenge_exile_power_v1"] = fact
+                with self.assertRaises(CounterKeywordAbilityError):
+                    scavenge_power(engine, item)
 
     def test_scavenge_fixed_power_activation_replays_exactly(self):
         session = self.session(7027707)
@@ -975,23 +1063,18 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual("exile", source.zone)
         self.assertEqual(5, target.counters.get("+1/+1", 0))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "scavenge-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "scavenge-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_counter_keyword_source_departure_does_not_counter_returned_object(self):
@@ -1003,11 +1086,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             source_zone="battlefield",
             ref="A-level-departure",
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.move_card(source.object_id, "hand", log=False)
         engine.move_card(
             source.object_id,
@@ -1028,14 +1110,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             ref="A-reinforce-rejected",
         )
         before = authoritative_state_hash(engine.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": ["B"],
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", source.zone)
 
@@ -1096,14 +1177,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         before_mana = sum(engine.state.players["A"].mana_pool.values())
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{source.ref}:{ability.ability_id}",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertEqual("hand", source.zone)
         self.assertFalse(engine.state.stack)
@@ -1157,11 +1237,10 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{source.ref}:{ability.ability_id}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(
             session,
             lambda: session.state.pending_decision is not None
@@ -1175,11 +1254,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertGreater(source.counters.get("level", 0), 1)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "counter-keyword-quantity"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-keyword-quantity")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_activation_zone_cost_resume_mutant_is_killed(self):
@@ -1207,14 +1282,13 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
                 reason="activation zone-cost mutation witness",
             )
             self.prepare_priority(session)
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": f"activate:{source.ref}:{ability.ability_id}",
                     "targets": [target.ref],
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "replacement.order",
                 session.state.pending_decision.kind,

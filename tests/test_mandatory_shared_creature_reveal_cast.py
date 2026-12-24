@@ -1,4 +1,6 @@
 """Actual controller upkeep, public reveal, optional free cast and bottom."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,8 +11,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -18,6 +18,7 @@ from quorune.rules.shared_type_library import mandatory_shared_type_cast_program
 from quorune.rules.shared_type_library_model import SHARED_TYPE_REVEAL_CAST_CAPABILITY
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 CARD = "Descendants' Path"
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -46,11 +47,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
             pieces.append(piece)
         path = folder / "public-shared-creature-reveal.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public creature reveal", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public creature reveal")
 
     def compile_original(self, *, text=None, registry=None):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -145,8 +142,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
                     game = self.replay(game, load=True)
                     command = {"action_id": "choose", "choice": "decline"}
                     self.reject(game, "D", command)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 else:
                     self.assertIsNone(pending)
                 if top is not None:
@@ -169,8 +165,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
                     action = {"action_id": "choose", "choice": "cast", "cast": {"cost_option": option["id"]}}
                     self.reject(game, "A", {**action, "cast": {**action["cast"], "exile_cards": []}})
                     action["cast"]["exile_cards"] = [price.ref]
-                    result = game.act("pilot:A", action)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", action)
                     self.assertEqual("exile", game.state.cards[price.object_id].zone)
                     self.assertEqual(0, game.state.stack[-1].context["mana_spent_total"])
                     self.assertIsNone(self.resolve(game))
@@ -186,7 +181,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
         node, = actual.faces[0].nodes
         self.assertIn(SHARED_TYPE_REVEAL_CAST_CAPABILITY, node.capability_dependencies)
         self.assertEqual(2, node.effects[0]["result"]["schema_version"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         authority = next(row for row in raw["capabilities"] if row["id"] == SHARED_TYPE_REVEAL_CAST_CAPABILITY)
         authority.update(status="blocked", blockers=["Scoped original"])
         self.assertNotEqual("exact", self.compile_original(registry=CapabilityRegistry(raw)).status)

@@ -16,8 +16,8 @@ def graft_lifecycle_node(*, node_id, line, span, capability_registry, capability
     gate = explicit_capabilities_gate((GRAFT_CAPABILITY, "counter.placement.quantity_replacement",
         "trigger.condition.fixed_public_state"), capability_registry=capability_registry,
         capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Graft requires optional atomic current-counter movement", blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Graft requires optional atomic current-counter movement",)
     condition = FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
                                              amount=1, counter_name="+1/+1")
     return OracleNode(node_id=f"{node_id}:lifecycle", kind="triggered_ability", text=line, span=span,
@@ -33,7 +33,4 @@ def graft_lifecycle_node(*, node_id, line, span, capability_registry, capability
             "to_ref": "$context.card", "to_identity": "$context.graft_recipient_identity"},),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, GRAFT_COVERAGE, "intervening_condition"),
         mechanics=("graft", "cr-122-counters", "cr-603-handling-triggered-abilities"),
-        residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=ids, **gate.node_capabilities(),)

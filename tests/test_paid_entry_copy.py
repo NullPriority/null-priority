@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.175: paying Offspring is distinct from copying a permanent."""
 
@@ -19,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'casting.additional.paid_entry_copy'
@@ -80,7 +83,7 @@ class PaidEntryCopyCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_oracle_card(offspring_record(text),
                     capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in (CAPABILITY, 'token.creation.fixed_copy'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['paid-copy owner withdrawn'])
@@ -106,15 +109,9 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/granted-skulk-cards.json', ROOT / 'tests/fixtures/event-player-subject-cards.json',
             ROOT / 'tests/fixtures/paid-entry-copy-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Paid entry copy witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Paid entry copy witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_offspring(self, session, source, *, paid):
         self.assert_closed(session, source)
@@ -127,8 +124,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         command = {'action_id': action['id'], 'cost_option': option['id'], 'pay': 'auto'}
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return option
 
     def test_offspring_fee_is_added_before_reduction_and_unaffordable_branch_rejects(self):
@@ -172,14 +168,32 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         return [card for card in session.state.cards.values()
             if card.zone == 'battlefield' and card.is_token and card.oracle_id == source.oracle_id]
 
+    def test_client_cannot_supply_offspring_fact_for_an_unpaid_cast(self):
+        session = self.session(421075)
+        source = self.add(session.engine, 'Rust-Shield Rampager', zone='hand', ref='paid-copy-forged')
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'G': 1})
+        rows = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        action = next(row for row in rows if row.get('card') == source.ref and row['id'].startswith('cast:'))
+        paid = next(row for row in action['cost_options'] if '+offspring:' in row['id'])
+        unpaid = next(row for row in action['cost_options'] if '+offspring:' not in row['id'])
+        forged = {'schema_version': 1, 'instance_id': paid['id'].split('+offspring:')[1],
+                  'keyword': 'offspring', 'count': 1}
+        before = authoritative_state_hash(session.state)
+        command = {'action_id': action['id'], 'cost_option': unpaid['id'], 'pay': 'auto'}
+        self.assertFalse(session.act('pilot:A', {**command, 'paid_entry_copy': forged}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.cast_offspring(session, source, paid=False)
+        self.resolve(session)
+        self.assertFalse(self.tokens(session, source))
+        self.replay(session, load=True)
+
     def test_actual_rampager_paid_and_unpaid_total_price_copy_values_and_replay(self):
         for paid in (False, True):
             with self.subTest(paid=paid):
                 session = self.session(421000 + paid)
                 source = self.add(session.engine, 'Rust-Shield Rampager', zone='hand', ref='paid-copy-rampager')
                 hidden = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='paid-copy-private')
-                self.prepare(session, mana={'C': 5, 'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 5, 'G': 1})
                 option = self.cast_offspring(session, source, paid=paid)
                 self.assertEqual(5 if paid else 3, option['requirements']['GENERIC'])
                 self.assertEqual(0 if paid else 2, session.state.players['A'].mana_pool['C'])
@@ -228,8 +242,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         session = self.session(421020)
         source = self.add(session.engine, 'Coruscation Mage', zone='hand', ref='paid-copy-mage')
         spell = self.add(session.engine, 'Generic Paid Entry Life', zone='hand', ref='paid-copy-life')
-        self.prepare(session, mana={'C': 3, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'R': 1})
         self.cast_offspring(session, source, paid=True)
         self.resolve(session)
         self.assertEqual(1, len(self.tokens(session, source)))
@@ -243,8 +256,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:C', {'action_id': 'order', 'triggers': order}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        ordered = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         self.resolve(session)
         self.assertEqual([38, 38, 38], [session.state.players[seat].life for seat in 'BCD'])
         self.assertEqual(41, session.state.players['A'].life)
@@ -255,8 +267,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         session = self.session(421040)
         source = self.add(session.engine, 'Agate Instigator', zone='hand', ref='paid-copy-agate')
         creature = self.add(session.engine, 'Generic Bound Body', zone='hand', ref='paid-copy-later-creature')
-        self.prepare(session, mana={'C': 4, 'R': 2, 'W': 2, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 2, 'W': 2, 'G': 2})
         self.cast_offspring(session, source, paid=True)
         self.assertEqual(0, session.state.players['A'].mana_pool['R'])
         self.resolve(session)
@@ -270,8 +281,7 @@ class PaidEntryCopyRuntimeTests(unittest.TestCase):
         order = [row['id'] for row in session.packet('pilot:A', full=True)['decision']['ctx']['triggers']]
         self.assertEqual(2, len(order))
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         self.resolve(session)
         self.assertEqual([37, 37, 37], [session.state.players[s].life for s in 'BCD'])
         self.assertEqual(1, len(self.tokens(session, source)))

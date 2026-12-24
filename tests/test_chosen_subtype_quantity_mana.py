@@ -1,4 +1,6 @@
 """The original chosen creature type supplies a live paid mana output."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,9 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.public_quantity_mana import chosen_subtype_mana_template, public_quantity_mana_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_quantity_mana_abilities import PublicQuantityActivatedManaAbilitySpec
 from quorune.public_quantity_mana_model import (
@@ -21,9 +21,9 @@ from quorune.public_quantity_mana_model import (
     PublicQuantityManaOutput,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 CITY = "Three Tree City"
@@ -56,11 +56,7 @@ class ChosenSubtypeQuantityManaTests(InheritedNativeFixture, unittest.TestCase):
             paths.append(target)
         database = folder / "chosen-subtype-quantity-mana.sqlite3"
         build_fixture_database(paths, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen Subtype Mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Chosen Subtype Mana")
 
     def test_exact_descriptor_and_activation_price_have_independent_scope(self):
         card = self.db.lookup(CITY, fuzzy=False)
@@ -98,19 +94,16 @@ class ChosenSubtypeQuantityManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _act(self, game, command):
         self._reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _start(self, game, mana):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _play(self, game, city):
         self.priority(game, "A")
@@ -228,7 +221,7 @@ class ChosenSubtypeQuantityManaTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped selected creature mana authority withdrawal"],

@@ -1,18 +1,14 @@
 """Current Flying receivers are locked after the original untap instruction."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,16 +18,11 @@ RALLY = "Rally of Wings"
 class ControlledFlyingResolutionStatsTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-flying-resolution-stats.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-flying-resolution-stats-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled Flying stats", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-flying-resolution-stats.sqlite3",
+        sources=("controlled-flying-resolution-stats-cards.json",),
+        deck_name="Controlled Flying stats",
+    )
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
@@ -48,9 +39,7 @@ class ControlledFlyingResolutionStatsTests(InheritedNativeFixture, unittest.Test
         own = [self.add(game.engine, "Vampire Nighthawk", ref=f"wrath-own-vampire-{index}") for index in range(2)]
         opposing = self.add(game.engine, "Vampire Nighthawk", seat="B", ref="wrath-foreign-vampire")
         bears = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"wrath-bear-{seat}") for seat in ("A", "B")]
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "B": 2})
         self.cast_for(game, "A", spell)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -118,8 +107,7 @@ class ControlledFlyingResolutionStatsTests(InheritedNativeFixture, unittest.Test
         self.assert_closed(game, spell)
         ground.tapped = True
         foreign.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1, "W": 1})
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.cards[ground.object_id].tapped)

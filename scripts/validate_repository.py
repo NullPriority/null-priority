@@ -72,8 +72,8 @@ def validate_public_fixture() -> None:
             raise ValueError(f"{path} contains {label}")
 
 
-def validate_tracked_files() -> tuple[int, int]:
-    history_revision = _git("rev-parse", "--verify", "HEAD").strip()
+def validate_tracked_files(*, scan_history: bool = True) -> tuple[int, int]:
+    history_revision = _git("rev-parse", "--verify", "HEAD").strip() if scan_history else None
     tracked = [line for line in _git("ls-files").splitlines() if line]
     errors: list[str] = []
     scanned_bytes = 0
@@ -92,44 +92,45 @@ def validate_tracked_files() -> tuple[int, int]:
         for label, pattern in SECRET_PATTERNS.items():
             if pattern.search(data):
                 errors.append(f"{normalized} contains {label}")
-    historical_paths = {
-        line.replace("\\", "/")
-        for line in _git(
-            "log", history_revision, "--name-only", "--pretty=format:"
-        ).splitlines()
-        if line
-    }
-    for relative in sorted(historical_paths):
-        if any(pattern.search(relative) for pattern in FORBIDDEN_TRACKED):
-            errors.append(f"forbidden artifact remains in history: {relative}")
-    objects = _git("rev-list", "--objects", history_revision).splitlines()
-    if objects:
-        batch = subprocess.run(
-            [
-                "git",
-                "cat-file",
-                "--batch-check=%(objecttype) %(objectname) %(objectsize)",
-            ],
-            cwd=ROOT,
-            input="\n".join(line.split(" ", 1)[0] for line in objects) + "\n",
-            text=True,
-            encoding="utf-8",
-            stdout=subprocess.PIPE,
-            check=True,
-        ).stdout.splitlines()
-        paths_by_oid = {
-            line.split(" ", 1)[0]: (
-                line.split(" ", 1)[1] if " " in line else ""
-            )
-            for line in objects
+    if scan_history and history_revision is not None:
+        historical_paths = {
+            line.replace("\\", "/")
+            for line in _git(
+                "log", history_revision, "--name-only", "--pretty=format:"
+            ).splitlines()
+            if line
         }
-        for line in batch:
-            kind, object_id, size = line.split(" ", 2)
-            if kind == "blob" and int(size) > MAX_SOURCE_BLOB_BYTES:
-                errors.append(
-                    "historical blob exceeds 10 MiB: "
-                    f"{paths_by_oid.get(object_id, object_id)}"
+        for relative in sorted(historical_paths):
+            if any(pattern.search(relative) for pattern in FORBIDDEN_TRACKED):
+                errors.append(f"forbidden artifact remains in history: {relative}")
+        objects = _git("rev-list", "--objects", history_revision).splitlines()
+        if objects:
+            batch = subprocess.run(
+                [
+                    "git",
+                    "cat-file",
+                    "--batch-check=%(objecttype) %(objectname) %(objectsize)",
+                ],
+                cwd=ROOT,
+                input="\n".join(line.split(" ", 1)[0] for line in objects) + "\n",
+                text=True,
+                encoding="utf-8",
+                stdout=subprocess.PIPE,
+                check=True,
+            ).stdout.splitlines()
+            paths_by_oid = {
+                line.split(" ", 1)[0]: (
+                    line.split(" ", 1)[1] if " " in line else ""
                 )
+                for line in objects
+            }
+            for line in batch:
+                kind, object_id, size = line.split(" ", 2)
+                if kind == "blob" and int(size) > MAX_SOURCE_BLOB_BYTES:
+                    errors.append(
+                        "historical blob exceeds 10 MiB: "
+                        f"{paths_by_oid.get(object_id, object_id)}"
+                    )
     if errors:
         raise ValueError("\n".join(sorted(set(errors))))
     return len(tracked), scanned_bytes
@@ -210,6 +211,11 @@ def validate_documentation_policy() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--fast-push",
+        action="store_true",
+        help="Fast pre-push safety check over tracked files without full history blob scan.",
+    )
     mode.add_argument('--tracked-only', action='store_true',
         help='Check tracked files and HEAD ancestry before expensive generated checks')
     mode.add_argument(
@@ -218,11 +224,11 @@ def main() -> int:
     )
     args = parser.parse_args()
     result = {"ok": True, "python_runtime": validate_python_runtime(ROOT)}
-    if not args.tracked_only:
+    if not (args.tracked_only or args.fast_push):
         result["schemas_checked"] = validate_schemas()
         validate_public_fixture()
         result["public_replay_fixture"] = "pass"
-    if not (args.tracked_only or args.source_contracts):
+    if not (args.tracked_only or args.source_contracts or args.fast_push):
         validate_generated_platform_status()
         validate_generated_architecture_audit()
         validate_generated_protocol_reference()
@@ -237,12 +243,12 @@ def main() -> int:
             "architecture_policy": "pass",
             "documentation_policy": "pass",
         })
-    tracked, scanned_bytes = validate_tracked_files()
+    tracked, scanned_bytes = validate_tracked_files(scan_history=not args.fast_push)
     result.update({
         "tracked_files_checked": tracked,
         "tracked_bytes_scanned": scanned_bytes,
         "secret_and_capability_scan": "pass",
-        "history_artifact_scan": "pass",
+        "history_artifact_scan": "skipped-fast-push" if args.fast_push else "pass",
     })
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0

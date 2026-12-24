@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2h/101.3: random return reads the current own eligible graveyard."""
 
@@ -10,7 +12,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -18,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
 import test_scheduled_player_triggers as upkeep_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RandomExileCastCompilerTests(unittest.TestCase):
@@ -111,11 +113,9 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/random-graveyard-return-cards.json',ROOT/'tests/fixtures/source-keyword-choice-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/commander-characteristic-grants.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random graveyard')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _storm_cast_choice(self, game, expected):
         self.assertEqual(["pilot:A"],game.pending_principals())
@@ -135,8 +135,7 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         foreign=self.add(game.engine,"Lightning Bolt",seat="B",zone="graveyard",ref="storm-foreign")
         self.assertTrue(self.binding(game,source)["strict_capability_ready"])
         game.state.config.semantic_policy="trusted_only"
-        self.prepare(game,mana={"R":4,"C":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R":4,"C":2})
         self.cast(game,"A",prior,["C"],{"R":1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard",game.state.cards[prior.object_id].zone)
@@ -155,16 +154,14 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         request={"action_id":"choose","choice":"cast","cast":{"cost_option":option["id"],"targets":["D"]}}
         self.assertFalse(game.act("pilot:B",request).ok)
         life=game.state.players["D"].life
-        cast=game.act("pilot:A",request)
-        self.assertTrue(cast.ok,cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A",request)
         self.assertEqual(candidate.object_id,game.state.stack[-1].card_object_id)
         game=self.replay(game,load=True)
         self.assertIsNotNone(self.resolve(game))
         self.assertEqual(life-3,game.state.players["D"].life)
         self.assertEqual("exile",game.state.cards[candidate.object_id].zone)
         self._storm_cast_choice(game,unchosen)
-        decline=game.act("pilot:A",{"action_id":"choose","choice":"decline"})
-        self.assertTrue(decline.ok,decline.summary)
+        decline = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":"choose","choice":"decline"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile",game.state.cards[unchosen.object_id].zone)
         self.assertEqual("graveyard",game.state.cards[source.object_id].zone)
@@ -460,7 +457,7 @@ class RandomGraveyardReturnTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
         cap='zone.return.random_own_graveyard'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn random selection owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))

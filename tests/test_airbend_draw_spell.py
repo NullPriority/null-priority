@@ -1,34 +1,23 @@
 """Airbending Lesson binds a single target and the resulting owner's exile option."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.airbend import current_airbend_cast_permission
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AirbendDrawSpellTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "airbend-draw-spell.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "airbend-draw-spell-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Airbend and draw", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="airbend-draw-spell.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "airbend-draw-spell-cards.json",
+        ),
+        deck_name="Airbend and draw",
+    )
 
     def test_airbending_lesson_draws_after_legal_airbend_and_only_owner_can_recast(self):
         for invalidated in (False, True):
@@ -42,9 +31,7 @@ class AirbendDrawSpellTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Island", seat="B")
                 for index in range(2):
                     self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"airbend-price-{index}")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "W": 2})
                 initial = len(game.state.players["A"].zones["hand"])
                 self.cast_for(game, "A", source, [target.ref])
                 if invalidated:
@@ -63,9 +50,8 @@ class AirbendDrawSpellTests(InheritedNativeFixture, unittest.TestCase):
                                and session.state.pending_decision is not None
                                and session.state.pending_decision.kind == "priority")
                     self.priority(game, "B")
-                    result = game.act("pilot:B", {"action_id": "cast:" + card.ref,
+                    result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "cast:" + card.ref,
                                                 "cost_option": "airbend", "pay": "auto"})
-                    self.assertTrue(result.ok, result.summary)
                     self.resolve_top(game)
                     self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
                 self.replay(game, load=True)

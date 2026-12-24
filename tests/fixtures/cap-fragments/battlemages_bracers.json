@@ -1,0 +1,103 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "activated mana abilities (CR 605.1a)",
+          "activations when the Equipment is unequipped, phased out, attached to a non-creature permanent, or sacrificed/detached as an activation cost",
+          "spells and triggered abilities (only activated abilities of the equipped creature trigger)"
+        ],
+        "inputs": [
+          "an activated non-mana ability of the creature equipped by Battlemage's Bracers",
+          "optional {1} generic mana payment choice by the Equipment's controller on resolution",
+          "optional new target selection when the copied ability has targets"
+        ],
+        "outputs": [
+          "optional deduction of {1} generic mana from the Equipment controller's mana pool",
+          "one copied activated_ability stack item preserving source object, semantic key, modes, X value, and announced context, controlled by the Equipment's controller",
+          "privacy-safe public event and stats record"
+        ],
+        "summary": "Battlemage's Bracers equipped non-mana activated ability trigger: when an ability of equipped creature that isn't a mana ability is activated, the Equipment's controller may pay {1} on resolution to copy that ability and optionally choose new targets for the copy."
+      },
+      "blockers": [],
+      "dependencies": [
+        "effect.choice.optional_fixed",
+        "stack.copy.attached_nonmana_activation",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Battlemage's Bracers carries dependency_contract residuals under compile_oracle_card() when equipment.battlemages_bracers.paid_copy_nonmana_activation or its dependencies are absent or blocked, while haste and Equip {2} siblings remain exact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "equipment.battlemages_bracers.paid_copy_nonmana_activation",
+      "implementation_components": [
+        "quorune.semantic_runtime.battlemages_bracers.can_trigger_battlemages_bracers",
+        "quorune.semantic_runtime.battlemages_bracers.copy_activated_ability_item",
+        "quorune.semantic_runtime.battlemages_bracers.execute_battlemages_bracers_intent",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersEntryChoiceHandler",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersPaymentChoiceHandler",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersRetargetChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Strict unittest suite verifies mana-ability exclusion, unequipped and non-creature/departed-equipment exclusion, decline {1}, unpayable {1} auto-continue, pay {1} copy with retarget and retained targets, untargeted copy preserving modes and X, multiplayer controller ownership, privacy-safe public events, deterministic replay, and fail-closed compiler gating.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_pay_one_copies_and_retargets_targeted_ability",
+        "test_pay_one_retains_original_targets_when_omitted",
+        "test_untargeted_ability_copies_without_retarget_prompt"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_equipment_controller_controls_copy_and_pays"
+      ],
+      "negative_tests": [
+        "test_mana_ability_excluded",
+        "test_unequipped_and_non_creature_and_phased_out_excluded",
+        "test_decline_pay_one_leaves_mana_and_stack_unchanged",
+        "test_unpayable_cost_auto_continues_without_copy",
+        "test_rejects_illegal_and_wrong_count_copy_targets",
+        "test_compiler_fails_closed_without_fragment_capability"
+      ],
+      "official_rules": [
+        "113.8",
+        "115.7d",
+        "118.12",
+        "301.5a",
+        "602.2",
+        "603.2",
+        "603.4",
+        "605.1a",
+        "608.2d",
+        "702.6a",
+        "702.10a",
+        "707.10",
+        "707.10a",
+        "707.10c"
+      ],
+      "positive_tests": [
+        "test_pay_one_copies_and_retargets_targeted_ability",
+        "test_pay_one_retains_original_targets_when_omitted",
+        "test_untargeted_ability_copies_without_retarget_prompt",
+        "test_compiler_exact_with_fragment_capability"
+      ],
+      "privacy_tests": [
+        "test_privacy_events_omit_hidden_zone_data"
+      ],
+      "replay_tests": [
+        "test_deterministic_replay_state_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

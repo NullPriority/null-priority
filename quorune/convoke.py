@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -128,12 +129,7 @@ class ConvokeCandidate:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ref": self.ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "colors": list(self.colors),
-        }
+        return _value_record_to_dict(self, __class__, convert={'colors': 'list'})
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,7 +335,7 @@ def _candidate_color_masks(candidates):
 
 
 def _native_convoke_inputs_match(candidates):
-    return (_quorune_rules_native is not None and bool(candidates)
+    return (bool(candidates)
             and _quorune_rules_native.CONVOKE_MANA_KEYS == MANA_VECTOR_KEYS
             and _quorune_rules_native.CONVOKE_PAYMENT_SYMBOLS == CONVOKE_PAYMENT_SYMBOLS
             and all(type(candidate) is ConvokeCandidate for candidate in candidates))

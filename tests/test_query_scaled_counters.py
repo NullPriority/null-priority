@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,8 +8,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -16,6 +15,7 @@ from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class QueryScaledCounterCompilerTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class QueryScaledCounterCompilerTests(unittest.TestCase):
             'Put a +1/+1 counter on this creature for each creature you control. You win the game.'):
             ir=compile_oracle_card(replace(query_record(text if 'target creature' in text else '{1}: '+text),type_line='Sorcery' if 'target creature' in text else 'Creature'),capability_registry=load_default_capability_registry())
             self.assertNotEqual('exact',ir.status,text)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='counter.producer.fixed_effect':row.update(status='blocked',blockers=['placement owner unavailable'])
         ir=compile_oracle_card(replace(query_record('{1}: Put a +1/+1 counter on this creature for each creature you control.'),type_line='Creature'),capability_registry=CapabilityRegistry(value))
@@ -81,10 +81,8 @@ class QueryScaledCounterRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'quantity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/query-scaled-counter-cards.json',ROOT/'tests/fixtures/counter-doubling-cards.json',ROOT/'tests/fixtures/counter-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Query counters witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Query counters witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

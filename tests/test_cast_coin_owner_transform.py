@@ -1,5 +1,6 @@
 """Native Ral cast coin and transformed-entry-loyalty rules."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -18,6 +19,7 @@ from quorune.rules.cast_coin_transform import CAPABILITY, OUTCOME_FIELD
 from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 RAL = "Ral, Monsoon Mage // Ral, Leyline Prodigy"
@@ -50,11 +52,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
             controls.append(path)
         database = folder / "cast-coin-owner-transform.sqlite3"
         build_fixture_database([*controls, fixtures / "cast-optional-coin-transform-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source coin and transformed entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Source coin and transformed entry")
 
     def add_ral(self, game, *, owner="A", controller="A"):
         if owner == controller:
@@ -122,6 +120,38 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("A", result.details["player"])
         self.replay(game, load=True)
 
+    def test_flip_has_one_public_score_and_only_the_controller_sees_the_followup(self):
+        game, source, private = self.game_with_flip(self.ordinary_scene, won=True)
+        trigger = self.trigger(game, source)
+        self.assertNotIn(OUTCOME_FIELD, trigger.context)
+        self.assertEqual([], self.flip_events(game))
+        for observer in "ACD":
+            packet = json.dumps(game.packet("pilot:" + observer, full=True))
+            self.assertNotIn(private.ref, packet)
+            self.assertNotIn(OUTCOME_FIELD, packet)
+
+        expected = {"schema_version": 1, "stack": trigger.ref, "player": "A", "won": True}
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        self.assertEqual(expected, self.trigger(game, source).context[OUTCOME_FIELD])
+        event, = self.flip_events(game)
+        self.assertEqual(expected, dict(event.details))
+        self.assertIs(type(event.details["won"]), bool)
+        before = authoritative_state_hash(game.state)
+        for observer in "BCD":
+            principal = "pilot:" + observer
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+            self.assertFalse(game.act(principal, {"action_id": "choose", "choice": "apply"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        command = {"action_id": "choose", "choice": "decline"}
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
+        game = self.replay(game, load=True)
+        after = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(after, authoritative_state_hash(game.state))
+        event, = self.flip_events(game)
+        self.assertEqual(expected, dict(event.details))
+
     def test_winning_borrower_choice_returns_to_owner_and_counts_that_players_casts(self):
         game, source, _ = self.game_with_flip(self.borrowed_scene, won=True)
         old = game.state.cards[source.object_id].logical_object_id
@@ -134,8 +164,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         returned = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", "A", BACK), (returned.zone, returned.controller, returned.active_face))
         self.assertEqual(4, returned.counters["loyalty"])
@@ -147,8 +176,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         game, source, _ = self.game_with_flip(self.ordinary_scene, won=True)
         incarnation = game.state.cards[source.object_id].logical_object_id
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", FRONT, incarnation), (current.zone, current.active_face, current.logical_object_id))
         self.assertEqual(1, len(self.flip_events(game)))
@@ -169,8 +197,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         original = self.add_ral(game, owner="B", controller="B")
         clone = self.add(game.engine, "Clone", zone="hand")
         draw = self.add(game.engine, "Divination", zone="hand")
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
         self.cast_for(game, "A", clone)
         pending = self.resolve(game)
         self.assertEqual("replacement.order", pending.kind)
@@ -187,8 +214,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
         game, clone, original = self.game_with_flip(self.clone_scene, won=True)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         exiled = game.state.cards[clone.object_id]
         self.assertEqual(("exile", "Clone"), (exiled.zone, exiled.printed_name))
         self.assertEqual("battlefield", game.state.cards[original.object_id].zone)

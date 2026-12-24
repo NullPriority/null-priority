@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.spell_additional_cost_templates import (
@@ -30,6 +33,7 @@ from quorune.rules.casting_additional_costs import (
     AdditionalCostError,
     FixedZoneChangeAdditionalCost,
 )
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -42,26 +46,15 @@ def trusted_registry() -> CapabilityRegistry:
 
 
 def fixture_card(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000601022",
         name="Fixed Zone Change Cost Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -332,7 +325,7 @@ class FixedZoneChangeAdditionalCostCompilerTests(unittest.TestCase):
             )
 
     def test_unsupported_cost_preserves_result_dependency_blockers(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -443,7 +436,7 @@ class FixedZoneChangeAdditionalCostCompilerTests(unittest.TestCase):
             "trigger.event.normalized_zone_change",
             "zone.change.destination_replacement",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]
@@ -539,10 +532,7 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -644,10 +634,9 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A", {"a": "cast", "card": spell.ref, field: [paid.ref]}
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual(destination, paid.zone)
                 self.assertEqual("stack", spell.zone)
                 expected_hash = authoritative_state_hash(engine.state)
@@ -801,7 +790,7 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -809,7 +798,6 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
                 "discard_cards": [paid.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         spell = engine.state.cards[spell.object_id]
         paid = engine.state.cards[paid.object_id]
@@ -853,11 +841,10 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
                 )
             restarted_selection = restarted_packet["ctx"]["options"][0]["id"]
             self.assertEqual(selected, restarted_selection)
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {"a": "choose", "replacement": restarted_selection},
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile", restarted.engine.state.cards[paid.object_id].zone
             )
@@ -904,10 +891,7 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_rite_of_oblivion_casts_twice_with_its_shared_sacrifice_and_replays(self):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -962,13 +946,11 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
                         {**command, "sacrifice_cards": [opponent.ref]},
                         {**command, "targets": [land.ref]},
                     ):
-                        result = game.act("pilot:A", rejected)
-                        self.assertFalse(result.ok)
+                        result = scenario.rejected_action_without_message(self, game.act, "pilot:A", rejected)
                         self.assertEqual(before, authoritative_state_hash(game.state))
                         self.assertEqual(commands, len(game.commands))
 
-                    cast = game.act("pilot:A", command)
-                    self.assertTrue(cast.ok, cast.summary)
+                    cast = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
                     self.assertEqual("stack", game.state.cards[rite.object_id].zone)
                     self.assertEqual([target.ref], game.state.stack[-1].targets)

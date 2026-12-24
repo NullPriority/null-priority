@@ -1,42 +1,32 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from quorune.abilities import ActivatedAbility, parse_activated_abilities
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.activated_mill_costs import fixed_mill_activation_cost
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class MillLibraryActivationCostTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "mill-library-price.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/mill-library-activation-cost-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mill library cost witnesses",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='mill-library-price.sqlite3',
+        sources=('bound-effect-program-cards.json', 'mill-library-activation-cost-cards.json'),
+        deck_name='Mill library cost witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -67,7 +57,7 @@ class MillLibraryActivationCostTests(unittest.TestCase):
         for value in (False, 0, 2, None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 ActivatedAbility.from_dict({**descriptor, "mill_library_cost": value})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "activation.library_mill.fixed_cost").update(
             status="blocked", blockers=["Mill cost deliberately unavailable"])
         registry = CapabilityRegistry(raw)
@@ -88,11 +78,9 @@ class MillLibraryActivationCostTests(unittest.TestCase):
         library = list(session.state.players["A"].zones["library"])
         self.checkpoint(session)
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual(library[:-1], session.state.players["A"].zones["library"])
         self.assertEqual("graveyard", session.state.cards[library[-1]].zone)
         self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -111,8 +99,7 @@ class MillLibraryActivationCostTests(unittest.TestCase):
         action = self.ready(session, source, {})
         library = list(session.state.players["A"].zones["library"])
         self.checkpoint(session)
-        suspended = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(suspended.ok, suspended.summary)
+        suspended = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertEqual(library, session.state.players["A"].zones["library"])
         self.assertFalse(session.state.cards[source.object_id].tapped)
@@ -122,11 +109,9 @@ class MillLibraryActivationCostTests(unittest.TestCase):
         option = packet["ctx"]["options"][0]["id"]
         choice = {"action_id": "choose", "choices": {"replacement": option}}
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:C", choice)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:C", choice)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", choice)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", choice)
         self.assertEqual(library[:-1], session.state.players["A"].zones["library"])
         self.assertEqual("exile", session.state.cards[library[-1]].zone)
         self.assertTrue(session.state.cards[source.object_id].tapped)

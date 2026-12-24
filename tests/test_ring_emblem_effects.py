@@ -12,6 +12,7 @@ from quorune.ring_model import RingObjectIdentity, RingStateError
 from quorune.ring_state import (
     commit_ring_bearer_choice, current_ring_rule_views, prepare_ring_temptation,
 )
+from native_database_fixture import native_database_teardown
 
 
 class RingEmblemEffectValueTests(unittest.TestCase):
@@ -131,9 +132,7 @@ class RingEmblemEngineAdapterTests(unittest.TestCase):
         from common import load_assets
         cls.db,cls.first,cls.second = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def engine(self, seed):
         from common import keep_all,make_session
@@ -348,6 +347,7 @@ class RingEmblemEngineAdapterTests(unittest.TestCase):
         entrant = self.token(engine, 'B', 2)
         self._designate(engine, bearer, 3)
         self._declare_attack(engine, bearer)
+        engine.state.phase, engine.state.step = 'combat', 'declare_blockers'
         self.assertEqual((), commit_engine_put_blocking(engine, controller='A', assignments=(
             BlockDeclarationAssignment(wrong_defender.object_id, bearer.object_id),)))
         with self.assertRaises(StateInvariantError):

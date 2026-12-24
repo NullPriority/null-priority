@@ -1,6 +1,7 @@
 """Read the activated abilities of current creature cards in one public exile link."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..fixed_token_production import food_token_effect
@@ -47,13 +48,38 @@ def graveyard_exile_and_food_effects(binding=None):
     return (exile, food_token_effect(1))
 
 
+@dataclass(frozen=True, slots=True)
+class GrantOrigin:
+    """Identify a particular copy effect without leaking its copiable values."""
+    incarnation: str
+    copy_scope: str | None
+    timestamp: int
+
+    @classmethod
+    def from_card(cls, card):
+        history = current_copy_history(card)
+        scope = None
+        if history.effective.values is not None:
+            scope = history.ordered[-1][0].value if history.ordered else "permanent"
+        return cls(card.logical_object_id, scope, history.effective.timestamp)
+
+    def binding(self, donor: "GrantOrigin") -> str:
+        # bind_donor_activation_catalog also includes the donor incarnation and
+        # ability id. Keep native bindings byte-compatible with saved actions.
+        if self.copy_scope is None and donor.copy_scope is None:
+            return self.incarnation
+        from json import dumps
+
+        return dumps(("copy-grant-v1", self.incarnation, self.copy_scope, self.timestamp,
+                      donor.copy_scope, donor.timestamp), separators=(",", ":"))
+
+
 def source_pair(source, binding):
     validate_linked_ability_binding(binding)
-    history = current_copy_history(source)
-    if history.effective.values is None:
+    origin = GrantOrigin.from_card(source)
+    if origin.copy_scope is None:
         return binding
-    scope = history.ordered[-1][0].value if history.ordered else "permanent"
-    return f"{binding}:{scope}:{history.effective.timestamp}"
+    return f"{binding}:{origin.copy_scope}:{origin.timestamp}"
 
 
 def linked_exile_activation_trigger_context(source, program):

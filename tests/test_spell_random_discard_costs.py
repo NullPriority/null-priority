@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2h and 701.9b: payment is mandatory, random and server owned."""
 
@@ -7,14 +8,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 import test_random_discard_activation_costs as random_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SpellRandomDiscardCostTests(unittest.TestCase):
@@ -38,11 +37,9 @@ class SpellRandomDiscardCostTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
                                 ROOT/'tests/fixtures/spell-random-discard-cost-cards.json',ROOT/'tests/fixtures/fixed-resolution-payment-cards.json',
                                 ROOT/'tests/fixtures/announced-x-additional-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random spell cost',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random spell cost')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_sonic_burst_pays_one_random_other_hand_card_and_preserves_private_hands(self):
         session=self.session(750600);source=self.add(session.engine,'Sonic Burst',zone='hand')
@@ -193,7 +190,7 @@ class SpellRandomDiscardCostTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.random_discard_additional_cost import RANDOM_SPELL_COST_CAPABILITY as cap
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(value):
             registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)

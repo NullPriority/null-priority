@@ -1,5 +1,7 @@
 """Native indefinite Elk layers and low-power loyalty control exchanges."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 import os
@@ -11,12 +13,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loyalty_creature_overwrite import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -32,11 +31,7 @@ class OkoLoyaltyNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_OKO_FIXTURE", str(tracked)))
         database = Path(cls.temporary.name) / "oko-loyalty.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Loyalty results", [DeckEntry(commander, 1, "commander"),
-                                    DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Loyalty results')
 
     def world(self, seed, *, loyalty=None):
         game = self.session(seed)
@@ -66,16 +61,14 @@ class OkoLoyaltyNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def accept(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
         def views():
             return {actor: StateProjector(self.db, game.state)._snapshot(f"pilot:{actor}") for actor in "ABCD"}
         original = views()
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(original, views())
 

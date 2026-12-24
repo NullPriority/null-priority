@@ -1,25 +1,21 @@
 """Original stack-ability counters can prohibit only a permanent's activations."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import ResolvedActivationProhibition, continuous_journal_effect_from_dict
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_counter_followup import COUNTERED_ABILITY_ACTIVATION_LOCK_CAPABILITY
 from quorune.stack_counter import COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,16 +25,11 @@ PROFILE = "commander_review"
 class CounteredAbilityActivationLockTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "countered-ability-activation-lock.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/countered-ability-activation-lock-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Countered ability activation prohibition", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="countered-ability-activation-lock.sqlite3",
+        sources=("countered-ability-activation-lock-cards.json",),
+        deck_name="Countered ability activation prohibition",
+    )
 
     def test_complete_counter_activation_prohibition_originals_keep_split_second_and_draw(self):
         for name, mode in (("Trickbind", "counter_success"), ("Interdict", "counter_attempt")):
@@ -130,8 +121,7 @@ class CounteredAbilityActivationLockTests(InheritedNativeFixture, unittest.TestC
         self.assertIn(f"cast:{response.ref}", offered)
         self.assertIn(self.activation_id(game, unrelated, mana=True), offered)
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", {"action_id": mana, "pay": "auto"})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": mana, "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.until(game, lambda value: value.state.active_player == "C" and value.state.step == "upkeep")
         self.assertIn(mana, {row["id"] for row in self.priority_actions(game, "B")})
@@ -226,21 +216,14 @@ class CounteredAbilityActivationLockTests(InheritedNativeFixture, unittest.TestC
 
 
 class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "koma-modal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "koma-cosmos-serpent-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Serpent modes",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = bound_native_database_setup(
+        filename="koma-modal.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "koma-cosmos-serpent-cards.json",
+        ),
+        deck_name="Serpent modes",
+    )
 
     def test_whole_modal_keeps_exact_cost_mode_targets_and_lock_descriptor(self):
         from quorune.declaration_rule_effects import (
@@ -278,8 +261,7 @@ class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
         return {row["id"] for row in game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]}
 
     def activate(self, game, seat, **command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, **command):
         before = authoritative_state_hash(game.state)
@@ -295,9 +277,8 @@ class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
         if not queued(game):
             principal, = game.pending_principals()
             context = game.packet(principal, full=True)["decision"]["ctx"]
-            result = game.act(principal, {"action_id": "discard",
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
                                           "cards": [row["id"] for row in context["hand"][:context["count"]]]})
-            self.assertTrue(result.ok, result.summary)
             self.until(game, queued)
         self.resolve_top(game)
         coil, = (card for card in game.state.cards.values()
@@ -380,8 +361,7 @@ class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
         koma = self.add(game.engine, "Koma, Cosmos Serpent")
         payment = self.add(game.engine, "Aesi, Tyrant of Gyre Strait")
         response = self.add(game.engine, "Cloudshift", zone="hand")
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         modal, = self.abilities(game, koma)
         original = game.state.cards[koma.object_id].logical_object_id
         self.activate(game, "A", action_id=f"activate:{koma.ref}:{modal.ability_id}",

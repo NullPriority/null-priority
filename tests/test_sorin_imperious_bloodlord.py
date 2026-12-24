@@ -1,5 +1,6 @@
 """Sorin's targeted +1 grants two keywords and checks the same creature for Vampire."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -59,9 +60,7 @@ class SorinImperiousBloodlordTests(InheritedNativeFixture, unittest.TestCase):
                 bear = self.add(game.engine, "Grizzly Bears", ref="sorin-normal-target")
                 opponent = self.add(game.engine, "Grizzly Bears", seat="B", ref="sorin-foreign-creature")
                 sorin.counters["loyalty"] = 4
-                self.assert_closed(game, sorin)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, sorin)
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer, = (entry for entry in actions if entry["id"].startswith("activate:" + sorin.ref + ":")
@@ -72,8 +71,7 @@ class SorinImperiousBloodlordTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {**command, "targets": [opponent.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(5, game.state.cards[sorin.object_id].counters["loyalty"])
                 game = self.replay(game, load=True)
                 self.settle(game)

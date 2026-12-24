@@ -94,19 +94,74 @@ def compile_amass_then_hexproof_face(*, face_id, face_name, oracle_text, materia
         capability_registry=capability_registry, capability_profile=capability_profile)
     start, end = material_rows[0][2], material_rows[1][2]
     span = SourceSpan(start.start, end.end, start.line)
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=oracle_text, span=span,
-        reason="Amass and hexproof require their joint resolution authority", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(
+        residuals, text=oracle_text, span=span,
+        reason="Amass and hexproof require their joint resolution authority",
+    )
     closure = gate.closure
     node = OracleNode(node_id=f"{face_id}:n1", kind="spell_ability", text=oracle_text, span=span,
         active_zone="stack", event="resolve", effects=effects, mechanics=AMASS_HEXPROOF_MECHANICS,
         template_id=AMASS_THEN_HEXPROOF_TEMPLATE, lowerable=True, exact=not residual_ids,
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=residual_ids, **gate.node_capabilities(),)
     return OracleFaceIR(face_id=face_id, face_name=face_name, oracle_text=oracle_text,
                         nodes=(node,), residuals=tuple(residuals))
 
 
-__all__ = ["FixedAmassTemplate", "fixed_amass_effect_template"]
+AMASSED_ARMY_RESULT_REF = "$amassed_army"
+
+
+@dataclass(frozen=True, slots=True)
+class AmassedArmyResultBinding:
+    """Typed object-result binding for CR 701.47c ('the Army you amassed')."""
+
+    object_id: str
+    object_ref: str
+    logical_object_id: str
+    subtype: str
+
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str or not value
+            for value in (self.object_id, self.object_ref, self.logical_object_id, self.subtype)
+        ):
+            raise ValueError("Amassed Army binding requires identity, ref, incarnation, and subtype")
+        canonical = canonical_amass_subtype(self.subtype)
+        if canonical is None:
+            raise ValueError("Amassed Army binding requires a canonical creature subtype")
+        object.__setattr__(self, "subtype", canonical.title())
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "object_id": self.object_id,
+            "object_ref": self.object_ref,
+            "logical_object_id": self.logical_object_id,
+            "subtype": self.subtype,
+        }
+
+
+def bind_amassed_army_reference(
+    binding: AmassedArmyResultBinding,
+    effect: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Substitute '$amassed_army' placeholders in a follow-up effect mapping."""
+
+    if not isinstance(binding, AmassedArmyResultBinding):
+        raise ValueError("Amassed Army reference substitution requires a typed binding")
+    if not isinstance(effect, Mapping):
+        raise ValueError("Amassed Army follow-up effect must be a mapping")
+    bound: dict[str, Any] = {}
+    for key, value in effect.items():
+        if value == AMASSED_ARMY_RESULT_REF:
+            bound[key] = binding.object_ref
+        else:
+            bound[key] = value
+    return bound
+
+
+__all__ = [
+    "AMASSED_ARMY_RESULT_REF",
+    "AmassedArmyResultBinding",
+    "FixedAmassTemplate",
+    "bind_amassed_army_reference",
+    "fixed_amass_effect_template",
+]

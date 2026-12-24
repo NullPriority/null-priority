@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-59-nemesis-trap",
+      "card_name": "Nemesis Trap",
+      "face_name": "Nemesis Trap",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If a white creature is attacking, you may pay {B}{B} rather than pay this spell's mana cost."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast.cost",
+          "template_id": "p2-b4-59-nemesis-trap-alt-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b4_59_nemesis_trap_alt_cost",
+              "p2_b4_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-59",
+            "cr-118-9",
+            "cr-601-2b",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "cost.alternative.nemesis_trap_white_attacking"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NemesisTrapAltCostChoiceHandler and nemesis_trap_can_use_alt_cost: grants the alternative casting cost {B}{B} while at least one white creature is attacking (CR 118.9, 601.2b, 601.2f)."
+        },
+        {
+          "match": {
+            "exact_material": "Exile target attacking creature. Create a token that's a copy of that creature. Exile it at the beginning of the next end step."
+          },
+          "node_index": 1,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-59-nemesis-trap-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_59_nemesis_trap_resolve",
+              "p2_b4_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-59",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-608-2b",
+            "cr-707-2",
+            "cr-707-7"
+          ],
+          "capability_deps": [
+            "spell.nemesis_trap.exile_attacker_copy_delayed_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NemesisTrapResolveChoiceHandler, NemesisTrapDelayedExileChoiceHandler, and intents: targets an attacking creature (fizzling if illegal at resolution), snapshots its copiable characteristics, exiles it via ZoneTransitionOwner.move_card when available, creates a non-attacking token copy under controller's control, and registers a CR 603.7/400.7 delayed exile trigger for the next end step on PlayerState.stats."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-59-pollen-lullaby",
+      "card_name": "Pollen Lullaby",
+      "face_name": "Pollen Lullaby",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Prevent all combat damage that would be dealt this turn. Clash with an opponent. If you win, creatures that player controls don't untap during the player's next untap step."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b4-59-pollen-lullaby-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_59_pollen_lullaby",
+              "p2_b4_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-59",
+            "cr-400-7",
+            "cr-502-3",
+            "cr-611-2b",
+            "cr-615-1",
+            "cr-615-7",
+            "cr-701-23"
+          ],
+          "capability_deps": [
+            "spell.pollen_lullaby.fog_clash_untap_lock"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PollenLullabyChoiceHandler and PollenLullabyIntent: installs a turn-scoped combat damage prevention shield (CR 615.1/615.7), clashes with a chosen opponent revealing top library cards with top/bottom placement and strict mana-value win check (CR 701.23), and if controller wins locks creatures that opponent controls at resolution from untapping during that opponent's next untap step (CR 502.3/611.2b/400.7)."
+        }
+      ]
+    }
+  ]
+}

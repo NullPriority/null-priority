@@ -1,5 +1,6 @@
 """CR 605.3b. Mana production and conditional life gain resolve together."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -29,9 +30,7 @@ class ConditionalManaLifeTests(ActivatedOracleFixture, unittest.TestCase):
                     member = self.add(game.engine, witness, seat="A" if controls else "C")
                     if witness.startswith("Nissa"):
                         member.counters["loyalty"] = 3
-                    self.assert_closed(game, source)
-                    self.prepare(game)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source)
                     ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
                     action = f"activate:{source.ref}:{ability.ability_id}"
                     before = authoritative_state_hash(game.state)
@@ -50,8 +49,7 @@ class ConditionalManaLifeTests(ActivatedOracleFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         self.add(game.engine, "Changeling Outcast")
         spell = self.add(game.engine, "Grizzly Bears", zone="hand")
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         life = game.state.players["A"].life
         self.play(game, "cast:" + spell.ref, pay="auto")
         self.assertEqual(life + 1, game.state.players["A"].life)

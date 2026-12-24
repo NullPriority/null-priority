@@ -1,19 +1,14 @@
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.artifact_sacrifice_return import ARTIFACT_SACRIFICE_RETURN_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Goblin Welder"
@@ -21,17 +16,11 @@ PROFILE = "commander_review"
 
 
 class GoblinWelderZoneTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "goblin-welder-zones.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/goblin-welder-zones-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Simultaneous artifact moves", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="goblin-welder-zones.sqlite3",
+        sources=("goblin-welder-zones-cards.json",),
+        deck_name="Simultaneous artifact moves",
+    )
 
     def test_native_same_player_sacrifice_and_entry_replay_and_stale_pair_rollback(self):
         for index, stale in enumerate((None, "battlefield", "graveyard")):

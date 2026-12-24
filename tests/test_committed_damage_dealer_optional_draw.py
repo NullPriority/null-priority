@@ -1,5 +1,7 @@
 """One optional private draw for the original creature that dealt combat damage."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,11 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_optional_draw_shapes import DAMAGE_DEALER_DRAW_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -37,11 +36,7 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
         basic.write_text(json.dumps(base), encoding="utf-8")
         path = folder / "edric.sqlite3"
         build_fixture_database([basic, FIXTURES / "committed-damage-dealer-optional-draw-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damage dealer draws", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Damage dealer draws', land='Generic Bound Plains')
 
     def program(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -106,15 +101,12 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
             shield = self.add(game.engine, "Fog", seat="C", zone="hand")
             self.add(game.engine, "Forest", seat="C", ref="edric-fog-forest")
             self.assert_closed(game, shield)
-        self.assert_closed(game, edric)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, edric, actor="B", active="B")
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
         attack = game.act("pilot:B", {"action_id": "attack", "attackers": {attacker.ref: victim}})
         self.assertTrue(attack.ok, attack.summary)
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
-        block = game.act("pilot:" + victim, {"action_id": "block", "blocks": {}})
-        self.assertTrue(block.ok, block.summary)
+        block = scenario.accepted_action(self, game.act, "pilot:" + victim, {"action_id": "block", "blocks": {}})
         if fog:
             self.cast_for(game, "C", shield)
             self.resolve_top(game)
@@ -136,15 +128,13 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
                 self.add(game.engine, "Grizzly Bears", seat="A", ref="available-blocker")
                 for body in (attacker, other):
                     body.acquired_control_turn_count = -1
-                self.prepare(game, actor="B", active="B")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B")
                 self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
                 hand = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
                 attack = game.act("pilot:B", {"action_id": "attack", "attackers": {attacker.ref: "A", other.ref: "A"}})
                 self.assertTrue(attack.ok, attack.summary)
                 self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
-                block = game.act("pilot:A", {"action_id": "block", "blocks": {}})
-                self.assertTrue(block.ok, block.summary)
+                block = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "block", "blocks": {}})
                 self.until(game, lambda s: s.state.step == "combat_damage" and s.state.pending_decision.kind == "priority")
                 self.assertEqual(1, self.trigger_count(game, source))
                 game = self.replay(game, load=True)
@@ -153,8 +143,7 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
                     self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
                     command = {"action_id": "choose", "choice": "draw"}
                     self.assertFalse(game.act("pilot:A", command).ok)
-                    accepted = game.act("pilot:B", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
                     pending = self.resolve(game)
                 self.assertIsNone(pending)
                 for seat in hand:
@@ -183,8 +172,7 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
                         if j < 2:
                             body.counters["+1/+1" if stats else "charge"] = 1
                     self.add(game.engine, "Grizzly Bears", seat="B", ref="available-blocker")
-                    self.prepare(game)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game)
                     hand = len(game.state.players["A"].zones["hand"])
                     self.attack(game, [(a, "B") for a in attackers])
                     self.until(game, lambda s: s.state.step == "combat_damage" and
@@ -226,8 +214,7 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 hand = set(game.state.players["C"].zones["hand"])
-                result = game.act("pilot:C", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:C", command)
                 drawn, = set(game.state.players["C"].zones["hand"]) - hand
                 ref = game.state.cards[drawn].ref
                 self.assertIn(json.dumps(ref), json.dumps(game.packet("pilot:C", full=True)))
@@ -246,8 +233,7 @@ class CommittedDamageDealerOptionalDrawTests(InheritedNativeFixture, unittest.Te
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
         hands = {seat: tuple(player.zones["hand"]) for seat, player in game.state.players.items()}
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(hands, {seat: tuple(player.zones["hand"]) for seat, player in game.state.players.items()})
         self.replay(game, load=True)
 
@@ -297,10 +283,7 @@ class CommittedNoncombatOpponentPrivateDrawTests(InheritedNativeFixture, unittes
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "noncombat-opponent-draw.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed noncombat draw", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Committed noncombat draw")
 
     def _partial_prevention(self):
         game = self.session(123701)
@@ -312,8 +295,7 @@ class CommittedNoncombatOpponentPrivateDrawTests(InheritedNativeFixture, unittes
         loss = self.add(game.engine, "Unpaid Passage", zone="hand")
         for card in (observer, own_hit, veil, loss):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "C", foreign_hit, ["B"])
         self.resolve(game)
         self.assertEqual(0, self.trigger_count(game, observer))
@@ -346,9 +328,7 @@ class CommittedNoncombatOpponentPrivateDrawTests(InheritedNativeFixture, unittes
         source = self.add(game.engine, "Quillside Broker")
         attacker = self.add(game.engine, "Generic Bound Body", ref="combat-counterexample")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: current.state.step == "end_combat")
         self.assertEqual(38, game.state.players["B"].life)

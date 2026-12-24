@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -37,9 +39,13 @@ class CountedLibrarySearchTests(unittest.TestCase):
         loader = DeckLoader(cls.db)
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina")
+        cls._capability_registry = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
+        cls._capability_registry = None
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -57,7 +63,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         engine.state.players[owner].zones[zone].append(card.object_id)
         register_generated_programs(
             self.db, engine.semantics, (record,),
-            capability_registry=load_default_capability_registry(),
+            capability_registry=self._capability_registry,
             capability_profile="commander_review", promote_exact_runtime_handlers=True,
             promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
             promote_exact_capability_declarations=True,
@@ -65,7 +71,10 @@ class CountedLibrarySearchTests(unittest.TestCase):
         return card
 
     def setup_cast(self, name, seed):
-        session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
+        session = make_session(
+            self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
+        )
         keep_all(session)
         spell = self.card(session, name)
         engine = session.engine
@@ -88,8 +97,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
 
     def reach_search(self, session):
         for _ in range(24):
@@ -167,8 +175,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "injected failure after shuffle"):
                 session.act("pilot:A", choice)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", choice)
         player = session.state.players["A"]
         expected = [existing.object_id, *(card.object_id for card in reversed(selected)), spell.object_id]
         self.assertEqual(expected, player.zones["graveyard"][-len(expected):])
@@ -192,10 +199,9 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 top, bottom = (candidates[name] for name in names)
                 self.offered_cast(session, spell)
                 self.reach_search(session)
-                result = session.act("pilot:A", {
+                result = scenario.accepted_action(self, session.act, "pilot:A", {
                     "action_id": "choose", "search_cards": [top.ref, bottom.ref],
                 })
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual(
                     [bottom.object_id, top.object_id, spell.object_id],
                     session.state.players["A"].zones["graveyard"][-3:],
@@ -209,10 +215,9 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.offered_cast(session, spell)
         self.reach_search(session)
         shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "search_cards": [card.ref for card in selected],
         })
-        self.assertTrue(result.ok, result.summary)
         player = session.state.players["A"]
         self.assertEqual([], player.zones["graveyard"])
         self.assertTrue({spell.object_id, *(card.object_id for card in selected)}.issubset(player.zones["exile"]))
@@ -225,8 +230,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.offered_cast(session, spell)
         self.reach_search(session)
         shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
-        result = session.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         player = session.state.players["A"]
         self.assertEqual(shuffles + 1, player.stats["shuffle_count"])
         self.assertIn(creature.object_id, player.zones["library"])
@@ -256,14 +260,12 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 ordered = spirits[::-1] if reverse else spirits
                 payload = {"action_id": "choose", "search_cards": [card.ref for card in ordered]}
                 before = authoritative_state_hash(session.state)
-                rejected = session.act("pilot:B", payload)
-                self.assertFalse(rejected.ok)
+                rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", payload)
                 rejected = session.act("pilot:A", {**payload, "search_cards": [wrong.ref]})
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assert_replay(session)
-                accepted = session.act("pilot:A", payload)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", payload)
                 graveyard = session.state.players["A"].zones["graveyard"]
                 self.assertEqual([incumbent.object_id, *(card.object_id for card in reversed(ordered))],
                                  graveyard[-5:])
@@ -411,8 +413,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
                 game.commands.clear()
                 game.decisions.clear()
                 command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto", "targets": [model.ref]}
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 hand = len(game.state.players["B"].zones["hand"])
                 at_return = []
                 original = engine.move_card
@@ -692,7 +693,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
             malformed = copy.deepcopy(effect)
             malformed[field] = value
             self.assertEqual((), fixed_counted_library_search_node_capabilities(effects=(malformed,), target_schema=None, mechanic_ids=template.compiled()[3]))
-        registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in registry_data["capabilities"] if row["id"] == CAPABILITY)
         row["status"] = "blocked"
         row["blockers"] = ["Deliberately blocked owner"]
@@ -767,8 +768,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
             self.assertNotIn(chosen.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
         before = authoritative_state_hash(session.state)
         for principal, response in (("pilot:B", {"action_id": "choose", "search_cards": [chosen.ref]}), ("pilot:A", {"action_id": "choose", "search_cards": []})):
-            result = session.act(principal, response)
-            self.assertFalse(result.ok)
+            result = scenario.rejected_action_without_message(self, session.act, principal, response)
             self.assertEqual(before, authoritative_state_hash(session.state))
         result = session.act("pilot:A", {"action_id": "choose", "search_cards": [chosen.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -834,8 +834,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
         rejected = session.act("pilot:A", {"action_id": "choose", "search_cards": [small.ref]})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual("library", large.zone)
         self.assert_replay(session)
 
@@ -1003,3 +1002,79 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.assertEqual("library", session.state.cards[hawks[3].object_id].zone)
         self.assertTrue(all(set(session.engine.seats) <= set(session.state.cards[card.object_id].known_to) for card in selected))
         self.assert_replay(session)
+
+    def test_welkin_hawk_reveal_that_card_named_search_and_replay(self):
+        from dataclasses import replace
+
+        fixture_cards = [
+            {
+                "oracle_id": "4547625a-0caf-4ecc-a65f-0fd2cad70294",
+                "name": "Welkin Hawk",
+                "mana_cost": "{1}{W}", "cmc": 2.0,
+                "type_line": "Creature — Bird",
+                "oracle_text": (
+                    "Flying\n"
+                    "When this creature dies, you may search your library for a card named Welkin Hawk, "
+                    "reveal that card, put it into your hand, then shuffle."
+                ),
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": ["Flying"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "1998-06-15",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "welkin_hawk.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Welkin Hawk witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "welkin_hawk.sqlite3"
+            from scripts.build_test_database import build_fixture_database
+            build_fixture_database([
+                *compact_ci_fixture_paths(root=ROOT),
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Welkin Hawk", fuzzy=False)
+                registry = load_default_capability_registry()
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: mismatched pronoun fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("reveal that card,", "reveal those cards,"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    session, _ = self.setup_cast("Welkin Hawk", 70123999)
+                    hawk_bf = self.card(session, "Welkin Hawk", "battlefield")
+                    hawk_lib = self.card(session, "Welkin Hawk", "library")
+                    other_lib = self.card(session, "Sol Ring", "library")
+                    session.engine.move_card(hawk_bf.object_id, "graveyard", reason="Welkin Hawk death witness", semantic_events=True)
+                    session.engine._grant_priority("A")
+                    session.engine.pump()
+                    session.initial_checkpoint = checkpoint_envelope(session.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    decision = self.reach_search(session)
+                    schema = decision["legal_actions"][0]["choice_schema"]
+                    self.assertIn(hawk_lib.ref, schema["legal_refs"])
+                    self.assertNotIn(other_lib.ref, schema["legal_refs"])
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:A", {"action_id": "choose", "search_cards": [other_lib.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    res = session.act("pilot:A", {"action_id": "choose", "search_cards": [hawk_lib.ref]})
+                    self.assertTrue(res.ok, res.summary)
+                    self.assertEqual("hand", session.state.cards[hawk_lib.object_id].zone)
+                    self.assertTrue(set(session.engine.seats) <= set(session.state.cards[hawk_lib.object_id].known_to))
+                    self.assert_replay(session)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

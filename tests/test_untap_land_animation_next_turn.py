@@ -1,5 +1,6 @@
 """Original loyalty activation, retained land identity and controller-relative expiry."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,13 +11,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_personal_turn_protection as prior_protection
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.resolution_characteristic_model import (
     NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY, next_turn_target_land_animation_effects,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristics_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
 
@@ -49,11 +47,7 @@ class UntapLandAnimationNextTurnTests(InheritedNativeFixture, unittest.TestCase)
             paths.append(path)
         db = root / "untap-next-turn-animation.sqlite3"
         build_fixture_database([*paths, fixtures / "untap-land-animation-next-turn-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Until next turn", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Until next turn', land='Generic Bound Plains')
 
     def test_exact_original_requires_ordered_untap_and_next_turn_animation_authority(self):
         card = self.db.lookup(CARD, fuzzy=False)

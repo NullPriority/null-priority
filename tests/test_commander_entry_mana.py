@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -62,8 +64,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate_paid(self, game, land, color, *, payment):
@@ -71,16 +72,14 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "pay": "manual", "payment": payment}
         if color is not None:
             command["mana_output"] = {color: 1}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def cast_from_pool(self, game, card, payment):
         offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row.get("card") == card.ref and row["id"].startswith("cast"))
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "pay": "manual", MANA_POOL_PAYMENT_FIELD: payment,
         })
-        self.assertTrue(result.ok, result.summary)
 
     def test_biophagus_counts_the_actual_mana_units_spent_on_each_creature_cast(self):
         from quorune.mana_spend_rules import CREATURE_ENTRY_COUNTER_MANA_RESTRICTION
@@ -157,7 +156,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
                                          capability_profile="commander_review")
             self.assertTrue(result.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY).update(
             status="blocked", blockers=["Commander entry mana withdrawal witness"],
         )
@@ -179,13 +178,10 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         fixed = self.add(game.engine, "Opal Palace", ref="palace-fixed")
         paid = self.add(game.engine, "Opal Palace", ref="palace-paid")
         private = self.add(game.engine, "Boomerang", seat="D", zone="hand", ref="opal-private")
-        self.assert_closed(game, paid)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, paid)
 
         fixed_offer = self.activation(game, fixed, paid=False)
-        result = game.act("pilot:A", {"action_id": fixed_offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": fixed_offer["id"]})
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.assertFalse(mana_provenance_lots(game.state.players["A"]))
 
@@ -196,8 +192,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "B", legal)
         self.reject(game, "A", {**legal, "mana_output": {"W": 1}})
         self.reject(game, "A", {**legal, "payment": {"C": 2}})
-        result = game.act("pilot:A", legal)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", legal)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         lot, = mana_provenance_lots(game.state.players["A"])
@@ -208,11 +203,22 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_palace_empty_color_identity_pays_without_producing_mana(self):
+        from quorune.commander import IdentitySnapshot
+
         game = self.session(801706)
         land = self.add(game.engine, "Opal Palace")
-        game.state.commander_oracle_ids["A"] = [self.db.lookup("Ulamog, the Ceaseless Hunger").oracle_id]
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        ulamog = self.db.lookup("Ulamog, the Ceaseless Hunger")
+        for existing in list(game.state.cards.values()):
+            if existing.owner == "A" and existing.is_commander:
+                existing.is_commander = False
+                existing.commander_designation_id = None
+                existing.commander_zone_choice_logical_id = None
+                existing.initial_identity = None
+        commander = self.add(game.engine, "Ulamog, the Ceaseless Hunger", zone="command")
+        commander.is_commander = True
+        commander.initial_identity = IdentitySnapshot.capture(ulamog)
+        game.state.commander_oracle_ids["A"] = [ulamog.oracle_id]
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.activate_paid(game, land, None, payment={"C": 1})
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
@@ -229,8 +235,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         commander = self.commander(game)
         partner = self.commander(game, COMMANDERS[1])
         game.state.players["A"].commander_casts[partner.oracle_id] = 3
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_for(game, "A", commander)
         self.assertTrue(game.state.cards[owned_elsewhere.object_id].tapped)
         self.assertEqual(1, game.state.players["A"].commander_casts[commander.oracle_id])
@@ -249,8 +254,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         game.state.players["A"].commander_casts[commander.oracle_id] = 1
         for card in (land, amplifier, scales):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         self.activate_paid(game, land, "R", payment={"C": 1})
         lot, = mana_provenance_lots(game.state.players["A"])
         self.assertEqual((("R", 2),), lot.bundle)
@@ -276,8 +280,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         redirect, = pending.exception.pending.choice.options
         game.engine.move_card(commander.object_id, "hand", replacement_selections=[f"decline:{redirect}"])
         game.state.players["A"].commander_casts[commander.oracle_id] = 2
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self.activate_paid(game, land, "G", payment={"C": 1})
         self.cast_for(game, "A", game.state.cards[commander.object_id])
         self.assertIsNone(self.resolve(game))
@@ -290,8 +293,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         land = self.add(game.engine, "Opal Palace")
         unrelated = self.add(game.engine, "Grizzly Bears", zone="hand")
         commander = self.commander(game)
-        self.prepare(game, mana={"C": 2, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1, "U": 1})
         self.activate_paid(game, land, "G", payment={"C": 1})
         lot, = mana_provenance_lots(game.state.players["A"])
         self.cast_from_pool(game, commander, {PoolManaUnit("G").key: 1, PoolManaUnit("U").key: 1})

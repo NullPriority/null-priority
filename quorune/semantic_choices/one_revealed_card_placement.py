@@ -13,9 +13,9 @@ from ..rules.one_revealed_card_placement import (
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from .fixed_library_selection import _current_library_top, _identity
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _unpack_revealed(effect, query, actor):
@@ -134,53 +134,55 @@ class RevealedCardPlacementHandler:
             row = _current_library_top(context.query, actor)
             if row is None:
                 draw = (_draw_effect(actor),) if _native.revealed_top_requires_draw(spec) else ()
-                return SemanticChoicePreparation(
-                    None, FrozenMap(effect),
-                    auto_continue=AutoContinue("The controller's library is empty.", prepend_effects=draw),
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The controller's library is empty.",
+                    prepend_effects=draw,
                 )
             followup = FrozenMap({
                 **effect, "op": PLACE_REVEALED_TOP_OPERATION, "_revealed_card": _identity(row).to_dict(),
                 "_stack_label": context.stack_label,
             })
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                preparation_intents=(RevealLibraryCardsIntent(
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=RevealLibraryCardsIntent(
                     actor, actor, actor, (row.ref,), context.stack_label, public=True, announce_public_top=True,
-                ),),
-                auto_continue=AutoContinue("Apply the printed result to the revealed card.", prepend_effects=(followup,)),
+                ),
+                reason="Apply the printed result to the revealed card.",
+                prepend_effects=(followup,),
             )
 
         spec, row, identity, reason, after_entry = _unpack_revealed(effect, context.query, actor)
         if row is None:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("The revealed card left the library top."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The revealed card left the library top.",
             )
         options = _result_options(
             spec, row, after_entry=after_entry, entry_possible=context.query.revealed_card_entry_possible,
         )
         if options == ("put_onto_battlefield",):
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                auto_continue=AutoContinue("Put the revealed card onto the battlefield.",
-                    prepend_effects=(_entry_effect(actor, identity, tapped=_native.revealed_top_requires_draw(spec)),),
-                ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Put the revealed card onto the battlefield.",
+                prepend_effects=(_entry_effect(actor, identity, tapped=_native.revealed_top_requires_draw(spec)),),
             )
         if options == ("draw",):
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect), auto_continue=AutoContinue("Draw a card.", prepend_effects=(_draw_effect(actor),)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Draw a card.",
+                prepend_effects=(_draw_effect(actor),),
             )
         if len(options) == 1:
-            return SemanticChoicePreparation(
-                None, FrozenMap(effect),
-                preparation_intents=_movement(options[0], actor, context.stack_ref, row, identity, reason),
-                auto_continue=AutoContinue("Apply the mandatory revealed-card result."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intents=_movement(options[0], actor, context.stack_ref, row, identity, reason),
+                reason="Apply the mandatory revealed-card result.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose what to do with the revealed top card.",
-                choice=ScalarChoice("choice", options),
-                public_context=FrozenMap({"stack": context.stack_ref, "objects": [{"id": row.ref, "name": row.printed_name}]}),
-            ),
+        return requested_preparation(
+            prompt="Choose what to do with the revealed top card.",
+            choice=ScalarChoice("choice", options),
+            public_context=FrozenMap({"stack": context.stack_ref, "objects": [{"id": row.ref, "name": row.printed_name}]}),
             continuation_effect=FrozenMap(effect),
         )
 

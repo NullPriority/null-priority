@@ -1,4 +1,5 @@
 """Original death-occurrence toughness, target isolation and replay witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = ('Reach, vigilance\nWhenever Colfenor or another creature you control dies, return up to one other '
@@ -43,10 +45,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf-8')
         database = folder/'death-toughness.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Death event target', [DeckEntry('Generic Bound Commander',1,'commander'),
-                                  DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Death event target')
 
     def test_original_source_closed_and_native_grammar_mutation(self):
         source = self.db.lookup('Colfenor, the Last Yew', fuzzy=False)
@@ -66,10 +65,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
         equal = self.add(game.engine, 'Equal Four', zone='graveyard', ref='equal-toughness-reject')
         foreign = self.add(game.engine, 'Return Three', seat='B', zone='graveyard', ref='foreign-choice')
         removal = self.add(game.engine, 'Death Test Removal', zone='hand')
-        self.assert_closed(game, source)
-        self.assert_closed(game, removal)
-        self.prepare(game, mana={'B':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, removal, mana={'B':1})
         self.cast(game, 'A', removal, [dead.ref])
         self.assertEqual('semantic.target', self.resolve(game).kind)
         schema = game.packet('pilot:A', full=True)['decision']['ctx']['target_schema']
@@ -92,9 +88,7 @@ class DeathToughnessReturnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, 'Colfenor, the Last Yew')
         other = self.add(game.engine, 'Death Four', ref='simultaneous-other-death')
         sweep = self.add(game.engine, 'Death Test Sweep', zone='hand')
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'C':2,'W':2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'C':2,'W':2})
         self.cast(game, 'A', sweep)
         order = self.resolve(game)
         self.assertEqual(("trigger.order", ["A"]), (order.kind, order.actors))

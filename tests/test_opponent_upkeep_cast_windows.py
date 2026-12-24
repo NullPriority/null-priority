@@ -1,22 +1,17 @@
 """Exercise printed opponent-upkeep cast windows through ordinary actions."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.model import GameConfig, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,17 +19,11 @@ ORIGINALS = (("Festival", "during_upkeep"), ("Reset", "after_upkeep"))
 
 
 class OpponentUpkeepCastWindowsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-upkeep-cast-windows.sqlite3"
-        fixture = ROOT / "tests/fixtures/opponent-upkeep-cast-windows-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent upkeep windows", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-upkeep-cast-windows.sqlite3",
+        sources=("opponent-upkeep-cast-windows-cards.json",),
+        deck_name="Opponent upkeep windows",
+    )
 
     def components(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -154,6 +143,25 @@ class OpponentUpkeepCastWindowsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.combat.attackers)
+        self.replay(game, load=True)
+
+    def test_reset_in_second_upkeep(self):
+        game, festival, reset, *_ = self.scene(61343502)
+        self.enter(game, "B", "upkeep")
+        self.rejected(game, reset)
+        turn = game.state.turn_sequence
+        self.until(game, lambda g: g.state.phase == "postcombat_main"
+                   and g.state.pending_decision is not None
+                   and g.state.pending_decision.kind == "priority")
+        self.assertEqual("B", game.state.active_player)
+        game.engine.turn_steps.schedule_additional_beginning("B", source="fixture-phase-grant")
+        self.checkpoint(game)
+        self.enter(game, "B", "upkeep")
+        self.assertEqual(turn, game.state.turn_sequence)
+        self.assertIs(game.state.upkeep_completed, True)
+        self.assertTrue({"cast:" + c.ref for c in (festival, reset)} <= self.offer_ids(game))
+        self.cast_for(game, "A", reset)
+        self.resolve_top(game)
         self.replay(game, load=True)
 
     def test_actual_reset_starts_after_the_upkeep_and_untaps_the_lands_spent_to_cast_it(self):

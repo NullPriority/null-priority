@@ -5,6 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.discarded_creature_zombie_copy import OPERATION,COPY_OPERATION,CAPABILITY,PRICE
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import intent_completion, requested_preparation
 
 @dataclass(frozen=True,slots=True)
 class DiscardedCreatureZombieCopyHandler:
@@ -24,8 +25,12 @@ class DiscardedCreatureZombieCopyHandler:
             raise SemanticChoiceError('Discard-copy payment lost its resolving controller')
         payable=context.query.cost_is_affordable(context.actor,PRICE)
         choice=ScalarChoice('pay',legal_values=(False,True) if payable else (False,),value_type='boolean')
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Pay {2}{U} to create the tapped Zombie copy?',choice=choice,
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'payment_kind':'mana','payable':payable})),continuation_effect=FrozenMap(effect))
+        return requested_preparation(
+            prompt='Pay {2}{U} to create the tapped Zombie copy?',
+            choice=choice,
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':OPERATION,'payment_kind':'mana','payable':payable}),
+            continuation_effect=FrozenMap(effect),
+        )
     def complete(self,continuation,response,query):
         actor = continuation.semantic_frame.controller
         effect = continuation.effect
@@ -37,4 +42,4 @@ class DiscardedCreatureZombieCopyHandler:
         intent=PayManaCostIntent(actor=actor,player=actor,requirements=FrozenMap(PRICE),reason=continuation.note,
             event_code='optional_cost.paid',message=f'{actor} paid for a discarded-card copy.',details=FrozenMap({'stack':continuation.stack_ref,'cost':PRICE}))
         child=FrozenMap({'op':COPY_OPERATION,'schema_version':1,'player':actor,'discarded':effect['discarded']})
-        return SemanticChoiceCompletion(intents=(intent,),prepend_effects=(child,))
+        return intent_completion(intent=intent, prepend_effects=(child,))

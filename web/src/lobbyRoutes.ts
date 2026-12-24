@@ -19,6 +19,8 @@ export type LobbyRoute =
   | { kind: "watch"; gameId: string }
   | { kind: "decks" }
   | { kind: "discover-decks" }
+  | { kind: "precons" }
+  | { kind: "precon"; preconId: string }
   | { kind: "owned-decks" }
   | { kind: "new-deck" }
   | { kind: "deck"; deckId: string; share?: true }
@@ -28,14 +30,16 @@ export type LobbyRoute =
   | { kind: "player"; id: string };
 
 export type DeckRoute = Extract<LobbyRoute, {
-  kind: "decks" | "discover-decks" | "owned-decks" | "new-deck" | "deck" | "deck-artwork";
+  kind: "decks" | "discover-decks" | "precons" | "precon" | "owned-decks" | "new-deck" | "deck" | "deck-artwork";
 }>;
 
 export function isDeckRoute(route: LobbyRoute): route is DeckRoute {
-  return ["decks", "discover-decks", "owned-decks", "new-deck", "deck", "deck-artwork"].includes(route.kind);
+  return ["decks", "discover-decks", "precons", "precon", "owned-decks", "new-deck", "deck", "deck-artwork"].includes(route.kind);
 }
 
 export const savedDeckPath = (id: string) => "#/decks/" + id;
+export const preconsPath = () => "#/decks/precons";
+export const preconDetailPath = (id: string) => "#/decks/precons/" + encodeURIComponent(id);
 export const shareDeckPath = (id: string) => savedDeckPath(id) + "/share";
 export const artworkPath = (id: string, oracle?: string) =>
   savedDeckPath(id) + "/artwork" + (oracle ? "/" + oracle : "");
@@ -72,6 +76,9 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (recap) return { kind: "recap", gameId: recap[1] };
   if (hash === "#/decks") return { kind: "decks" };
   if (hash === "#/decks/discover") return { kind: "discover-decks" };
+  if (hash === "#/decks/precons") return { kind: "precons" };
+  const precon = /^#\/decks\/precons\/([A-Za-z0-9_-]{1,120})$/.exec(hash);
+  if (precon) return { kind: "precon", preconId: precon[1] };
   if (hash === "#/decks/owned") return { kind: "owned-decks" };
   if (hash === "#/decks/new") return { kind: "new-deck" };
   const share = /^#\/decks\/(?:owned\/)?([0-9a-f]{32})\/share$/.exec(hash);

@@ -1,4 +1,5 @@
 """Actual spell/entry compositions choose non-target lands at resolution."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -63,8 +64,7 @@ class UntargetedUntapNativeTests(fixtures.UntargetedUntapFixture,unittest.TestCa
         borrowed = self.land(session, 'borrowed-land', seat='B')
         self.add(session.engine, 'Memnite', ref='unoffered-object')
         session.engine.change_control(borrowed.object_id, 'A')
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
         self.cast(session, 'A', spell)
         self.assertEqual('choice.apnap', self.resolve(session).kind)
         self.discard(session, 2)

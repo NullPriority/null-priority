@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.token_templates import (
     static_additional_token_replacement_handler,
@@ -19,6 +20,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.standard_token_abilities import TOKEN_ABILITY_PROFILE_FIELD
+from native_database_fixture import native_database_teardown
 
 
 def additional_token_record(
@@ -26,26 +28,13 @@ def additional_token_record(
     oracle_text: str,
     suffix: int,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Artifact",
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -129,9 +118,7 @@ class AdditionalTokenCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_family_lowers_exact_filters_and_definitions(self):
         cases = (

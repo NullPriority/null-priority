@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """The controller's settled life total uses the same authority as payment and damage."""
 
@@ -132,8 +134,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 self.assert_closed(game, spell)
                 mana = {"C": 1, **({"B": 1} if black_available else {})}
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 command = {"action_id": "cast:" + spell.ref, "pay": "auto"}
                 self.assertEqual(black_available, command["action_id"] in self.actions(game, "A"))
                 before = game.state.players["A"].life
@@ -143,6 +144,120 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("battlefield" if black_available else "hand", game.state.cards[spell.object_id].zone)
                 self.assertEqual(before, game.state.players["A"].life)
                 self.replay(game, load=True)
+
+    def test_opponent_gain_lock_is_directional_and_replays_without_partial_history(self):
+        for offset, initial in enumerate((16, 32)):
+            with self.subTest(initial=initial):
+                game = self.session(119_700_701 + offset)
+                game.state.config.semantic_policy = "trusted_only"
+                source = self.add(game.engine, "Erebos, God of the Dead")
+                conduit = self.add(game.engine, "Soul Conduit")
+                hidden = self.add(game.engine, "Revitalize", seat="C", zone="hand")
+                for card in (source, conduit, hidden):
+                    self.assert_closed(game, card)
+                # An illegal exchange must not offer B either replacement order.
+                for index in range(2):
+                    doubler = self.add(game.engine, "Boon Reflection", seat="B", ref=f"lock-doubler-{index}")
+                    self.assert_closed(game, doubler)
+                game.state.players["A"].life = initial
+                game.state.players["B"].life = 24
+                scenario.prepare_checkpoint(self, game, mana={"C": 6})
+                start = len(game.state.turn_history.events)
+                offered = next(key for key in self.actions(game, "A") if key.startswith(f"activate:{conduit.ref}:"))
+                self.submit(game, "A", {"action_id": offered, "targets": ["B", "A"], "pay": "auto"})
+                self.assertIsNone(self.resolve(game))
+                expected = (24, 16, 40, 40) if initial == 16 else (32, 24, 40, 40)
+                history = [("player_lost_life", "B", 8), ("player_gained_life", "A", 8)] if initial == 16 else []
+                for session in (game, self.replay(game, load=True)):
+                    self.assertEqual(expected, tuple(session.state.players[p].life for p in "ABCD"))
+                    self.assertTrue(session.state.cards[conduit.object_id].tapped)
+                    actual = [(row.kind, row.target, row.amount) for row in session.state.turn_history.events[start:]
+                              if row.kind in {"player_gained_life", "player_lost_life"}]
+                    self.assertCountEqual(history, actual)
+                    for viewer in "ABD":
+                        self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
+
+    def test_payment_prepared_before_loss_lock_cannot_commit(self):
+        from quorune.life_state import commit_life_payment
+
+        game = self.session(119_800_703)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, ORIGINAL, zone="hand")
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 8})
+        payment = prepare_life_payment(game.engine, "A", 2)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(LifeStateError, "no longer permitted"):
+            commit_life_payment(game.engine, payment)
+        with self.assertRaisesRegex(LifeStateError, "cannot pay a positive"):
+            prepare_life_payment(game.engine, "A", 1)
+        self.assertEqual(0, prepare_life_payment(game.engine, "A", 0).amount)
+        self.assertEqual(2, prepare_life_payment(game.engine, "B", 2).amount)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_repeated_gain_cost_cannot_pay_only_unlocked_recipients(self):
+        from quorune.errors import GameRuleError
+        from quorune.semantic_choices.life_intent_commit import apply_life_gain_cost_batch_intent
+        from quorune.semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
+
+        game = self.session(119_700_704)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Erebos, God of the Dead")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        before = authoritative_state_hash(game.state)
+        intent = LifeGainCostBatchIntent("B", ("A", "A", "D"), 2, "cost")
+        with self.assertRaisesRegex(GameRuleError, "prohibited recipient"):
+            apply_life_gain_cost_batch_intent(game.engine, intent)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        paid = apply_life_gain_cost_batch_intent(game.engine, replace(intent, players=("A", "A")))
+        self.assertEqual(4, paid)
+        self.assertEqual((44, 40, 40, 40), tuple(game.state.players[p].life for p in "ABCD"))
+
+    def test_exchange_rejects_stale_permission_snapshot_before_commit(self):
+        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.errors import GameRuleError
+        from quorune.life_gain_permission import LifeGainPermissionSnapshot
+
+        game = self.session(119_700_705)
+        game.state.players["B"].life = 12
+        self.prepare(game)
+        before = authoritative_state_hash(game.state)
+        # Model a lock becoming visible only to the ordinary batch preparer.
+        # A per-event suppression would otherwise still debit A.
+        locked = LifeGainPermissionSnapshot(("B",))
+        with patch.object(life_effects, "collect_life_gain_permissions", return_value=locked):
+            with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
+                player_life_exchange._resolve_pair(game.engine, ("A", "B"), effect={}, actor="A", reason="exchange")
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_exchange_rejects_missing_or_repriced_instructions(self):
+        from quorune.effect_runtime import life_effects, player_life_exchange
+        from quorune.errors import GameRuleError
+
+        game = self.session(119_700_706)
+        game.state.players["B"].life = 12
+        self.prepare(game)
+        before = authoritative_state_hash(game.state)
+        original = life_effects.prepare_life_effect_changes
+
+        def drop_second(host, changes, **kwargs):
+            return original(host, changes[:1], **kwargs)
+
+        def reprice(host, changes, **kwargs):
+            first, second = changes
+            return original(host, (first, replace(second, amount=1)), **kwargs)
+
+        for altered in (drop_second, reprice):
+            with self.subTest(alteration=altered.__name__):
+                with patch.object(life_effects, "prepare_life_effect_changes", side_effect=altered):
+                    with self.assertRaisesRegex(GameRuleError, "changed during preparation"):
+                        player_life_exchange._resolve_pair(
+                            game.engine, ("A", "B"), effect={}, actor="A", reason="exchange",
+                        )
+                self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_native_exchange_keeps_both_totals_when_either_half_is_blocked(self):
         for initial in (17, 31):
@@ -155,8 +270,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, conduit)
                 game.state.players["A"].life = initial
                 game.state.players["B"].life = 24
-                self.prepare(game, mana={"C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 6})
                 offered = next(key for key in self.actions(game, "A") if key.startswith(f"activate:{conduit.ref}:"))
                 self.submit(game, "A", {"action_id": offered, "targets": ["A", "B"], "pay": "auto"})
                 self.assertIsNone(self.resolve(game))
@@ -174,8 +288,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         commander_id = game.state.players["B"].zones["command"][0]
         commander = game.engine.move_card(commander_id, "battlefield", controller="B", log=False)
         commander.acquired_control_turn_count = -1
-        self.prepare(game, actor="B", active="B", mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 2})
         offered = next(key for key in self.actions(game, "B") if key.startswith(f"activate:{collar.ref}:"))
         self.submit(game, "B", {"action_id": offered, "targets": [commander.ref], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
@@ -193,10 +306,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL)
         control = self.add(game.engine, "Control Magic", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, control)
-        self.prepare(game, actor="B", active="B", mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, control, actor="B", active="B", mana={"C": 2, "U": 2})
         before = collect_life_gain_permissions(game.engine)
         self.assertFalse(before.allows_loss("A"))
         self.assertTrue(before.allows_loss("B"))
@@ -218,8 +328,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, spell)
         game.state.players["B"].life = 14
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2})
         self.cast(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((40, 14, 14, 14), tuple(game.state.players[seat].life for seat in "ABCD"))
@@ -230,10 +339,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         source = self.add(game.engine, ORIGINAL)
         land = self.add(game.engine, "Hallowed Fountain", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, land)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, land)
         action = self.actions(game, "A")["play-land:" + land.ref]
         self.assertNotIn("pay_life", action.get("choice_schema", {}))
         command = {"action_id": action["id"], "pay_life": True}
@@ -251,7 +357,7 @@ class LifeTotalProhibitionTests(InheritedNativeFixture, unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         source = self.db.lookup(ORIGINAL)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The scoped life total prohibition has been withdrawn"])
         registry = CapabilityRegistry(raw)

@@ -1,4 +1,6 @@
 """CR509.1c: giver-owned requirements maximize legal, freely available blocks."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -20,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class AllBlockerRequirementModelTests(unittest.TestCase):
@@ -102,7 +105,7 @@ class AllBlockerRequirementCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for omitted in (*owners,'variant.monarch.designate'):
@@ -175,8 +178,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Blocking requirements',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def blockers(self,session,attackers):
         self.until(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')
@@ -222,9 +224,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 second = self.add(session.engine, "Memnite", seat="B", ref="roar-second-blocker")
                 hidden = self.add(session.engine, "Twiddle", seat="D", zone="hand", ref="roar-private-control")
                 attacker.acquired_control_turn_count = -1
-                self.assert_closed(session, original)
-                self.prepare(session, mana={"C": 2, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, original, mana={"C": 2, "G": 1})
                 self.cast(session, "A", original, [attacker.ref])
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
@@ -238,10 +238,9 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 self.assertFalse(denied.ok, denied.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:B", full=True)))
-                committed = session.act("pilot:B", {
+                committed = scenario.accepted_action(self, session.act, "pilot:B", {
                     "action_id": "block", "blocks": {first.ref: current.ref, second.ref: current.ref},
                 })
-                self.assertTrue(committed.ok, committed.summary)
                 self.replay(session, load=True)
 
     def test_actual_lure_survives_recipient_ability_loss_and_requires_every_legal_blocker(self):
@@ -326,8 +325,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
         source=self.add(session.engine,'Gift of the Deity',zone='hand')
         body=self.add(session.engine,'Llanowar Elves')
         moon=self.add(session.engine,'Turn to Frog',zone='hand')
-        self.assert_closed(session,source);self.assert_closed(session,moon)
-        self.prepare(session,mana={'C':5,'G':1,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, moon, mana={'C':5,'G':1,'U':1})
         self.cast_reserved(session,source,[body.ref],reserve={'C':1,'U':1});self.assertIsNone(self.resolve(session))
         self.assertEqual(1,self.requirement_count(session,body))
         self.assertEqual(2,session.engine._numeric_stat(body.object_id,'power'))
@@ -439,8 +437,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 session=self.session(509613050+index)
                 source=self.add(session.engine,name,zone='hand')
                 body=self.add(session.engine,'Hill Giant',seat='B')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':5,'G':2});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':5,'G':2})
                 if index==0:
                     offered=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                         if row['id'].startswith('activate:'+source.ref+':'))

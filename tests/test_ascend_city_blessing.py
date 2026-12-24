@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.131: a persistent public designation precedes trigger checks."""
 
@@ -21,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AscendCompilerTests(unittest.TestCase):
@@ -82,7 +85,7 @@ class AscendCompilerTests(unittest.TestCase):
 
     def test_withdrawn_city_activation_capability_prevents_guarded_ability_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='activation.condition.citys_blessing').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record("{T}: Draw a card. Activate only if you have the city's blessing.",'Artifact'),
@@ -106,7 +109,7 @@ class AscendCompilerTests(unittest.TestCase):
 
     def test_withdrawn_designation_owner_prevents_keyword_and_condition_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='player.designation.citys_blessing').update(
             status='blocked',blockers=['withdrawn'])
         for text in ('Ascend','This creature has flying as long as you have the city\'s blessing.'):
@@ -175,12 +178,9 @@ class AscendRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/ascend-city-blessing-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ascend witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ascend witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def lands(self,engine,count,seat='A'):
         return [self.add(engine,'Generic Bound Plains',seat=seat,ref=f'ascend-{seat}-land-{i}') for i in range(count)]
@@ -225,8 +225,7 @@ class AscendRuntimeTests(unittest.TestCase):
         self.assert_closed(session,source);self.prepare(session,mana={'C':3});self.checkpoint(session)
         self.cast(session,'A',source);self.resolve(session);self.assertTrue(self.blessed(session))
         action=self.city_activation(session,source);hand=len(session.state.players['A'].zones['hand'])
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual(('graveyard',9),(session.state.cards[source.object_id].zone,len(session.state.players['A'].zones['battlefield'])))
         self.assertTrue(self.blessed(session));session=self.replay(session,load=True);self.resolve(session)
         self.assertEqual((43,hand+1),(session.state.players['A'].life,len(session.state.players['A'].zones['hand'])))
@@ -330,8 +329,7 @@ class AscendRuntimeTests(unittest.TestCase):
         self.lands(engine,9)
         original=self.add(engine,'Skymarcher Aspirant',seat='B',ref='ascend-public-copy-donor')
         source=self.add(engine,'Clone',zone='hand',ref='ascend-real-clone')
-        self.assert_closed(session,source);self.assert_closed(session,original)
-        self.prepare(session,mana={'C':3,'U':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, original, mana={'C':3,'U':1})
         self.cast(session,'A',source);self.assertEqual('replacement.order',self.resolve(session).kind)
         self.assertFalse(self.blessed(session));self.assertFalse(self.blessed(session,'B'))
         session=self.replay(session,load=True)
@@ -426,8 +424,9 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(after=after):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 self.assertNotEqual("exact", compile_card(changed).status)
+        from quorune.rules.capabilities import read_capability_registry_document
         source = ROOT / "quorune" / "rules" / "capability-registry.json"
-        raw = deepcopy(json.loads(source.read_bytes()))
+        raw = deepcopy(read_capability_registry_document(source))
         owner = next(row for row in raw["capabilities"] if row["id"] == ENTERED_TOKEN_COPY_BATCH_CAPABILITY)
         owner.update(status="blocked", blockers=["Withhold the current-entry token-copy scope"])
         registry = CapabilityRegistry(raw)
@@ -444,8 +443,7 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
     def prepare_scene(self, game, source, *, mana=None):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def lands(self, game, count):
         for index in range(count):

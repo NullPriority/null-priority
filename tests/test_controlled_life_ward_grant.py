@@ -18,6 +18,7 @@ from quorune.semantic_runtime.continuous_components import FixedQueryKeywordGran
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.trigger_participation import WardSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Hexing Squelcher"
@@ -54,10 +55,7 @@ class ControlledLifeWardGrantTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(command, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [command])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_life_ward_grant_requires_original_typed_cost_and_recipient(self):
         card = self.db.lookup(CARD, fuzzy=False)

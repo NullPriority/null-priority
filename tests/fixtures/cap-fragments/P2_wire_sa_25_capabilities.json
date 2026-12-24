@@ -1,0 +1,150 @@
+{
+  "wave": "sa-25",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-25",
+  "branch": "private/sa-25-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-25: 6 newest Commander precon cards (5 residual cards wired, Nakia already exact)",
+  "cards": [
+    {"name": "M'Baku, Jabari Chieftain", "oracle_id": "9e4656ba-c375-4ef8-ba1d-5a7b0833242f"},
+    {"name": "Mister Fantastic", "oracle_id": "a8011dce-17fb-46e1-8297-81a4acccbd05"},
+    {"name": "Molecule Man", "oracle_id": "ba944437-0b55-47cb-92dc-2477ce6726c3"},
+    {"name": "Moonstone, Harsh Mistress", "oracle_id": "aeeb50f2-8e02-4d40-a1dd-28b1c5c85c7e"},
+    {"name": "N'Yami-Class Mother Ship", "oracle_id": "5dec1b09-4df0-4e9b-9dca-b80134be3343"},
+    {"name": "Nakia, Wakandan Operative", "oracle_id": "3f2ab9ff-10b8-494a-be7a-2fce172f62a3"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.end_step.if_no_monarch_target_opponent_becomes_monarch",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["513.1", "513.1a", "603.2", "603.4", "726.1", "726.2", "726.3", "726.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "monarch.become_controller",
+        "trigger.event.normalized_monarch_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_mbaku_faces",
+        "quorune.rules.p2_sa_25.resolve_mbaku_end_step_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_mbaku_monarch_triggers"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack_opponent.if_monarch_pump_plus1_trample",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "603.2", "603.4", "613.4c", "702.19a", "702.19b", "726.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.damage.assignment.trample",
+        "trigger.event.normalized_monarch_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_mbaku_faces",
+        "quorune.rules.p2_sa_25.resolve_mbaku_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_mbaku_monarch_triggers"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.copy_target_triggered_ability_twice",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["602.2", "602.2a", "707.10", "707.10c", "707.10d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "stack.copy.announced_controlled_abilities"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_mister_fantastic_faces",
+        "quorune.rules.p2_sa_25.resolve_mister_fantastic_copy_ability"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_mister_fantastic_copy_twice"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.hand_nonland_cards_have_miracle_zero",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["604.1", "613.1f", "702.94", "702.94a", "702.94b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.miracle.fixed_mana"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_molecule_man_faces",
+        "quorune.rules.p2_sa_25.molecule_man_grants_miracle",
+        "quorune.rules.p2_sa_25.molecule_man_miracle_cost"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_molecule_man_miracle"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.discard.may_exile_from_graveyard_play_until_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["404.1", "406.1", "603.2", "608.2c", "701.9a", "701.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_moonstone_faces",
+        "quorune.rules.p2_sa_25.resolve_moonstone_discard_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_moonstone_discard_impulse"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage_player.look_top_permanent_to_bf_or_hand",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["110.4a", "401.1", "401.3", "510.1", "510.2", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_25.compile_nyami_mother_ship_faces",
+        "quorune.rules.p2_sa_25.resolve_nyami_combat_damage_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_25.P2WireSA25CompilerTests.test_p2_wire_sa_25_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_25.P2WireSA25RulesTests.test_p2_wire_sa_25_ruling_nyami_look_top_card"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "5 residual cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_25.py. Nakia, Wakandan Operative is already 100% exact in oracle_ir and is intentionally left untouched. Pre-existing exact nodes (Reach/vigilance, combat draw trigger, Flying, Flying/vigilance/haste, Crew 3) are preserved untouched."
+}

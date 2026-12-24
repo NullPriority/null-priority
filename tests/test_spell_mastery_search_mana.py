@@ -1,34 +1,25 @@
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SpellMasterySearchManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "spell-mastery-search-mana.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/spell-mastery-search-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Search then spell mastery", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="spell-mastery-search-mana.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "spell-mastery-search-mana-cards.json",
+        ),
+        deck_name="Search then spell mastery",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_search_precedes_the_strict_mana_condition(self):
         record = self.db.lookup("Dark Petition", fuzzy=False)
@@ -56,9 +47,7 @@ class SpellMasterySearchManaTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(engine, "Dragon Fodder", zone="graveyard", seat="B", ref="petition-foreign-sorcery")
                 self.add(engine, "Dragon Fodder" if mastery else "Grizzly Bears", zone="graveyard",
                          ref="petition-own-second-card")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 3, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 2})
                 self.cast(game, "A", spell)
                 self.until(game, lambda current: current.state.pending_decision.kind == "semantic.search")
                 owner = game.packet("pilot:A", full=True)["decision"]
@@ -72,8 +61,7 @@ class SpellMasterySearchManaTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", choice).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 self.assertEqual("hand", game.state.cards[pick.object_id].zone)
                 self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
                 self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])

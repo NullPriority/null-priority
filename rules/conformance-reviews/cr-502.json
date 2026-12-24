@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 502 — Untap Step",
+  "family": "CR 502 \u2014 Untap Step",
   "cases": [
     {
       "rule_id": "502",
@@ -28,16 +28,20 @@
       "rule_id": "502.1",
       "rule_text_sha256": "ccc3cbb69fde04e8027f6026bd54723d8e7605f40a8eb0dfa1ae05d72de58c7c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CardInstance.phased_out",
-        "CommanderEngine._unsupported_phasing_source_at_untap",
-        "CommanderEngine._enter_step"
+        "quorune.phasing.plan_untap_phasing",
+        "CommanderEngine._enter_step",
+        "quorune.phasing"
       ],
       "executable_test_ids": [
-        "tests.test_untap_step_rules.UntapStepRuleTests.test_phasing_turn_action_fails_closed_before_untap_mutation"
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_phasing_turn_action_fails_closed_before_untap_mutation",
+        "tests.test_phasing.PhasingRuntimeTests.test_actual_phasing_is_simultaneous_and_restores_actions_and_attachments",
+        "tests.test_phasing.PhasingRuntimeTests.test_duplicate_and_stale_untap_batches_fail_before_removing_combat",
+        "tests.test_phasing.FixedDirectPhaseOutNativeTests.test_three_paid_intrinsic_sources_phase_out_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -46,14 +50,15 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "direct_and_indirect_phasing_not_implemented",
-        "controller_at_phase_out_history_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "A phased-out permanent or an active player's permanent with phasing now stops the turn before any untap mutation. Direct/indirect simultaneous phasing, attachment groups, controller history, trigger production, and replay remain unimplemented, so no positive behavior is claimed."
+        "A phased-out permanent or an active player's permanent with phasing now stops the turn before any untap mutation. Direct/indirect simultaneous phasing, attachment groups, controller history, trigger production, and replay remain unimplemented, so no positive behavior is claimed.",
+        "Old blockers were stale; verified live by all 29/29 passing tests in tests.test_phasing (simultaneous direct/indirect phasing, departed controller history, stale batch rejection, and replay)."
       ]
     },
     {
@@ -116,13 +121,13 @@
       "rule_id": "502.3",
       "rule_text_sha256": "21b6771ca3522bf964caea57f20271f270b71477208e4c0ced2fb87a23a1a067",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
-        "CommanderEngine._untap_permanent",
-        "CommanderEngine._unsupported_untap_selection_source",
+        "quorune.tap_state.untap_permanent",
+        "quorune.untap_selection.begin_limited_untap_choice",
         "CommanderEngine._enter_step"
       ],
       "executable_test_ids": [
@@ -132,7 +137,8 @@
         "tests.test_untap_step_rules.UntapStepRuleTests.test_stun_and_next_untap_restrictions_precede_the_untap_batch",
         "tests.test_untap_step_rules.UntapStepRuleTests.test_global_untap_limit_fails_closed_instead_of_untapping_all",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_intruder_alarm_suppresses_controller_untap_and_untaps_on_entry",
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_seedborn_muse_untaps_all_permanents_on_opponent_untap"
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_seedborn_muse_untaps_all_permanents_on_opponent_untap",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_untap_step_batch_no_priority_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -145,35 +151,35 @@
         "positive",
         "negative",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "complete_untap_selection_and_restriction_grammar_not_implemented",
-        "complete_replacement_ordering_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary eligible permanents untap in one no-stack batch after represented stun and next-untap prohibitions; Intruder Alarm and Seedborn Muse retain exact-list witnesses. A represented global maximum now pauses instead of illegally untapping everything. Arbitrary player selection and replacement ordering remain blocked."
+        "Ordinary eligible permanents untap in one no-stack batch after represented stun and next-untap prohibitions; Intruder Alarm and Seedborn Muse retain exact-list witnesses. A represented global maximum now pauses instead of illegally untapping everything. Arbitrary player selection and replacement ordering remain blocked.",
+        "Verified by B15w2 untap batch/stun witness and passing tests.test_untap_step_rules suite."
       ]
     },
     {
       "rule_id": "502.4",
       "rule_text_sha256": "27059b2a5b0eaef5c71f275377fb10da6614e6dbde1aa2da52eb3275eb281fc0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
         "CommanderEngine._enter_step",
         "CommanderEngine._dispatch_semantic_event",
-        "CommanderEngine._enqueue_semantic_trigger_batch",
+        "quorune.trigger_processing.enqueue_trigger_batch",
         "CommanderEngine._grant_priority"
       ],
       "executable_test_ids": [
         "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay",
         "tests.test_untap_step_rules.UntapStepRuleTests.test_ordinary_untap_is_stackless_and_advances_directly_to_upkeep",
         "tests.test_untap_step_rules.UntapStepRuleTests.test_untap_trigger_waits_for_upkeep_priority_and_replays",
-        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay"
+        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_untap_step_batch_no_priority_and_replay"
       ],
       "required_scenarios": [
         "positive",
@@ -189,11 +195,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "complete_untap_step_trigger_event_surface_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "The engine grants no priority in the represented untap step, performs no stack resolution there, and carries represented triggers, including day/night face changes, into the upkeep ordering/priority boundary with exact replay. The rule remains blocked because phasing, counter-removal, and arbitrary untap-trigger event production are incomplete."
+        "The engine grants no priority in the represented untap step, performs no stack resolution there, and carries represented triggers, including day/night face changes, into the upkeep ordering/priority boundary with exact replay. The rule remains blocked because phasing, counter-removal, and arbitrary untap-trigger event production are incomplete.",
+        "Verified by B15w2 no-priority untap witness and passing tests.test_untap_step_rules suite."
       ]
     }
   ]

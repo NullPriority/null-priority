@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
@@ -54,6 +57,8 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -68,7 +73,7 @@ def _record(
     keywords: tuple[str, ...] = (),
     type_line: str = "Artifact",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Casting Surface Compiler Fixture {suffix}",
         mana_cost="{3}",
@@ -77,17 +82,7 @@ def _record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -235,11 +230,7 @@ class FixedCastingSurfaceCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(record).status)
         for required in FIXED_CAST_LIFECYCLE_HANDLER_CAPABILITIES:
             with self.subTest(required=required):
-                raw = json.loads(
-                    (ROOT / "quorune/rules/capability-registry.json").read_text(
-                        encoding="utf-8"
-                    )
-                )
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == required)
                 row.update(status="blocked", blockers=["lifecycle dependency mutation"])
                 blocked = CapabilityRegistry(raw)
@@ -372,11 +363,7 @@ class FixedCastingSurfaceCompilerTests(unittest.TestCase):
         }
         with self.assertRaises(SemanticNodeError):
             FixedCastLifecycleHandler().validate(mutation)
-        registry_value = json.loads(
-            (
-                ROOT / "quorune" / "rules" / "capability-registry.json"
-            ).read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         row = next(
             item
             for item in registry_value["capabilities"]
@@ -410,10 +397,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -484,7 +468,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 1, first_options["dash"]["requirements"]["GENERIC"]
             )
             self.assertEqual(1, first_options["dash"]["requirements"]["R"])
-            accepted = session.act(
+            accepted = scenario.accepted_action(self, session.act,
                 "pilot:B",
                 {
                     "action_id": first["id"],
@@ -493,7 +477,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 1, "R": 1},
                 },
             )
-            self.assertTrue(accepted.ok, accepted.summary)
             self.assertEqual("stack", commander.zone)
             self.assertEqual(
                 1,
@@ -530,10 +513,9 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 "state.commander_zone", engine.state.pending_decision.kind
             )
-            returned = session.act(
+            returned = scenario.accepted_action(self, session.act,
                 "pilot:B", {"a": "choose", "choice": "command"}
             )
-            self.assertTrue(returned.ok, returned.summary)
             commander = engine.state.cards[commander.object_id]
             self.assertEqual("command", commander.zone)
             self.assertFalse(engine.state.delayed_triggers)
@@ -547,7 +529,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(3, second_dash["requirements"]["GENERIC"])
             self.assertEqual(1, second_dash["requirements"]["R"])
-            second_result = session.act(
+            second_result = scenario.accepted_action(self, session.act,
                 "pilot:B",
                 {
                     "action_id": second["id"],
@@ -556,7 +538,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 3, "R": 1},
                 },
             )
-            self.assertTrue(second_result.ok, second_result.summary)
             self.assertEqual(
                 2,
                 engine.state.players["B"].commander_casts[
@@ -581,7 +562,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 commander.oracle_id
             ] = 1
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": stale["id"],
@@ -589,7 +570,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "pay": "auto",
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertIn("stale", rejected.summary.casefold())
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
@@ -607,7 +587,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             self.prepare_main(session)
             action = self.cast_action(engine, commander)
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": action["id"],
@@ -616,7 +596,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "payment": {"C": 1},
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
             commander = engine.state.cards[commander.object_id]
             self.assertEqual("command", commander.zone)
@@ -640,7 +619,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
             stale = deepcopy(self.cast_action(engine, commander))
             self.remove_all_abilities(engine, commander)
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:B",
                 {
                     "action_id": stale["id"],
@@ -648,7 +627,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     "pay": "auto",
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
             commander = engine.state.cards[commander.object_id]
             self.prepare_main(session)
@@ -756,22 +734,20 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                     if bool(option.get("decline"))
                     is (not apply_replacements)
                 )
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principal,
                     {
                         "action_id": "choose",
                         "replacement": selected["id"],
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if session.state.stack:
                 principals = session.pending_principals()
                 self.assertTrue(principals)
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principals[0], {"action_id": "pass"}
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if decision is None or decision.kind == "priority":
                 return
@@ -834,8 +810,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", taxed.zone)
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertNotIn(
@@ -843,11 +818,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(principal, full=True), sort_keys=True),
             )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cost-modifier-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cost-modifier-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertEqual("battlefield", source.zone)
 
@@ -878,8 +849,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         self.prepare_main(session)
         self.assertEqual(2, self.option(engine, flying, "normal")["requirements"]["GENERIC"])
         action = self.cast_action(engine, flying)
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("stack", flying.zone)
         self.assertEqual(6, engine.state.players["B"].mana_pool["C"])
 
@@ -1018,10 +988,9 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {
+        result = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": action["id"], "cost_option": "buyback", "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("C", 0))
         self.assertEqual(0, engine.state.players["B"].mana_pool.get("U", 0))
         self.resolve_stack_with_passes(session)
@@ -1143,6 +1112,49 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                         card.annotations,
                     )
 
+    def test_dash_uses_committed_entry_and_only_blocked_entry_falls_back(self):
+        from unittest.mock import patch
+
+        for index, (choice, outcome, expected) in enumerate((
+            ("dash", "blocked", "graveyard"),
+            ("dash", "diverted", "exile"),
+            ("dash", "entered", "battlefield"),
+            (None, "entered", "battlefield"),
+        )):
+            with self.subTest(choice=choice, outcome=outcome):
+                session = self.session(160_025_100 + index, players=4)
+                engine = session.engine
+                card = self.add_card(session, name="Dash Creature Fixture", ref="DASH-ENTRY")
+                engine.state.players["B"].mana_pool.update({"C": 8, "R": 4})
+                self.prepare_main(session)
+                engine.permissions.invalidate_current()
+                request = {"card": card.ref, "pay": "auto"}
+                if choice:
+                    request["cost_option"] = choice
+                engine._cast("B", request)
+                move = engine.move_card
+                attempts = []
+
+                def transition(object_id, destination, **kwargs):
+                    if object_id == card.object_id:
+                        attempts.append(destination)
+                        if destination == "battlefield":
+                            if outcome == "blocked":
+                                return card
+                            if outcome == "diverted":
+                                return move(object_id, "exile", reason="entry redirected")
+                    return move(object_id, destination, **kwargs)
+
+                with patch.object(engine, "move_card", side_effect=transition):
+                    self.resolve_top(engine)
+                self.assertEqual(expected, card.zone)
+                self.assertIn(card.object_id, engine.state.players[card.owner].zones[expected])
+                self.assertEqual(["battlefield", "graveyard"] if outcome == "blocked"
+                                 else ["battlefield"], attempts)
+                self.assertFalse(engine.state.stack)
+                self.assertEqual(int(choice == "dash" and outcome == "entered"),
+                                 len(engine.state.delayed_triggers))
+
     def test_dash_delayed_return_uses_owner_and_incarnation_after_control_changes(
         self,
     ):
@@ -1255,7 +1267,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": owner_cast["id"],
@@ -1264,7 +1276,6 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", commander.zone)
         self.assertTrue(has_effective_haste(engine, commander))
@@ -1495,11 +1506,10 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         action = self.cast_action(engine, card)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "cost_option": "warp"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual("battlefield", card.zone)
         self.assertTrue(
@@ -1514,11 +1524,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(principal, full=True), sort_keys=True),
             )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-lifecycle-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-lifecycle-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

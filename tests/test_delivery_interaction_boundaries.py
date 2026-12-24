@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Native conditional Aura composition and complete-card rejection contrasts."""
 
@@ -6,14 +8,12 @@ from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 import test_source_attack_alone as attack_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class DeliveryInteractionBoundaryTests(unittest.TestCase):
@@ -37,12 +37,9 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
             ROOT/'tests/fixtures/delivery-interaction-boundary-cards.json',
             ROOT/'tests/fixtures/constructed-resolution-mana-saga-boundary.json',
             ROOT/'tests/fixtures/source-attack-alone-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Interaction boundaries',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Interaction boundaries')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self,s,command,*,principal='pilot:A'):
         before=authoritative_state_hash(s.state);result=s.act(principal,command)
@@ -132,18 +129,16 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         self.assertEqual('exact', ir.status, ir.material_residuals)
         self.assertIn(companion, {cap for face in ir.faces for node in face.nodes
                                   for cap in node.capability_dependencies})
-        self.prepare(s, mana={'C': 8, 'U': 2, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 8, 'U': 2, 'W': 2})
         offer, = (r for r in self.actions(s) if r['id'].startswith('activate:' + c.ref + ':'))
         command = {'action_id': offer['id'], 'targets': [target.ref], 'pay': 'auto'}
         self.reject(s, command, principal='pilot:D')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(s))
         self.assertEqual(target.object_id, s.state.cards[c.object_id].attached_to)
         self.replay(s)
 
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == companion).update(
             status='blocked', blockers=['Withdraw the attached outcome restriction'],
         )
@@ -154,8 +149,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
             target = self.add(s.engine, 'Generic Bound Body')
             self.assertTrue(any('attachment.reconfigure.fixed_mana' in node.capability_dependencies
                                 for face in ir.faces for node in face.nodes))
-            self.prepare(s, mana={'C': 8, 'U': 2, 'W': 2})
-            self.checkpoint(s)
+            scenario.prepare_checkpoint(self, s, mana={'C': 8, 'U': 2, 'W': 2})
             self.assertFalse(any(a.reconfigure for a in s.engine._activated_abilities(c)))
             self.assertFalse(any(r['id'].startswith('activate:' + c.ref + ':') for r in self.actions(s)))
             self.reject(s, {'action_id': 'activate:' + c.ref + ':ab3-reconfigure-attach',
@@ -235,8 +229,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         command = {"action_id": "choose", "card": selected.ref}
         self.reject(game, command, principal="pilot:" + actor)
         self.reject(game, {"action_id": "choose"}, principal="pilot:" + chooser)
-        result = game.act("pilot:" + chooser, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + chooser, command)
 
     def test_kami_war_transforms_attacks_and_defender_chooses_its_power_bonus_in_replay(self):
         game, kami, high, low, land, enemy, unknown, _ = self.kami_attack(764120, transform=True)
@@ -273,8 +266,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         assignment = {"action_id": "choose", "choice": "C"}
         self.reject(game, assignment, principal="pilot:D")
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", assignment)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", assignment)
         self.kami_choose(game, "C", (high.ref, low.ref), low)
         self.assertEqual("hand", game.state.cards[low.object_id].zone)
         self.assertEqual(7, game.engine._numeric_stat(kami.object_id, "power"))
@@ -352,8 +344,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         self.assertIn('trust_basis:unresolved',self.binding(s,source)['blockers'])
         self.assertTrue(self.binding(s,control)['strict_capability_ready'])
 
-        self.prepare(s,mana={'C':12,'G':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':12,'G':1})
         self.assertEqual('battlefield',s.state.cards[source.object_id].zone)
         self.assertIn('enchantment',s.engine._type_parts(s.engine._effective_card_data(source)['type_line'])[0])
         offers=self.actions(s)
@@ -370,8 +361,7 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         context=s.packet('pilot:A',full=True)['decision']['ctx']
         self.assertEqual(('choose_mana',1),(context['operation'],context['amount']))
         self.reject(s,{'action_id':'choose','choice':'G'},principal='pilot:D')
-        result=s.act('pilot:A',{'action_id':'choose','choice':'G'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':'choose','choice':'G'})
         self.assertIsNone(self.resolve(s))
         self.assertEqual(1,s.state.players['A'].mana_pool['G'])
         self.assertEqual('battlefield',s.state.cards[control.object_id].zone)

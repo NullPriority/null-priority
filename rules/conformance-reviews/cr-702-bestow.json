@@ -11,76 +11,243 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/bestow.json"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowCompilerTests.test_fixed_mana_bestow_compiles_capability_closed"],
-      "required_scenarios": [], "covered_scenarios": [], "blockers": [],
-      "notes": ["Keyword heading; the bounded fixed ordinary-mana family is owned by casting.bestow.fixed_mana."]
+      "implementation_components": [
+        "mechanics/contracts/bestow.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowCompilerTests.test_fixed_mana_bestow_compiles_capability_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading; the bounded fixed ordinary-mana family is owned by casting.bestow.fixed_mana."
+      ]
     },
     {
       "rule_id": "702.103a",
       "rule_text_sha256": "2acddd15013569f1897e956a6cc16e0e2aba7ade8642430be8180b46fc92dbbe",
-      "classification": "behavioral", "status": "blocked", "assertion_kind": "unsupported_fail_closed", "reviewed": true,
-      "implementation_components": ["quorune.bestow.FixedManaBestowSpec", "quorune.compiler.bestow_nodes.fixed_mana_bestow_keyword_node", "quorune.rules.casting.costs.build_cast_cost_options"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowCompilerTests.test_fixed_mana_bestow_compiles_capability_closed", "tests.test_bestow_rules.FixedManaBestowCompilerTests.test_variable_bestow_remains_source_spanned_residual"],
-      "required_scenarios": ["positive", "negative"], "covered_scenarios": ["positive", "negative"],
-      "blockers": ["Variable and nonordinary Bestow costs remain unsupported"],
-      "notes": ["The complete-card-admitted descriptor supplies one server-authored alternate cost and Aura target schema."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.bestow.FixedManaBestowSpec",
+        "quorune.bestow.VariableManaBestowSpec",
+        "quorune.compiler.bestow_nodes.fixed_mana_bestow_keyword_node",
+        "quorune.semantic_runtime.bestow.VariableManaBestowHandler",
+        "quorune.rules.casting.costs.build_cast_cost_options",
+        "quorune.rules.casting.affordable_x"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowCompilerTests.test_fixed_mana_bestow_compiles_capability_closed",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cast_attaches_and_applies_static_modifier",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_rejects_noncreature_target_before_payment",
+        "tests.test_rules_b2w7_bestow_evolve_ward.B2W7VariableBestowTests.test_b2w7_702_103a_variable_bestow_compiles_exact_and_rejects_malformed_specs",
+        "tests.test_rules_b2w7_bestow_evolve_ward.B2W7VariableBestowTests.test_b2w7_702_103a_variable_bestow_live_cast_attaches_with_x_counters_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B2 Wave 7: both fixed ordinary-mana Bestow (casting.bestow.fixed_mana) and variable-mana Bestow (casting.bestow.variable_mana, e.g. Nyxborn Hydra Bestow {X}{G}{G}) are trusted, compile exact with zero residuals, reject malformed specs/unsupported hybrid or snow costs/noncreature targets fail-closed, cast as Enchantment — Aura with X +1/+1 counters attached to the creature target, and replay identically. (No printed MTG card uses hybrid, Phyrexian, or snow Bestow.)"
+      ]
     },
     {
       "rule_id": "702.103b",
       "rule_text_sha256": "63406ab38de0e7c46595526fffaab207279ced8b9200ceb76e1e9ae1d6bca1be",
-      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["quorune.rules.casting.commit.commit_cast", "quorune.effect_runtime.zones_and_attachments._apply_bestow_prepare"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cast_attaches_and_applies_static_modifier"],
-      "required_scenarios": ["positive", "multiplayer"], "covered_scenarios": ["positive", "multiplayer"], "blockers": [],
-      "notes": ["The selected alternate cost makes the spell an Aura with Enchant creature and preserves ordinary payment and targeting authority."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.commit.commit_cast",
+        "quorune.effect_runtime.zones_and_attachments._apply_bestow_prepare"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cast_attaches_and_applies_static_modifier"
+      ],
+      "required_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The selected alternate cost makes the spell an Aura with Enchant creature and preserves ordinary payment and targeting authority."
+      ]
     },
     {
       "rule_id": "702.103c",
       "rule_text_sha256": "df3e29596781e512b35dfdb049ab38df788c1ff069b55170952b4bbb95ee2936",
-      "classification": "behavioral", "status": "blocked", "assertion_kind": "unsupported_fail_closed", "reviewed": true,
-      "implementation_components": ["mechanics/contracts/bestow.json"],
-      "executable_test_ids": [],
-      "required_scenarios": [], "covered_scenarios": [],
-      "blockers": ["Bestowed Aura spell copies are outside the trusted fixed-mana capability"],
-      "notes": ["The bounded complete-card admission excludes spell-copy certification rather than inferring copied Bestow state."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.bestow.bestow_copy_fields",
+        "quorune.bestow.stack_spell_is_bestowed",
+        "quorune.selection.storm.StormTargetChoiceOwnerMixin",
+        "quorune.engine.CommanderEngine._copy_stack_item"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestowed_stack_copy_retains_choice_and_independent_target_record",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestowed_copy_revalidates_a_different_creature_without_changing_original",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_normal_dryad_copy_never_inherits_an_unselected_bestow_cost",
+        "tests.test_rules_b3w3_702_sweep.B3W3BestowCopyAndPhasingTests.test_702_103c_bestow_copy_fields_reject_tampered_context_and_copy_resolves_independently"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B3 Wave 3: bestowed Aura spell copies lock and copy the fixed bestow resolution/target schema, reject tampered copy contexts, keep independent targets and revalidation from the original spell, never leak bestow onto copies of normally cast spells, and replay identically."
+      ]
     },
     {
       "rule_id": "702.103d",
       "rule_text_sha256": "1493ad6876b22815c15f92e34a96ee5e3af15b98883b3ec18a044f3ade6404d8",
-      "classification": "behavioral", "status": "blocked", "assertion_kind": "unsupported_fail_closed", "reviewed": true,
-      "implementation_components": ["quorune.rules.casting.costs.build_cast_cost_options", "quorune.rules.casting.proposal.build_cast_proposal"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cost_modifiers_use_aura_spell_characteristics"],
-      "required_scenarios": ["interaction"], "covered_scenarios": ["interaction"],
-      "blockers": ["Universal cast permissions and prohibitions do not yet evaluate every Bestow-modified characteristic interaction"],
-      "notes": ["Option-scoped cost calculation uses the Aura spell type, but wider permission and prohibition grammar remains outside trust."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.casting.proposal._bestow_rule_face",
+        "quorune.rules.casting.proposal._ordinary_branch",
+        "quorune.rules.casting.proposal._branch_prices",
+        "quorune.rules.casting.turn_cast_grants._bestow_type",
+        "quorune.rules.casting.turn_cast_grants._bestow_providers",
+        "quorune.rules.casting.turn_cast_grants.revalidate_spell_grant"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_creature_prohibition_allows_bestow_only",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_aura_prohibition_allows_normal_only",
+        "tests.test_rules_b3w11_613_7h_702_singles.B3w11Cr702103dBestowCharacteristicsTests.test_b3w11_702_103d_bestow_type_excludes_creature_grant_match",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_cost_modifiers_use_aura_spell_characteristics",
+        "tests.test_repair278_cast.CastTests.test_branch",
+        "tests.test_repair280_spells.Spells.test_bestow"
+      ],
+      "required_scenarios": [
+        "interaction",
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "interaction",
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B3 Wave 11: Real Leafcrown Dryad cast proposal and offer tests verify CR 702.103d directly — a static creature-spell prohibition rejects the normal creature cast while permitting only the bestowed Enchantment — Aura option; an Aura-spell prohibition rejects the bestowed option while permitting the normal cast; creature-only turn-cast grants match normal characteristics and exclude bestowed Enchantment — Aura characteristics; and cost modifiers evaluate the Aura spell type."
+      ]
     },
     {
       "rule_id": "702.103e",
       "rule_text_sha256": "3c4dc3d64fff0a08a59797d7bf89b7bd77837aaa540c95922c5a8b4b98a4b569",
-      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["quorune.selection.targeting", "CommanderEngine._prepare_stack_resolution"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_target_loss_resolves_as_creature"],
-      "required_scenarios": ["interaction"], "covered_scenarios": ["interaction"], "blockers": [],
-      "notes": ["An all-illegal Bestow target does not counter the spell; it resolves using the card's ordinary permanent characteristics."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.selection.targeting",
+        "CommanderEngine._prepare_stack_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_target_loss_resolves_as_creature"
+      ],
+      "required_scenarios": [
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "An all-illegal Bestow target does not counter the spell; it resolves using the card's ordinary permanent characteristics."
+      ]
     },
     {
       "rule_id": "702.103f",
       "rule_text_sha256": "dfc42a487f766b69805a97dbd286f16b28264594052251897491068852c7265a",
-      "classification": "behavioral", "status": "passing", "assertion_kind": "executable_engine", "reviewed": true,
-      "implementation_components": ["quorune.attachments", "quorune.characteristic_evaluation.evaluate_card_characteristics"],
-      "executable_test_ids": ["tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_unattached_bestowed_aura_reverts_to_creature"],
-      "required_scenarios": ["interaction"], "covered_scenarios": ["interaction"], "blockers": [],
-      "notes": ["Losing the attachment restores ordinary enchantment-creature characteristics without changing zones."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.attachments",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_unattached_bestowed_aura_reverts_to_creature"
+      ],
+      "required_scenarios": [
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Losing the attachment restores ordinary enchantment-creature characteristics without changing zones."
+      ]
     },
     {
       "rule_id": "702.103g",
       "rule_text_sha256": "6b8821a66244f8bc5f4f85ce4d939aab92d86c17337eef8c7778e3f8da526754",
-      "classification": "behavioral", "status": "blocked", "assertion_kind": "unsupported_fail_closed", "reviewed": true,
-      "implementation_components": ["mechanics/contracts/bestow.json"], "executable_test_ids": [],
-      "required_scenarios": [], "covered_scenarios": [],
-      "blockers": ["Complete phase-out and phase-in attachment restoration is not represented"],
-      "notes": ["Phasing-in unattached remains outside the trusted fixed-mana Bestow capability."]
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanent",
+        "quorune.phasing.plan_untap_phasing",
+        "quorune.phasing.commit_untap_phasing",
+        "quorune.attachments"
+      ],
+      "executable_test_ids": [
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_indirect_phase_in_restores_host_and_aura_together",
+        "tests.test_bestow_rules.FixedManaBestowRuntimeTests.test_bestow_phase_in_resolves_attachment_before_clearing_status",
+        "tests.test_rules_b3w3_702_sweep.B3W3BestowCopyAndPhasingTests.test_702_103g_direct_phase_in_with_missing_host_reverts_and_replay_is_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B3 Wave 3: indirect phase-out/phase-in restores host and bestowed Aura together while direct phase-in resolves attachment status before clearing phased_out (staying attached if host remains, reverting to creature if host departed), rejecting stale plans and replaying identically."
+      ]
     }
   ]
 }

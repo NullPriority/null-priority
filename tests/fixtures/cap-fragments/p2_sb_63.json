@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "batch": "p2-sb-63",
+  "bundle": "p2-b3-03",
+  "capabilities": [
+    {
+      "id": "static.spell_grant.demonstrate_first_nonhand_spell",
+      "owner": "quorune/semantic_runtime/p2_b3_03_runtime.py",
+      "card_oracle_ids": [
+        "9ecf19ba-754e-4bb3-b526-fe9df87a0f08"
+      ],
+      "dependencies": [
+        "keyword.demonstrate.intrinsic",
+        "stack.copy.cast_event_spell",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "status": "candidate",
+      "evidence_tests": [
+        "tests/test_p2_sb_63.py"
+      ]
+    },
+    {
+      "id": "trigger.spell_copied.twelfth_doctor_counter",
+      "owner": "quorune/semantic_runtime/p2_b3_03_runtime.py",
+      "card_oracle_ids": [
+        "9ecf19ba-754e-4bb3-b526-fe9df87a0f08"
+      ],
+      "dependencies": [
+        "stack.copy.cast_event_spell",
+        "trigger.placement.apnap"
+      ],
+      "status": "candidate",
+      "evidence_tests": [
+        "tests/test_p2_sb_63.py"
+      ]
+    },
+    {
+      "id": "replacement.villainous_choice.valeyard_opponent_extra",
+      "owner": "quorune/semantic_runtime/p2_b3_03_runtime.py",
+      "card_oracle_ids": [
+        "ed202f1d-3511-45f4-bfbc-e6b76d4311d1"
+      ],
+      "dependencies": [
+        "choice.affected_player.fixed_sacrifice"
+      ],
+      "status": "candidate",
+      "evidence_tests": [
+        "tests/test_p2_sb_63.py"
+      ]
+    },
+    {
+      "id": "static.voting.valeyard_extra_vote",
+      "owner": "quorune/semantic_runtime/p2_b3_03_runtime.py",
+      "card_oracle_ids": [
+        "ed202f1d-3511-45f4-bfbc-e6b76d4311d1"
+      ],
+      "dependencies": [],
+      "status": "candidate",
+      "evidence_tests": [
+        "tests/test_p2_sb_63.py"
+      ]
+    }
+  ]
+}

@@ -56,6 +56,17 @@ def activated_result_dependency_gate(**scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    from ..rules.activated_draw_loss_empty_library_win import (
+        MECHANIC as DRAW_LOSS_EMPTY_WIN,
+        node_capabilities as draw_loss_empty_win_capabilities,
+    )
+    if DRAW_LOSS_EMPTY_WIN in scope["mechanics"]:
+        required = draw_loss_empty_win_capabilities(scope["effects"], scope["target_schema"], scope["mechanics"])
+        if not required or scope["active_zone"] != "battlefield":
+            return DependencyGate(blockers=(f"mechanic:{DRAW_LOSS_EMPTY_WIN}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
     if NARSET_DISCARD in scope["mechanics"]:
         required = node_capabilities(scope["effects"], scope["target_schema"], scope["mechanics"])
         if not required or scope["active_zone"] != "battlefield":

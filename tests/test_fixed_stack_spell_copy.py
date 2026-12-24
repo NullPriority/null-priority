@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 707.10/115.7d: one stack spell copy with optional new targets."""
 
@@ -16,7 +18,6 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.validation import program_source_is_current
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.stack_spell_copy_model import FixedStackSpellCopySpec, STACK_SPELL_COPY_CAPABILITY
@@ -24,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-stack-spell-copy-cards.json'
@@ -73,13 +75,18 @@ class FixedStackSpellCopyModelCompilerTests(unittest.TestCase):
                 target_schema=node.target_schema, mechanic_ids=node.mechanics))
             self.assertFalse(fixed_stack_spell_copy_node_capabilities(effects=({**node.effects[0], 'count': 2},),
                 target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        for text in ('Copy target instant or sorcery spell twice. You may choose new targets for the copies.',
-                'Copy target creature spell. You may choose new targets for the copy.',
+        twice = 'Copy target instant or sorcery spell twice. You may choose new targets for the copies.'
+        twice_ir = self.compile(self.record(twice))
+        self.assertEqual('exact', twice_ir.status, twice_ir.material_residuals)
+        twice_node, = twice_ir.faces[0].nodes
+        self.assertEqual('fixed-instant-sorcery-copy-twice-v1', twice_node.template_id)
+        self.assertEqual((*FixedStackSpellCopySpec().effects, *FixedStackSpellCopySpec().effects), twice_node.effects)
+        for text in ('Copy target creature spell. You may choose new targets for the copy.',
                 'Copy target instant or sorcery spell, except that the copy is red. You may choose new targets for the copy.',
                 'Copy target instant or sorcery spell.'):
             self.assertNotEqual('exact', self.compile(self.record(text)).status)
         self.assertNotEqual('exact', self.compile(self.record(self.record().oracle_text + '\nInvent an unrepresented sibling.')).status)
-        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (STACK_SPELL_COPY_CAPABILITY, 'target.revalidate_resolution'):
             changed = deepcopy(registry)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Copy owner withdrawn'])
@@ -138,15 +145,9 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/storm-cards.json",
             FIXTURE,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Stack copy witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Stack copy witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = 'trusted_only'
@@ -239,9 +240,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 engine.move_card(object_id, "library", log=False)
         hand = tuple(self.add(engine, "Generic Bound Plains", seat="B", zone="hand", ref=f"private-discard-{i}")
                      for i in range(3))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"B": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"B": 1, "C": 1})
         self.cast(session, "A", source, ["B"])
         original = session.state.stack[-1]
         self.assertEqual("choice.apnap", self.resolve(session).kind)
@@ -312,8 +311,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 original_ref = session.state.stack[-1].ref
                 self.cast(session, "A", takeover, [original_ref])
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
-                result = session.act("pilot:A", {"action_id": "choose"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose"})
                 original = next(item for item in session.state.stack if item.ref == original_ref)
                 self.assertEqual("A", original.controller)
                 self.assertEqual("B", session.state.cards[growth.object_id].owner)
@@ -326,8 +324,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 self.reject(session, "choose", targets=[first.ref, second.ref])
                 session = self.replay(session, load=True)
                 choice = {"action_id": "choose", **({"targets": [second.ref]} if retarget else {})}
-                result = session.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", choice)
 
                 copy, = session.state.stack
                 expected = second if retarget else first
@@ -401,10 +398,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         other = self.add(session.engine, "Twinning Staff", seat="B", ref="opponent-staff")
         spell = self.add(session.engine, "Giant Growth", zone="hand")
         first, second, third = [self.add(session.engine, "Llanowar Elves", ref=f"staff-target-{n}") for n in range(3)]
-        self.assert_closed(session, staff)
-        self.assert_closed(session, other)
-        self.prepare(session, mana={"C": 7, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, staff, other, mana={"C": 7, "G": 1})
         self.cast(session, "A", spell, [first.ref])
         target = session.state.stack[-1].ref
         activation = self.copy_activation(session, "A", staff)
@@ -443,8 +437,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         storm = self.add(session.engine, "Grapeshot", zone="hand")
         for card in (regular, extra, outside, storm):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"R": 3,"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 3,"C": 1})
         for shock in shocks:
             self.cast(session, "A", shock, ["B"])
             self.assertIsNone(self.resolve(session))
@@ -453,8 +446,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         context = session.packet("pilot:A", full=True)["decision"]["ctx"]
         choices = context["legal_actions"][0]["choice_schema"]["legal_values"]
         self.assertEqual(2,len(choices))
-        result = session.act("pilot:A", {"action_id": "choose", "choice": choices[1]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choices[1]})
         session = self.replay(session, load=True)
         context = session.packet("pilot:A", full=True)["decision"]["ctx"]
         first, second, added_one, added_two = context["legal_actions"][0]["choice_schema"]["legal_refs"]
@@ -477,10 +469,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         second = self.add(engine, 'Llanowar Elves', ref='stack-copy-second')
         enemy = self.add(engine, 'Llanowar Elves', seat='B', ref='stack-copy-untouched')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='stack-copy-private')
-        self.assert_closed(session, source)
-        self.assert_closed(session, growth)
-        self.prepare(session, mana={'G': 1, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, growth, mana={'G': 1, 'R': 2})
         self.cast(session, 'A', growth, [first.ref])
         original = session.state.stack[-1]
         self.cast(session, 'A', source, [original.ref])
@@ -515,8 +504,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         counter = self.add(engine, 'Counterspell', seat='B', zone='hand', ref='stack-copy-stale-counter')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'G': 1, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'R': 2})
         self.cast(session, 'A', growth, [target.ref])
         original_ref = session.state.stack[-1].ref
         self.cast(session, 'A', source, [original_ref])
@@ -541,8 +529,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 bounce = self.add(engine, 'Unsummon', seat='B', zone='hand', ref='stack-copy-incarnation-bounce')
                 self.assert_closed(session, source)
                 engine.state.players['B'].mana_pool['U'] = 1
-                self.prepare(session, mana={'C': 1, 'G': 2, 'R': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 1, 'G': 2, 'R': 2})
                 self.cast(session, 'A', growth, [target.ref])
                 original = session.state.stack[-1]
                 snapshot = deepcopy(original.context['target_snapshots'][target.ref])
@@ -557,8 +544,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 self.assertEqual('semantic.choice', self.resolve(session).kind)
                 session = self.replay(session, load=True)
                 response = {'action_id': 'choose', **({'targets': [{'ref': target.ref}]} if change else {})}
-                result = session.act('pilot:A', response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', response)
                 copied = next(item for item in session.state.stack if item.kind == 'spell_copy')
                 current_snapshot = copied.context['target_snapshots'][target.ref]
                 self.assertEqual(not change, current_snapshot == snapshot)
@@ -576,8 +562,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         bodies = [self.add(engine, 'Llanowar Elves', ref='stack-copy-naru-body-' + str(i)) for i in range(2)]
         self.assert_closed(session, mage)
         engine.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'C': 2, 'U': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 2, 'G': 1})
         self.cast(session, 'A', growth, [bodies[0].ref])
         own_ref = session.state.stack[-1].ref
         self.cast(session, 'B', shock, ['D'])
@@ -588,8 +573,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         self.assertIn(own_ref, schema)
         self.assertNotIn(other_ref, schema)
         self.reject(session, 'choose', targets=[other_ref])
-        result = session.act('pilot:A', {'action_id': 'choose', 'targets': [own_ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': [own_ref]})
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         result = session.act('pilot:A', {'action_id': 'choose', 'targets': [bodies[1].ref]})
         self.assertTrue(result.ok, result.summary)
@@ -607,8 +591,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         shock = self.add(engine, 'Shock', seat='B', zone='hand', ref='stack-copy-dualcaster-other-spell')
         self.assert_closed(session, mage)
         engine.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'C': 1, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 2})
         self.cast(session, 'B', shock, ['D'])
         original_ref = session.state.stack[-1].ref
         self.cast(session, 'A', mage)
@@ -617,8 +600,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         result = session.act('pilot:A', {'action_id': 'choose', 'targets': [original_ref]})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
-        result = session.act('pilot:A', {'action_id': 'choose', 'targets': ['B']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': ['B']})
         copied = next(item for item in session.state.stack if item.kind == 'spell_copy')
         self.assertEqual(('A', ['B']), (copied.controller, copied.targets))
         session = self.replay(session, load=True)
@@ -643,8 +625,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         source = self.add(engine, UNSUPPORTED_COPY_CONTROL, zone='hand', ref='stack-copy-incomplete-source')
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-incomplete-target')
         body = self.add(engine, 'Llanowar Elves', ref='stack-copy-incomplete-body')
-        self.prepare(session, mana={'C': 2, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'R': 2, 'G': 1})
         self.cast(session, 'A', growth, [body.ref])
         target_ref = session.state.stack[-1].ref
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -660,9 +641,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Reiterate', zone='hand', ref='stack-copy-buyback')
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-buyback-original')
         bodies = [self.add(engine, 'Llanowar Elves', ref='stack-copy-buyback-body-' + str(i)) for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'R': 2, 'G': 1})
         self.cast(session, 'A', growth, [bodies[0].ref])
         original_ref = session.state.stack[-1].ref
         result = session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'cost_option': 'buyback',
@@ -689,9 +668,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-flare-original')
         creature = self.add(engine, 'Raging Goblin', ref='stack-copy-flare-red-creature')
         bodies = [self.add(engine, 'Llanowar Elves', ref='stack-copy-flare-body-' + str(i)) for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'G': 1})
         self.cast(session, 'A', growth, [bodies[0].ref])
         original_ref = session.state.stack[-1].ref
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -767,7 +744,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
             'Mirrorpool', 'Dualcaster Mage', 'Twincast', 'Uyo, Silent Prophet', 'Reverberate',
             'Nivix Guildmage', 'Flare of Duplication', 'Kitsa, Otterball Elite', 'Stella Lee, Wild Card',
             'Fury Storm', 'Insidious Will', 'Lithoform Engine', 'Lutri, the Spellchaser', 'Twinning Staff',
-            'Rootha, Mercurial Artist'}
+            'Rootha, Mercurial Artist', 'Echo Mage'}
         pattern = re.compile(r'Copy target instant or sorcery spell(?: you control)?\. You may choose new targets for the copy\.', re.I)
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
                 if r['name'] != UNSUPPORTED_COPY_CONTROL and pattern.search(r.get('oracle_text') or '')]
@@ -794,9 +771,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Geistblast', zone='graveyard', ref='stack-copy-geistblast')
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-geistblast-original')
         bodies = [self.add(engine, 'Llanowar Elves', ref='stack-copy-geistblast-body-' + str(i)) for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'U': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1, 'G': 1})
         self.cast(session, 'A', growth, [bodies[0].ref])
         original_ref = session.state.stack[-1].ref
         action = self.copy_activation(session, 'A', source)
@@ -822,9 +797,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         wizard = self.add(engine, 'Dualcaster Mage', ref='stack-copy-sigil-wizard')
         wrong = self.add(engine, 'Llanowar Elves', ref='stack-copy-sigil-nonwizard')
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-sigil-original')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'U': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'U': 1, 'G': 1})
         self.cast(session, 'A', growth, [wrong.ref])
         original_ref = session.state.stack[-1].ref
         action = self.copy_activation(session, 'A', source)
@@ -836,8 +809,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         self.assertTrue(all(session.state.cards[card.object_id].tapped for card in (source, wizard)))
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'choose'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose'})
         self.resolve(session)
         self.assertEqual(7, session.engine._numeric_stat(wrong.object_id, 'power'))
         self.assertEqual(1, len(session.engine._current_turn_history('spell_cast')))
@@ -855,8 +827,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         shock = self.add(engine, 'Shock', seat='B', zone='hand', ref='stack-copy-recipient-controller-spell')
         self.assert_closed(session, aura)
         engine.state.players['B'].mana_pool['R'] = 2
-        self.prepare(session, mana={'C': 1, 'R': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1, 'G': 1})
         self.cast(session, 'A', aura, [recipient.ref])
         self.resolve(session)
         self.cast(session, 'A', growth, [own_body.ref])
@@ -872,8 +843,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.reject(session, 'choose', 'A', targets=['D'])
         session = self.replay(session, load=True)
-        result = session.act('pilot:B', {'action_id': 'choose', 'targets': ['D']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'choose', 'targets': ['D']})
         self.assertEqual('B', next(item for item in session.state.stack if item.kind == 'spell_copy').controller)
         self.resolve(session)
         self.assertEqual((38, 38), (session.state.players['C'].life, session.state.players['D'].life))
@@ -889,9 +859,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         lands[1].owner = 'B'
         growth = self.add(engine, 'Giant Growth', zone='hand', ref='stack-copy-uyo-original')
         bodies = [self.add(engine, 'Llanowar Elves', ref='stack-copy-uyo-body-' + str(i)) for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'G': 1})
         self.cast(session, 'A', growth, [bodies[0].ref])
         original_ref = session.state.stack[-1].ref
         action = self.copy_activation(session, 'A', source)
@@ -954,9 +922,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 second_land = self.add(session.engine, "Generic Bound Plains", seat="D", ref="followup-land")
                 session.engine.change_control(original_target.object_id, "B", reason="Seed borrowed permanent")
                 session.engine.change_control(borrowed_land.object_id, "B", reason="Seed borrowed land")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"U": 1})
                 self.cast(session, "A", source, [original_target.ref])
                 original = session.state.stack[-1]
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -989,8 +955,7 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
                 answer = {"action_id": "choose"}
                 if not retain:
                     answer["targets"] = [second_target.ref]
-                accepted = session.act("pilot:B", answer)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:B", answer)
                 copied, = session.state.stack
                 self.assertEqual(("spell_copy", "B", [original_target.ref if retain else second_target.ref]),
                                  (copied.kind, copied.controller, copied.targets))
@@ -1046,14 +1011,11 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Chain of Vapor", zone="hand")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
         land = self.add(session.engine, "Generic Bound Plains", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"U": 1})
         self.cast(session, "A", source, [target.ref])
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         for response in ({"cards": [land.ref]}, {"choice": "decline"}):
-            result = session.act("pilot:B", {"action_id": "choose", **response})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", **response})
         self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
         self.assertFalse(session.state.stack)
         self.replay(session, load=True)

@@ -39,6 +39,7 @@ from quorune.reusable_pieces.generation import (
 from quorune.reusable_pieces.interactions import validate_interaction_test_references
 from quorune.rules.capabilities import (
     load_default_capability_registry,
+    read_capability_registry_document,
 )
 from quorune.util import stable_json
 from scripts.validate_python_runtime import require_supported_python
@@ -97,7 +98,7 @@ def _hash(value: dict) -> str:
 
 def _capability_registry() -> dict:
     registry = load_default_capability_registry()
-    raw = load_json(CAPABILITY_INPUT)
+    raw = read_capability_registry_document(CAPABILITY_INPUT)
     raw["capabilities"] = registry.capabilities()
     return raw
 
@@ -287,8 +288,23 @@ def main() -> int:
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--refresh-derived", action="store_true")
     mode.add_argument("--validate-policy", action="store_true")
+    mode.add_argument("--check-baselines", action="store_true")
     parser.add_argument("--db", type=Path)
     args = parser.parse_args()
+    if args.check_baselines:
+        if not BASELINE_OUTPUT.is_file():
+            raise ValueError(f"Missing reusable-piece baseline: {BASELINE_OUTPUT}")
+        baseline = load_json(BASELINE_OUTPUT)
+        if not isinstance(baseline, dict) or not baseline.get("fingerprint"):
+            raise ValueError("Reusable-piece baseline is malformed")
+        history_dir = ROOT / "coverage" / "program-baseline-history"
+        if history_dir.is_dir():
+            for entry in sorted(history_dir.glob("*.json")):
+                item = load_json(entry)
+                if not isinstance(item, dict) or not item.get("fingerprint"):
+                    raise ValueError(f"Reusable-piece baseline history is malformed: {entry}")
+        print(stable_json({"ok": True, "baseline": baseline["baseline_id"]}))
+        return 0
     if args.validate_policy:
         load_reusable_piece_policy(ROOT)
         validate_interaction_test_references(

@@ -10,9 +10,9 @@ from ..rules.paid_vehicle_equipment_search import CAPABILITY, OPERATION
 from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
 from .artifact_search_exchange import _locked_move
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BASE = {"op", "schema_version", "phase", "paid"}
@@ -66,29 +66,27 @@ class PaidVehicleEquipmentSearchHandler:
         _price(effect)
         phase = effect.get("phase")
         if phase == "compare" and set(effect) == _BASE | _POST:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("Compare the found card with the paid permanent",
-                    prepend_effects=_scry_result(effect, context.query, actor)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="Compare the found card with the paid permanent",
+                prepend_effects=_scry_result(effect, context.query, actor),
             )
         if phase != "search" or set(effect) != _BASE:
             raise SemanticChoiceError("The private search has an invalid continuation")
         rows = _remaining_search_objects(context.query, actor) if context.query.library_search_allowed(actor) else {}
         if not rows:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("No eligible Equipment or Vehicle is available",
-                    prepend_effects=(FrozenMap(fixed_shuffle_effect(actor)),)),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No eligible Equipment or Vehicle is available",
+                prepend_effects=(FrozenMap(fixed_shuffle_effect(actor)),),
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose an Equipment or Vehicle card, or fail to find.",
-                choice=ObjectChoice("card", tuple(sorted(rows)), ("library",), minimum=0, maximum=1,
-                                    optional=True, visibility="actor_private", owner_relation="actor",
-                                    schema_extras=FrozenMap({"rules_may_fail_to_find": True})),
-                public_context=FrozenMap({"stack": context.stack_ref,
-                    "search_cards": [{"id": ref, "name": rows[ref].printed_name} for ref in sorted(rows)]}),
-            ),
+        return requested_preparation(
+            prompt="Choose an Equipment or Vehicle card, or fail to find.",
+            choice=ObjectChoice("card", tuple(sorted(rows)), ("library",), minimum=0, maximum=1,
+                                optional=True, visibility="actor_private", owner_relation="actor",
+                                schema_extras=FrozenMap({"rules_may_fail_to_find": True})),
+            public_context=FrozenMap({"stack": context.stack_ref,
+                "search_cards": [{"id": ref, "name": rows[ref].printed_name} for ref in sorted(rows)]}),
             continuation_effect=FrozenMap({**effect, "candidates": {key: row.logical_object_id for key, row in rows.items()}}),
         )
 
@@ -112,7 +110,7 @@ class PaidVehicleEquipmentSearchHandler:
         effect = {key: value for key, value in effect.items() if key != "candidates"}
         scry = FrozenMap({**effect, "phase": "compare", "selected": selected, "object_id": row.object_id,
                           "initial_mana_value": row.mana_value})
-        return SemanticChoiceCompletion(
-            intents=(_locked_move(row, actor, "battlefield", "Equipment or Vehicle search", optional_if_missing=True),),
+        return intent_completion(
+            intent=_locked_move(row, actor, "battlefield", "Equipment or Vehicle search", optional_if_missing=True),
             prepend_effects=(shuffle, scry),
         )

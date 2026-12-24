@@ -7,7 +7,6 @@ from dataclasses import replace
 from ..attachments import attached_object_identity
 from ..card_program_faces import program_matches_face
 from ..continuous_effect_state import active_resolution_declaration_rule_effects
-from ..declaration_rule_effects import ResolutionDeclarationRuleEffect
 from ..defender_permission import (
     DEFENDER_DECLARATION_EVENT, DEFENDER_DECLARATION_HANDLER, DEFENDER_ATTACHMENT_HANDLER,
     DefenderAttackPermission, DefenderAttachmentScope,
@@ -68,10 +67,14 @@ def _equipped_permission_applies(host, card):
 
 
 def _resolved_permission_applies(host, card):
+    from ..maximum_hand_size import collect_game_rule_effects
+
+    entries = collect_game_rule_effects(host.state.continuous_effects or ())
     permissions = [
-        effect for effect in host.state.continuous_effects or ()
-        if isinstance(effect, ResolutionDeclarationRuleEffect)
-        and isinstance(effect.restriction, DefenderAttackPermission)
+        entry.spec
+        for entry in entries
+        if entry.kind == "resolution_declaration_rule"
+        and isinstance(entry.spec.restriction, DefenderAttackPermission)
     ]
     if not permissions:
         return False
@@ -80,5 +83,5 @@ def _resolved_permission_applies(host, card):
         row = replace(host._public_object_query_result(card), keywords=tuple(sorted(host._combat_keywords(card))))
     return any(
         isinstance(effect.restriction, DefenderAttackPermission)
-        for effect in active_resolution_declaration_rule_effects(host.state, card, query_row=row)
+        for effect in active_resolution_declaration_rule_effects(host.state, card, query_row=row, entries=entries)
     )

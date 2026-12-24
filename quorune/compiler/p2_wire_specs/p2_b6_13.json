@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-13-blood-on-the-snow",
+      "card_name": "Blood on the Snow",
+      "face_name": "Blood on the Snow",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Destroy all creatures.\n• Destroy all planeswalkers.\nThen return a creature or planeswalker card with mana value X or less from your graveyard to the battlefield, where X is the amount of {S} spent to cast this spell."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-13-blood-on-the-snow-v1",
+          "effects": [
+            {
+              "op": "p2_b6_13_blood_on_the_snow",
+              "p2_b6_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-13",
+            "cr-107-4h",
+            "cr-202-3",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.blood_on_the_snow.modal_sweep_snow_reanimate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BloodOnTheSnowChoiceHandler, BloodOnTheSnowReturnChoiceHandler, BloodOnTheSnowDestroyIntent, and BloodOnTheSnowReturnIntent: modal sweep destroying all creatures or all planeswalkers (respecting indestructible), then returning a creature or planeswalker card with mana value <= snow mana spent ({S}) from the controller's graveyard to the battlefield."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-13-burn-down-the-house",
+      "card_name": "Burn Down the House",
+      "face_name": "Burn Down the House",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Burn Down the House deals 5 damage to each creature and each planeswalker.\n• Create three 1/1 red Devil creature tokens with \"When this token dies, it deals 1 damage to any target.\" They gain haste until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-13-burn-down-the-house-v1",
+          "effects": [
+            {
+              "op": "p2_b6_13_burn_down_the_house",
+              "p2_b6_13_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-13",
+            "cr-111-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "spell.burn_down_the_house.modal_sweep_or_devil_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BurnDownTheHouseChoiceHandler, DevilTokenDiesChoiceHandler, BurnDownTheHouseIntent, and DevilTokenDiesIntent: modal spell either dealing 5 damage to each creature and each planeswalker, or creating three 1/1 red Devil creature tokens with haste until end of turn and a dies trigger dealing 1 damage to any target."
+        }
+      ]
+    }
+  ]
+}

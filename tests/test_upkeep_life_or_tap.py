@@ -1,5 +1,6 @@
 """Native upkeep alternatives reuse source identity, fixed life and tapping owners."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,8 +73,7 @@ class UpkeepLifeOrTapTests(InheritedNativeFixture, unittest.TestCase):
                 for viewer in "BCD":
                     self.assertIsNone(game.packet(f"pilot:{viewer}", full=True)["decision"])
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", {"action_id": "choose", "pay": pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": pay})
                 self.assertEqual(12 - price if pay else 12, game.state.players["A"].life)
                 self.assertIs(game.state.cards[source.object_id].tapped, not pay)
                 self.replay(game, load=True)
@@ -87,8 +87,7 @@ class UpkeepLifeOrTapTests(InheritedNativeFixture, unittest.TestCase):
             result = game.act(principal, {"action_id": "choose", "pay": pay})
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)
 
@@ -99,8 +98,7 @@ class UpkeepLifeOrTapTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertNotEqual(original, game.state.cards[source.object_id].logical_object_id)
         self.assertEqual(["A"], self.resolve(game).actors)
-        result = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)
         other, _, _ = self.upkeep(11819022, active="B")
@@ -112,8 +110,7 @@ class UpkeepLifeOrTapTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(source.object_id, "B", reason="Control changes after the upkeep trigger")
         self.checkpoint(game)
         self.assertEqual(["A"], self.resolve(game).actors)
-        result = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         current = game.state.cards[source.object_id]
         self.assertEqual(("B", original), (current.controller, current.logical_object_id))
         self.assertTrue(current.tapped)

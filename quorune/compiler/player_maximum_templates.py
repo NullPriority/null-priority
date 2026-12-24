@@ -27,7 +27,13 @@ def player_maximum_condition(text):
 
 
 def opponent_more_metric_condition(text):
-    match=re.fullmatch(r'an opponent (?P<verb>has|controls) more (?P<subject>.+?) than you',text.strip(),re.I)
+    normalized=text.strip()
+    lowered=normalized.casefold()
+    if lowered=='you have less life than an opponent':
+        normalized='an opponent has more life than you'
+    elif lowered=='you control fewer creatures than an opponent':
+        normalized='an opponent controls more creatures than you'
+    match=re.fullmatch(r'an opponent (?P<verb>has|controls) more (?P<subject>.+?) than you',normalized,re.I)
     if match is None:return None
     metric=_metric(match['verb'].casefold(),match['subject'])
     if metric is None:return None

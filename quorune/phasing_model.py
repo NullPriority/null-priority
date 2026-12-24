@@ -17,10 +17,11 @@ PHASING_CAPABILITY = "untap.phasing.keyword"
 PHASING_EVENT = "untap.phasing"
 PHASING_HANDLER_ID = "untap.phasing.printed.v1"
 PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION = 2
+PREPARED_PHASE_IN_VERSION = 3
 
 
 def phasing_lifecycle_version(value):
-    if value is not None and (type(value) is not int or value not in {1, PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION}):
+    if value is not None and (type(value) is not int or value not in {1, PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION}):
         raise ValueError("Unsupported phasing lifecycle version")
     return value
 
@@ -143,6 +144,8 @@ TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT = "target_player_creature_set"
 TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY = "permanent.phasing.target_player_creatures"
 EQUIPPED_CREATURE_PHASE_OUT_SUBJECT = "equipped_creature"
 EQUIPPED_CREATURE_PHASE_OUT_VERSION = 14
+ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT = "target_until_battlefield_departure_untapped"
+ACTIVATED_BATTLEFIELD_PHASE_OUT_VERSION = 15
 
 
 def target_player_creature_phase_out_schema():
@@ -351,6 +354,24 @@ def validate_battlefield_phase_out(effect, *, runtime=False):
         raise ValueError("A battlefield phase hold requires its exact closed instruction")
 
 
+def activated_battlefield_phase_out_effect():
+    return {"op": PHASE_OUT_OPERATION, "schema_version": ACTIVATED_BATTLEFIELD_PHASE_OUT_VERSION,
+            "subject": ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT, "card": "$target.0"}
+
+
+def validate_activated_battlefield_phase_out(effect, *, runtime=False):
+    values = dict(effect)
+    expected = activated_battlefield_phase_out_effect()
+    if runtime:
+        values.pop("_runtime_source", None)
+        target = values.get("card")
+        if type(target) is not str or not target or target.startswith("$"):
+            raise ValueError("A phasing hold requires its original revalidated creature")
+        expected["card"] = target
+    if type(values.get("schema_version")) is not int or values != expected:
+        raise ValueError("An activated battlefield phase hold requires its exact closed instruction")
+
+
 def equipped_creature_phase_out_effect():
     return {
         "op": PHASE_OUT_OPERATION, "schema_version": EQUIPPED_CREATURE_PHASE_OUT_VERSION,
@@ -392,6 +413,9 @@ def validate_phase_out_effect(effect, *, runtime=False):
         return subject
     if subject == BATTLEFIELD_PHASE_OUT_SUBJECT or version == BATTLEFIELD_PHASE_OUT_VERSION:
         validate_battlefield_phase_out(effect, runtime=runtime)
+        return subject
+    if subject == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT or version == ACTIVATED_BATTLEFIELD_PHASE_OUT_VERSION:
+        validate_activated_battlefield_phase_out(effect, runtime=runtime)
         return subject
     if subject == SPELL_TARGET_PHASE_OUT_SUBJECT or version == SPELL_TARGET_PHASE_OUT_VERSION:
         values = {key: value for key, value in effect.items() if not runtime or key != "_runtime_source"}

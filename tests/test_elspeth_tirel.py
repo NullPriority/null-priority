@@ -1,44 +1,28 @@
 """Elspeth Tirel resolves its printed fixed-set loyalty destruction."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 ELSPETH = "Elspeth Tirel"
 
 
 class ElspethTirelTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "elspeth-tirel.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database(
-            [
-                fixtures / "elspeth-tirel-cards.json",
-                fixtures / "attached-destruction-set-cards.json",
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "combat-removal-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            ELSPETH,
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='elspeth-tirel.sqlite3',
+        sources=(
+            'elspeth-tirel-cards.json',
+            'attached-destruction-set-cards.json',
+            'bound-effect-program-cards.json',
+            'combat-removal-cards.json',
+        ),
+        deck_name='Elspeth Tirel',
+        land='Generic Bound Plains',
+    )
 
     def test_all_printed_loyalty_abilities_compile_exactly(self):
         card = self.db.lookup(ELSPETH, fuzzy=False)
@@ -66,9 +50,7 @@ class ElspethTirelTests(InheritedNativeFixture, unittest.TestCase):
                 token.object_kind = "token"
                 creature = self.add(game.engine, "Grizzly Bears", seat="A")
                 artifact = self.add(game.engine, "Sol Ring", seat="D")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
 
                 self.priority(game, "A")
                 ability, = [row for row in game.engine._activated_abilities(source) if row.loyalty_delta == -5]
@@ -79,8 +61,7 @@ class ElspethTirelTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(loyalty - 5, game.state.cards[source.object_id].counters.get("loyalty", 0))
                 self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
                 game = self.replay(game, load=True)

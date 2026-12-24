@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -123,10 +125,7 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         target = self.add(game.engine, "Azorius Skyguard", seat="B")
         self.add(game.engine, "Fervor")
         private = self.add(game.engine, "Shock", seat="D", zone="hand", ref="keyword-choice-private")
-        self.assert_closed(game, source)
-        self.assert_closed(game, target)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, target, mana={"C": 1, "U": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.targeted_activation(game, "A", source, target)
@@ -140,8 +139,7 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "Flying"}).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": "Haste"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": "choose", "choice": "Flying"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "Flying"})
         self.assertIsNone(self.resolve(game))
         keywords = game.engine._combat_keywords(game.state.cards[target.object_id])
         self.assertNotIn("flying", keywords)
@@ -157,18 +155,14 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         walker = self.add(game.engine, "Bog Wraith", seat="B")
         blocker = self.add(game.engine, "Grizzly Bears")
         walker.acquired_control_turn_count = -1
-        self.assert_closed(game, land)
-        self.assert_closed(game, walker)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, walker, actor="B", active="B")
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
         accepted = game.act("pilot:B", {"action_id": "attack", "attackers": {walker.ref: "A"}})
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertFalse(game.engine._can_block(walker, blocker)[0])
         self.targeted_activation(game, "A", land, walker)
         self.resolve_choice(game, CHOICE_OPTION_SETS[1])
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "Swampwalk"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "Swampwalk"})
         self.assertIsNone(self.resolve(game))
         self.assertNotIn("swampwalk", game.engine._combat_keywords(game.state.cards[walker.object_id]))
 
@@ -184,17 +178,14 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         game = self.session(60826133)
         land = self.add(game.engine, URBORG)
         self.add(game.engine, "Grizzly Bears")
-        self.assert_closed(game, land)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability, = [a for a in game.engine._activated_abilities(land) if a.mana_ability]
         action_id = f"activate:{land.ref}:{ability.ability_id}"
         self.assertTrue(any(row["id"] == action_id for row in actions))
         self.assertTrue(any(a["id"].startswith("activate:" + land.ref + ":") and a.get("target_schema")
             for a in actions))
-        paid = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertEqual(1, game.state.players["A"].mana_pool.get("B"))
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertFalse(game.state.stack)
@@ -207,9 +198,7 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.targeted_activation(game, "A", source, target)
         self.cast(game, "B", bounce, [target.ref])
         self.resolve_top(game)
@@ -245,7 +234,7 @@ class ChosenTemporaryKeywordRemovalTests(InheritedNativeFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

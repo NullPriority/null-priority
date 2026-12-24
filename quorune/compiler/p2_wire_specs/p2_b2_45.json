@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-45-prisoners-dilemma",
+      "card_name": "Prisoner's Dilemma",
+      "face_name": "Prisoner's Dilemma",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent secretly chooses silence or snitch, then the choices are revealed. If each opponent chose silence, Prisoner's Dilemma deals 4 damage to each of them. If each opponent chose snitch, Prisoner's Dilemma deals 8 damage to each of them. Otherwise, Prisoner's Dilemma deals 12 damage to each opponent who chose silence."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-45-prisoners-dilemma-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_45_prisoners_dilemma_secret_choice",
+              "p2_b2_45_version": 1,
+              "player": "$controller",
+              "all_silence_damage": 4,
+              "all_snitch_damage": 8,
+              "mixed_silence_damage": 12
+            }
+          ],
+          "mechanics": [
+            "p2-b2-45",
+            "flashback",
+            "cr-101-4",
+            "cr-120-3",
+            "cr-608-2c",
+            "cr-702-34a"
+          ],
+          "capability_deps": [
+            "spell.prisoners_dilemma.secret_silence_or_snitch_damage",
+            "casting.flashback.fixed_mana",
+            "damage.batch.fixed_set"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrisonersDilemmaSecretChoiceHandler using requires_round_responder secret opponent choices, simultaneous RecordChoiceIntent reveal, and damage_fixed_set resolution; Flashback {5}{R}{R} reuses trusted casting.flashback.fixed_mana."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-46-the-five-doctors",
+      "card_name": "The Five Doctors",
+      "face_name": "The Five Doctors",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library and/or graveyard for up to five Doctor cards, reveal them, and put them into your hand. If you search your library this way, shuffle. If this spell was kicked, put those cards onto the battlefield instead of putting them into your hand."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-46-the-five-doctors-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_46_the_five_doctors_search",
+              "p2_b2_45_version": 1,
+              "player": "$controller",
+              "max_cards": 5,
+              "required_subtype": "doctor"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-46",
+            "kicker",
+            "cr-205-3m",
+            "cr-608-2c",
+            "cr-701-19",
+            "cr-701-20",
+            "cr-701-23",
+            "cr-702-33a",
+            "cr-702-33d"
+          ],
+          "capability_deps": [
+            "spell.the_five_doctors.kicker_search_doctor_hand_or_battlefield",
+            "casting.kicker.fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TheFiveDoctorsSearchChoiceHandler searching library and/or graveyard for up to five Doctor subtype cards (ruling 69546), revealing them, moving to hand or battlefield if kicked, and shuffling if library was searched; Kicker {5} reuses trusted casting.kicker.fixed_mana."
+        }
+      ]
+    }
+  ]
+}

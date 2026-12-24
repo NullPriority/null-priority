@@ -1,37 +1,28 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.attachments import attach_to_player
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 
 
 class GraveyardLandAndAuraDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-land-and-aura-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/ring-original-cards.json",
-            ROOT / "tests/fixtures/mayhem-cards.json",
-            ROOT / "tests/fixtures/graveyard-land-and-aura-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Land entry and enchanted draws", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="graveyard-land-and-aura-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "ring-original-cards.json",
+            "mayhem-cards.json",
+            "graveyard-land-and-aura-draw-cards.json",
+        ),
+        deck_name="Land entry and enchanted draws",
+        land="Generic Bound Plains",
+    )
 
     def test_unsupported_origins_and_draw_modifiers_remain_residual(self):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -55,8 +46,7 @@ class GraveyardLandAndAuraDrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, land)
                 spell = self.add(game.engine, "Faithless Looting", zone="hand")
                 other = self.add(game.engine, "Grizzly Bears", zone="hand")
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1})
                 if mayhem:
                     self.cast(game, "A", spell)
                     self.assertEqual(["A"], self.resolve(game).actors)
@@ -65,8 +55,7 @@ class GraveyardLandAndAuraDrawTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
                 before = game.state.players["A"].life
-                result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
                 self.assertTrue(game.state.cards[land.object_id].tapped)
                 self.assertEqual(int(mayhem), self.trigger_count(game, land))
                 game = self.replay(game, load=True)
@@ -89,8 +78,7 @@ class GraveyardLandAndAuraDrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 attach_to_player(game.state.cards, game.state.players, source, enchanted,
                                  source_timestamp=game.engine._next_zone_timestamp())
-                self.prepare(game, mana={"U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1})
                 before = {s: game.state.players[s].life for s in "ABCD"}
                 draws = len(game.state.players["B"].draw_history)
                 self.cast(game, "A", spell)
@@ -104,8 +92,7 @@ class GraveyardLandAndAuraDrawTests(InheritedNativeFixture, unittest.TestCase):
                     snapshot = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:C", command).ok)
                     self.assertEqual(snapshot, authoritative_state_hash(game.state))
-                    result = game.act("pilot:B", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", command)
                     self.assertIsNone(self.resolve(game))
                 else:
                     self.assertIsNone(decision)

@@ -3,10 +3,10 @@ from __future__ import annotations
 from ...target_source import ability_targeting_source
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, Sequence
 
-from ...abilities import ActivatedAbility, choose_ability
+from ...abilities import ActivatedAbility, activation_origin_allowed, choose_ability
 from ...activation_condition_model import public_activation_program_timing
 from ...announced_damage import announced_allocation_details
 from .pricing import (
@@ -20,7 +20,6 @@ from ...creature_power_damage import (
     CREATURE_POWER_DAMAGE_LKI_CONTEXT,
 )
 from ...errors import GameRuleError
-from ...haste import summoning_sickness_prohibits_tap_or_untap_cost
 from ...replacement.immutable import thaw_value
 from ...station import station_cost_choice
 from ...targets import available_modes
@@ -141,6 +140,14 @@ def _resolve_activation_source(
     return source
 
 
+def unique_activation_instance(abilities, ability_id):
+    """Never spend a shared usage key for indistinguishable grant instances."""
+    matches = [a for a in abilities if a.ability_id == ability_id]
+    if len(matches) > 1:
+        raise ActivationProposalError("Ambiguous activation instance", reason="ambiguous_ability")
+    return matches[0] if matches else None
+
+
 def _select_ability(
     host: ActivationProposalHost,
     source: Any,
@@ -149,9 +156,13 @@ def _select_ability(
     actor: str,
     catalog: tuple[ActivatedAbility, ...] | None = None,
 ) -> ActivatedAbility:
+    # Usage keys are shared across actors. Commit sees the entire active zone.
+    current = tuple(
+        ability for ability in (host._activated_abilities(source) if catalog is None else catalog)
+        if activation_origin_allowed(ability, source.zone)
+    )
     abilities = tuple(
-        ability
-        for ability in (host._activated_abilities(source) if catalog is None else catalog)
+        ability for ability in current
         if activation_actor_allowed(host, actor, source, ability)
     )
     if not abilities and source.zone == "battlefield" and source.controller != actor:
@@ -160,9 +171,10 @@ def _select_ability(
             reason="wrong_controller",
         )
     try:
-        return choose_ability(abilities, selector)
+        selected = choose_ability(abilities, selector)
     except ValueError as exc:
         raise ActivationProposalError(str(exc), reason="ability_selection") from exc
+    return unique_activation_instance(current, selected.ability_id)
 
 
 def activation_result_is_represented(host, source, ability):
@@ -182,18 +194,14 @@ def _payable_activation_price(host, seat, source, ability, priced_ability=None):
     return activation_availability(host, seat, source, ability, priced_ability=priced_ability)
 
 
-def _validate_activation_cost_contract(
-    host: ActivationProposalHost,
-    request: ActivationProposalRequest,
-    source: Any,
-    ability: ActivatedAbility,
-    *,
-    priced_ability: ActivatedAbility | None = None,
-) -> None:
-    if source.zone not in ability.zones:
+def validate_activation_price(source, ability: ActivatedAbility) -> None:
+    """Revalidate the compiled declaration before payment, including zero-mana paths."""
+    from ..activation_costs import valid_craft_route
+    if not valid_craft_route(ability, source):
+        raise ActivationProposalError("Invalid craft route", status="unresolved", reason="invalid_craft_route")
+    if not isinstance(ability.cost_text, str) or not ability.cost_text.strip():
         raise ActivationProposalError(
-            f"{ability.ability_id} cannot be activated from {source.zone}",
-            reason="source_zone",
+            "Missing activation price", status="unpayable", reason="missing_activation_price",
         )
     if not ability.compiled_cost:
         detail = list(ability.complex_symbols) + list(ability.uncompiled_costs)
@@ -202,6 +210,22 @@ def _validate_activation_cost_contract(
             status="unresolved",
             reason="uncompiled_cost",
         )
+
+
+def _validate_activation_cost_contract(
+    host: ActivationProposalHost,
+    request: ActivationProposalRequest,
+    source: Any,
+    ability: ActivatedAbility,
+    *,
+    priced_ability: ActivatedAbility | None = None,
+) -> None:
+    if not activation_origin_allowed(ability, source.zone):
+        raise ActivationProposalError(
+            f"{ability.ability_id} cannot be activated from {source.zone}",
+            reason="source_zone",
+        )
+    validate_activation_price(source, ability)
     from ...granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
     payment = ability.granting_attachment_payment
     program = host.semantics.get(host._semantic_key_for_ability(source, ability))
@@ -211,6 +235,11 @@ def _validate_activation_cost_contract(
         raise ActivationProposalError(
             str(exc), status="unresolved", reason="unresolved_public_activation_permission",
         ) from exc
+    if public_timing is not None and public_timing.opponents_only and request.actor == source.controller:
+        raise ActivationProposalError(
+            "Only an opponent of this permanent's controller may activate this ability",
+            reason="opponents_only_activation",
+        )
     if public_timing is not None and public_timing.has_step_window and not public_timing.permits_step(
         phase=host.state.phase, step=host.state.step,
         actor_is_active=request.actor == host.state.active_player,
@@ -251,58 +280,46 @@ def _validate_activation_cost_contract(
             "Pilot-supplied activation costs are disabled in strict mode; select the Oracle ability and cost objects only.",
             reason="pilot_cost",
         )
-    if ability.sorcery_speed and not equip_instant_timing(host, request.actor, source, ability):
-        host._sorcery_timing(request.actor)
+    validate_activation_window(host, request.actor, source, ability)
 
 
-def _validate_activation_timing_costs(
+def validate_activation_window(host, actor, source, ability):
+    if ability.sorcery_speed and not equip_instant_timing(host, actor, source, ability):
+        host._sorcery_timing(actor)
+
+
+def validate_source_symbols(
     host: ActivationProposalHost,
-    request: ActivationProposalRequest,
+    seat: str,
     source: Any,
     ability: ActivatedAbility,
 ) -> None:
-    if (
-        (ability.tap_source or ability.untap_source)
-        and source.zone == "battlefield"
-        and summoning_sickness_prohibits_tap_or_untap_cost(
-            host,
-            source,
-            as_though_haste=host._may_activate_creature_as_haste(
-                request.actor, source
-            ),
-        )
-    ):
-        raise ActivationProposalError(
-            f"{source.ref} is summoning sick",
-            status="unpayable",
-            reason="summoning_sickness",
-        )
-    from .selected_untap_payment import source_tap_can_follow_untap
+    from .availability import source_symbol_availability
 
-    if ability.tap_source and (
-        source.zone != "battlefield" or source.tapped
-        and not source_tap_can_follow_untap(host, request.actor, source, ability)
-    ):
-        message = (
-            "Tap costs require a battlefield permanent"
-            if source.zone != "battlefield"
-            else f"{source.ref} is tapped"
-        )
-        raise ActivationProposalError(
-            message, status="unpayable", reason="tap_cost_unpayable"
-        )
-    if ability.untap_source and (
-        source.zone != "battlefield" or not source.tapped
-    ):
-        raise ActivationProposalError(
-            "Untap-symbol cost requires a tapped battlefield permanent",
-            status="unpayable",
-            reason="untap_cost_unpayable",
-        )
-    if ability.untap_source:
-        from ..untap_permissions import untap_is_permitted
-        if not untap_is_permitted(host,source):
-            raise ActivationProposalError('An absolute rule prohibits this untap cost',status='unpayable',reason='untap_cost_prohibited')
+    blocked = source_symbol_availability(host, seat, source, ability)
+    if not blocked:
+        return
+    _, reason = blocked
+    message, code = {
+        "summoning_sickness": (f"{source.ref} is summoning sick", "summoning_sickness"),
+        "tap_cost_wrong_zone": ("Tap costs require a battlefield permanent", "tap_cost_unpayable"),
+        "source_tapped": (f"{source.ref} is tapped", "tap_cost_unpayable"),
+        "untap_cost_unavailable": (
+            "Untap-symbol cost requires a tapped battlefield permanent", "untap_cost_unpayable",
+        ),
+        "untap_cost_prohibited": ("An absolute rule prohibits this untap cost", "untap_cost_prohibited"),
+    }[reason]
+    raise ActivationProposalError(message, status="unpayable", reason=code)
+
+
+def _announced_modes(schema, modes):
+    """Bind once before choosing targets, including the nonmodal case."""
+    if modes and not available_modes(schema or {}):
+        raise ActivationProposalError("This activation has no modes", reason="invalid_modes")
+    try:
+        return list(canonical_modes(schema or {}, modes, require_modes=bool(available_modes(schema or {}))))
+    except ValueError as exc:
+        raise ActivationProposalError(str(exc), reason="invalid_modes") from exc
 
 
 def _activation_effect_context(
@@ -314,7 +331,10 @@ def _activation_effect_context(
     response: Mapping[str, Any],
 ) -> dict[str, Any]:
     try:
+        from ...announced_damage import DAMAGE_ALLOCATION_FIELD
         allocation = announced_allocation_details(target_schema, targets, response)
+        if DAMAGE_ALLOCATION_FIELD in response and not allocation:
+            raise ValueError("This activation does not divide damage")
     except ValueError as exc:
         raise ActivationProposalError(str(exc), reason="invalid_damage_allocation") from exc
     if program is None:
@@ -337,11 +357,14 @@ def _activation_effect_context(
     from ...reflexive_trigger_model import bound_reflexive_has_targets
     from ...target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
 
+    from ..nonland_discard_counters import CAPABILITY as NONLAND_DISCARD
     reflexive_target = {
         TARGETING_SOURCE_CONTEXT: capture_targeting_source(
             host, source, schema_version=BOUND_TARGETING_SOURCE_VERSION,
         ).to_dict(),
-    } if any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects) and bound_reflexive_has_targets(program.effects) else {}
+    } if (NONLAND_DISCARD in program.capability_dependencies or
+          any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects)
+          and bound_reflexive_has_targets(program.effects)) else {}
     from ..narset_discard_reflexive import CAPABILITY as NARSET_DISCARD_CAPABILITY,child as narset_child
     narset_source = {}
     if NARSET_DISCARD_CAPABILITY in program.capability_dependencies:
@@ -391,6 +414,23 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
         elif announced_x is not None:
             try: validate_activation_x_payment(host,actor,source,ability,requirements)
             except ValueError as exc: raise ActivationProposalError(str(exc),status='unpayable',reason='activation_x_unpayable') from exc
+        from ..casting.optional_life_costs import (
+            BLACK_LIFE_ACTIVATION_OPTION_PREFIX, black_life_activation_options, select_black_life_activation_option,
+        )
+        requested_option = response.get("cost_option")
+        if black_life_activation_options(host, actor, requirements) and (
+            requested_option is None or (isinstance(requested_option, str) and requested_option.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX))
+        ):
+            try:
+                mana_option = select_black_life_activation_option(
+                    host, actor, source, ability, requirements, requested_option,
+                    exclude_sources={source.object_id} if ability.tap_source else (),
+                )
+            except ValueError as exc:
+                raise ActivationProposalError(
+                    str(exc), status="unpayable", reason="activation_mana_cost_option",
+                ) from exc
+            requirements = dict(mana_option.requirements)
     waterbend_details={}
     from ..token_tap_mana import is_ability as is_token_tap_mana, plan as token_tap_plan
     if is_token_tap_mana(ability):
@@ -422,6 +462,11 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
         **announced_selected_zone_cost_details(host, actor, source, ability, announced_x, response),
         **commander_identity_life_details(host, actor, ability),
     }
+    if ability.loyalty_delta is not None:
+        from .cost_modifiers import loyalty_quote
+        details["loyalty_cost_delta"] = loyalty_quote(
+            host, actor, source, ability, announced_x=announced_x,
+        ).delta
     return requirements, announced_x, mana_option, details
 
 
@@ -457,6 +502,127 @@ def _validate_submitted_activation_offer(host, request, source, ability, respons
     return advertised
 
 
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _BoundActivation(ActivationProposal):
+    """Private commit guard. Keep submission and incarnation out of replay receipts."""
+
+    incarnation: str = field(repr=False)
+    request: ActivationProposalRequest = field(repr=False)
+    delegated: ActivationProposalRequest | None = field(repr=False)
+    selected: ActivatedAbility = field(repr=False)
+    role: Any = field(default=None, repr=False)
+    materials: tuple = field(default=(), repr=False)
+    seal: str = field(default="", repr=False)
+
+    def announcement_hash(self, response):
+        from ..action_proposals import _canonical_hash
+
+        return _canonical_hash({
+            "plan": self.to_dict(),
+            # Merging joint answers loses chooser and answer boundaries.
+            "role": None if self.role is None else {
+                "checkpoint": self.role.checkpoint,
+                "eligible": self.role.eligible,
+                "opponent": self.role.opponent,
+                "steps": self.role.steps,
+                "answers": [thaw_json(value) for value in self.role.answers],
+            },
+            "submission": thaw_json(freeze_json(dict(response))),
+            "bound_submission": self.delegated.response() if self.delegated is not None else None,
+            "incarnation": self.incarnation,
+            "materials": self.materials,
+            "selected": self.selected.to_dict() if isinstance(self.selected, ActivatedAbility) else None,
+        })
+
+
+def _bind_activation_role(host, request, source):
+    """Read the scheduler once. Equal answers can come from different opponents."""
+    from types import SimpleNamespace
+    from ..casting.proposal import bind_announcement
+
+    lookup = getattr(host, "pending_announcement", None)
+    pending = lookup(request, source) if lookup is not None else None
+    if pending is None:
+        return request, None
+    # Preserve the roster's shape for the shared validator. Converting a
+    # malformed string to a tuple would turn it into plausible seat names.
+    active = getattr(host, "active_seats", None)
+    snapshot = SimpleNamespace(active_seats=active, pending_announcement=lambda *_: pending)
+    return bind_announcement(snapshot, request, source, ActivationProposalError), pending[0]
+
+
+def _check_bound_choices(host, source, request, delegated, *, role=...):
+    current, live = _bind_activation_role(host, request, source)
+    if role is not ... and role != live:
+        raise ActivationProposalError("Activation chooser or checkpoint changed", reason="invalid_announcement")
+    if (current is request) != (delegated is None) or (delegated is not None and current != delegated):
+        raise ActivationProposalError("Delegated activation choices changed", reason="invalid_announcement")
+
+
+def _validate_activation_variables(response):
+    from ...activation_x import has_unbound_cost_variable
+
+    if has_unbound_cost_variable(response):
+        raise ActivationProposalError("Unsupported activation variable", reason="unsupported_activation_variable")
+
+
+def _activation_targets(host, activator, program, source, target_schema, selected_modes,
+                        target_submission, *, record_optimization):
+    return host._validate_semantic_targets(
+        activator,
+        program,
+        host._normalize_target_submission(target_submission),
+        modes=list(selected_modes),
+        acting_source=ability_targeting_source(host,source), source_ref=source.ref,
+        target_schema=target_schema,
+        announcing_targets=True,
+        record_optimization=record_optimization,
+    )
+
+
+def _recheck_activation_targets(host, proposal, source, original, response):
+    if not proposal.targets:
+        return
+    from ...selection.target_query import target_identity_matches_snapshot
+
+    snapshots = thaw_json(proposal.target_snapshots)
+    if any(not target_identity_matches_snapshot(host, ref, snapshots[ref]) for ref in proposal.targets):
+        raise ActivationProposalError("Activation target changed objects", reason="stale_activation_target")
+    program = host.semantics.get(host._semantic_key_for_ability(source, original))
+    details = thaw_json(proposal.details)
+    # Replay the original group submission. Never draw another random choice.
+    submission = list(proposal.targets) if has_random_activation_target(program) else response.get("targets")
+    try:
+        targets, groups = _activation_targets(
+            host, proposal.seat, program, source, details["target_schema_override"],
+            details["selected_modes"], submission, record_optimization=False,
+        )
+    except (GameRuleError, ValueError) as exc:
+        raise ActivationProposalError("Illegal activation targets", reason="stale_activation_target") from exc
+    if tuple(targets) != proposal.targets or freeze_json(groups) != proposal.target_groups:
+        raise ActivationProposalError("Activation targets changed", reason="stale_activation_target")
+
+
+def validate_activation_announcement(proposal, source, response, *, host, original):
+    if (not isinstance(proposal, _BoundActivation)
+            or original != proposal.selected
+            or source.logical_object_id != proposal.incarnation
+            or proposal.seal != proposal.announcement_hash(response)):
+        raise ActivationProposalError(
+            "Activation source, choices or price changed after announcement",
+            reason="stale_activation_announcement",
+        )
+    _check_bound_choices(host, source, proposal.request, proposal.delegated, role=proposal.role)
+    from ..activation_costs import craft_materials
+
+    bound = proposal.delegated.response() if proposal.delegated is not None else response
+    _validate_activation_variables(bound)
+    _recheck_activation_targets(host, proposal, source, original, bound)
+    if proposal.materials != craft_materials(host, proposal.request.actor, source, original, bound):
+        raise ActivationProposalError("Craft materials changed", reason="stale_activation_announcement")
+
+
 def build_activation_proposal(
     host: ActivationProposalHost,
     request: ActivationProposalRequest,
@@ -465,18 +631,38 @@ def build_activation_proposal(
 ) -> ActivationProposal:
     """Build an immutable activation plan, optionally counting target evaluation metrics."""
 
+    from ...object_query import ObjectQueryError, require_attempting_player
+
+    try:
+        require_attempting_player(request.actor, host.state)
+    except ObjectQueryError as exc:
+        raise ActivationProposalError("Invalid attempting player", reason="invalid_actor") from exc
     host._check_priority(request.actor)
-    response = request.response()
+    submitted = request.response()
+    _validate_activation_variables(submitted)
+    response = submitted
     if response.get("semantic_key") is not None:
         raise ActivationProposalError(
             "Pilots cannot select semantic program identifiers",
             reason="pilot_semantic_key",
         )
     source = _resolve_activation_source(host, request)
+    initial_request = request
+    request, role = _bind_activation_role(host, request, source)
+    if request.actor != initial_request.actor:
+        raise ActivationProposalError("Announcement changed player", reason="invalid_actor")
+    response = request.response()
+    if role is not None:
+        _validate_activation_variables(response)
     ability = _select_ability(host, source, request.ability_selector, actor=request.actor)
-    from ...activation_x import chosen_activation_x
-    try: announced_x = chosen_activation_x(ability, response)
-    except ValueError as exc: raise ActivationProposalError(str(exc),reason='invalid_activation_x') from exc
+    from ...object_query import contextual_you
+    activator = contextual_you(source, attempting_player=request.actor)
+    from ...activation_x import activation_x_binding
+    try:
+        binding = activation_x_binding(ability, response)
+    except ValueError as exc:
+        raise ActivationProposalError(str(exc), reason="invalid_activation_x") from exc
+    announced_x = binding.value if binding is not None else None
     semantic_key = host._semantic_key_for_ability(source, ability)
     program = host.semantics.get(semantic_key)
     random_target = has_random_activation_target(program)
@@ -488,7 +674,7 @@ def build_activation_proposal(
     if priced_ability is not ability and any(field in response for field in ("cost_cards", "cost_option")):
         raise ActivationProposalError("This Equip alternative does not pay the printed Equip cost", reason="equip_payment_fields")
     _validate_activation_cost_contract(host, request, source, ability, priced_ability=priced_ability)
-    _validate_activation_timing_costs(host, request, source, priced_ability)
+    validate_source_symbols(host, request.actor, source, priced_ability)
     target_schema = (
         thaw_value(ability.target_schema)
         if ability.target_schema is not None
@@ -500,6 +686,14 @@ def build_activation_proposal(
             target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
     except ValueError as exc:
         raise ActivationProposalError(str(exc), reason="invalid_announced_target_count") from exc
+    raw_modes = response.get("modes", ())
+    if ("modes" in response and (
+        not isinstance(raw_modes, (tuple, list))
+        or any(type(value) is not str or not value for value in raw_modes)
+        or tuple(raw_modes) != request.modes
+    )):
+        raise ActivationProposalError("Malformed activation modes", reason="invalid_modes")
+    selected_modes = _announced_modes(target_schema, request.modes)
     target_submission = response.get("targets")
     if random_target:
         if advertised.offer is None:
@@ -510,14 +704,8 @@ def build_activation_proposal(
         target_submission = [choose_random_activated_target(
             host, request.actor, source, ability, advertised.random_target_refs,
         )]
-    targets, target_groups = host._validate_semantic_targets(
-        request.actor,
-        program,
-        host._normalize_target_submission(target_submission),
-        modes=list(request.modes),
-        acting_source=ability_targeting_source(host,source), source_ref=source.ref,
-        target_schema=target_schema,
-        announcing_targets=True,
+    targets, target_groups = _activation_targets(
+        host, activator, program, source, target_schema, selected_modes, target_submission,
         record_optimization=record_optimization,
     )
     from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
@@ -531,30 +719,30 @@ def build_activation_proposal(
         if target_schema is not None
         else getattr(program, "target_schema", None)
     )
-    selected_modes = (
-        list(
-            canonical_modes(
-                effective_target_schema,
-                request.modes,
-                require_modes=bool(available_modes(effective_target_schema)),
-            )
-        )
-        if effective_target_schema is not None
-        else []
-    )
     snapshots = {ref: host._target_snapshot(ref) for ref in targets}
-    context = host._fetch_context(request.actor, ability, response, program=program)
+    context = host._fetch_context(activator, ability, response, program=program)
     context.update(_activation_effect_context(host, source, program, effective_target_schema, targets, response))
-    requirements, announced_x, mana_option, price_details = _collect_activation_payment(
+    requirements, priced_x, mana_option, price_details = _collect_activation_payment(
         host, request.actor, source, priced_ability, response, tuple(targets), announced_x,
     )
+    if ((binding is None and priced_x is not None)
+            or (binding is not None and not binding.matches(priced_x))):
+        raise ActivationProposalError("Activation pricing changed X", reason="invalid_activation_x")
     from ..hand_artifact_mana import artifact_hand_activation_details
     try:
         artifact_hand_details = artifact_hand_activation_details(host, request.actor, source, ability, response)
     except GameRuleError as exc:
         raise ActivationProposalError(str(exc), reason="invalid_artifact_hand_mana_selection") from exc
-    proposal = ActivationProposal(
-        seat=request.actor,
+    from ..activation_costs import craft_materials
+
+    proposal = _BoundActivation(
+        role=role,
+        materials=craft_materials(host, request.actor, source, ability, response),
+        incarnation=source.logical_object_id,
+        request=initial_request,
+        delegated=request if request is not initial_request else None,
+        selected=ability,
+        seat=activator,
         source_ref=source.ref,
         source_object_id=source.object_id,
         source_zone=source.zone,
@@ -589,7 +777,7 @@ def build_activation_proposal(
             }
         ),
     )
-    return proposal
+    return replace(proposal, seal=proposal.announcement_hash(submitted))
 
 
 def _activation_mana_option_label(option: Any) -> str:
@@ -612,12 +800,20 @@ def _activation_choice_schema(host, seat, source, ability, hint):
     choices = _activation_intrinsic_choice_schema(host, seat, source, ability, hint)
     if not (hint.get("m") or hint.get("mana_options") or ability.chooses_activation_x):
         return choices
-    from ...mana_restrictions import ability_mana_spend_context
+    from ...mana_restrictions import (
+        ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+        ability_source_colors_if_relevant,
+    )
     from ..hand_artifact_mana import artifact_hand_mana_payment_fields
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
     from ..class_level_restricted_mana import class_level_context
-    base_context=ability_mana_spend_context(cost_type,source_zone=source.zone,activation_id=ability.ability_id,payer=seat)
+    base_context = ability_mana_spend_context(
+        cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+        has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
+    )
     fields = artifact_hand_mana_payment_fields(
         host, seat, spend_context=class_level_context(host,source,ability,base_context),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
@@ -644,6 +840,11 @@ def _activation_intrinsic_choice_schema(
             "legal_refs": [*sacrifices["legal_refs"], *exile["legal_refs"]],
             "minimum": 3, "maximum": 3, "distinct": True,
         }}
+    from ..paid_x_combination_mana import COLORS as PAID_X_COLORS, is_ability as is_paid_x_mana
+    if is_paid_x_mana(ability):
+        return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
+                                "count_parameter": "x",
+                                "allowed_colors": list(PAID_X_COLORS), "single_color": False}}
     from ..storage_mana import colors as storage_colors
     if pair := storage_colors(ability):
         return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
@@ -676,7 +877,7 @@ def _activation_intrinsic_choice_schema(
         if cost_choice is None or not ability.mana_ability:
             return cost_choice
     else:
-        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat)
+        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat, source=source)
         from .source_counter_choices import source_counter_cost_choice_schema
 
         cost_choice = counter_choice if counter_choice is not None else source_counter_cost_choice_schema(source, ability)
@@ -764,10 +965,14 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
         from ..storage_mana import colors as storage_colors
         if storage_colors(selected):
             x_choice["maximum"] = source.counters.get("storage", 0)
-        if selected.announced_x_minimum:
-            x_choice.update(minimum=selected.announced_x_minimum, default=selected.announced_x_minimum)
+        from ...activation_x import activation_x_minimum
+        # A target can require a larger payment than the printed lower bound.
+        minimum = max(x_choice["minimum"], activation_x_minimum(selected))
+        x_choice.update(minimum=minimum, default=minimum)
         if selected.loyalty_x:
-            x_choice["maximum"] = source.counters.get("loyalty", 0)
+            from .cost_modifiers import loyalty_quote
+            ceiling = source.counters.get("loyalty", 0) + loyalty_quote(host, seat, source, selected).delta
+            x_choice["maximum"] = min(ceiling, x_choice.get("maximum", ceiling))
         choice_schema = {**(choice_schema or {}), "x": x_choice}
         from .announced_selected_zone_cost import variable_object_activation_offer
 
@@ -777,10 +982,11 @@ def _activation_announced_cost_choices(host, seat, source, selected, hint, publi
     if has_announced_artifact_sacrifice(selected):
         choice, = hint["choose_cost"]
         maximum = choice_schema["x"]["maximum"]
-        choice.update(minimum=1, maximum=maximum)
+        minimum = choice_schema["x"]["minimum"]
+        choice.update(minimum=minimum, maximum=maximum)
         choice_schema["cost_cards"] = {
             "type": "object_ref_array", "legal_refs": choice["legal_refs"], "zone": "battlefield",
-            "minimum": 1, "maximum": maximum, "distinct": True,
+            "minimum": minimum, "maximum": maximum, "distinct": True,
             "count_parameter": "x", "label": "Sacrifice X artifacts you control",
         }
     return choice_schema
@@ -809,9 +1015,11 @@ def _build_priced_activation_offer(
             host, resolved, request.ability_selector, actor=seat,
             catalog=catalog if resolved is source and type(catalog) is tuple else None,
         )
+        if selected != ability:
+            raise ActivationProposalError("Activation offer changed", reason="stale_ability")
         offer_price = priced_ability or selected
         _validate_activation_cost_contract(host, request, resolved, selected, priced_ability=offer_price)
-        _validate_activation_timing_costs(host, request, resolved, offer_price)
+        validate_source_symbols(host, request.actor, resolved, offer_price)
     except ActivationProposalError as exc:
         return ActivationProposalResult(exc.status, exc.reason)
     semantic_key = host._semantic_key_for_ability(source, selected)
@@ -886,8 +1094,28 @@ def _build_priced_activation_offer(
                 offer_price,
             )
         ]
+    else:
+        from ..casting.optional_life_costs import payable_black_life_activation_options
+        from .x_costs import activation_requirements
+
+        try:
+            requirements, _ = activation_requirements(host, seat, source, offer_price)
+            black_options = payable_black_life_activation_options(
+                host, seat, source, offer_price, requirements,
+                exclude_sources={source.object_id} if offer_price.tap_source else (),
+            )
+        except ValueError:
+            black_options = ()
+        if black_options:
+            payload["cost_options"] = [
+                {**option.to_dict(), "label": _activation_mana_option_label(option)}
+                for option in black_options
+            ]
     if selected.mana_ability:
         payload["mana_ability"] = True
+        from ...mana_undo import mana_tag_for_ability
+
+        payload["mana_tag"] = mana_tag_for_ability(selected, state=host.state)
     choice_schema = _activation_choice_schema(
         host, seat, source, offer_price, hint
     )
@@ -933,6 +1161,12 @@ def _build_priced_activation_offer(
 
 def build_activation_offer(host, seat, source, ability, *, _catalog=None):
     """Advertise the printed price and, when payable, the first Equip alternative."""
+    from ...object_query import ObjectQueryError, require_attempting_player
+
+    try:
+        require_attempting_player(seat, host.state)
+    except ObjectQueryError:
+        return ActivationProposalResult("unavailable", "invalid_actor")
     printed = _build_priced_activation_offer(host, seat, source, ability, catalog=_catalog)
     alternate_price = zero_equip_price(host, seat, source, ability)
     if alternate_price is None:

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -48,6 +50,8 @@ from quorune.semantic_runtime.counter_removal_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -78,10 +82,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -155,7 +156,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual((), all_counter_removal_node_capabilities(
                     effects=({**effect, **change},), target_schema=None, mechanic_ids=('cr-122-counters',)))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.all_named_source_effect').update(
             status='blocked', blockers=['Named-kind selector authority withdrawn'])
         registry = CapabilityRegistry(raw)
@@ -231,7 +232,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.counter_removal_templates.fixed_source_counter_removal_effect_template', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(source_counter_removal_record(text),
                 capability_registry=self.capabilities).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.fixed_source_effect').update(
             status='blocked', blockers=['Source-incarnation authority withdrawn'])
         registry = CapabilityRegistry(raw)
@@ -527,10 +528,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -793,7 +791,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         source.counters.update({'charge': 3, 'study': 2})
         plan = AllCounterRemovalHandler().lower({'op': 'remove_all_counters', 'schema_version': 2,
             'card': source.ref, 'counter': 'charge', 'source': source.ref}, self.context(players=2))
-        with patch('quorune.semantic_choices.intent_host.commit_all_counter_removal_effect',
+        with patch('quorune.semantic_choices.counter_intent_host.commit_all_counter_removal_effect',
                    return_value=AllCounterRemovalResult(object_id=source.object_id, removed=(('charge', 3),))):
             with self.assertRaises(AssertionError):
                 execute_intent_plan(engine, plan)
@@ -978,16 +976,11 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual(1, target.counters["charge"])
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-removal-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-removal-replay")
         self.assertEqual(4, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1005,7 +998,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
             self.context(players=2),
         )
         with patch(
-            "quorune.semantic_choices.intent_host.commit_counter_removal_effect",
+            "quorune.semantic_choices.counter_intent_host.commit_counter_removal_effect",
             return_value=CounterRemovalResult(
                 object_id=target.object_id,
                 counter_name="charge",
@@ -1143,15 +1136,10 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         self.assertEqual({}, target.counters)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "all-counter-removal-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "all-counter-removal-replay")
         self.assertEqual(4, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1173,7 +1161,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
             self.context(players=2),
         )
         with patch(
-            "quorune.semantic_choices.intent_host."
+            "quorune.semantic_choices.counter_intent_host."
             "commit_all_counter_removal_effect",
             return_value=AllCounterRemovalResult(
                 object_id=target.object_id,
@@ -1220,10 +1208,7 @@ class FixedSourceCounterRemovalActionTests(unittest.TestCase):
             DeckEntry('Generic Bound Plains', 30),
         ], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def pass_until_stack_size(self, session, count):
         for _ in range(40):
@@ -1384,8 +1369,7 @@ class FixedSourceCounterRemovalActionTests(unittest.TestCase):
                             {'source': source.ref, 'target': 'B', 'amount': 4}]}
                     else:
                         response = {'action_id': 'pass'}
-                    accepted = session.act(session.pending_principals()[0], response)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], response)
                 else:
                     self.fail('Actual Ammit combat produced no removal trigger')
                 self.assertEqual(36, session.state.players['B'].life)

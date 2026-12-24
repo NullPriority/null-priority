@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-14-prismari-apprentice",
+      "card_name": "Prismari Apprentice",
+      "face_name": "Prismari Apprentice",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Magecraft — Whenever you cast or copy an instant or sorcery spell, this creature can't be blocked this turn. If that spell has mana value 5 or greater, put a +1/+1 counter on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast_or_copy",
+          "event_condition": {
+            "controller": "$controller",
+            "spell_type_any": [
+              "instant",
+              "sorcery"
+            ]
+          },
+          "template_id": "p2-b7-14-prismari-apprentice-v1",
+          "effects": [
+            {
+              "op": "p2_b7_14_prismari_apprentice",
+              "p2_b7_14_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-14",
+            "cr-122-1a",
+            "cr-202-3",
+            "cr-509-1b",
+            "cr-603-2",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "trigger.prismari_apprentice.magecraft_unblockable_conditional_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PrismariApprenticeChoiceHandler: Magecraft — whenever you cast or copy an instant or sorcery spell, this creature can't be blocked this turn; if that spell has mana value 5 or greater, put a +1/+1 counter on this creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-14-resolute-strike",
+      "card_name": "Resolute Strike",
+      "face_name": "Resolute Strike",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 until end of turn. If it's a Warrior, you may attach an Equipment you control to it."
+          },
+          "node_index": 0,
+          "kind": "spell",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-14-resolute-strike-v1",
+          "effects": [
+            {
+              "op": "p2_b7_14_resolute_strike",
+              "p2_b7_14_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-14",
+            "cr-301-5",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-3a"
+          ],
+          "capability_deps": [
+            "spell.resolute_strike.pump_warrior_optional_attach_equipment"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ResoluteStrikeChoiceHandler: target creature gets +2/+2 until end of turn; if it's a Warrior, you may attach an Equipment you control to it."
+        }
+      ]
+    }
+  ]
+}

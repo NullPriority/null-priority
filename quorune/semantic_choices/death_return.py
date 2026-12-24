@@ -6,8 +6,6 @@ from typing import Any, Mapping
 from ..death_return import (
     DeathReturnError,
     DeathReturnSpec,
-    PERSIST_KEYWORD,
-    UNDYING_KEYWORD,
     death_return_condition_holds,
 )
 from ..entry_counter_model import EffectEntryCounter
@@ -15,12 +13,12 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ZoneMoveIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 _FIELDS = {
@@ -34,34 +32,6 @@ _FIELDS = {
     "source",
     "rule_id",
 }
-
-
-def _spec(effect: Mapping[str, Any]) -> DeathReturnSpec:
-    prohibited = effect.get("prohibited_counter")
-    entry = effect.get("entry_counter")
-    rule_id = effect.get("rule_id")
-    matching = tuple(
-        candidate
-        for candidate in (
-            DeathReturnSpec.for_keyword(PERSIST_KEYWORD),
-            DeathReturnSpec.for_keyword(UNDYING_KEYWORD),
-        )
-        if (
-            prohibited,
-            entry,
-            rule_id,
-        )
-        == (
-            candidate.prohibited_counter,
-            candidate.entry_counter,
-            candidate.rule_id,
-        )
-    )
-    if len(matching) != 1:
-        raise SemanticChoiceError(
-            "Death-return counters and rule identity are not canonical"
-        )
-    return matching[0]
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +79,9 @@ class DeathReturnWithCounterHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        if not isinstance(effect, Mapping) or set(effect) != _FIELDS:
+        if not isinstance(effect, Mapping) or any(type(key) is not str for key in effect):
+            raise SemanticChoiceError("Death-return effect requires a string-keyed mapping")
+        if set(effect) != _FIELDS:
             missing = sorted(_FIELDS - set(effect))
             unknown = sorted(set(effect) - _FIELDS)
             details = [
@@ -142,7 +114,7 @@ class DeathReturnWithCounterHandler:
                 "Death-return identity or last-known facts are malformed"
             )
         try:
-            spec = _spec(effect)
+            spec = DeathReturnSpec.from_effect(effect)
             condition_holds = death_return_condition_holds(
                 counters,
                 spec.prohibited_counter,
@@ -181,8 +153,7 @@ class DeathReturnWithCounterHandler:
             if can_return
             else None
         )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(
                 {
                     "op": self.operation,
@@ -196,13 +167,11 @@ class DeathReturnWithCounterHandler:
                     "rule_id": spec.rule_id,
                 }
             ),
-            preparation_intents=((intent,) if intent is not None else ()),
-            auto_continue=AutoContinue(
-                reason=(
-                    f"{spec.keyword} returned the same graveyard incarnation"
-                    if can_return
-                    else f"{spec.keyword} return condition no longer applies"
-                )
+            intents=((intent,) if intent is not None else ()),
+            reason=(
+                f"{spec.keyword} returned the same graveyard incarnation"
+                if can_return
+                else f"{spec.keyword} return condition no longer applies"
             ),
         )
 

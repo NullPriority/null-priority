@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 401 — Library",
+  "family": "CR 401 \u2014 Library",
   "cases": [
     {
       "rule_id": "401",
@@ -124,15 +124,17 @@
       "rule_id": "401.4",
       "rule_text_sha256": "442f419f0d8c411fe8ee8b390d50a8a2c43f286d05234de135894bca0355d477",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._move_cards_simultaneously",
-        "CommanderEngine._complete_semantic_choice",
-        "CommanderEngine.move_card"
+        "quorune.library_order_model.LibraryArrivalOrder",
+        "quorune.library_order_model.BattlefieldBottomOrder",
+        "quorune.library_order_model.DepartedLibraryArrivalOrder",
+        "quorune.zone_arrival_order.commit_zone_arrival_order"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_401_4_simultaneous_library_insertion_owner_order",
         "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_sylvan_library_draws_two_and_enforces_life_or_top_choices",
         "tests.test_library_rules.LibraryRuleTests.test_reorder_requires_the_exact_known_current_top_set"
       ],
@@ -146,34 +148,33 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
-        "hidden_information"
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "generic_simultaneous_library_insertion_owner_order_choice_missing",
-        "multi_owner_secret_order_collection_missing",
-        "complete_ordered_library_destination_grammar_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Sylvan Library has an exact owner-ordered top return and reorder_top accepts an explicit top-first group. There is no generic owner-scoped choice when an arbitrary effect puts two or more cards into the same library position simultaneously, particularly for multiple owners, so the general rule remains blocked."
+        "Proves single-owner private library arrival ordering (top, bottom, Nth 2..5 for departed arrivals), multiplayer per-owner BattlefieldBottomOrder dispatch, and fail-closed rejection of duplicates/empty/invalid positions."
       ]
     },
     {
       "rule_id": "401.5",
       "rule_text_sha256": "b5eb36f522aefcd6dd1993439e5c19d1ad6518d37b82d3eb1c207fd1eaf4eed8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine.apply_effect",
-        "CommanderEngine._cast",
-        "CommanderEngine._activate",
-        "StateProjector._snapshot"
+        "quorune.semantic_runtime.action_permissions.hold_library_tops",
+        "quorune.semantic_runtime.action_permissions.library_top_held",
+        "quorune.semantic_runtime.action_permissions.library_top_visibility",
+        "quorune.semantic_runtime.action_permissions.finish_special_action_visibility"
       ],
       "executable_test_ids": [
-        "tests.test_exact_deck_interactions.ExactDeckInteractionFamilyTests.test_senseis_divining_top_reorders_and_draws_to_library",
-        "tests.test_casting_spells_rules.CastingSpellRuleTests.test_failed_cast_submission_restores_every_partial_payment"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_401_5_top_card_visibility_freeze_during_actions",
+        "tests.test_exact_deck_interactions.ExactDeckInteractionFamilyTests.test_senseis_divining_top_reorders_and_draws_to_library"
       ],
       "required_scenarios": [
         "positive",
@@ -184,34 +185,31 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
-        "hidden_information"
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "continuous_top_card_reveal_and_look_permissions_missing",
-        "top_visibility_freeze_during_cast_activation_and_special_action_missing",
-        "complete_special_action_procedure_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "One-shot look and reorder effects are scoped and hidden correctly, but continuous top-card reveal/look permissions are not represented. Consequently the engine cannot freeze the newly exposed top card across every casting, activation, or special-action procedure."
+        "Proves newly exposed top cards are held hidden during casts, activations, and special actions, unchanged tops remain visible, nested holds do not release early, and finish_special_action_visibility resumes visibility."
       ]
     },
     {
       "rule_id": "401.6",
       "rule_text_sha256": "45d7f289e5f4788ac819e08231c5c1667e9f25d7d93804659056b014ad2f0b88",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.logical_object_id",
-        "CardInstance.known_to",
-        "CardInstance.revealed_to",
-        "StateProjector._card_visible"
+        "quorune.zone_transitions.ZoneTransitionOwner._departure_exposure",
+        "quorune.zone_transitions.ZoneTransitionOwner._finish_departure_exposure",
+        "quorune.zone_transitions.ZoneTransitionOwner._finish_library_reorder"
       ],
       "executable_test_ids": [
-        "tests.test_library_rules.LibraryRuleTests.test_shuffle_forgets_known_library_positions",
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_incarnation_counter_is_monotonic_under_zone_mutation"
+        "tests.test_rules_b9w4_113_401_406.B9w4RulesTests.test_b9w4_401_6_interrupted_revealed_top_card_becomes_new_object",
+        "tests.test_library_rules.LibraryRuleTests.test_shuffle_forgets_known_library_positions"
       ],
       "required_scenarios": [
         "positive",
@@ -221,16 +219,15 @@
         "replay"
       ],
       "covered_scenarios": [
+        "positive",
         "negative",
-        "hidden_information"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "continuous_revealed_top_state_missing",
-        "reveal_continuity_transition_identity_missing",
-        "top_card_special_new_object_replay_missing"
-      ],
+      "blockers": [],
       "notes": [
-        "Shuffle correctly removes tracked knowledge, and ordinary zone changes allocate new logical incarnations. The separate CR 401.6 identity transition for a top card that stops and later resumes being continuously revealed is not represented."
+        "Proves interrupting a continuously revealed top card allocates a new logical object and clears known_to/revealed_to, while continuously exposed endpoints keep identity and randomized reorders clear only unrevealed knowledge."
       ]
     },
     {

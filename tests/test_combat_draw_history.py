@@ -1,41 +1,31 @@
 """Native witnesses for controller draw history and a scheduled targeted result."""
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.drawing.restrictions import drawn_this_turn
 from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 MEMORY = "Proft's Eidetic Memory"
 
 
 class CombatDrawHistoryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-draw-history.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/combat-draw-history-cards.json",
-            ROOT / "tests/fixtures/additional-end-step-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat draw history", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-draw-history.sqlite3",
+        sources=(
+            "combat-draw-history-cards.json",
+            "additional-end-step-cards.json",
+        ),
+        deck_name="Combat draw history",
+        land_count=35,
+    )
 
     def hand(self, game, seat):
         return {game.state.cards[object_id].ref for object_id in game.state.players[seat].zones["hand"]}

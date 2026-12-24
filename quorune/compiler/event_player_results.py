@@ -52,6 +52,9 @@ def _occurrence_player(event,condition,variant,subject):
         from ..qualified_attack_model import OPPOSING_PLAYER_ATTACK_VARIANT, opposing_player_attack_condition
         if variant == OPPOSING_PLAYER_ATTACK_VARIANT and condition == opposing_player_attack_condition():
             return '$context.defending_player'
+    if event == 'permanent.graveyard' and variant == 'opponent_permanent_graveyard' and subject == 'that player':
+        if condition == {'field': 'owner', 'op': 'ne', 'value': '$source.controller'}:
+            return '$context.owner'
     if event == 'creature.attacks' and subject in {'its controller', "that creature's controller", "that creature’s controller"}:
         from ..rules.qualified_attacks import declared_defender_scope_is_closed, qualified_player_defense_is_closed
         if qualified_player_defense_is_closed(condition) or (
@@ -69,6 +72,8 @@ def _occurrence_player(event,condition,variant,subject):
         # CR 608.2h uses current information while the original blocker remains.
         if event == 'creature.blocks' and variant == 'a_creature_blocks' and condition is None:
             return occurrence_controller_reference()
+        if event == 'creature.becomes_blocked_by' and variant == 'source_block_pair_counterpart':
+            return occurrence_controller_reference()
         return '$context.previous_controller' if event=='creature.dies' else None
     if subject=='defending player':
         if event == 'creature.attacks' and (
@@ -82,7 +87,7 @@ def _occurrence_player(event,condition,variant,subject):
     elif event in {'card.discarded', 'permanent.sacrificed'}:player='$context.previous_controller'
     elif event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}:player='$context.controller'
     elif event=='creature.dies':player='$context.previous_controller'
-    elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','player.scried','player.surveilled'}:
+    elif event in {LAND_PLAY_EVENT,'spell.cast','card.drawn','card.second_draw','player.scried','player.surveilled'}:
         player='$context.player'
     else:
         player = native.DamageEventBindings.player_recipient(event, condition)
@@ -264,13 +269,43 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
                     (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from ..unblocked_attacker_model import (
         UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_ATTACKER_VARIANT, UNBLOCKED_DEFENDER_POISON_MECHANIC,
-        unblocked_defender_poison_effect,
+        UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, intrinsic_unblocked_player_condition,
+        unblocked_defender_life_one_no_damage_effects, unblocked_defender_poison_effect,
     )
+    if (binding.event.value == UNBLOCKED_ATTACKER_EVENT and binding.variant == UNBLOCKED_ATTACKER_VARIANT
+            and binding.event_condition == intrinsic_unblocked_player_condition()
+            and re.fullmatch(
+                r"that player[\x27’]s life total becomes 1\. this creature assigns no combat damage this combat\.?",
+                " ".join(body.casefold().split()),
+            )):
+        return (
+            "fixed-unblocked-life-one-no-combat-damage-v1",
+            unblocked_defender_life_one_no_damage_effects(),
+            None,
+            (UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, "cr-119-life", "combat-damage-steps"),
+        ), False
     if (binding.event.value == UNBLOCKED_ATTACKER_EVENT and binding.variant == UNBLOCKED_ATTACKER_VARIANT
             and re.fullmatch(r"Defending player gets a poison counter[.]?", body.strip(), re.I)
             and _event_player(binding, "defending player") == "$context.defending_player"):
         return ("fixed-unblocked-defender-poison-v1", (unblocked_defender_poison_effect(),), None,
                 (UNBLOCKED_DEFENDER_POISON_MECHANIC, "cr-122-counters")), False
+    if (binding.event.value == "creature.attacks" and binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS
+            and _event_player(binding, "defending player") == "$context.defending_player"):
+        rad_match = re.fullmatch(
+            r"Defending player gets (?P<count>a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+) rad counters?[.]?",
+            body.strip(),
+            re.I,
+        )
+        if rad_match is not None:
+            from ..rad_counter_model import defending_player_rad_effect
+            from .fixed_numbers import fixed_number
+
+            count = fixed_number(rad_match.group("count"))
+            if count > 0 and (rad_match.group("count").casefold() in {"a", "an", "one", "1"}) == (
+                "counters" not in body.casefold()
+            ):
+                return ("fixed-attached-attack-defender-rad-v1", (defending_player_rad_effect(count),), None,
+                        (EVENT_PLAYER_RESULT_MECHANIC, "cr-122-counters")), False
     from .controlled_subtype_damage_batch import controlled_subtype_damage_result
     from .subtype_damage_controller import subtype_damage_result
 
@@ -310,8 +345,13 @@ _COMBAT_DAMAGED_PLAYER_METRICS = re.compile(
 
 def _combat_damaged_player_metrics_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
-            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
-            or _COMBAT_DAMAGED_PLAYER_METRICS.fullmatch(body.strip()) is None):
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")):
+        return None
+    if body.strip().casefold() == "put a +1/+1 counter on it for each land that player controls.":
+        from ..rules.combat_damaged_player_metrics import LAND_COUNTER_TEMPLATE, land_counter_effect
+
+        return LAND_COUNTER_TEMPLATE, (land_counter_effect(),), None, (EVENT_PLAYER_RESULT_MECHANIC,)
+    if _COMBAT_DAMAGED_PLAYER_METRICS.fullmatch(body.strip()) is None:
         return None
     from ..rules.combat_damaged_player_metrics import TEMPLATE, effects
 
@@ -421,13 +461,30 @@ def fixed_event_player_damage_result(binding,body,*,effect_template,card_name):
         from ..rules.defending_artifact_damage import TEMPLATE, effect
 
         return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
+    if ((binding.event.value, binding.variant, binding.active_zone) == ("creature.attacks", "source_attacks", "battlefield")
+            and body == binding.body
+            and body.casefold() in {
+                "it deals damage equal to the number of equipped creatures you control to defending player.",
+                "this creature deals damage equal to the number of equipped creatures you control to defending player.",
+            }):
+        from ..rules.defending_equipped_damage import TEMPLATE, effect
+
+        return (TEMPLATE, (effect(),), None, ("cr-120-damage",)), True
     from ..land_entry_condition_model import (
-        OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT, other_land_arrival_damage_effect,
+        OTHER_LAND_ARRIVAL_EVENT, OTHER_LAND_ARRIVAL_VARIANT,
+        other_land_arrival_damage_effect, other_land_arrival_return_effect,
     )
     if (binding.event.value == OTHER_LAND_ARRIVAL_EVENT and binding.variant == OTHER_LAND_ARRIVAL_VARIANT
-            and body == binding.body and body.casefold() == "this creature deals 3 damage to that player."):
-        return ("fixed-opponent-land-entry-history-damage-v1", (other_land_arrival_damage_effect(),), None,
-                (EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC)), True
+            and body == binding.body):
+        folded_body = body.casefold().replace("’", "'")
+        if folded_body == "this creature deals 3 damage to that player.":
+            return ("fixed-opponent-land-entry-history-damage-v1", (other_land_arrival_damage_effect(),), None,
+                    (EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC)), True
+        if folded_body == "they return a land they control to its owner's hand.":
+            from .fixed_entry_return_requirements import FIXED_ENTRY_RETURN_MECHANIC
+
+            return ("fixed-opponent-land-entry-history-return-v1", (other_land_arrival_return_effect(),), None,
+                    (FIXED_ENTRY_RETURN_MECHANIC,)), False
 
     from ..triggered_mana_model import (
         LAND_MANA_TAP_EVENT, LAND_MANA_TAP_VARIANT, land_mana_tap_damage_effect,

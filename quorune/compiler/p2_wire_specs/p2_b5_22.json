@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-22-marvel-boy-noh-varr",
+      "card_name": "Marvel Boy, Noh-Varr",
+      "face_name": "Marvel Boy, Noh-Varr",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever another creature you control enters and whenever you activate a power-up ability, put a +1/+1 counter on Marvel Boy."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.enter_or_power_up_activated",
+          "template_id": "p2-b5-22-marvel-boy-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b5_22_marvel_boy_counter",
+              "p2_b5_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-22",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-702-193"
+          ],
+          "capability_deps": [
+            "trigger.marvel_boy_noh_varr.creature_enters_or_power_up_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MarvelBoyCounterChoiceHandler and MarvelBoyCounterIntent: triggers when another creature the controller controls enters the battlefield or when the controller activates a power-up ability (CR 702.193), putting a +1/+1 counter on Marvel Boy if it is still on the battlefield with its expected logical_object_id (CR 400.7)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-22-panther-pounce",
+      "card_name": "Panther Pounce",
+      "face_name": "Panther Pounce",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target player investigates. Target creature gets +1/+0 and gains flying until end of turn. Untap it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-22-panther-pounce-v1",
+          "effects": [
+            {
+              "op": "p2_b5_22_panther_pounce",
+              "p2_b5_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-22",
+            "cr-608-2b",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-701-17",
+            "cr-701-26"
+          ],
+          "capability_deps": [
+            "spell.panther_pounce.investigate_pump_flying_untap",
+            "keyword_action.investigate.fixed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PantherPounceChoiceHandler and PantherPounceIntent: prompts for target player and target creature, creates a Clue token for the target player via FixedInvestigateSpec(1) and dispatches investigate (CR 701.17), grants the target creature +1/+0 (Layer 7c) and flying (Layer 6) until end of turn via continuous effects locked to its logical_object_id, and untaps it (CR 701.26)."
+        }
+      ]
+    }
+  ]
+}

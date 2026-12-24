@@ -1,5 +1,6 @@
 """Original mana-value capture and indefinite enchantment animation witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,12 +11,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.target_artifact_animation import ENCHANTMENT_CAPABILITY, ENCHANTMENT_STAGE, FIELD
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ManaValueEnchantmentAnimationWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -41,10 +40,7 @@ class ManaValueEnchantmentAnimationWitnesses(InheritedNativeFixture, unittest.Te
         file.write_text(json.dumps({"schema_version":1,"rulings":[],"cards":[{**common,**row} for row in cards]}),encoding="utf-8")
         database=folder/"orb-loom.sqlite3"
         build_fixture_database([ROOT/"tests/fixtures/bound-effect-program-cards.json",file],database)
-        cls.db=CardDatabase(database)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition("Loom Witness",[DeckEntry("Generic Bound Commander",1,"commander"),
-            DeckEntry("Generic Bound Plains",30)],["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Loom Witness")
 
     def _offer(self,game,source):
         actions=game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -61,9 +57,7 @@ class ManaValueEnchantmentAnimationWitnesses(InheritedNativeFixture, unittest.Te
         aura=self.add(game.engine,"Polished Sheath",ref="AURA-LOOM")
         attach_objects(game.state.cards,aura,source,source_timestamp=game.engine._next_zone_timestamp())
         trick=self.add(game.engine,"Retake the Loom",zone="hand") if bounce else None
-        self.assert_closed(game,source)
-        self.prepare(game,mana={"C":5,"W":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":5,"W":4})
         offer=self._offer(game,source)
         self.assertIn(target.ref,offer["target_schema"]["legal_refs"])
         self.assertNotIn(aura.ref,offer["target_schema"]["legal_refs"])
@@ -73,8 +67,7 @@ class ManaValueEnchantmentAnimationWitnesses(InheritedNativeFixture, unittest.Te
         for bad in (aura.ref,foreign.ref,source.ref):
             self.assertFalse(game.act("pilot:A",{**command,"targets":[bad]}).ok)
             self.assertEqual(before,authoritative_state_hash(game.state))
-        result=game.act("pilot:A",{**command,"targets":[target.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{**command,"targets":[target.ref]})
         return game,source,target,trick
 
     def test_captures_legal_original_mana_value_once_and_survives_the_turn(self):

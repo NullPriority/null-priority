@@ -37,16 +37,25 @@ def _bundle(record,face,nodes):
     return tuple(dict.fromkeys(keywords)),tuple(fragments),tuple(children),caps
 
 
+def _backup_amounts(text):
+    if not re.fullmatch(r'Backup [1-9]\d*(?:, backup [1-9]\d*)*',text,re.I):return None
+    amounts=[int(n) for n in re.findall(r'backup (\d+)',text,re.I)]
+    return None if any(n>10 for n in amounts) else amounts
+
+
 def compile_backup_faces(record,faces,*,material_line_for,capability_registry,capability_profile):
     result=[]
     for face in faces:
         nodes=list(face.nodes);residuals=list(face.residuals);children={};replacements={}
         for node in face.nodes:
-            text=material_line_for(node.text).strip().rstrip('.')
-            if not re.fullmatch(r'Backup [1-9]\d*(?:, backup [1-9]\d*)*',text,re.I):continue
-            amounts=[int(n) for n in re.findall(r'backup (\d+)',text,re.I)]
-            if any(n>10 for n in amounts):continue
-            downstream=tuple(n for n in face.nodes if n.span.line>node.span.line)
+            amounts=_backup_amounts(material_line_for(node.text).strip().rstrip('.'))
+            if amounts is None:continue
+            # CR 702.165a,c: only whole, independently recognized Backup lines are excluded.
+            downstream=tuple(
+                n for n in face.nodes
+                if n.span.line>node.span.line
+                and _backup_amounts(material_line_for(n.text).strip().rstrip('.')) is None
+            )
             bundle=_bundle(record,face,downstream)
             if bundle is None:continue
             keywords,fragments,child_nodes,caps=bundle
@@ -64,7 +73,7 @@ def compile_backup_faces(record,faces,*,material_line_for,capability_registry,ca
                 template_id='printed-backup-ability-bundle-v1',effects=({'op':'place_counters','card':'$target.0','counter':'+1/+1','amount':amount,'source':'$source'},grant),
                 target_schema={'zones':['battlefield'],'categories':['permanent'],'types_any':['creature'],'count':1},event_condition={'field':'card','op':'eq','value':'$source.ref'},
                 mechanics=('backup','cr-603-handling-triggered-abilities','cr-115-targets','cr-122-counters','cr-611-continuous-effects'),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,BACKUP_COVERAGE),
-                residual_ids=ids,capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+                residual_ids=ids,**gate.node_capabilities(),)
                 for i,amount in enumerate(amounts,1))
             children.update({n.node_id:n for n in child_nodes})
         result.append(replace(face,nodes=tuple(n for old in nodes for n in replacements.get(old.node_id,(old,)))+tuple(children.values()),residuals=tuple(residuals)))

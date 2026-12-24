@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.27a/601.2h: optional typed nonmana prices precede Buyback resolution."""
 
@@ -10,15 +12,13 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Constant Mists', 'Demonic Collusion', 'Flowstone Flood', 'Forbid', 'Pegasus Stampede',
     'Reaping the Rewards', 'Slaughter', 'Walk the Aeons')
@@ -47,15 +47,9 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         path = Path(cls.temp.name)/'nonmana-buyback.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/nonmana-buyback-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Nonmana Buyback', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Nonmana Buyback')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def legal(self, session, seat='A'):
         return session.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']
@@ -72,8 +66,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat, command)
 
     def test_all_eight_originals_have_complete_normal_admission(self):
         for i, name in enumerate(NAMES):
@@ -88,8 +81,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
         land = self.add(session.engine, 'Forest')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='buyback-private-C')
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 2})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertEqual(('stack', 'graveyard', 40), (session.state.cards[source.object_id].zone,
             session.state.cards[land.object_id].zone, session.state.players['A'].life))
@@ -101,6 +93,156 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         self.assertEqual(('graveyard', 44), (session.state.cards[source.object_id].zone, session.state.players['A'].life))
         self.private_replay(session, private)
 
+    def test_buyback_payment_receipt_requires_current_resolving_card_and_graveyard_move(self):
+        from quorune.cast_lifecycles import (
+            FIXED_CAST_LIFECYCLE_CONTEXT_FIELD, FixedCastLifecycleError,
+            compile_fixed_cast_lifecycle, fixed_cast_lifecycle_stack_fields,
+        )
+        from quorune.model import CardInstance, StackItem
+        from quorune.replacement.model import ReplacementClass
+        from quorune.rules.buyback_exit import buyback_replacement
+
+        card = CardInstance('object', 'card', 'oracle', 'Paid spell', 'A', 'B', 'stack')
+        spec = compile_fixed_cast_lifecycle(
+            material_line='Buyback {3}', oracle_line='Buyback {3}', line_index=0,
+        )
+        self.assertIsNotNone(spec)
+        default, receipt = fixed_cast_lifecycle_stack_fields(spec.fixed_cost_option(), 'graveyard')
+        item = StackItem('stack', 'spell', 'spell', 'B', 'Paid spell',
+                         card_object_id=card.object_id, default_destination=default, context=receipt)
+        self.assertIsNone(buyback_replacement(item, card, 'graveyard'))
+        item.context['currently_resolving'] = True
+        effect = buyback_replacement(item, card, 'graveyard')
+        self.assertIsNotNone(effect)
+        self.assertEqual(ReplacementClass.OTHER, effect.replacement_class)
+        self.assertEqual('A', effect.conditions['owner']['eq'])
+        self.assertEqual(card.logical_object_id, effect.conditions['logical_object_id']['eq'])
+        self.assertEqual('hand', effect.operations[0].value)
+        self.assertEqual(effect, buyback_replacement(deepcopy(item), deepcopy(card), default))
+        for destination in ('exile', 'library', 'command'):
+            self.assertIsNone(buyback_replacement(item, card, destination))
+        for changes in ({'kind': 'spell_copy'}, {'card_object_id': 'other'},
+                        {'context': {'currently_resolving': True}}):
+            self.assertIsNone(buyback_replacement(replace(item, **changes), card, 'graveyard'))
+        self.assertIsNone(buyback_replacement(item, replace(card, zone='graveyard'), 'graveyard'))
+        item.context[FIXED_CAST_LIFECYCLE_CONTEXT_FIELD]['schema_version'] = True
+        with self.assertRaises(FixedCastLifecycleError):
+            buyback_replacement(item, card, 'graveyard')
+
+    def test_borrowed_paid_spell_returns_to_owner_after_control_change_and_reload(self):
+        from quorune.continuous_effect_state import ResolutionEffectSource
+        from quorune.control_effects import gain_control_of_stack_spell
+
+        session = self.session(757161)
+        source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
+        land = self.add(session.engine, 'Forest')
+        private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand',
+                           ref='private-borrowed-rewards')
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
+        self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+        session = self.replay(session, load=True)
+        item = session.state.stack[-1]
+        gain_control_of_stack_spell(
+            session.engine, stack_ref=item.ref, actor='B',
+            source=ResolutionEffectSource('fixture-control'), reason='Change spell control',
+        )
+        self.assertEqual(('A', 'B'), (session.state.cards[source.object_id].owner, item.controller))
+        # Control transfer is a fixture operation. Replay from the transferred stack.
+        self.checkpoint(session)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual((40, 42), tuple(session.state.players[s].life for s in 'AB'))
+        self.assertIn(source.object_id, session.state.players['A'].zones['hand'])
+        self.assertNotIn(source.object_id, session.state.players['B'].zones['hand'])
+        self.assertIn(land.object_id, session.state.players['A'].zones['graveyard'])
+        self.private_replay(session, private)
+
+    def test_paid_buyback_and_graveyard_exile_compete_only_as_spell_resolves(self):
+        from quorune.semantics import SemanticProgram
+
+        for index, expected in enumerate(('exile', 'hand')):
+            with self.subTest(expected=expected):
+                session = self.session(757162 + index)
+                engine = session.engine
+                source = self.add(engine, 'Reaping the Rewards', zone='hand')
+                land = self.add(engine, 'Forest')
+                other = self.add(engine, 'Generic Bound Body', seat='B')
+                scenario.prepare_checkpoint(self, session, mana={'W': 1})
+                self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+                logical_id = session.state.cards[source.object_id].logical_object_id
+                receipt = deepcopy(session.state.stack[-1].context['fixed_cast_lifecycle'])
+                # Install the competing effect after paying, so the sacrifice
+                # does not independently test an unrelated zone change.
+                program = SemanticProgram(
+                    key='test:buyback-exile', label="Exile an opponent's graveyard-bound card",
+                    oracle_id=other.oracle_id, ability_id='test:buyback-exile',
+                    active_zone='battlefield', event='zone.change', trust_level='provisional',
+                    handlers=[{
+                        'handler_id': 'replacement.zone.destination.v1',
+                        'schema_version': 1, 'event': 'zone.change',
+                        'condition': {'destination': 'graveyard', 'object_kind': 'card',
+                                      'owner_relation': 'opponent'},
+                        'destination': 'exile', 'counters': {},
+                    }],
+                )
+                engine.semantics.put(program)
+                trusted = engine.semantic_program_is_current_trusted
+                with patch.object(engine, 'semantic_program_is_current_trusted',
+                                  side_effect=lambda candidate: candidate is program or trusted(candidate)):
+                    decision = self.resolve(session)
+                    self.assertIsNotNone(decision)
+                    self.assertEqual('replacement.order', decision.kind)
+                    self.assertEqual(['pilot:A'], session.pending_principals())
+                    self.assertEqual('stack', session.state.cards[source.object_id].zone)
+                    self.assertEqual(42, session.state.players['A'].life)
+                    self.assertEqual(receipt, session.state.stack[-1].context['fixed_cast_lifecycle'])
+                    self.assertIsNone(session.packet('pilot:C', full=True)['decision'])
+                    options = session.packet('pilot:A', full=True)['decision']['ctx']['options']
+                    ids = {o['id'] for o in options}
+                    buyback = 'rule:buyback:' + logical_id
+                    exile, = (key for key in ids if key.startswith('replacement.zone.destination.v1:'))
+                    self.assertEqual({buyback, exile}, ids)
+                    selected = exile if expected == 'exile' else buyback
+                    command = {'action_id': 'choose', 'replacement': selected}
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act('pilot:B', command).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
+                self.assertFalse(session.state.stack)
+                self.assertEqual(42, session.state.players['A'].life)
+                self.assertEqual(expected, session.state.cards[source.object_id].zone)
+                self.assertIn(source.object_id, session.state.players['A'].zones[expected])
+
+    def test_paid_flashback_replaces_the_original_graveyard_proposal_before_buyback(self):
+        from quorune.rules.buyback_exit import prepare_buyback_exit
+        from quorune.zone_object_state import mark_card_flashed_back
+
+        session = self.session(757164)
+        source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
+        land = self.add(session.engine, 'Forest')
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
+        self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
+        card = session.state.cards[source.object_id]
+        # Exercise the existing Flashback designation as a zone fixture.
+        # This is not a grant of permission to cast Rewards from a graveyard.
+        mark_card_flashed_back(card)
+        self.checkpoint(session)
+        before = authoritative_state_hash(session.state)
+        item = deepcopy(session.state.stack[-1])
+        item.context['currently_resolving'] = True
+        prepared = prepare_buyback_exit(
+            session.engine, item=item, card=card, destination=item.default_destination,
+            selections=(), error_type=ValueError,
+        )
+        self.assertIsNotNone(prepared)
+        self.assertEqual(('graveyard', 'exile'), (prepared.requested_destination, prepared.destination))
+        self.assertIn('rule:buyback:' + card.logical_object_id, {e.effect_id for e in prepared.effects})
+        self.assertEqual(('rule:flashback:' + card.logical_object_id,), tuple(prepared.event.applied_effects))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('exile', session.state.cards[source.object_id].zone)
+        self.assertEqual(42, session.state.players['A'].life)
+        self.replay(session, load=True)
+
     def test_actual_forbid_discards_two_before_countering_and_returns_to_hand(self):
         session = self.session(757040)
         source = self.add(session.engine, 'Forbid', zone='hand')
@@ -108,8 +250,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='forbid-private-C')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'U': 2, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 1})
         self.cast(session, 'B', bolt, {'R': 1}, ['A'])
         spell = session.state.stack[-1].ref
         self.cast(session, 'A', source, {'U': 2, 'C': 1}, [spell], buyback=True,
@@ -127,8 +268,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Demonic Collusion', zone='hand')
         costs = [self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='collusion-cost-'+str(i)) for i in range(2)]
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='collusion-private-C')
-        self.prepare(session, mana={'B': 2, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 3})
         self.cast(session, 'A', source, {'B': 2, 'C': 3}, buyback=True, discard_cards=[c.ref for c in costs])
         self.assertTrue(all(session.state.cards[c.object_id].zone == 'graveyard' for c in costs))
         decision = self.resolve(session)
@@ -136,8 +276,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         oid = session.state.players['A'].zones['library'][0]
         ref = session.state.cards[oid].ref
         session = self.replay(session, load=True)
-        result = session.act('pilot:A', {'action_id': 'choose', 'cards': [ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'cards': [ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('hand', 'hand'), (session.state.cards[source.object_id].zone, session.state.cards[oid].zone))
         for viewer in 'BCD':self.assertNotIn(ref, json.dumps(session.packet('pilot:'+viewer, full=True)))
@@ -149,8 +288,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='flowstone-random-cost')
         target = self.add(session.engine, 'Forest', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='flowstone-private-C')
-        self.prepare(session, mana={'R': 1, 'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 3})
         hand = set(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', source, {'R': 1, 'C': 3}, [target.ref], buyback=True)
         discarded = hand-set(session.state.players['A'].zones['hand'])-{source.object_id}
@@ -167,8 +305,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         session = self.session(757070)
         source = self.add(session.engine, 'Slaughter', zone='hand')
         target = self.add(session.engine, 'Generic Bound Body', seat='B')
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         self.cast(session, 'A', source, {'B': 2, 'C': 2}, [target.ref], buyback=True)
         self.assertEqual(36, session.state.players['A'].life)
         session = self.replay(session, load=True)
@@ -181,8 +318,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         session = self.session(757080)
         source = self.add(session.engine, 'Pegasus Stampede', zone='hand')
         land = self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'W': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 1})
         self.cast(session, 'A', source, {'W': 1, 'C': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertEqual('graveyard', session.state.cards[land.object_id].zone)
         session = self.replay(session, load=True)
@@ -203,8 +339,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         attacker = self.add(session.engine, 'Generic Bound Body')
         attacker.acquired_control_turn_count = -1
         self.add(session.engine, 'Generic Bound Body', seat='B', ref='mists-blocker-B')
-        self.prepare(session, mana={'G': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 1})
         self.cast(session, 'A', source, {'G': 1, 'C': 1}, buyback=True, sacrifice_cards=[land.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(('hand', 'graveyard'), (session.state.cards[source.object_id].zone, session.state.cards[land.object_id].zone))
@@ -221,8 +356,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         lands = [self.add(session.engine, 'Island', ref='walk-island-'+str(i)) for i in range(2)]
         lands.append(self.add(session.engine, 'Tropical Island'))
         self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'U': 2, 'C': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 4})
         self.cast(session, 'A', source, {'U': 2, 'C': 4}, ['D'], buyback=True, sacrifice_cards=[c.ref for c in lands])
         self.assertTrue(all(session.state.cards[c.object_id].zone == 'graveyard' for c in lands))
         session = self.replay(session, load=True)
@@ -239,8 +373,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         land = self.add(session.engine, 'Forest')
         counter = self.add(session.engine, 'Counterspell', seat='B', zone='hand')
         session.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         ref = session.state.stack[-1].ref
         self.cast(session, 'B', counter, {'U': 2}, [ref])
@@ -256,8 +389,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Bound Body', seat='B')
         blink = self.add(session.engine, 'Cloudshift', seat='B', zone='hand')
         session.state.players['B'].mana_pool['W'] = 1
-        self.prepare(session, mana={'B': 2, 'C': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
         self.cast(session, 'A', source, {'B': 2, 'C': 2}, [target.ref], buyback=True)
         self.cast(session, 'B', blink, {'W': 1}, [target.ref])
         session = self.replay(session, load=True)
@@ -271,8 +403,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         source = self.add(session.engine, 'Reaping the Rewards', zone='hand')
         copy = self.add(session.engine, 'Twincast', zone='hand')
         land = self.add(session.engine, 'Forest')
-        self.prepare(session, mana={'W': 1, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'U': 2})
         self.cast(session, 'A', source, {'W': 1}, buyback=True, sacrifice_cards=[land.ref])
         target = session.state.stack[-1].ref
         self.cast(session, 'A', copy, {'U': 2}, [target])
@@ -290,8 +421,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         bolt = self.add(session.engine, 'Lightning Bolt', seat='B', zone='hand')
         foreign = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='invalid-forbid-foreign')
         session.state.players['B'].mana_pool['R'] = 1
-        self.prepare(session, mana={'U': 2, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'C': 1})
         self.cast(session, 'B', bolt, {'R': 1}, ['A'])
         self.priority(session, 'A')
         target = session.state.stack[-1].ref
@@ -362,7 +492,7 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn nonmana Buyback authority'])
         registry = CapabilityRegistry(raw)
         decl = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

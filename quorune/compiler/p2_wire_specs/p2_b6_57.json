@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-57-voltage-surge",
+      "card_name": "Voltage Surge",
+      "face_name": "Voltage Surge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may sacrifice an artifact.\nVoltage Surge deals 2 damage to target creature or planeswalker. If this spell's additional cost was paid, Voltage Surge deals 4 damage instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-57-voltage-surge-v1",
+          "effects": [
+            {
+              "op": "p2_b6_57_voltage_surge",
+              "p2_b6_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-57",
+            "cr-118-8",
+            "cr-120-3",
+            "cr-601-2b",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.voltage_surge.optional_artifact_sac_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VoltageSurgeChoiceHandler, VoltageSurgeSacrificeChoiceHandler, and VoltageSurgeIntent: deals 2 damage to target creature or planeswalker, or 4 damage instead if the optional sacrifice-an-artifact additional cost was paid."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-57-banishing-slash",
+      "card_name": "Banishing Slash",
+      "face_name": "Banishing Slash",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy up to one target artifact, enchantment, or tapped creature. Then if you control an artifact and an enchantment, create a 2/2 white Samurai creature token with vigilance."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-57-banishing-slash-v1",
+          "effects": [
+            {
+              "op": "p2_b6_57_banishing_slash",
+              "p2_b6_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-57",
+            "cr-111-1",
+            "cr-608-2b",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.banishing_slash.destroy_and_conditional_samurai"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BanishingSlashChoiceHandler and BanishingSlashIntent: destroys up to one target artifact, enchantment, or tapped creature, then creates a 2/2 white Samurai creature token with vigilance if the controller controls both an artifact and an enchantment."
+        }
+      ]
+    }
+  ]
+}

@@ -69,9 +69,14 @@ def prepare_emblem_creation(
     reason: str = "emblem effect",
 ) -> PreparedEmblemCreation:
     host._require_seat(owner, in_game=True)
+    if isinstance(abilities, str) or not isinstance(abilities, Sequence):
+        raise GameRuleError("An emblem requires a sequence of ability texts")
+    texts = tuple(abilities)
+    if any(type(text) is not str for text in texts):
+        raise GameRuleError("An emblem ability must be text")
     return PreparedEmblemCreation(
         owner=owner,
-        abilities=tuple(str(ability).strip() for ability in abilities),
+        abilities=tuple(text.strip() for text in texts),
         display_label=str(display_label or "Emblem"),
         semantic_key=semantic_key,
         reason=reason,
@@ -83,7 +88,16 @@ def commit_emblem_creation(host: EmblemCreationHost, prepared: PreparedEmblemCre
         raise GameRuleError("Emblem creation requires a prepared request")
     prepared.__post_init__()
     host._require_seat(prepared.owner, in_game=True)
-    compiled_programs = ()
+    origin = prepared.linked_loyalty_source
+    if origin is not None:
+        # The entry replacement creates an emblem for the entering object's
+        # controller. Check this once, never again on later paid play.
+        source = host.state.cards.get(origin.object_id)
+        if (source is None or source.zone != "battlefield"
+                or source.object_id != origin.object_id
+                or source.logical_object_id != origin.logical_object_id
+                or source.controller != prepared.owner):
+            raise GameRuleError("Linked emblem requires its current entering source and controller")
     fragments = ()
     if prepared.compiled is not None:
         from .emblem_programs import resolve_emblem_programs
@@ -95,10 +109,18 @@ def commit_emblem_creation(host: EmblemCreationHost, prepared: PreparedEmblemCre
             StaticComponentSpec(program.key), *fragments_from_descriptors(program.handlers)))
     ref = host._next_ref("E")
     object_id = host._stable_runtime_id("emblem-object", ref)
+    # GameObjectStore supports updates too. Creation must never overwrite a
+    # prior provider or append a second command membership for the same ID.
+    if (object_id in host.state.cards
+            or any(object_id in player.zones["command"] for player in host.state.players.values())
+            or any(card.ref.casefold() == ref.casefold() for card in host.state.cards.values())):
+        raise GameRuleError("An emblem requires a fresh object identity and reference")
     emblem = CardInstance(
         object_id=object_id,
         ref=ref,
         oracle_id="custom-emblem:" + host._stable_runtime_id("emblem-oracle", ref),
+        # Retain the historical serialized display field for replay. Rules
+        # characteristics come from carddb_characteristics, never this label.
         printed_name=prepared.display_label,
         owner=prepared.owner,
         controller=prepared.owner,
@@ -123,21 +145,25 @@ def commit_emblem_creation(host: EmblemCreationHost, prepared: PreparedEmblemCre
         known_to=list(host.seats),
         revealed_to=list(host.seats),
     )
-    return _commit_emblem_object(host.state, host, prepared, emblem)
+    return _commit_emblem_object(host, prepared, emblem)
 
 
-def _commit_emblem_object(state, host, prepared, emblem):
+def _commit_emblem_object(
+    host: EmblemCreationHost, prepared: PreparedEmblemCreation, emblem: CardInstance,
+) -> str:
     from .game_object_store import GameObjectStore
+
+    recipient = host.state.players[prepared.owner]
     GameObjectStore(host).commit(upserts=(emblem,))
-    state.players[prepared.owner].zones["command"].append(emblem.object_id)
-    state.players[prepared.owner].stats["emblem_objects_v1"] = True
+    recipient.zones["command"].append(emblem.object_id)
+    recipient.stats["emblem_objects_v1"] = True
     host._log(
         prepared.owner,
         "emblem.create",
-        f"{prepared.owner} created {emblem.printed_name}.",
+        f"{prepared.owner} created {prepared.display_label}.",
         {
             "object": emblem.ref,
-            "label": emblem.printed_name,
+            "label": prepared.display_label,
             "abilities": list(prepared.abilities),
             "semantic_key": prepared.semantic_key,
             "reason": prepared.reason,
@@ -150,9 +176,9 @@ def _commit_emblem_object(state, host, prepared, emblem):
 
 
 def create_compiled_emblem(host, owner: str, spec: CompiledEmblemSpec, *, reason: str) -> str:
-    from .emblem_programs import resolve_emblem_programs
-    host._require_seat(owner, in_game=True)
-    resolve_emblem_programs(host.semantics, spec, program_is_trusted=host.semantic_program_is_current_trusted)
+    if not isinstance(spec, CompiledEmblemSpec):
+        raise GameRuleError("Emblem abilities require a closed compiled specification")
+    # Commit resolves and validates the child programs once, before allocation.
     return commit_emblem_creation(host, PreparedEmblemCreation(owner=owner,
         abilities=tuple(ability.text for ability in spec.abilities), display_label='Emblem',
         semantic_key=None, reason=reason, compiled=spec))

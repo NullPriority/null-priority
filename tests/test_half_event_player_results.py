@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h: sealed event recipient and current life are separate facts."""
 
@@ -9,8 +11,6 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
@@ -19,6 +19,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 DAMAGE = 'Whenever this creature deals combat damage to a player, that player loses half their life, rounded up.'
@@ -60,7 +61,7 @@ class HalfEventPlayerResultCompilerTests(unittest.TestCase):
         self.assertFalse(capability_dependencies_for_node(effects=(changed,), target_schema=None, mechanic_ids=node.mechanics))
 
     def test_half_event_result_owner_withdrawal_prevents_whole_admission(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in ('resolution.event_player.fixed_result', 'life.loss.half_current_player'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['half event owner withdrawn'])
@@ -87,15 +88,9 @@ class HalfEventPlayerResultRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/event-player-subject-cards.json', ROOT / 'tests/fixtures/granted-skulk-cards.json',
             ROOT / 'tests/fixtures/half-event-player-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Half event witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Half event witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def combat_trigger(self, session, attacker, actor='A'):
         self.advance_to(session, 'combat.attackers')
@@ -125,9 +120,7 @@ class HalfEventPlayerResultRuntimeTests(unittest.TestCase):
                 gain = self.add(session.engine, 'Generic Half Event Gain', zone='hand', ref='half-event-pending-life')
                 bounce = self.add(session.engine, 'Generic Skulk Bounce', zone='hand', ref='half-event-pending-departure')
                 private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='half-event-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 6})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 6})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 equip = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -157,9 +150,7 @@ class HalfEventPlayerResultRuntimeTests(unittest.TestCase):
         attacker = self.add(engine, 'Generic Half Event Body', ref='half-event-owned-but-stolen')
         attach_objects(engine.state.cards, source, attacker, source_timestamp=engine._next_zone_timestamp(), players=engine.state.players)
         control = self.add(engine, 'Generic Event Subject Control', seat='D', zone='hand', ref='half-event-real-D-control')
-        self.assert_closed(session, source)
-        self.prepare(session, actor='D', active='D', mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, actor='D', active='D', mana={'W': 1})
         self.cast(session, 'D', control, [attacker.ref])
         self.resolve(session)
         self.assertEqual('D', session.state.cards[attacker.object_id].controller)

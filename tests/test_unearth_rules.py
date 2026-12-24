@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -34,12 +36,15 @@ from quorune.unearth import (
     compile_ordinary_unearth_ability,
     OrdinaryUnearthAbilitySpec,
     ordinary_unearth_handler_descriptor,
+    resolve_unearth_intent,
     UNEARTH_ABILITY_HANDLER_ID,
     UNEARTH_CAPABILITY_ID,
     UnearthError,
     UnearthIntent,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -151,14 +156,9 @@ class OrdinaryUnearthCompilerTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.record = cls.db.lookup("Dregscape Zombie")
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record=None, *, capabilities=None):
         return compile_oracle_card(
@@ -274,10 +274,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -382,6 +379,76 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
 
+    def test_return_requires_actors_graveyard_even_with_current_identity(self):
+        session = self.session(70284011, players=4)
+        card = self.add_card(session, name="Dregscape Zombie", ref="UNE11")
+        intent = UnearthIntent(
+            action="return", actor="A", stack_ref="S11",
+            object_id=card.object_id, card_ref=card.ref,
+            logical_object_id=card.logical_object_id,
+        )
+        before = authoritative_state_hash(session.state)
+        self.assertIsNone(resolve_unearth_intent(session.engine, intent))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertIn(card.object_id, session.state.players["B"].zones["graveyard"])
+
+    def test_replaced_entry_control_preserves_haste_and_delayed_exile(self):
+        session = self.session(70284012, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Dregscape Zombie", ref="UNE12")
+        engine.state.players["B"].mana_pool["B"] = 1
+        self.prepare_main(session)
+        move = engine.move_card
+
+        def redirect_control(object_id, destination, **kwargs):
+            if object_id == card.object_id and destination == "battlefield":
+                self.assertEqual("B", kwargs["controller"])
+                kwargs["controller"] = "C"
+            return move(object_id, destination, **kwargs)
+
+        with mock.patch.object(engine, "move_card", side_effect=redirect_control):
+            self.direct_unearth(session, card)
+        self.assertEqual("C", card.controller)
+        self.assertTrue(card.unearthed)
+        self.assertTrue(has_effective_haste(engine, card))
+        trigger, = [
+            item for item in engine.state.delayed_triggers
+            if item.active and item.source_object_id == card.object_id
+        ]
+        self.assertEqual("B", trigger.controller)
+        self.assertEqual(card.logical_object_id, trigger.source_logical_object_id)
+        self.resolve_delayed_end_step(engine)
+        self.assertIn(card.object_id, engine.state.players["B"].zones["exile"])
+        self.assertFalse(card.unearthed)
+
+    def test_paid_activation_cannot_be_repeated_in_response(self):
+        session = self.session(70284013, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Dregscape Zombie", ref="UNE13")
+        engine.state.players["B"].mana_pool["B"] = 2
+        self.prepare_main(session)
+        action, = [
+            row for row in engine._priority_action_hints("B")["actions"]
+            if row.get("source") == card.ref and row.get("ability") == "ab1"
+        ]
+        command = {"action_id": action["id"], "pay": "auto"}
+        result = scenario.accepted_action(self, session.act, "pilot:B", dict(command))
+        self.assertEqual("B", session.state.priority_player)
+        self.assertEqual(1, session.state.players["B"].mana_pool["B"])
+        self.assertEqual("graveyard", card.zone)
+        self.assertEqual(1, len(session.state.stack))
+        offers = session.packet("pilot:B", full=True)["decision"]["legal_actions"]
+        self.assertNotIn(action["id"], [row["id"] for row in offers])
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:B", dict(command)).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.resolve_stack_with_passes(session)
+        returned = session.state.cards[card.object_id]
+        self.assertTrue(returned.unearthed)
+        session.engine.move_card(returned.object_id, "hand", reason="Bounce")
+        self.assertEqual("exile", returned.zone)
+        self.assertFalse(returned.unearthed)
+
     def test_unearth_offer_resolution_haste_and_delayed_exile_replay(self):
         session = self.session(70284001, players=4)
         engine = session.engine
@@ -404,8 +471,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
                 for row in engine._priority_action_hints("A")["actions"]
             )
         )
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("graveyard", card.zone)
         self.assertEqual(1, len(engine.state.stack))
         self.resolve_stack_with_passes(session)
@@ -425,11 +491,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
             self.assertIn('"unearthed": true', packet)
             self.assertNotIn(card.object_id, packet)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "unearth-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "unearth-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         self.resolve_delayed_end_step(engine)
@@ -511,8 +573,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
 
         actions = session.packet("pilot:B", full=True)["decision"]["legal_actions"]
         unearth, = [action for action in actions if action["id"].startswith(f"activate:{zombie.ref}:")]
-        result = session.act("pilot:B", {"action_id": unearth["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": unearth["id"], "pay": "auto"})
         self.assertIsNone(self.resolve_stack_with_passes(session))
         self.assertEqual(("battlefield", True), (zombie.zone, zombie.unearthed))
 

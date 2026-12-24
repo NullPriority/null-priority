@@ -146,13 +146,18 @@ def _fixed_source_target_copy_node(*, source_name, node_id, line, material_line,
         source_cast_copy_condition, source_cast_copy_effect, source_cast_copy_program_dependencies,
     )
 
+    text = material_line.strip()
+    head = text[:79]
+    if ("\u017f" not in head and "\u212a" not in head
+            and head.lower() != "whenever a player casts a spell that targets only a single creature other than "):
+        return None
     names = tuple(dict.fromkeys((source_name, source_name.split(",", 1)[0], "this creature", "this permanent")))
     for reference in names:
         target = re.escape(reference)
         if re.fullmatch(
             rf"Whenever a player casts a spell that targets only a single creature other than {target}, "
             rf"you may copy that spell\. The copy targets {target}\.",
-            material_line.strip(), re.I,
+            text, re.I,
         ):
             return _cast_copy_trigger_node(
                 node_id=node_id, line=line, span=span, condition=source_cast_copy_condition(),
@@ -174,6 +179,13 @@ def _creature_set_spell_copy_node(*, source_name, node_id, line, material_line, 
         cast_creature_set_copy_effect, cast_creature_set_copy_program_dependencies,
     )
 
+    text = material_line.strip()
+    head = text[:72]
+    if "\u017f" not in head and "\u212a" not in head:
+        low = head.lower()
+        if (not low.startswith("whenever you cast an instant or sorcery spell that targets only ")
+                and not low.startswith("whenever a player casts an instant or sorcery spell that targets only ")):
+            return None
     names = "|".join(re.escape(name) for name in dict.fromkeys((
         source_name, source_name.split(",", 1)[0], "this creature", "this permanent",
     )))
@@ -182,14 +194,14 @@ def _creature_set_spell_copy_node(*, source_name, node_id, line, material_line, 
         rf"Whenever you cast an instant or sorcery spell that targets only (?:{names}), "
         rf"copy {copy_result} you control that the spell could target\. "
         r"Each copy targets a different one of those creatures\.",
-        material_line.strip(), re.I,
+        text, re.I,
     ):
         scope = ABILITY_CONTROLLER
     elif re.fullmatch(
         rf"Whenever a player casts an instant or sorcery spell that targets only (?:{names}), "
         rf"that player copies {copy_result} they control that the spell could target\. "
         r"Each copy targets a different one of those creatures\.",
-        material_line.strip(), re.I,
+        text, re.I,
     ):
         scope = OBSERVED_CASTER
     else:
@@ -221,8 +233,8 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
     )
     gate = explicit_capabilities_gate(dependencies(program),
         capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked = (append_residual(residuals,kind="dependency_contract",text=line,span=span,
-        reason=dependency_reason,blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals,text=line,span=span,
+        reason=dependency_reason,)
     closure = gate.closure
     return OracleNode(node_id=node_id,kind="triggered_ability",text=line,span=span,active_zone=active_zone,
         event="spell.cast",event_condition=condition,target_schema=None,effects=(effect,),
@@ -231,6 +243,4 @@ def _cast_copy_trigger_node(*, node_id, line, span, condition, effect, active_zo
         mechanics=mechanics if mechanics is not None else (
             FIXED_TOKEN_PRODUCTION_MECHANIC_ID,"fixed-token-copy","cr-707-copying-objects",
             "cr-111-tokens","trigger-event-normalized-spell-cast","cr-603-handling-triggered-abilities"),
-        capability_dependencies=gate.capabilities,capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

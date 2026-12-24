@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -50,6 +51,8 @@ from quorune.semantic_runtime import (
     resolve_zone_change_replacements,
 )
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def counter_descriptor(
@@ -179,10 +182,7 @@ class CounterPlacementReplacementTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -856,24 +856,22 @@ class CounterPlacementReplacementTests(unittest.TestCase):
 
         capability = engine.permissions.capability_for("pilot:A")
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": "unknown"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
 
         capability = engine.permissions.capability_for("pilot:A")
         selected = projected_a["ctx"]["options"][0]["id"]
-        accepted = engine.submit(
+        accepted = scenario.accepted_action(self, engine.submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertGreater(
             engine.state.cards[target.object_id].counters["+1/+1"],
             1,
@@ -927,26 +925,20 @@ class CounterPlacementReplacementTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

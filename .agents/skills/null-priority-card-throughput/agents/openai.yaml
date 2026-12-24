@@ -1,0 +1,3 @@
+interface:
+  display_name: "Null Priority Card Throughput"
+  short_description: "Implement ranked Commander cards in batches"

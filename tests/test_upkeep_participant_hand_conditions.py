@@ -1,19 +1,17 @@
 """Sealed public upkeep hand counts through response, departure, and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -28,7 +26,6 @@ from quorune.scheduled_player import (
 )
 from quorune.trigger_batches import PendingTriggerItem, create_pending_trigger_batch
 from quorune.trigger_processing import pin_upkeep_hand_at_departure
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_scheduled_player_triggers as scheduled
 
@@ -101,7 +98,7 @@ class UpkeepParticipantHandConditionTests(unittest.TestCase):
                      good.replace('no cards', 'X or fewer cards')):
             self.assertNotEqual('exact', compile_oracle_card(record(text, 'Enchantment'),
                 capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(item for item in raw['capabilities'] if item['id'] == UPKEEP_HAND_COUNT_CAPABILITY)
         row.update(status='blocked', blockers=['Upkeep hand capability mutation'])
         altered = CapabilityRegistry(raw)
@@ -116,21 +113,16 @@ class UpkeepParticipantHandConditionTests(unittest.TestCase):
 class UpkeepParticipantHandActionTests(InheritedNativeFixture, unittest.TestCase):
     enter_upkeep = scheduled.ScheduledPlayerTriggerRuntimeTests.enter_upkeep_from_untap
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / 'upkeep-hand-count.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/draw-rules-cards.json',
-            ROOT / 'tests/fixtures/upkeep-participant-hand-cards.json',
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Upkeep hand-count originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = bound_native_database_setup(
+        filename="upkeep-hand-count.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "draw-rules-cards.json",
+            "upkeep-participant-hand-cards.json",
+        ),
+        deck_name="Upkeep hand-count originals",
+        land_count=20,
+    )
 
     def test_original_asylum_visitor_uses_current_and_last_known_upkeep_hand_count(self):
         cases = ((False, True), (True, False), (True, True))

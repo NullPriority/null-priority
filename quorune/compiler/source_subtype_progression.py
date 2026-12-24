@@ -86,17 +86,13 @@ def source_subtype_progression_nodes(*, record, face_id, node_id, line, material
     deps = tuple(sorted({*progression_dependencies(effect), *activated_ability_cost_capabilities(ability),
                          *(dep for child in children for dep in child.capability_dependencies)}))
     gate = explicit_capabilities_gate(deps, capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Subtype progression requires its exact characteristic and granted ability owners.",
-        blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Subtype progression requires its exact characteristic and granted ability owners.",)
     outer = OracleNode(
         node_id=node_id, kind="activated_ability", text=line, span=span, active_zone="battlefield", event="activate",
         lowerable=True, exact=not gate.blockers, template_id=f"source-subtype-{stage}-progression-v1",
         cost=activated_ability_cost(ability), effects=(effect,), mechanics=("cr-611-continuous-effects",),
         residual_ids=ids, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
     return (outer, *children)

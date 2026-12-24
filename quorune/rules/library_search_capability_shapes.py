@@ -451,6 +451,38 @@ def creature_stat_library_search_runtime_dependencies(program):
     )
 
 
+_LIBRARY_SEARCH_DEPS = None
+
+
+def _load_library_search_deps():
+    global _LIBRARY_SEARCH_DEPS
+    if _LIBRARY_SEARCH_DEPS is not None:
+        return _LIBRARY_SEARCH_DEPS
+    from .exiled_target_search_shapes import exiled_target_search_node_capabilities
+    from .targeted_library_exile import targeted_library_exile_node_capabilities
+    from .search_random_discard import (
+        private_search_random_discard_node_capabilities,
+        search_shuffle_then_random_discard_node_capabilities,
+    )
+    from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
+    from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
+    from .snow_mana_search_life import node_dependencies as snow_search_life_dependencies
+    from .search_source_counter import node_dependencies as search_counter_dependencies
+
+    _LIBRARY_SEARCH_DEPS = (
+        exiled_target_search_node_capabilities,
+        targeted_library_exile_node_capabilities,
+        private_search_random_discard_node_capabilities,
+        search_shuffle_then_random_discard_node_capabilities,
+        dragon_graveyard_copy_search_node_capabilities,
+        target_pair_search_node_capabilities,
+        target_player_search_node_capabilities,
+        snow_search_life_dependencies,
+        search_counter_dependencies,
+    )
+    return _LIBRARY_SEARCH_DEPS
+
+
 def fixed_library_search_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -459,13 +491,17 @@ def fixed_library_search_node_capabilities(
 ) -> tuple[str, ...]:
     """Recognize one compiler-owned fixed search-to-battlefield instruction."""
 
-    from .exiled_target_search_shapes import exiled_target_search_node_capabilities
-    from .targeted_library_exile import targeted_library_exile_node_capabilities
-    from .search_random_discard import private_search_random_discard_node_capabilities
-    from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
-
-    from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
-    from .snow_mana_search_life import node_dependencies as snow_search_life_dependencies
+    (
+        exiled_target_search_node_capabilities,
+        targeted_library_exile_node_capabilities,
+        private_search_random_discard_node_capabilities,
+        search_shuffle_then_random_discard_node_capabilities,
+        dragon_graveyard_copy_search_node_capabilities,
+        target_pair_search_node_capabilities,
+        target_player_search_node_capabilities,
+        snow_search_life_dependencies,
+        search_counter_dependencies,
+    ) = _LIBRARY_SEARCH_DEPS if _LIBRARY_SEARCH_DEPS is not None else _load_library_search_deps()
 
     if snow_search_life := snow_search_life_dependencies(effects, target_schema, mechanic_ids):
         return snow_search_life
@@ -477,7 +513,6 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return target_pair
-    from .search_source_counter import node_dependencies as search_counter_dependencies
     if counter_search := search_counter_dependencies(effects, target_schema, mechanic_ids):
         return counter_search
     if dragon_search := dragon_graveyard_copy_search_node_capabilities(
@@ -488,6 +523,10 @@ def fixed_library_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):
         return private_search
+    if search_then_discard := search_shuffle_then_random_discard_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return search_then_discard
     if combined := exiled_target_search_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids):
         return combined
     targeted = targeted_library_exile_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)

@@ -1,10 +1,13 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
+import json
 from types import SimpleNamespace
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs import (
     bind_card_program_runtime,
     bind_semantic_program_runtime,
@@ -19,29 +22,20 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 def _bolt() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-00000000b017",
         name="Lightning Bolt",
         mana_cost="{R}",
         mana_value=1.0,
         type_line="Instant",
         oracle_text="Lightning Bolt deals 3 damage to any target.",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("R",),
         color_identity=("R",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1993-08-05",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -137,6 +131,34 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 
 
 class CardProgramTrustTests(unittest.TestCase):
+    def test_recognition_without_execution_cannot_hide_behind_a_working_sibling(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.compiler import p2_wire_helpers
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from server.deck_readiness import programs_ready
+
+        deck = DeckDefinition("Trigger coverage", [DeckEntry("Jean-Luc Picard, Luminary")], [])
+        original = p2_wire_helpers._build_wired_node
+        for omitted in (0, 1, 2):
+            with self.subTest(omitted=omitted):
+                def lower(face, node, *, spec, **kwargs):
+                    if spec.node_index < omitted:
+                        spec = replace(spec, lowerable=False)
+                    return original(face, node, spec=spec, **kwargs)
+
+                with patch.object(p2_wire_helpers, "_build_wired_node", side_effect=lower):
+                    report = semantic_preflight(self.db, deck)
+                row, = report["cards"]
+                self.assertEqual("exact", row["oracle_ir"]["status"])
+                self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+                self.assertEqual(2 - omitted, len(row["programs"]))
+                self.assertEqual(omitted == 0, row["card_program_strict_capability_ready"])
+                self.assertEqual(omitted == 0, programs_ready(report))
+                self.assertEqual(omitted > 0, "program_lowering" in row["unresolved"])
+
     def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
         from dataclasses import replace
         from unittest.mock import Mock, patch
@@ -366,10 +388,14 @@ class CardProgramTrustTests(unittest.TestCase):
         self.assertTrue(shapes.contains_nested_key(deep, "op"))
         with shapes.decoded_effect_shapes():
             self.assertEqual((child,), tuple(shapes.nested_effects(deep)))
-        with patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory:
+        with (
+            patch.object(shapes, "_EffectShape", wraps=shapes._EffectShape) as factory,
+            patch.object(shapes, "_NATIVE_READ_SHAPE", wraps=shapes._NATIVE_READ_SHAPE) as native_read,
+        ):
             with shapes.decoded_effect_shapes():
                 self.assertEqual((child,), tuple(shapes.nested_effects(child)))
-            factory.assert_called_once()
+            native_read.assert_called_once()
+            factory.assert_not_called()
 
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace
@@ -418,9 +444,28 @@ class CardProgramTrustTests(unittest.TestCase):
             trust_level="trusted",
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_compilation_reads_one_fresh_rulings_digest_per_call(self):
+        from dataclasses import asdict
+        import hashlib
+        import json
+        from unittest.mock import patch
+        from quorune.carddb import Ruling
+
+        record = _bolt()
+        rows = [Ruling(record.oracle_id, "2026-01-02", "test", "Updated — café"),
+                Ruling(record.oracle_id, "2026-01-01", "test", "Earlier")]
+        with patch.object(self.db, "rulings", side_effect=[[], rows]) as read:
+            for expected in ([], [asdict(row) for row in reversed(rows)]):
+                program = compile_card_program(
+                    self.db, record, capability_registry=self.capabilities,
+                    capability_profile="commander_duel", trust_level="trusted",
+                )
+                encoded = json.dumps(expected, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                self.assertEqual(hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+                                 program.rulings_source_hash)
+        self.assertEqual(2, read.call_count)
 
     def test_registration_parses_once_for_default_trust_promotion(self):
         from unittest.mock import patch
@@ -496,15 +541,18 @@ class CardProgramTrustTests(unittest.TestCase):
                     # The composition is supported. A producer that omits its
                     # keyword-removal authority must still fail runtime admission
                     # even though the independently compiled Oracle IR is exact.
-                    generate = adapters._generated_programs_from_ir
+                    generate = adapters._generated_programs_and_rulings_from_ir
                     def omit_keyword_owner(*args, **kwargs):
-                        for ability in generate(*args, **kwargs):
+                        abilities, digest = generate(*args, **kwargs)
+                        changed = []
+                        for ability in abilities:
                             if expected_capability in ability.capability_dependencies:
                                 deps = [cap for cap in ability.capability_dependencies if cap != expected_capability]
                                 ability = replace(ability, capability_dependencies=deps,
                                     capability_closure=self.capabilities.closure(deps, profile='commander_review').to_dict())
-                            yield ability
-                    with patch.object(adapters, '_generated_programs_from_ir', side_effect=omit_keyword_owner):
+                            changed.append(ability)
+                        return changed, digest
+                    with patch.object(adapters, '_generated_programs_and_rulings_from_ir', side_effect=omit_keyword_owner):
                         blocked = compile_best_available_card_program(self.db, record,
                             semantic_registry=SemanticRegistry(), capability_registry=self.capabilities,
                             capability_profile='commander_review')
@@ -617,9 +665,18 @@ class CardProgramTrustTests(unittest.TestCase):
             "damage.result.infect",
             match["match_closure"]["reachable"],
         )
+        # Preserve fail-closed dynamic blocking against a cloned registry where
+        # damage.combat.excess is blocked (the shipped registry promotes it).
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        for row in raw_registry["capabilities"]:
+            if row["id"] == "damage.combat.excess":
+                row["status"] = "blocked"
+                row["blockers"] = ["Fixture blocked capability"]
+        blocked_registry = CapabilityRegistry(raw_registry)
         blocked = compute_match_trust_closure(
             [self.bolt],
-            registry=self.capabilities,
+            registry=blocked_registry,
             profile="commander_duel",
             dynamic_capabilities=["damage.combat.excess"],
         )
@@ -809,10 +866,25 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertEqual(
             {
+                "ability.static.controlled_creature_damaged_trigger_multiplier",
+                "ability.static.face_down_cost_reduction",
+                "ability.static.turn_face_up_trigger_multiplier",
+                "casting.disguise.variable_x",
+                "casting.megamorph.variable_x",
+                "casting.morph.variable_x",
+                "casting.permission.source_graveyard_subtype_retrace",
+                "continuous.ability.graveyard_encore_mv_grant",
+                "continuous.anthem.cards_drawn_this_turn",
+                "continuous.subtype_goad_anthem",
+                "replacement.explore.quantity",
+                "replacement.life.radiation_loss_to_gain",
                 "activation.cost.modifier.fixed_generic",
+                "selection.cascade.land_tapped",
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
                 "ability.activated.catalog",
+                "ability.static.cant_crew_vehicles",
+                "deck.construction.designated",
                 "ability.activated.class-level",
                 "ability.activated.mana.artifact-hand-reveal",
                 "ability.activated.mana.color-set",
@@ -967,6 +1039,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.additional_cost.per_target_fixed_mana",
                 "casting.alternative_cost.emerge_fixed_mana",
                 "casting.additional_cost.offering",
+                "casting.evoke.granted_from_hand_type_filter",
                 "casting.lifecycle.battlefield_blitz_grant",
                 "casting.lifecycle.disturb_fixed_mana",
                 "casting.lifecycle.more_than_meets_the_eye_fixed_mana",
@@ -1162,10 +1235,44 @@ class CardProgramTrustTests(unittest.TestCase):
                 "restriction.activation.fixed_public",
                 "permission.activation.boast_twice",
                 "restriction.draw.maximum_per_turn",
+                "casting.bestow.variable_mana",
+                "casting.cost.modifier.chosen_name_generic_increase",
+                "casting.permission.source_once_graveyard_mv3_death_exile_life",
+                "continuous.ability.artifact_equipment_conversion_grant",
+                "continuous.ability.hand_warp_grant",
+                "mana.payment.black_to_phyrexian_life",
+                "prevention.damage.source-controller-opponents-mill",
+                "replacement.damage.self_combat_counters_mill",
+                "replacement.draw.linked_exile_turn_play_result",
+                "replacement.zone.effect_discard_library_top",
+                "replacement.zone.entry_basic_land_sacrifice",
+                "replacement.zone.noncast_creature_entry_exile",
+                "replacement.zone.self-death-owner-library",
             },
             {row["family"] for row in status["runtime_components"]},
         )
-        self.assertFalse(status["strict_capability_ready"])
+        self.assertTrue(status["strict_capability_ready"])
+        # Preserve fail-closed assertion when any component dependency is blocked.
+        from unittest.mock import patch
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        dep_id = status["runtime_components"][0]["capability_dependencies"][0]
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        by_id = {row["id"]: row for row in raw_registry["capabilities"]}
+        blocked_ids = {dep_id}
+        changed = True
+        while changed:
+            changed = False
+            for row in raw_registry["capabilities"]:
+                if row["id"] not in blocked_ids and blocked_ids.intersection(row.get("dependencies", ())):
+                    blocked_ids.add(row["id"])
+                    changed = True
+        for cid in blocked_ids:
+            by_id[cid]["status"] = "blocked"
+            by_id[cid]["blockers"] = ["Fixture blocked capability"]
+        with patch("quorune.card_programs.commands.load_default_capability_registry",
+                   return_value=CapabilityRegistry(raw_registry)):
+            blocked_status = runtime_component_status("commander_review")
+        self.assertFalse(blocked_status["strict_capability_ready"])
         self.assertTrue(
             all(
                 row["capability_closure"]["registry_fingerprint"]

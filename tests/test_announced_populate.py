@@ -1,5 +1,7 @@
 """An announced Populate count is a sequence of real copy choices."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,13 +10,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -22,16 +22,11 @@ from test_controller_creature_keyword_absence import register_card
 class AnnouncedPopulateTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-populate.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/announced-populate-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced Populate", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="announced-populate.sqlite3",
+        sources=("announced-populate-cards.json",),
+        deck_name="Announced Populate",
+    )
 
     def tokens(self, game, seat):
         return {card.ref: card for card in game.state.cards.values()
@@ -100,18 +95,15 @@ class AnnouncedPopulateTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "card": selected}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
 
-        first = game.act("pilot:A", {"action_id": "choose", "card": soldier})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": soldier})
         new_soldier, = set(self.tokens(game, "A")) - set(prior)
         self.assertIn(new_soldier, self.choices_for_current_populate(game, stack_ref))
         self.assertEqual(start_life, game.state.players["A"].life)
         game = self.replay(game, load=True)
-        second = game.act("pilot:A", {"action_id": "choose", "card": goblin})
-        self.assertTrue(second.ok, second.summary)
+        second = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": goblin})
         self.assertIn(new_soldier, self.choices_for_current_populate(game, stack_ref))
         self.assertEqual(start_life, game.state.players["A"].life)
-        third = game.act("pilot:A", {"action_id": "choose", "card": new_soldier})
-        self.assertTrue(third.ok, third.summary)
+        third = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": new_soldier})
 
         results = [self.token_subtypes(game, token) for token in self.tokens(game, "A").values()]
         self.assertEqual(7, len(results))
@@ -135,9 +127,7 @@ class AnnouncedPopulateTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.playing(61127258 + x)
                 flower = self.add(game.engine, "Full Flowering", zone="hand")
                 soldiers = self.add(game.engine, "Raise the Alarm", zone="hand")
-                self.assert_closed(game, flower)
-                self.prepare(game, actor="A", active="A", mana={"C": 1, "W": 1, "G": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, flower, actor="A", active="A", mana={"C": 1, "W": 1, "G": 5})
                 if with_tokens:
                     self.assert_closed(game, soldiers)
                     self.cast_for(game, "A", soldiers)
@@ -179,12 +169,7 @@ class SourceBoundPopulateTests(InheritedNativeFixture, unittest.TestCase):
             selected.append(fragment)
         path = directory / "source-bound-populate.sqlite3"
         build_fixture_database(selected, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source-bound Populate", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Source-bound Populate')
 
     def start(self, game, card, *, active="A"):
         self.assert_closed(game, card)
@@ -195,8 +180,7 @@ class SourceBoundPopulateTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for object_id in game.state.players["A"].zones["hand"][:3]:
             game.engine.move_card(object_id, "library", log=False)
-        self.prepare(game, actor=active, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=active, active=active)
         return trigger
 
     def active_delays(self, game):
@@ -217,8 +201,7 @@ class SourceBoundPopulateTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def act_ok(self, game, seat, command):
-        outcome = game.act("pilot:" + seat, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)

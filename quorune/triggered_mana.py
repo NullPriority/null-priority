@@ -11,11 +11,12 @@ from .all_player_turn_rule_model import ResolvedTurnLandManaTrigger
 from .attachments import attached_object_identity
 from .characteristic_read_frames import characteristic_read_method, read_characteristic_fields
 from .errors import GameRuleError
-from .fixed_mana_abilities import FixedManaMode
+from .fixed_mana_abilities import MANA_KEYS, FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
 from .native_rules import native as _quorune_rules_native
 from .triggered_mana_model import (
     CHOSEN_TRIGGERED_MANA_CAPABILITY,
+    FIXED_TRIGGERED_MANA_CAPABILITY,
     FIXED_TRIGGERED_MANA_EVENT,
     LAND_MANA_TAP_EVENT,
     MANA_LAND_SUBTYPES,
@@ -29,6 +30,77 @@ from .triggered_mana_model import (
     fixed_triggered_mana_spec,
 )
 from .util import normalize_mana_bundle
+
+
+# CR 605.1b: Trigger events caused by the activation or resolution of an
+# activated mana ability or by mana being added to a player's mana pool.
+TRIGGERED_MANA_EVENTS = frozenset({
+    FIXED_TRIGGERED_MANA_EVENT,
+    LAND_MANA_TAP_EVENT,
+    SOURCE_MANA_TAP_EVENT,
+})
+
+_MANA_PRODUCING_OPS = frozenset({
+    "mana",
+    "add_mana",
+})
+
+
+@dataclass(frozen=True, slots=True)
+class TriggeredManaClassification:
+    """Typed CR 605.1b classification for one triggered ability program."""
+
+    is_mana_ability: bool
+    reason: str
+    event: str
+    has_target: bool
+    produces_mana: bool
+    output_kind: str | None = None
+
+
+def _program_mana_output_kind(program: Any) -> str | None:
+    try:
+        spec = fixed_triggered_mana_spec(program)
+    except (TypeError, ValueError, AttributeError):
+        spec = None
+    if spec is not None:
+        if spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY:
+            return "source_chosen_color"
+        if spec.capability == CHOSEN_TRIGGERED_MANA_CAPABILITY:
+            return "chosen_output"
+        if spec.capability == FIXED_TRIGGERED_MANA_CAPABILITY:
+            return "fixed_output"
+        return "triggered_mana"
+    effects = getattr(program, "effects", ()) or ()
+    if any(isinstance(effect, Mapping) and effect.get("op") in _MANA_PRODUCING_OPS for effect in effects):
+        return "effect_mana"
+    return None
+
+
+def classify_triggered_mana_ability(program: Any) -> TriggeredManaClassification:
+    """Classify whether a semantic program satisfies all three CR 605.1b criteria.
+
+    1. It doesn't require a target (target_schema is None).
+    2. It triggers from the activation/resolution of an activated mana ability
+       or from mana being added to a player's mana pool.
+    3. It could add mana to a player's mana pool when it resolves.
+    """
+    event = str(getattr(program, "event", "") or "")
+    has_target = getattr(program, "target_schema", None) is not None
+    output_kind = _program_mana_output_kind(program)
+    produces_mana = output_kind is not None
+    if has_target:
+        return TriggeredManaClassification(False, "requires_target", event, True, produces_mana, output_kind)
+    if event not in TRIGGERED_MANA_EVENTS:
+        return TriggeredManaClassification(False, "non_mana_trigger_event", event, False, produces_mana, output_kind)
+    if not produces_mana:
+        return TriggeredManaClassification(False, "does_not_add_mana", event, False, False, None)
+    return TriggeredManaClassification(True, "cr_605_1b_triggered_mana", event, False, True, output_kind)
+
+
+def is_triggered_mana_ability(program: Any) -> bool:
+    """Return True iff the semantic program is a triggered mana ability under CR 605.1b."""
+    return classify_triggered_mana_ability(program).is_mana_ability
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +124,11 @@ class TriggeredManaOutput:
     needs_choice: bool = False
     treasure: bool = False
 
+    # The trigger source may belong to another player. A legacy turn
+    # effect has no recorded controller and must not imply the recipient.
+    controller: str | None = None
+    producer_identity: tuple[str, str] | None = None
+
     def survives(self, departed: frozenset[str]) -> bool:
         return self.provider_id not in departed and self.modifier_id not in departed
 
@@ -68,6 +145,8 @@ class _ManaProvider:
     chosen_color: str | None = None
     treasure: bool = False
 
+    producer_identity: tuple[str, str] | None = None
+
     def options(self, base: Mapping[str, int]) -> tuple[TriggeredManaOutput, ...]:
         result = self.spec.output
         if self.chosen_color is not None:
@@ -75,7 +154,9 @@ class _ManaProvider:
         else:
             options = result.options(base) if isinstance(result, TriggeredManaChoice) else (result,)
         return tuple(TriggeredManaOutput(self.provider_id, self.provider_ref, output,
-                                        self.snow, self.modifier_id, len(options) > 1, self.treasure) for output in options)
+                                        self.snow, self.modifier_id, len(options) > 1, self.treasure,
+                                        controller=self.controller or None,
+                                        producer_identity=self.producer_identity) for output in options)
 
 
 def tap_mana_source(host: Any, card: Any, *, tap_source: bool) -> TapManaSource | None:
@@ -172,13 +253,21 @@ def _observes_artifact_mana_taps(host):
                for program in host.semantics.programs_for_event(SOURCE_MANA_TAP_EVENT))
 
 
+def _positive_production(bundle: Mapping[str, int]) -> bool:
+    """Only a real, well-formed production event can fund a tap bonus."""
+    return any(bundle.values()) and all(
+        symbol in MANA_KEYS and type(count) is int and count >= 0
+        for symbol, count in bundle.items()
+    )
+
+
 def queue_mana_tap_triggers(host, actor, source, bundle):
     """Stage ordinary triggers after a successful source tap produces mana."""
     if source is None:
         return
     observes_source = _observes_mana_taps(host, SOURCE_MANA_TAP_EVENT)
     observes_land = _observes_mana_taps(host, LAND_MANA_TAP_EVENT)
-    produced = any(amount > 0 for amount in bundle.values())
+    produced = _positive_production(bundle)
     artifact_observed = observes_source and "artifact" in source.types and _observes_artifact_mana_taps(host)
     if not produced and not artifact_observed:
         return
@@ -216,7 +305,7 @@ def resolved_turn_mana_providers(host):
         if isinstance(effect, ResolvedTurnLandManaTrigger):
             output = FixedManaMode.from_bundle({effect.spec.symbol: 1})
             spec = FixedTriggeredManaSpec("any", effect.spec.land_subtype, output)
-            providers.append(_ManaProvider("", spec, effect.effect_id, effect.source_id, effect.snow, None, None))
+            providers.append(_ManaProvider(effect.controller or "", spec, effect.effect_id, effect.source_id, effect.snow, None, None))
     return tuple(providers)
 
 
@@ -264,7 +353,8 @@ def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
             attachment = (identity.object_id, identity.logical_object_id) if identity is not None else None
             for modifier in (None, *(entry.source_object_id for entry in multipliers)):
                 result.append(_ManaProvider(source.controller, spec, source.object_id, source.ref, snow, modifier,
-                                            attachment, color, treasure))
+                                            attachment, color, treasure,
+                                            (source.object_id, source.logical_object_id)))
     return tuple(result)
 
 
@@ -285,13 +375,61 @@ def _subject_matches(spec: FixedTriggeredManaSpec, source: TapManaSource) -> boo
     return spec.subject == "permanent" or spec.subject in source.types
 
 
+@dataclass(frozen=True, slots=True)
+class ManaProduction:
+    """A pool addition need not have a tapped permanent as its cause."""
+    actor: str
+    bundle: Mapping[str, int]
+    tap: TapManaSource | None = None
+
+    captured: tuple[str, str] | None = None
+
+    @property
+    def producer_identity(self) -> tuple[str, str] | None:
+        if self.tap is None:
+            return self.captured
+        return self.tap.object_id, self.tap.logical_object_id
+
+    def __post_init__(self):
+        if self.captured is not None and (
+            type(self.captured) is not tuple or len(self.captured) != 2
+            or any(type(part) is not str or not part.strip() for part in self.captured)
+            or self.captured != self.producer_identity
+        ):
+            raise GameRuleError("Invalid or conflicting mana producer incarnation")
+
+    def credit(self, state, *, source_ref=None, **properties):
+        from .mana_provenance import add_mana
+        from .printed_mana_cost_model import records_mana_origins
+
+        ref = source_ref if records_mana_origins(state) else None
+        add_mana(state.players[self.actor], self.bundle, source_ref=ref,
+                 producer_identity=self.producer_identity if ref is not None else None,
+                 **properties)
+
+    def outputs(self, providers, *, source_departs=False):
+        # All current FixedTriggeredManaSpec descriptors are explicitly
+        # mana.tap.production. Never infer a tap just from a producer ref.
+        if self.producer_identity is None or not _positive_production(self.bundle):
+            return ()
+        from .object_query import ObjectDescription, ObjectQuerySpec
+        captured = ObjectDescription.for_source(ObjectQuerySpec(), self).source
+        if self.tap is None:
+            return ()
+        return _tap_outputs(providers, self.tap, self.actor, self.bundle,
+                            incarnation=(captured.object_id, captured.logical_object_id),
+                            source_departs=source_departs)
+
+
 def _matching_outputs(providers: Sequence[_ManaProvider], source: TapManaSource | None,
                       actor: str, bundle: Mapping[str, int], *, source_departs: bool = False) -> tuple[tuple[TriggeredManaOutput, ...], ...]:
-    if source is None or not any(bundle.values()):
-        return ()
+    return ManaProduction(actor, bundle, source).outputs(providers, source_departs=source_departs)
+
+
+def _tap_outputs(providers, source, actor, bundle, *, incarnation, source_departs):
     return tuple(provider.options(bundle) for provider in providers
         if (provider.spec.scope != "controller" or provider.controller == actor)
-        and (provider.attachment is None or provider.attachment == (source.object_id, source.logical_object_id))
+        and (provider.attachment is None or provider.attachment == incarnation)
         and (not source_departs or (source.object_id not in (provider.provider_id, provider.modifier_id) and provider.attachment is None))
         and (provider.spec.produced_color is None or bundle.get(provider.spec.produced_color, 0) > 0)
         and (provider.chosen_color is None or provider.attachment is not None or bundle.get(provider.chosen_color, 0) > 0)
@@ -314,7 +452,7 @@ def _funding_signature(outputs: tuple[TriggeredManaOutput, ...], departures: fro
 
 
 def _prepared_output_variants(rows, departures):
-    if _quorune_rules_native is None or len(rows) < 2:
+    if len(rows) < 2:
         return None
     groups = {}
     prepared = []
@@ -360,7 +498,8 @@ def modes_with_triggered_mana(host: Any, actor: str, card: Any, modes: tuple, pr
     result = []
     for mode in modes:
         source = snapshot if mode.tap_source or snapshot is None else replace(snapshot, paid_tap=False)
-        rows = _matching_outputs(providers, source, actor, mode.bundle, source_departs=mode.consumes_source)
+        rows = _matching_outputs(providers, source, actor,
+                                 mode.production_output(departures), source_departs=mode.consumes_source)
         result.extend(replace(mode, triggered_mana=outputs) for outputs in _output_variants(rows, departures))
     return tuple(result)
 
@@ -370,7 +509,7 @@ def triggered_mana_selection(base: Mapping[str, int], outputs: Sequence[Triggere
     return TriggeredManaOption(FixedManaMode.from_bundle(base), choices).encode() if choices or always else None
 
 
-def _decode_selection(value: Any) -> TriggeredManaOption:
+def decode_triggered_mana_selection(value: Any) -> TriggeredManaOption:
     try:
         return TriggeredManaOption.decode(value)
     except ValueError as exc:
@@ -381,11 +520,10 @@ def triggered_mana_base_response(response: Mapping[str, Any]) -> Mapping[str, An
     selection = response.get(TRIGGERED_MANA_OPTION_FIELD)
     if selection is None:
         return response
-    base = _decode_selection(selection).base.bundle
-    supplied = response.get("mana_output")
-    if response.get("mana_choice") or (supplied is not None and (
-        not isinstance(supplied, Mapping) or normalize_mana_bundle(supplied) != base
-    )):
+    base = decode_triggered_mana_selection(selection).base.bundle
+    from .mana_ability_runtime import declared_production
+    if response.get("mana_choice") or ("mana_output" in response
+                                      and declared_production(response["mana_output"]) != base):
         raise GameRuleError("The selected triggered mana option already binds its base output")
     return {**response, "mana_output": base}
 
@@ -399,7 +537,7 @@ def triggered_mana_offer_schema(host: Any, actor: str, source: Any, ability: Any
         return None
     labels = {}
     for mode in modes:
-        if not any(mode.bundle.values()):
+        if not _positive_production(mode.bundle):
             continue
         token = triggered_mana_selection(mode.bundle, mode.triggered_mana, always=True)
         labels[token] = triggered_mana_mode_label(mode)
@@ -422,8 +560,9 @@ def triggered_mana_mode_label(mode) -> str:
 def _selected_outputs(rows, bundle, raw_selection):
     choices = ()
     if raw_selection is not None:
-        option = _decode_selection(raw_selection)
-        if option.base.bundle != normalize_mana_bundle(bundle):
+        option = decode_triggered_mana_selection(raw_selection)
+        from .mana_ability_runtime import declared_production
+        if option.base.bundle != declared_production(bundle):
             raise GameRuleError("The triggered mana option does not match the actual base output")
         choices = option.choices
     result = []
@@ -444,19 +583,24 @@ def _selected_outputs(rows, bundle, raw_selection):
     return result
 
 
-def commit_triggered_mana(host: Any, actor: str, source: TapManaSource | None, bundle: Mapping[str, int], *, selection=None) -> bool:
-    if source is None or not any(bundle.values()):
-        if selection is not None:
-            raise GameRuleError("Triggered mana options require positive own-tap production")
-        return False
-    outputs = _selected_outputs(_matching_outputs(fixed_mana_providers(host), source, actor, bundle), bundle, selection)
+def commit_triggered_mana(host: Any, actor: str, source: TapManaSource | None, bundle: Mapping[str, int], *, selection=None, captured=None, base_bundle=None) -> bool:
+    event = ManaProduction(actor, bundle, source, captured)
+    providers = fixed_mana_providers(host) if source is not None and _positive_production(bundle) else ()
+    rows = event.outputs(providers)
+    if selection is not None and (source is None or not _positive_production(bundle)):
+        raise GameRuleError("Triggered mana options require positive own-tap production")
+    # The option encodes the declared arm. Its bonus choices must still
+    # match the actual event after every replacement has been applied.
+    outputs = _selected_outputs(rows, bundle if base_bundle is None else base_bundle, selection)
     for output in outputs:
         mana = output.bundle.bundle
-        host._add_mana_to_pool(actor, mana, snow_source=output.snow,
+        host._add_mana_to_pool(actor, mana, snow_source=output.snow, source_ref=output.provider_ref,
+                              **({"producer_identity": output.producer_identity} if output.producer_identity else {}),
                               **({"treasure_source": True} if output.treasure else {}))
-        host._log(actor, "mana.triggered",
+        host._log(output.controller or actor, "mana.triggered",
                   f"{output.provider_ref} added mana for {actor} after {source.ref} produced mana.",
                   {"source": output.provider_ref, "producer": source.ref,
+                   **({"recipient": actor} if output.controller and output.controller != actor else {}),
                    "bundle": {color: amount for color, amount in mana.items() if amount}},
                   importance=0, changed_players=[actor])
     return bool(outputs)

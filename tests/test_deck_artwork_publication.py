@@ -398,6 +398,22 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         hashes = [self.owner.get(endpoint + query).json()["image_sha256"]
                   for query in ("", "?copy_number=2", "?copy_number=3")]
         self.assertEqual(3, len(set(hashes)))
+        from hashlib import sha256
+        from quorune.match_artwork_subject import MatchArtworkSubject, _registered_copy
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.artwork_store_path)
+        deck = ArtworkDeck.from_deck(self.owner_id, self.id, self.deck)
+        originals = {n: dict(ref=ref, oracle_id=oracle, owner=ref[0])
+                     for n, ref in enumerate(("A100", "B01", "A09", "A02", "A11"))}
+        self.assertEqual([], store.preload_faces({"A": deck}, {"A": base}, self.owner_id))
+        for index, expected in zip((3, 2, 4, 0), (*hashes, hashes[0]), strict=True):
+            subject = MatchArtworkSubject("A", oracle, 0, copy_number=_registered_copy(originals, originals[index]))
+            image = store.public_image("match", subject, own_deck=deck)
+            self.assertEqual(expected, sha256(image.png).hexdigest())
+            self.assertIsNone(store.public_image("match", subject, image.cache_key, own_deck=deck).png)
+        store.select("match", "A", deck, None)
+        self.assertIsNone(store.public_image("match", MatchArtworkSubject("A", oracle, 0, copy_number=2), own_deck=deck))
         preview = self.owner.get(endpoint + "?copy_number=2&preview=true").json()
         self.assertEqual(hashes[1], preview["image_sha256"])
         self.assertNotIn("png", preview)
@@ -818,14 +834,17 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             with lock:
                 calls.append((image, prompt))
                 if "Fail this render" in prompt:
-                    failure.set()
+                    if sum("Fail this render" in seen for _, seen in calls) == 2:
+                        failure.set()
                     raise ValueError("Fixture render failure")
                 active += 1
                 peak = max(peak, active)
-                if active == 100:
+                if active == 3:
                     reached_limit.set()
             try:
-                if "Bulk fixture" in prompt and not release.wait(25):
+                # Provider admission can reorder the first jobs. Do not occupy
+                # every slot while one of the two failure probes is still queued.
+                if "Bulk fixture" in prompt and failure.is_set() and not release.wait(25):
                     raise TimeoutError("Fixture workers were not released")
                 return finished
             finally:
@@ -849,7 +868,10 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         app = FastAPI()
         app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
         app.state.images = SimpleNamespace(get=image)
-        register_artwork_template_management(app, artwork, queue=ArtworkRenderQueue(artwork, workers=100),
+        queue = ArtworkRenderQueue(artwork, workers=100)
+        # Simulate low RAM rather than limiting remote work by the CPU count.
+        queue.admission.sample = lambda: (3, 40, .5)
+        register_artwork_template_management(app, artwork, queue=queue,
                                              edit_portrait=fake_editor, edit_styled_portrait=fake_styled_editor)
         self.enterContext(patch("server.artwork_template_management._STYLE_PREVIEWS", root))
         client = self.enterContext(TestClient(app))
@@ -890,7 +912,13 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         try:
             self.assertTrue(failure.wait(15))
             self.assertTrue(reached_limit.wait(25))
-            active_run = client.get(admin, headers=auth).json()["run"]
+            # Workers may already have admitted the next render while the
+            # independent writer is committing the two failures.
+            for _ in range(100):
+                active_run = client.get(admin, headers=auth).json()["run"]
+                if active_run["counts"].get("failed") == 2:
+                    break
+                release.wait(.05)
             self.assertTrue(active_run["active"])
             self.assertEqual(160, len(active_run["templates"]))
             self.assertEqual(2, active_run["counts"]["failed"])
@@ -912,7 +940,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         result = client.get(admin, headers=auth).json()
         self.assertEqual({"ready": 160}, result["run"]["counts"])
         self.assertFalse(result["run"]["active"])
-        self.assertEqual(100, peak)
+        self.assertEqual(3, peak)
         self.assertEqual(163, len(calls))
         self.assertEqual(158, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
         alternate_image, alternate_prompt = next((source, prompt) for source, prompt in calls if "Saved retry recipe" in prompt)
@@ -953,6 +981,25 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(202, cancelled.result(timeout=30).status_code)
         self.assertFalse(client.get(admin, headers=auth).json()["run"]["active"])
         self.assertEqual(rows, client.get(public).json()["templates"])
+
+        # A storage failure after successful generation must retain the image. The
+        # next exact retry completes the failed write without a new provider call.
+        from server.deck_artwork import ArtworkStorageBusy
+
+        job_to_save = job("recovery", forest, "Checkpoint fixture")
+        calls_before = len(calls)
+        with patch("server.artwork_template_management._store_draft", side_effect=ArtworkStorageBusy("Busy")):
+            submitted = submit([job_to_save], collection=True)
+        self.assertEqual(202, submitted.status_code, submitted.text)
+        interrupted = client.get(admin, headers=auth).json()["run"]
+        self.assertEqual({"interrupted": 1}, interrupted["counts"])
+        self.assertEqual(calls_before + 1, len(calls))
+        self.assertEqual(202, submit([job_to_save], failed_run=interrupted["id"]).status_code)
+        restored = client.get(admin, headers=auth).json()
+        self.assertEqual({"ready": 1}, restored["run"]["counts"])
+        self.assertEqual(calls_before + 1, len(calls))
+        self.assertTrue(next(row for row in restored["templates"] if row["template"] == "recovery")["draft"])
+        self.assertEqual(409, submit([job_to_save], failed_run=interrupted["id"]).status_code)
 
     def test_recipe_catalog_reloads_runtime_json_and_preserves_lettering_level(self):
         from server.artwork_studio_direction import ArtworkDirection
@@ -1003,7 +1050,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
                        (manager["guest_id"], "a" * 32))
         app = FastAPI()
-        app.state.runtime = SimpleNamespace(store=store)
+        app.state.runtime = SimpleNamespace(store=store, settings=SimpleNamespace(proxy_showcase_dir=root))
         register_artwork_template_management(app, artwork)
         client = self.enterContext(TestClient(app))
         admin = "/api/v1/admin/artwork/templates"
@@ -1013,6 +1060,14 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         auth = {"Authorization": "Bearer " + manager_key}
         viewer = {"Authorization": "Bearer " + guest_key}
         self.assertEqual(403, client.get(admin, headers=viewer).status_code)
+        showcase = root / "artwork-templates"
+        showcase.mkdir()
+        listing = showcase / "recipes.js"
+        listing.write_text('window.templateGalleryRecipes = [{"id":"optical-spell-diagram"}];', encoding="utf-8")
+        self.assertEqual(403, client.get(admin + "/showcase", headers=viewer).status_code)
+        self.assertEqual({"templates": [template]}, client.get(admin + "/showcase", headers=auth).json())
+        listing.write_text('window.templateGalleryRecipes = [{"id":"unknown-template"}];', encoding="utf-8")
+        self.assertEqual(409, client.get(admin + "/showcase", headers=auth).status_code)
         body = {"version": 0, "name": "Prismatic Ink Wash", "direction": "Blue and amber washes.",
                 "creative_distance": "new-scene"}
         saved = client.put(path, headers=auth, json=body)

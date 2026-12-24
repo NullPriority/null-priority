@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from ..combat_prevention_draw_model import (
     CAPABILITY, FRAGMENT_KIND, CombatPreventionDrawSpec, matches_combat_prevention_draw_grant,
 )
+from .game_numbers import nonnegative_integer, ordinary_fraction
 
 
 DRAW_FIELD = "combat_prevention_draw_instructions"
@@ -29,7 +30,12 @@ def record_prevention_draw(event, payload, amount, effect_id):
     if (not effect_id or payload.get("combat") is not True or payload.get("target_kind") != "player"
             or any(type(seat) is not str or not seat for seat in (controller, target))):
         raise ValueError("Combat prevention and draw requires the original source controller and a player recipient")
-    cards = amount // 2
+    # Check the payload as well as the available amount. A conversion in a
+    # replacement adapter must never turn a fractional event into a legal draw.
+    raw = payload.get("amount")
+    if not nonnegative_integer(raw) or not nonnegative_integer(amount) or raw != amount:
+        raise ValueError("Combat prevention requires the exact current damage amount")
+    cards = ordinary_fraction(amount, 2, "down")
     if cards:
         # This additional instruction uses the amount at application even when prevention is forbidden.
         payload[DRAW_FIELD] = [*payload.get(DRAW_FIELD, ()), {

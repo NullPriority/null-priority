@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from . import regex_working_set as re
 from typing import Any, Mapping, Sequence
 
+from ..rules.general_object_qualities import CurrentQuality, outlaw_permanent_query
 from ..object_predicate import (
     ObjectQueryError,
     PermanentStatePredicateSpec,
@@ -19,7 +20,7 @@ from ..target_numeric import (
     TargetNumericCharacteristicSpec,
     TargetNumericComparison,
 )
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
 from ..type_subtype_vocabulary import PLANESWALKER_SUBTYPES
 from .mixed_target_forms import (
@@ -71,7 +72,6 @@ _DIRECT_COLOR_WORDS = {
     "red": "R",
     "green": "G",
 }
-_OUTLAW_SUBTYPES = ("assassin", "mercenary", "pirate", "rogue", "warlock")
 _DIRECT_COMBAT_STATES = frozenset(
     {
         "attacking",
@@ -83,10 +83,81 @@ _DIRECT_COMBAT_STATES = frozenset(
         "blocking_or_tapped",
         "nonattacking",
         "attacking_alone",
+        "attacking_actor_alone",
+        "blocking_alone",
         "blocked_attacking",
+        "unblocked_attacking",
         "blocking_source",
         "blocked_by_source",
     }
+)
+_DAMAGE_HISTORY_SUFFIXES = (
+    (
+        " that was dealt damage this turn",
+        TargetDamageHistoryKind.WAS_DEALT_DAMAGE,
+    ),
+    (
+        " that dealt damage to you this turn",
+        TargetDamageHistoryKind.DEALT_DAMAGE_TO_ACTOR,
+    ),
+    (
+        " that dealt damage this turn",
+        TargetDamageHistoryKind.DEALT_DAMAGE,
+    ),
+)
+_RELATIVE_COMBAT_SUFFIXES = (
+    (" that's attacking you", "attacking_actor"),
+    (" that's attacking you or a planeswalker you control", "attacking_actor_or_planeswalker"),
+    (" that's attacking alone", "attacking_alone"),
+    (" that's attacking you alone", "attacking_actor_alone"),
+    (" that's blocking alone", "blocking_alone"),
+    (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
+    (" blocking or blocked by it", "blocking_or_blocked_by_source"),
+    (" that's blocking this creature", "blocking_source"),
+    (" that's blocking it", "blocking_source"),
+    (" that's attacking or blocking", "attacking_or_blocking"),
+    (" blocking this creature", "blocking_source"),
+    (" blocking it", "blocking_source"),
+    (" blocked by this creature", "blocked_by_source"),
+    (" blocked by it", "blocked_by_source"),
+    (" this creature is blocking", "blocked_by_source"),
+    (" it's blocking", "blocked_by_source"),
+)
+_CONTROLLER_RELATION_SUFFIXES = (
+    (" an opponent controls", "opponent"),
+    (" you don't control", "opponent"),
+    (" you control", "you"),
+)
+_PREFIX_COMBAT_STATES = (
+    ("tapped or blocking ", "blocking_or_tapped"),
+    ("nonattacking ", "nonattacking"),
+    ("unblocked ", "unblocked_attacking"),
+    ("blocked ", "blocked_attacking"),
+    ("attacking or blocking ", "attacking_or_blocking"),
+    ("attacking ", "attacking"),
+    ("blocking ", "blocking"),
+)
+_BASIC_LAND_SUBTYPES = frozenset({"plains", "island", "swamp", "mountain", "forest"})
+_DIRECT_TERM_FIELDS = (
+    "types_any",
+    "types_all",
+    "types_none",
+    "subtypes_any",
+    "subtypes_none",
+    "supertypes_any",
+    "supertypes_none",
+    "keywords_all",
+    "keywords_none",
+)
+_DIRECT_COLOR_FIELDS = ("colors_any", "colors_none")
+_DIRECT_SEQUENCE_FIELDS = _DIRECT_TERM_FIELDS + _DIRECT_COLOR_FIELDS
+_DIRECT_SCHEMA_OPTIONAL_FIELDS = (
+    ("colorless", "colorless"),
+    ("color_count_min", "color_count_min"),
+    ("color_count_equal", "color_count_equal"),
+    ("mana_value_min", "mana_value_min"),
+    ("mana_value_max", "mana_value_max"),
+    ("mana_value_equal", "mana_value"),
 )
 
 
@@ -284,46 +355,32 @@ def _strip_numeric_characteristic_predicate(
     )
 
 
+def _strip_suffix(
+    phrase: str,
+    table: Sequence[tuple[str, Any]],
+) -> tuple[str, Any | None]:
+    for suffix, value in table:
+        if phrase.endswith(suffix):
+            return phrase[: -len(suffix)], value
+    return phrase, None
+
+
+def _strip_controller_relation(phrase: str) -> tuple[str, str]:
+    body, relation = _strip_suffix(phrase, _CONTROLLER_RELATION_SUFFIXES)
+    return body, relation if relation is not None else "any"
+
+
 def _strip_damage_history_predicate(
     phrase: str,
 ) -> tuple[str, TargetDamageHistorySpec | None]:
-    for suffix, kind in (
-        (
-            " that was dealt damage this turn",
-            TargetDamageHistoryKind.WAS_DEALT_DAMAGE,
-        ),
-        (
-            " that dealt damage to you this turn",
-            TargetDamageHistoryKind.DEALT_DAMAGE_TO_ACTOR,
-        ),
-        (
-            " that dealt damage this turn",
-            TargetDamageHistoryKind.DEALT_DAMAGE,
-        ),
-    ):
-        if phrase.endswith(suffix):
-            return phrase[: -len(suffix)], TargetDamageHistorySpec(kind)
-    return phrase, None
+    body, kind = _strip_suffix(phrase, _DAMAGE_HISTORY_SUFFIXES)
+    return (body, TargetDamageHistorySpec(kind)) if kind is not None else (phrase, None)
 
 
 def _strip_relative_combat_state(
     phrase: str,
 ) -> tuple[str, str | None]:
-    for suffix, combat_state in (
-        (" that's attacking you", "attacking_actor"),
-        (" that's attacking you or a planeswalker you control", "attacking_actor_or_planeswalker"),
-        (" that's attacking alone", "attacking_alone"),
-        (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
-        (" blocking or blocked by it", "blocking_or_blocked_by_source"),
-        (" that's blocking it", "blocking_source"),
-        (" that's attacking or blocking", "attacking_or_blocking"),
-        (" blocking this creature", "blocking_source"),
-        (" blocking it", "blocking_source"),
-        (" it's blocking", "blocked_by_source"),
-    ):
-        if phrase.endswith(suffix):
-            return phrase[: -len(suffix)], combat_state
-    return phrase, None
+    return _strip_suffix(phrase, _RELATIVE_COMBAT_SUFFIXES)
 
 
 def _split_direct_or_terms(value: str) -> tuple[str, ...]:
@@ -370,17 +427,9 @@ def _nontoken_subject_body(phrase: str) -> str | None:
     return None if {'token', 'nontoken'}.intersection(body.split()) else body
 
 
-def _closed_direct_characteristic_fields(
+def _special_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
-    """Parse the bounded reusable public-characteristic target grammar."""
-    if phrase in FLYING_CREATURE_ALTERNATIVES:
-        return _simple_direct_type_fields(phrase)
-
-    body = _nontoken_subject_body(phrase)
-    if body is not None:
-        fields = _closed_direct_characteristic_fields(body)
-        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
     if phrase == (
         "legendary permanent that's an artifact, creature, or enchantment"
     ):
@@ -406,10 +455,21 @@ def _closed_direct_characteristic_fields(
             "types_any": ("creature", "enchantment"),
             "color_count_min": 2,
         }
-    if phrase == "non-outlaw creature":
+    non_basic_land = re.fullmatch(r"non-(plains|island|swamp|mountain|forest) land", phrase)
+    if non_basic_land is not None:
+        return {"types_any": ("land",), "subtypes_none": (non_basic_land[1],)}
+    if phrase in {"outlaw", "outlaw creature", "non-outlaw creature"}:
+        outlaw = outlaw_permanent_query(creature_only=phrase != "outlaw")
+        if phrase == "non-outlaw creature":
+            return {"types_any": outlaw.types_all, "subtypes_none": outlaw.subtypes_any}
+        return {"types_all": outlaw.types_all, "subtypes_any": outlaw.subtypes_any}
+    if phrase == "worthy creature":
+        worthy = CurrentQuality.WORTHY.queries[0]
         return {
-            "types_any": ("creature",),
-            "subtypes_none": _OUTLAW_SUBTYPES,
+            "types_all": worthy.types_all,
+            "supertypes_any": worthy.supertypes_all,
+            "subtypes_none": worthy.excluded_subtypes,
+            "colors_any": worthy.colors_any,
         }
     if phrase == "token":
         return {"token": True}
@@ -418,6 +478,23 @@ def _closed_direct_characteristic_fields(
     token_type = phrase.removesuffix(" token")
     if token_type != phrase and token_type in _DIRECT_TYPE_ANY_VALUES:
         return {"types_any": (token_type,), "token": True}
+    return None
+
+
+def _closed_direct_characteristic_fields(
+    phrase: str,
+) -> dict[str, Any] | None:
+    """Parse the bounded reusable public-characteristic target grammar."""
+    if phrase in FLYING_CREATURE_ALTERNATIVES:
+        return _simple_direct_type_fields(phrase)
+
+    body = _nontoken_subject_body(phrase)
+    if body is not None:
+        fields = _closed_direct_characteristic_fields(body)
+        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
+    special = _special_direct_characteristic_fields(phrase)
+    if special is not None:
+        return special
 
     keyword_fields: dict[str, tuple[str, ...]] = {}
     keyword_match = _DIRECT_KEYWORD_SUBJECT.fullmatch(phrase)
@@ -429,16 +506,20 @@ def _closed_direct_characteristic_fields(
             else "keywords_none"
         ] = (keyword_match.group("keyword"),)
 
+    def _merge(
+        fields: dict[str, Any] | None,
+        **extra: Any,
+    ) -> dict[str, Any] | None:
+        return {**fields, **extra, **keyword_fields} if fields is not None else None
+
     one_or_more = re.fullmatch(
         r"(?P<body>.+?)(?: that's| that is)? one or more colors",
         phrase,
     )
     if one_or_more is not None:
-        fields = _simple_direct_type_fields(one_or_more.group("body"))
-        return (
-            {**fields, "color_count_min": 1, **keyword_fields}
-            if fields is not None
-            else None
+        return _merge(
+            _simple_direct_type_fields(one_or_more.group("body")),
+            color_count_min=1,
         )
 
     quality_match = re.fullmatch(
@@ -447,35 +528,24 @@ def _closed_direct_characteristic_fields(
         phrase,
     )
     if quality_match is not None:
-        fields = _simple_direct_type_fields(quality_match.group("body"))
-        if fields is None:
-            return None
         quality = quality_match.group("quality")
         negative = quality.startswith("non")
         supertype = quality[3:] if negative else quality
-        return {
-            **fields,
-            "supertypes_none" if negative else "supertypes_any": (supertype,),
-            **keyword_fields,
-        }
+        return _merge(
+            _simple_direct_type_fields(quality_match.group("body")),
+            **{"supertypes_none" if negative else "supertypes_any": (supertype,)},
+        )
 
     cardinality_match = re.fullmatch(
         r"(?P<quality>monocolored|multicolored) (?P<body>.+)",
         phrase,
     )
     if cardinality_match is not None:
-        fields = _simple_direct_type_fields(cardinality_match.group("body"))
-        if fields is None:
-            return None
-        return {
-            **fields,
-            (
-                "color_count_equal"
-                if cardinality_match.group("quality") == "monocolored"
-                else "color_count_min"
-            ): 1 if cardinality_match.group("quality") == "monocolored" else 2,
-            **keyword_fields,
-        }
+        is_mono = cardinality_match.group("quality") == "monocolored"
+        return _merge(
+            _simple_direct_type_fields(cardinality_match.group("body")),
+            **{"color_count_equal" if is_mono else "color_count_min": 1 if is_mono else 2},
+        )
 
     color_match = re.fullmatch(
         r"(?P<colors>(?:white|blue|black|red|green)"
@@ -483,15 +553,13 @@ def _closed_direct_characteristic_fields(
         phrase,
     )
     if color_match is not None:
-        fields = _simple_direct_type_fields(color_match.group("body"))
         colors = tuple(
             _DIRECT_COLOR_WORDS[value]
             for value in color_match.group("colors").split(" or ")
         )
-        return (
-            {**fields, "colors_any": colors, **keyword_fields}
-            if fields is not None
-            else None
+        return _merge(
+            _simple_direct_type_fields(color_match.group("body")),
+            colors_any=colors,
         )
 
     negative_color_match = re.fullmatch(
@@ -499,49 +567,23 @@ def _closed_direct_characteristic_fields(
         phrase,
     )
     if negative_color_match is not None:
-        fields = _simple_direct_type_fields(negative_color_match.group("body"))
-        return (
-            {
-                **fields,
-                "colors_none": (
-                    _DIRECT_COLOR_WORDS[negative_color_match.group("color")],
-                ),
-                **keyword_fields,
-            }
-            if fields is not None
-            else None
+        return _merge(
+            _simple_direct_type_fields(negative_color_match.group("body")),
+            colors_none=(_DIRECT_COLOR_WORDS[negative_color_match.group("color")],),
         )
 
     if phrase.startswith("colorless "):
-        body=phrase[len("colorless ") :]
+        body = phrase[len("colorless ") :]
         fields = _simple_direct_type_fields(body)
-        if fields is None:fields=_excluded_direct_type_fields(body)
-        return (
-            {**fields, "colorless": True, **keyword_fields}
-            if fields is not None
-            else None
-        )
+        if fields is None:
+            fields = _excluded_direct_type_fields(body)
+        return _merge(fields, colorless=True)
 
-    excluded_fields=_excluded_direct_type_fields(phrase)
-    if excluded_fields is not None:return {**excluded_fields,**keyword_fields}
+    excluded_fields = _excluded_direct_type_fields(phrase)
+    if excluded_fields is not None:
+        return _merge(excluded_fields)
 
-    fields = _simple_direct_type_fields(phrase)
-    if fields is not None:
-        return {**fields, **keyword_fields}
-    return None
-
-
-_DIRECT_TERM_FIELDS = (
-    "types_any",
-    "types_all",
-    "types_none",
-    "subtypes_any",
-    "subtypes_none",
-    "supertypes_any",
-    "supertypes_none",
-    "keywords_all",
-    "keywords_none",
-)
+    return _merge(_simple_direct_type_fields(phrase))
 
 
 def _canonicalize_direct_target_spec(
@@ -553,7 +595,7 @@ def _canonicalize_direct_target_spec(
             field_name,
             _canonical_terms(getattr(spec, field_name), field=field_name),
         )
-    for field_name in ("colors_any", "colors_none"):
+    for field_name in _DIRECT_COLOR_FIELDS:
         object.__setattr__(
             spec,
             field_name,
@@ -574,25 +616,16 @@ def _validate_direct_type_predicates(
         raise ValueError(
             "Direct permanent targets require one positive type predicate"
         )
-    if spec.types_any and (
-        len(spec.types_any) > 4
-        or not set(spec.types_any).issubset(_DIRECT_TYPE_ANY_VALUES)
+    for field_name, limit, message in (
+        ("types_any", 4, "Direct permanent target type disjunction is unsupported"),
+        ("types_all", 2, "Direct permanent target type conjunction is unsupported"),
+        ("types_none", 2, "Direct permanent excluded type predicate is unsupported"),
     ):
-        raise ValueError(
-            "Direct permanent target type disjunction is unsupported"
-        )
-    if spec.types_all and (
-        len(spec.types_all) > 2
-        or not set(spec.types_all).issubset(_DIRECT_TYPE_ANY_VALUES)
-    ):
-        raise ValueError("Direct permanent target type conjunction is unsupported")
-    if spec.types_none and (
-        len(spec.types_none) > 2
-        or not set(spec.types_none).issubset(_DIRECT_TYPE_ANY_VALUES)
-    ):
-        raise ValueError(
-            "Direct permanent excluded type predicate is unsupported"
-        )
+        values = getattr(spec, field_name)
+        if values and (
+            len(values) > limit or not set(values).issubset(_DIRECT_TYPE_ANY_VALUES)
+        ):
+            raise ValueError(message)
     if _positive_direct_types(spec).intersection(spec.types_none):
         raise ValueError("Direct permanent type predicates contradict each other")
 
@@ -622,6 +655,15 @@ def _validate_direct_subtype_predicates(
                     f"Direct permanent target subtype {subtype!r} is unsupported"
                 )
     if spec.subtypes_none:
+        if (
+            len(spec.subtypes_none) == 1
+            and spec.subtypes_none[0] in _BASIC_LAND_SUBTYPES
+            and spec.to_target_schema() == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["land"], "subtypes_none": list(spec.subtypes_none),
+            }
+        ):
+            return
         if spec.subtypes_none == ("saga",) and spec.to_target_schema() == {
             "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
             "controller_relation": "you", "token": True, "subtypes_none": ["saga"],
@@ -978,34 +1020,14 @@ class DirectPermanentTargetSpec:
             "categories": ["permanent"],
             "count": 1,
         }
-        for field_name in (
-            "types_any",
-            "types_all",
-            "types_none",
-            "subtypes_any",
-            "subtypes_none",
-            "supertypes_any",
-            "supertypes_none",
-            "keywords_all",
-            "keywords_none",
-            "colors_any",
-            "colors_none",
-        ):
+        for field_name in _DIRECT_SEQUENCE_FIELDS:
             values = getattr(self, field_name)
             if values:
                 schema[field_name] = list(values)
-        if self.colorless is not None:
-            schema["colorless"] = self.colorless
-        if self.color_count_min is not None:
-            schema["color_count_min"] = self.color_count_min
-        if self.color_count_equal is not None:
-            schema["color_count_equal"] = self.color_count_equal
-        if self.mana_value_min is not None:
-            schema["mana_value_min"] = self.mana_value_min
-        if self.mana_value_max is not None:
-            schema["mana_value_max"] = self.mana_value_max
-        if self.mana_value_equal is not None:
-            schema["mana_value"] = self.mana_value_equal
+        for attr_name, key in _DIRECT_SCHEMA_OPTIONAL_FIELDS:
+            value = getattr(self, attr_name)
+            if value is not None:
+                schema[key] = value
         if self.numeric_characteristic is not None:
             schema["numeric_characteristic"] = (
                 self.numeric_characteristic.to_dict()
@@ -1054,23 +1076,8 @@ class DirectPermanentTargetSpec:
             "zones",
             "categories",
             "count",
-            "types_any",
-            "types_all",
-            "types_none",
-            "subtypes_any",
-            "subtypes_none",
-            "supertypes_any",
-            "supertypes_none",
-            "keywords_all",
-            "keywords_none",
-            "colors_any",
-            "colors_none",
-            "colorless",
-            "color_count_min",
-            "color_count_equal",
-            "mana_value_min",
-            "mana_value_max",
-            "mana_value",
+            *_DIRECT_SEQUENCE_FIELDS,
+            *(key for _attr, key in _DIRECT_SCHEMA_OPTIONAL_FIELDS),
             "numeric_characteristic",
             "state_predicate",
             "controller_relation",
@@ -1116,23 +1123,8 @@ class DirectPermanentTargetSpec:
         spec = cls(
             characteristic_forms_any=tuple(TargetCharacteristicForm.from_mapping(form)
                 for form in schema.get('characteristic_forms_any',())),
-            types_any=tuple(schema.get("types_any", ())),
-            types_all=tuple(schema.get("types_all", ())),
-            types_none=tuple(schema.get("types_none", ())),
-            subtypes_any=tuple(schema.get("subtypes_any", ())),
-            subtypes_none=tuple(schema.get("subtypes_none", ())),
-            supertypes_any=tuple(schema.get("supertypes_any", ())),
-            supertypes_none=tuple(schema.get("supertypes_none", ())),
-            keywords_all=tuple(schema.get("keywords_all", ())),
-            keywords_none=tuple(schema.get("keywords_none", ())),
-            colors_any=tuple(schema.get("colors_any", ())),
-            colors_none=tuple(schema.get("colors_none", ())),
-            colorless=schema.get("colorless"),
-            color_count_min=schema.get("color_count_min"),
-            color_count_equal=schema.get("color_count_equal"),
-            mana_value_min=schema.get("mana_value_min"),
-            mana_value_max=schema.get("mana_value_max"),
-            mana_value_equal=schema.get("mana_value"),
+            **{field_name: tuple(schema.get(field_name, ())) for field_name in _DIRECT_SEQUENCE_FIELDS},
+            **{attr_name: schema.get(key) for attr_name, key in _DIRECT_SCHEMA_OPTIONAL_FIELDS},
             numeric_characteristic=(
                 TargetNumericCharacteristicSpec.from_mapping(
                     schema["numeric_characteristic"]
@@ -1245,16 +1237,17 @@ def _qualified_single_permanent(phrase: str) -> DirectPermanentTargetSpec | None
                 TargetNumericCharacteristic.POWER_AND_TOUGHNESS, TargetNumericComparison.EQUAL, int(pair[1]),
             ),
         )
-    if phrase == "target enchanted creature":
-        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=True))
-    if phrase in {"target creature that isn't enchanted", "target creature that isn’t enchanted"}:
-        return DirectPermanentTargetSpec(types_any=("creature",), state_predicate=PermanentStatePredicateSpec(enchanted=False))
-    if phrase == "target creature whose controller controls an island":
-        return DirectPermanentTargetSpec(types_any=("creature",), controller_controls_island=True)
-    if phrase == "target creature with power less than or equal to the number of islands you control":
-        return DirectPermanentTargetSpec(types_any=("creature",), power_at_most_controlled_islands=True)
-    if phrase == "target creature that has an activated ability with {t} in its cost":
-        return DirectPermanentTargetSpec(types_any=("creature",), has_activated_tap_cost=True)
+    exact_specs = {
+        "target enchanted permanent": {"state_predicate": PermanentStatePredicateSpec(enchanted=True)},
+        "target enchanted creature": {"types_any": ("creature",), "state_predicate": PermanentStatePredicateSpec(enchanted=True)},
+        "target creature that isn't enchanted": {"types_any": ("creature",), "state_predicate": PermanentStatePredicateSpec(enchanted=False)},
+        "target creature that isn’t enchanted": {"types_any": ("creature",), "state_predicate": PermanentStatePredicateSpec(enchanted=False)},
+        "target creature whose controller controls an island": {"types_any": ("creature",), "controller_controls_island": True},
+        "target creature with power less than or equal to the number of islands you control": {"types_any": ("creature",), "power_at_most_controlled_islands": True},
+        "target creature that has an activated ability with {t} in its cost": {"types_any": ("creature",), "has_activated_tap_cost": True},
+    }
+    if (fields := exact_specs.get(phrase)) is not None:
+        return DirectPermanentTargetSpec(**fields)
     return None
 
 
@@ -1281,9 +1274,32 @@ def direct_permanent_target_spec(
     else:
         return None
 
+    relation = "any"
+    if _strip_relative_combat_state(phrase)[1] is None:
+        phrase, relation = _strip_controller_relation(phrase)
+
     phrase, numeric_characteristic = _strip_numeric_characteristic_predicate(
         phrase
     )
+    trailing_numeric_relation = None
+    if numeric_characteristic is None:
+        numeric_with_control = re.fullmatch(
+            r"(?P<body>.+ with (?:power|toughness|power or toughness|total power and toughness) \d+ or (?:less|greater)) "
+            r"(?P<control>an opponent controls|you don't control|you control)",
+            phrase,
+        )
+        if numeric_with_control is not None:
+            stripped_body, parsed_numeric = _strip_numeric_characteristic_predicate(
+                numeric_with_control.group("body")
+            )
+            if parsed_numeric is not None:
+                phrase = stripped_body
+                numeric_characteristic = parsed_numeric
+                trailing_numeric_relation = (
+                    "you"
+                    if numeric_with_control.group("control") == "you control"
+                    else "opponent"
+                )
     if (numeric_characteristic and phrase == "artifact, enchantment, or creature"
             and numeric_characteristic.characteristic is TargetNumericCharacteristic.POWER
             and numeric_characteristic.comparison is TargetNumericComparison.AT_LEAST):
@@ -1304,16 +1320,10 @@ def direct_permanent_target_spec(
     phrase, state_predicate = public_state
 
     phrase=_normalize_controlled_keyword_subject(phrase)
-    relation = "any"
-    for suffix, candidate in (
-        (" an opponent controls", "opponent"),
-        (" you don't control", "opponent"),
-        (" you control", "you"),
-    ):
-        if phrase.endswith(suffix):
-            phrase = phrase[: -len(suffix)]
-            relation = candidate
-            break
+    if trailing_numeric_relation is not None:
+        relation = trailing_numeric_relation
+    if relation == "any":
+        phrase, relation = _strip_controller_relation(phrase)
 
     kwargs: dict[str, Any] = {
         "controller_relation": relation,
@@ -1328,14 +1338,7 @@ def direct_permanent_target_spec(
     color, _, body = phrase.partition(" ")
     if color.startswith("non") and color[3:] in _DIRECT_COLOR_WORDS and body == "attacking creature":
         phrase = f"attacking {color} creature"
-    for prefix, combat_state in (
-        ("tapped or blocking ", "blocking_or_tapped"),
-        ("nonattacking ", "nonattacking"),
-        ("blocked ", "blocked_attacking"),
-        ("attacking or blocking ", "attacking_or_blocking"),
-        ("attacking ", "attacking"),
-        ("blocking ", "blocking"),
-    ):
+    for prefix, combat_state in _PREFIX_COMBAT_STATES:
         if phrase.startswith(prefix):
             if state_predicate is not None or suffix_combat_state is not None:
                 return None

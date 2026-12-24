@@ -1,19 +1,21 @@
-"""Lower the exact fixed-four Hideaway keyword into its ordinary entry trigger."""
+"""Lower the numbered Hideaway keyword into its ordinary entry trigger."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..external_entry_state_model import PERMANENT_CARD_TYPES
 from ..hideaway_model import (
     HIDEAWAY_ATTACK_MECHANIC, HIDEAWAY_ATTACK_TEMPLATE, hideaway_attack_condition, hideaway_attack_effect,
     HIDEAWAY_MECHANIC, HIDEAWAY_PLAY_MECHANIC, HIDEAWAY_PLAY_TEMPLATE, HIDEAWAY_REQUIRED_POWER,
-    hideaway_play_effect, hideaway_selection_effect,
+    HideawaySelection, hideaway_play_effect,
 )
-from ..rules.hideaway_library import HIDEAWAY_KEYWORD_TEMPLATE, HIDEAWAY_SELECTION_CAPABILITIES
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
+from .fixed_numbers import fixed_number
 from .ir_model import OracleNode, append_residual
 
 
 _PRINTED_HIDEAWAY = re.compile(
-    r"Hideaway 4(?: \(When this land enters, look at the top four cards of your library, "
+    r"Hideaway (?P<count>[1-9][0-9]*)(?: \(When this (?P<subject>[a-z]+) enters, look at the top "
+    r"(?P<reminder>[a-z]+) cards of your library, "
     r"exile one face down, then put the rest on the bottom in a random order\.\))?\.?$", re.I,
 )
 _PRINTED_PLAY = re.compile(
@@ -31,6 +33,10 @@ def hideaway_play_template(text, *, source_name="source"):
     match = _PRINTED_PLAY.fullmatch(text)
     if match is None:
         return None
+    if match["condition"].casefold() == "you control four or more legendary creatures":
+        from ..hideaway_model import HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE, hideaway_legendary_creatures_effect
+
+        return HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE, (hideaway_legendary_creatures_effect(),), None, (HIDEAWAY_PLAY_MECHANIC,)
     if match["condition"].casefold() == "an opponent was dealt 7 or more damage this turn":
         from ..hideaway_model import HIDEAWAY_DAMAGE_MECHANIC, HIDEAWAY_DAMAGE_TEMPLATE, hideaway_damage_effect
 
@@ -48,25 +54,80 @@ def hideaway_play_template(text, *, source_name="source"):
 
 
 def hideaway_keyword_node(*, node_id, line, material_line, span, capability_registry,
-                          capability_profile, residuals, mechanics=()):
-    if material_line.casefold().rstrip(".") != "hideaway 4" or not _PRINTED_HIDEAWAY.fullmatch(line):
+                          capability_profile, residuals, printed_card_types, mechanics=()):
+    permanent_types = PERMANENT_CARD_TYPES.intersection(printed_card_types)
+    match = _PRINTED_HIDEAWAY.fullmatch(line)
+    if not permanent_types or not match or material_line.casefold().removesuffix(".") != f"hideaway {match['count']}":
         return None
+    nonland = "land" not in permanent_types
+    if match["subject"]:
+        subject = match["subject"].casefold()
+        # The registered land template only covers its original reminder wording.
+        if subject not in (permanent_types | {"permanent"} if nonland else {"land"}):
+            return None
+    try:
+        count = fixed_number(match["count"])
+        if match["reminder"] and fixed_number(match["reminder"]) != count:
+            return None
+    except (ValueError, KeyError):
+        return None
+    selection = HideawaySelection(count, nonland)
     gate = explicit_capabilities_gate(
-        HIDEAWAY_SELECTION_CAPABILITIES, capability_registry=capability_registry,
+        selection.capabilities,
+        capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Hideaway needs the private selection and exact linked exile authorities", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Hideaway needs the private selection and exact linked exile authorities",
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter.self", lowerable=True, exact=not blocked,
-        template_id=HIDEAWAY_KEYWORD_TEMPLATE, effects=(hideaway_selection_effect(),),
+        template_id=selection.template_id, effects=(selection.effect(),),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=(HIDEAWAY_MECHANIC, "fixed-library-selection"), residual_ids=blocked,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
+    )
+
+
+_UPKEEP_MILL_PLAY = re.compile(
+    r"At the beginning of your upkeep, you may mill three cards\. "
+    r"Then if there are twenty or more cards in your graveyard, "
+    r"you may play the exiled card without paying its mana cost\.?",
+    re.I,
+)
+
+
+def hideaway_upkeep_mill_play_node(*, node_id, line, material_line, span, capability_registry,
+                                   capability_profile, residuals, **_ignored):
+    from ..hideaway_model import (
+        HIDEAWAY_GRAVEYARD_MECHANIC, HIDEAWAY_GRAVEYARD_TEMPLATE, hideaway_graveyard_effect,
+    )
+    from ..rules.hideaway_play import (
+        HIDEAWAY_GRAVEYARD_CAPABILITIES, _GRAVEYARD_MILL_EFFECT, _GRAVEYARD_UPKEEP_CONDITION,
+    )
+
+    if _UPKEEP_MILL_PLAY.fullmatch(" ".join(material_line.split())) is None:
+        return None
+    gate = explicit_capabilities_gate(
+        HIDEAWAY_GRAVEYARD_CAPABILITIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Hideaway upkeep mill-and-play needs the numbered nonland exile and graveyard-count authorities",
+    )
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="step.begin", event_condition=_GRAVEYARD_UPKEEP_CONDITION, lowerable=True, exact=not blocked,
+        template_id=HIDEAWAY_GRAVEYARD_TEMPLATE,
+        effects=(_GRAVEYARD_MILL_EFFECT, hideaway_graveyard_effect()),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(HIDEAWAY_GRAVEYARD_MECHANIC, "cr-603-handling-triggered-abilities", "fixed-optional-effect-choice", "mill"),
+        residual_ids=blocked,
+        **gate.node_capabilities(),
     )

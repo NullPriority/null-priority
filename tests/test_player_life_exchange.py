@@ -1,36 +1,27 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime import player_life_exchange as runtime
 from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.player_life_exchange import (
     PLAYER_LIFE_EXCHANGE_CAPABILITY, PlayerLifeExchangeSpec, plan_player_life_exchange,
     player_life_exchange_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "player-life-exchange.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/player-life-exchange-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Two-player life exchange", [DeckEntry(commander, 1, "commander"),
-                                                               DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="player-life-exchange.sqlite3",
+        sources=("player-life-exchange-cards.json",),
+        deck_name="Two-player life exchange",
+    )
 
     def life(self, game):
         return tuple(game.state.players[seat].life for seat in "ABCD")
@@ -51,16 +42,14 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
         offered = self.offer(game, card)
         self.assertIsNotNone(offered)
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def upkeep(self, game, seat):
         upkeep_witness.VanishingRuntimeTests.upkeep(self, game, seat=seat)
 
     def test_actual_conduit_only_swaps_its_two_distinct_revalidated_players(self):
         game, conduit = self.board(701120801, "Soul Conduit")
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         before = authoritative_state_hash(game.state)
         offer = self.offer(game, conduit)
         self.assertIsNotNone(offer)
@@ -78,9 +67,7 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_conduit_cancels_both_requests_for_an_unavailable_gain(self):
         game, conduit = self.board(701120802, "Soul Conduit")
         prohibition = self.add(game.engine, "Giant Cindermaw", seat="D")
-        self.assert_closed(game, prohibition)
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, prohibition, mana={"C": 6})
         expected = self.life(game)
         self.activate(game, conduit, ["B", "C"])
         self.assertIsNone(self.resolve(game))
@@ -90,8 +77,7 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_conduit_does_not_exchange_after_one_target_departs(self):
         game, conduit = self.board(701120803, "Soul Conduit")
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6})
         expected = self.life(game)
         self.activate(game, conduit, ["B", "C"])
         self.priority(game, "B")
@@ -147,8 +133,7 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", response).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:B", response)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", response)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual((26, 62, 10, 40) if apply else (26, 10, 23, 40), self.life(game))
                 self.replay(game, load=True)
@@ -170,9 +155,11 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
                                                      LifeGainPermissionSnapshot(("B",))))
 
     def test_half_exchange_mutation_is_detected_on_the_printed_conduit(self):
-        def ignore_gain_permission(first, second, lives, permission):
-            return plan_player_life_exchange(first, second, lives, LifeGainPermissionSnapshot())
+        original = runtime.plan_life_redistribution
 
-        with patch.object(runtime, "plan_player_life_exchange", side_effect=ignore_gain_permission):
+        def ignore_gain_permission(assignments, lives, permission, *, ledger=None):
+            return original(assignments, lives, LifeGainPermissionSnapshot(), ledger=ledger)
+
+        with patch.object(runtime, "plan_life_redistribution", side_effect=ignore_gain_permission):
             with self.assertRaisesRegex(AssertionError, "the entire exchange must be canceled"):
                 self.test_actual_conduit_cancels_both_requests_for_an_unavailable_gain()

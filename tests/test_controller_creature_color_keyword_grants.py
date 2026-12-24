@@ -1,19 +1,15 @@
 """Apply each printed color grant through the existing layer-six consumer."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,16 +18,11 @@ GRANTS = {"W": "Vigilance", "U": "Hexproof", "B": "Lifelink", "R": "First Strike
 
 
 class ControllerCreatureColorKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-color-keywords.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-creature-color-keyword-grants-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controller color grants", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controller-color-keywords.sqlite3",
+        sources=("controller-creature-color-keyword-grants-cards.json",),
+        deck_name="Controller color grants",
+    )
 
     def test_complete_scion_keeps_domain_and_flying_with_the_five_existing_keyword_owners(self):
         card = self.db.lookup(SCION, fuzzy=False)
@@ -86,8 +77,7 @@ class ControllerCreatureColorKeywordGrantTests(InheritedNativeFixture, unittest.
         lands.extend(self.add(engine, "Swamp", ref=f"scion-extra-swamp-{index}") for index in range(2))
         for card in (scion, dual, dark, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.cast_for(game, "A", scion)
         self.assertEqual(2, sum(game.state.cards[land.object_id].tapped for land in lands))
         self.resolve_top(game)
@@ -134,8 +124,7 @@ class ControllerCreatureColorKeywordGrantTests(InheritedNativeFixture, unittest.
         transfer = self.add(engine, "Donate", zone="hand")
         for card in (scion, transfer):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 14, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 14, "U": 1})
         self.cast_for(game, "A", scion)
         self.resolve_top(game)
         self.assertIn("vigilance", self.keywords(game, ours))

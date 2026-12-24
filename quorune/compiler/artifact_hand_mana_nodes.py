@@ -40,8 +40,5 @@ def artifact_hand_mana_activated_node(ability, node_id, line, span, registry, pr
         template_id="activated-mana-artifact-hand-reveal-v1", cost=activated_ability_cost(compiled),
         handlers=({"handler_id": ARTIFACT_HAND_MANA_HANDLER_ID, "schema_version": 1, "event": "activate",
                    "ability": spec.costs.to_dict()},),
-        mechanics=(), residual_ids=dependencies, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        mechanics=(), residual_ids=dependencies, **gate.node_capabilities(),
     )

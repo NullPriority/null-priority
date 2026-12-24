@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -6,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     ability_fragment_from_dict,
@@ -22,10 +24,11 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+from native_database_fixture import native_database_teardown
 
 
 def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Generic {keyword} Fixture",
         mana_cost="{2}{W}",
@@ -34,17 +37,9 @@ def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
         oracle_text=oracle_text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=(keyword,),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -54,9 +49,7 @@ class AttackKeywordCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_decayed_fixed_definition_requires_both_abilities(self):
         production = token_templates.fixed_token_creation_effect_template(
@@ -74,7 +67,7 @@ class AttackKeywordCompilerTests(unittest.TestCase):
 
         falcon = self.db.lookup("Falcon Abomination")
         self.assertEqual("exact", compile_oracle_card(falcon, capability_registry=self.capabilities).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == capability)
         row.update(status="blocked", blockers=["withdrawn for the dependency test"])
         withdrawn = compile_oracle_card(falcon, capability_registry=CapabilityRegistry(raw))

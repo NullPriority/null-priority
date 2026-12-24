@@ -55,7 +55,11 @@ from .replacement import (
     ReplacementEffect,
     ReplacementEventBatch,
 )
-from .replacement.operations import UNPREVENTABLE_DAMAGE_ATTEMPTS
+from .replacement.operations import (
+    COMBAT_DAMAGE_COUNTERS_MILL_APPLIED,
+    ReplaceCombatDamageWithCountersMill,
+    UNPREVENTABLE_DAMAGE_ATTEMPTS,
+)
 from .semantic_runtime.life_replacements import (
     collect_life_change_replacement_effects,
 )
@@ -362,28 +366,184 @@ def _recipient_counter_prevention_requests(host, events, effects):
 
 
 def commit_prevention_mill(host, events, effects):
-    """CR 615.5, 615.12. Use the amount when prevention applied, even if it failed."""
-    from .milling import MillRequest, mill_cards
+    """CR 615.5, 615.12, 614.1a. Commit prevention mills and combat-damage-replacement mills."""
+    from .milling import MillRequest, mill_cards, mill_player_batch
+    from .rules.combat_damage_counters_mill import plan_combat_damage_counters_mill
+    from .turn_priority_model import apnap_participants
 
     players = {effect.effect_id: op.mill_player for effect in effects for op in effect.operations
                if isinstance(op, PreventAmount) and op.mill_player is not None}
-    if not players:
+    opponents_of = {effect.effect_id: op.mill_opponents_of for effect in effects for op in effect.operations
+                    if isinstance(op, PreventAmount) and op.mill_opponents_of is not None}
+    combat_mill = {effect.effect_id: op.source_ref for effect in effects for op in effect.operations
+                   if isinstance(op, ReplaceCombatDamageWithCountersMill)}
+    if not players and not opponents_of and not combat_mill:
         return
     totals = {}
+    combat_totals = {}
     for event in events:
+        if combat_mill:
+            receipts = event.payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED)
+            if receipts:
+                if not isinstance(receipts, Mapping):
+                    raise PreventionAftermathError("Combat damage counter/mill receipt data is malformed")
+                for effect_id, amount in receipts.items():
+                    if effect_id not in combat_mill:
+                        continue
+                    plan = plan_combat_damage_counters_mill(
+                        source_ref=str(event.payload.get("source") or ""),
+                        damaged_player=str(event.payload.get("target") or ""),
+                        damage_amount=amount,
+                        is_combat=event.payload.get("combat") is True,
+                        target_kind=str(event.payload.get("target_kind") or ""),
+                    )
+                    actor = event.payload.get("source_controller")
+                    if (
+                        plan is None
+                        or plan.source_ref != combat_mill[effect_id]
+                        or type(actor) is not str
+                        or actor not in host.state.players
+                    ):
+                        raise PreventionAftermathError(
+                            "Combat damage counter/mill replacement lost its mill target or controller"
+                        )
+                    key = (actor, event.entry_scope)
+                    by_player = combat_totals.setdefault(key, {})
+                    by_player[plan.damaged_player] = by_player.get(plan.damaged_player, 0) + plan.mill_count
         for effect_id in event.applied_effects:
-            if effect_id not in players:
+            if effect_id not in players and effect_id not in opponents_of:
                 continue
             prevented = event.payload.get("prevention_applied", {}).get(effect_id, 0)
             attempted = event.payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS, {}).get(effect_id, 0)
             if (type(prevented) is not int or prevented < 0 or type(attempted) is not int or attempted < 0
                     or prevented and attempted):
                 raise PreventionAftermathError("Prevention mill lost the damage amount")
-            totals[effect_id] = totals.get(effect_id, 0) + prevented + attempted
-    for effect_id, amount in totals.items():
-        player = players[effect_id]
-        if amount:
-            mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention"))
+            key = (effect_id, event.entry_scope)
+            totals[key] = totals.get(key, 0) + prevented + attempted
+    for (effect_id, scope), amount in totals.items():
+        if not amount:
+            continue
+        if effect_id in players:
+            player = players[effect_id]
+            mill_cards(host, MillRequest(player, player, 2 * amount, "Damage prevention", entry_scope=scope))
+            continue
+        controller = opponents_of[effect_id]
+        teams = getattr(host.state, "teams", None)
+        ordered = apnap_participants(host.state.turn_order, host.active_seats, host.state.active_player)
+        opponents = tuple(
+            seat for seat in ordered
+            if (teams.are_opponents(controller, seat) if teams is not None else seat != controller)
+        )
+        if opponents:
+            mill_player_batch(
+                host,
+                [MillRequest(controller, seat, amount, "Damage prevention", entry_scope=scope) for seat in opponents],
+            )
+    ordered_seats = apnap_participants(host.state.turn_order, host.active_seats, host.state.active_player)
+    for (actor, scope), by_player in combat_totals.items():
+        requests = [
+            MillRequest(actor, seat, by_player[seat], "Combat damage replacement", entry_scope=scope)
+            for seat in ordered_seats
+            if seat in by_player and by_player[seat] > 0
+        ]
+        # Handle any seat not present in ordered_seats defensively (e.g., unit tests).
+        seen = {request.player for request in requests}
+        for seat in sorted(by_player):
+            if seat not in seen and by_player[seat] > 0:
+                requests.append(
+                    MillRequest(actor, seat, by_player[seat], "Combat damage replacement", entry_scope=scope)
+                )
+        if len(requests) == 1:
+            mill_cards(host, requests[0])
+        elif requests:
+            mill_player_batch(host, requests)
+
+
+def _combat_damage_counters_mill_requests(host, events, effects):
+    """Emit +1/+1 counter requests for combat damage replaced by counters and mill."""
+    from .rules.combat_damage_counters_mill import plan_combat_damage_counters_mill
+
+    owners = {
+        effect.effect_id: operation.source_ref
+        for effect in effects
+        for operation in effect.operations
+        if isinstance(operation, ReplaceCombatDamageWithCountersMill)
+    }
+    if not owners:
+        return
+    grouped = {}
+    for event in events:
+        payload = event.payload
+        receipts = payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED)
+        if not receipts:
+            continue
+        if not isinstance(receipts, Mapping):
+            raise PreventionAftermathError("Combat damage counter/mill receipt data is malformed")
+        for effect_id, amount in receipts.items():
+            if effect_id not in owners:
+                continue
+            source_ref = owners[effect_id]
+            plan = plan_combat_damage_counters_mill(
+                source_ref=str(payload.get("source") or ""),
+                damaged_player=str(payload.get("target") or ""),
+                damage_amount=amount,
+                is_combat=payload.get("combat") is True,
+                target_kind=str(payload.get("target_kind") or ""),
+            )
+            object_id = payload.get("source_object_id")
+            incarnation = payload.get("source_logical_object_id")
+            placing_player = payload.get("source_controller")
+            if (
+                plan is None
+                or plan.source_ref != source_ref
+                or type(object_id) is not str or not object_id
+                or type(incarnation) is not str or not incarnation
+                or type(placing_player) is not str or placing_player not in host.state.players
+            ):
+                raise PreventionAftermathError(
+                    "Combat damage counter/mill replacement lost its bound source or player"
+                )
+            current = host.state.cards.get(object_id)
+            if (
+                current is None
+                or current.zone != "battlefield"
+                or current.phased_out
+                or current.ref != source_ref
+                or current.logical_object_id != incarnation
+            ):
+                continue
+            key = (effect_id, incarnation, object_id, source_ref)
+            grouped.setdefault(key, []).append((event.event_id, plan.plus_counters, placing_player))
+
+    for index, ((effect_id, _, object_id, source_ref), rows) in enumerate(sorted(grouped.items())):
+        amount = sum(count for _, count, _ in rows)
+        event_ids = tuple(sorted({event_id for event_id, _, _ in rows}))
+        placing_players = {player for _, _, player in rows}
+        if len(placing_players) != 1:
+            raise PreventionAftermathError(
+                "Combat damage counter/mill replacement has conflicting controllers"
+            )
+        placing_player = next(iter(placing_players))
+        application = PreventionApplication(effect_id, source_ref, 0, event_ids, ())
+        instruction = PreparedAftermathInstruction(
+            effect_id=effect_id,
+            source_id=source_ref,
+            kind="place_counters",
+            subject=source_ref,
+            prevented_amount=0,
+            requested_amount=amount,
+            damage_event_ids=event_ids,
+            result_event_id=f"damage.prevention.aftermath:combat-counters-mill:{effect_id}:{index}",
+        )
+        request = CounterPlacementRequest(
+            subject_kind="permanent",
+            subject_id=object_id,
+            counter_name="+1/+1",
+            amount=amount,
+            placing_player=placing_player,
+            source_ref=source_ref,
+        )
+        yield application, instruction, request
 
 
 def _static_source_counter_requests(host, events, effects):
@@ -534,8 +694,13 @@ def prevention_aftermath_requests(
         source_applications.append(application)
         instructions.append(instruction)
         counters.append(request)
+    combat_mill_applications = []
+    for application, instruction, request in _combat_damage_counters_mill_requests(host, events, effects):
+        combat_mill_applications.append(application)
+        instructions.append(instruction)
+        counters.append(request)
     return PreventionAftermathRequests(
-        applications=(*applications, *recipient_applications, *source_applications),
+        applications=(*applications, *recipient_applications, *source_applications, *combat_mill_applications),
         instructions=tuple(instructions),
         life=tuple(life),
         counters=tuple(counters),

@@ -1,4 +1,6 @@
 """Copy-value semantics preserve historical absence and exact record hashes."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -9,6 +11,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.model import CardInstance,GameConfig,GameState
 from quorune.record_state_provenance import format_state_versions,validate_state_versions
 from quorune.token_copy_value_model import TOKEN_COPY_VALUE_VERSION_FIELD as FIELD,token_copy_value_version
+from native_database_fixture import native_database_teardown
 
 
 class TokenCopyValueVersionTests(unittest.TestCase):
@@ -104,8 +107,174 @@ class TokenCopyValueNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Copy-value witness',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
+
+    def test_copy_exceptions_change_one_identity_field_at_a_time(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+
+        engine = Helpers.session(self, 920226).engine
+        ref, = engine.create_token("A", name="", characteristics={
+            "type_line": "Token Creature — Elf Warrior", "power": "2", "toughness": "2",
+        })
+        renamed, = engine.create_token("A", name="Keeper", copy_of=ref)
+        retyped, = engine.create_token("A", name="", copy_of=ref, characteristics={
+            "type_line": "Token Creature — Human",
+        })
+
+        def identity(reference):
+            card = engine._resolve_object("A", reference, zones={"battlefield"})
+            values = engine._copyable_characteristics(card)
+            return values["name"], engine._type_parts(values["type_line"])[1]
+
+        self.assertEqual(("Keeper", {"elf", "warrior"}), identity(renamed))
+        self.assertEqual(("Elf Warrior Token", {"human"}), identity(retyped))
+        self.assertEqual(("Elf Warrior Token", {"elf", "warrior"}), identity(ref))
+
+    def test_current_and_historical_token_name_resolution(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from quorune.fixed_token_production import treasure_token_identity
+        from quorune.token_creation import _creation_type_line
+        from quorune.token_creation_identity import _preview_token_object
+
+        name = "Generic Bound Body"
+        host = SimpleNamespace(card_db=Mock(), seats=["A", "B", "C"],
+                               state=SimpleNamespace(predefined_token_name_version=1,
+                                                     token_copy_value_version=1))
+        host.card_db.lookup.return_value = self.db.lookup(name)
+        sparse = {"name": name, "characteristics": {"power": "1", "toughness": "1"}}
+        self.assertEqual("", _creation_type_line(
+            host, "A", **sparse, copy_of=None, copy_source_zone="battlefield", copy_snapshot=None,
+        ))
+        self.assertTrue(_preview_token_object(host, "A", sparse).oracle_id.startswith("custom-token:"))
+        treasure, values = treasure_token_identity()
+        predefined = _preview_token_object(host, "A", {"name": treasure, "characteristics": values})
+        self.assertEqual("Treasure Token", predefined.printed_name)
+        self.assertEqual("Token Artifact — Treasure", predefined.annotations["copy_overrides"]["type_line"])
+        host.card_db.lookup.assert_not_called()
+        host.state.predefined_token_name_version = None
+        legacy = _preview_token_object(host, "A", sparse)
+        self.assertEqual(self.db.lookup(name).oracle_id, legacy.oracle_id)
+        host.card_db.lookup.assert_called_once_with(name, fuzzy=False, prefer_deck_cards=False)
+
+    def test_token_and_card_share_creature_selection_only(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+        from quorune.object_predicate import ObjectQuerySpec
+        from quorune.continuous_effect_state import matching_battlefield_objects
+
+        engine = Helpers.session(self, 920221).engine
+        card = Helpers.add(self, engine, "Generic Bound Body")
+        ref, = engine.create_token("A", name="", copy_of=card.ref)
+        token = engine._resolve_object("A", ref, zones={"battlefield"})
+        self.assertEqual(card.oracle_id, token.oracle_id)
+        self.assertEqual((True, False), (token.is_token, token.is_card_object))
+        self.assertEqual((False, True), (card.is_token, card.is_card_object))
+
+        def selected(token_filter):
+            query = ObjectQuerySpec(zones=("battlefield",), controller="A",
+                                    types_all=("creature",), token=token_filter)
+            return {row.ref for row in matching_battlefield_objects(engine, query)}
+
+        self.assertEqual({ref, card.ref}, selected(None))
+        self.assertEqual({card.ref}, selected(False))
+        self.assertEqual({ref}, selected(True))
+
+    def test_distributed_token_owner_survives_control_transfer(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+        from quorune.token_creation import create_distributed_tokens
+
+        engine = Helpers.session(self, 920222).engine
+        refs = create_distributed_tokens(
+            engine, ("B", "C"), token={"name": "", "quantity": 1, "characteristics": {
+                "type_line": "Token Creature — Elf Warrior", "power": "1", "toughness": "1",
+            }}, stack_ref="S1", reason="A gives each opponent a creature",
+        )
+        self.assertEqual(2, len(set(refs)))
+        for creator, ref in zip(("B", "C"), refs, strict=True):
+            card = engine._resolve_object(creator, ref, zones={"battlefield"})
+            self.assertEqual((creator, creator), (card.owner, card.controller))
+            self.assertEqual("Elf Warrior Token", card.printed_name)
+            engine.change_control(card.object_id, "A", reason="take control")
+            self.assertEqual((creator, "A"), (card.owner, card.controller))
+
+    def test_oracle_name_and_sparse_literal_are_distinct(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+        from quorune.token_creation_identity import token_copy_snapshot
+
+        engine = Helpers.session(self, 920223).engine
+        name = "Generic Bound Body"
+        bare, = engine.create_token("A", name=name)
+        explicit, = engine.create_token("A", name=name, characteristics={
+            "type_line": "Token Creature — Elf", "power": "1", "toughness": "1",
+        }, temporary_keywords=("haste",))
+        original = engine._resolve_object("A", bare, zones={"battlefield"})
+        sparse = engine._resolve_object("A", explicit, zones={"battlefield"})
+        self.assertEqual(self.db.lookup(name).oracle_id, original.oracle_id)
+        self.assertEqual("Vigilance", engine._effective_card_data(original)["oracle_text"])
+        self.assertEqual(2, engine._numeric_stat(original.object_id, "power"))
+        self.assertTrue(sparse.oracle_id.startswith("custom-token:"))
+        self.assertEqual(name, sparse.printed_name)
+        self.assertEqual(1, engine._numeric_stat(sparse.object_id, "power"))
+        values = token_copy_snapshot(engine, sparse)["characteristics"]
+        self.assertFalse(values.get("colors"))
+        self.assertFalse(values.get("oracle_text"))
+        self.assertNotIn("haste", {key.lower() for key in values.get("keywords", ())})
+        self.assertEqual("1", str(values["toughness"]))
+
+    def test_nonpermanent_copies_consume_no_events_or_refs(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+        from quorune.token_creation import create_distributed_tokens, create_grouped_tokens
+        from quorune.token_creation_identity import token_copy_snapshot
+
+        engine = Helpers.session(self, 920224).engine
+        for name in ("Generic Bound Growth", "Generic Bound Discard Loss"):
+            source = Helpers.add(self, engine, name, zone="graveyard")
+            snapshot = token_copy_snapshot(engine, source)
+            before = deepcopy(engine.state.to_dict())
+            model = dict(copy_of=source.ref, copy_snapshot=snapshot)
+            self.assertEqual([], engine.create_token("A", name="", copy_source_zone="graveyard", **model))
+            grouped = create_grouped_tokens(engine, "A", groups=("first", "second"),
+                                            name="", copy_source_zone="graveyard", **model)
+            self.assertEqual(((), ()), (grouped.refs, grouped.grouped_refs))
+            self.assertEqual([], create_distributed_tokens(
+                engine, ("A", "B"), token={"name": "", "quantity": 1, "characteristics": {}},
+                stack_ref="S1", reason="copy", **model,
+            ))
+            self.assertEqual(before, engine.state.to_dict())
+        self.assertEqual(["T1"], engine.create_token("A", name="Generic Bound Body"))
+
+    def test_snapshot_survives_departure_but_hidden_zone_is_rejected(self):
+        from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
+        from quorune.token_creation import TokenCreationError, create_tokens, preview_token_creation
+        from quorune.token_creation_identity import token_copy_snapshot
+
+        engine = Helpers.session(self, 920225).engine
+        source = Helpers.add(self, engine, "Generic Bound Body")
+        model = dict(name="", copy_of=source.ref, copy_snapshot=token_copy_snapshot(engine, source))
+        engine.move_card(source.object_id, "hand", log=False)
+        before = deepcopy(engine.state.to_dict())
+        for operation in (preview_token_creation, create_tokens):
+            with self.assertRaisesRegex(TokenCreationError, "source zone is unsupported"):
+                operation(engine, "B", quantity=1, attacking_groups=(), copy_source_zone="hand", **model)
+        self.assertEqual(before, engine.state.to_dict())
+        ref, = engine.create_token("B", **model)
+        copy = engine._resolve_object("B", ref, zones={"battlefield"})
+        self.assertEqual("Generic Bound Body", copy.printed_name)
+        self.assertEqual("Vigilance", engine._effective_card_data(copy)["oracle_text"])
+        self.assertEqual("hand", engine.state.cards[source.object_id].zone)
+
+    def test_optional_copy_distinguishes_missing_reference_from_corruption(self):
+        from unittest.mock import patch
+        from quorune.token_copy_runtime import enchantment_copy_available
+        from quorune.token_copy_recipes import TokenCopyRecipeError, TokenCopyRecipeSpec
+
+        effect = {"copy_spec": TokenCopyRecipeSpec("event_object").to_dict()}
+        with patch("quorune.token_copy_runtime.copy_reference_snapshot") as reference:
+            reference.return_value = None
+            self.assertFalse(enchantment_copy_available(None, None, "A", effect))
+            reference.side_effect = TokenCopyRecipeError("invalid reference")
+            with self.assertRaisesRegex(TokenCopyRecipeError, "invalid reference"):
+                enchantment_copy_available(None, None, "A", effect)
 
     def test_actual_populate_uses_selected_mode_and_round_trips_pending_record(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers
@@ -113,8 +282,9 @@ class TokenCopyValueNativeTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 session=Helpers.session(self,919010+index);engine=session.engine
                 engine.state.token_copy_value_version=mode
-                ref=engine.create_token('A',name='Original token',characteristics={
-                    'type_line':'Token Creature — Elf','power':'2','toughness':'2','colors':['G']})[0]
+                ref=engine.create_token('A',name='Original token',temporary_keywords=('haste',),characteristics={
+                    'type_line':'Token Creature — Elf','power':'2','toughness':'2',
+                    'oracle_text':'Vigilance','keywords':['Vigilance']})[0]
                 original=engine._resolve_object('A',ref,zones={'battlefield'})
                 original.annotations['until_end_of_turn']={'compatibility_witness':True}
                 source=Helpers.add(self,engine,'Generic Recipe Populate',zone='hand')
@@ -128,6 +298,12 @@ class TokenCopyValueNativeTests(unittest.TestCase):
                 copied=next(card for card in engine.state.cards.values() if card.is_token
                     and card.zone=='battlefield' and card.object_id!=original.object_id)
                 if mode==1:
+                    values = engine._copyable_characteristics(copied)
+                    self.assertEqual("Vigilance", values["oracle_text"])
+                    self.assertEqual("2", str(values["power"]))
+                    self.assertFalse(values.get("colors"))
+                    self.assertFalse(copied.temporary_keywords)
+                    self.assertNotIn("haste", {key.lower() for key in values.get("keywords", ())})
                     self.assertEqual(1,copied.annotations[FIELD])
                     self.assertNotIn('until_end_of_turn',copied.annotations)
                     self.assertNotIn('token_characteristics',copied.annotations)
@@ -186,16 +362,13 @@ class TokenCopyValueNativeTests(unittest.TestCase):
         Helpers.checkpoint(self, session)
         for _ in range(4):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
-        target = session.act("pilot:A", {"action_id": "choose", "targets": [aura.ref]})
-        self.assertTrue(target.ok, target.summary)
+        target = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": [aura.ref]})
         self.assertEqual([aura.ref], session.state.stack[-1].targets)
         for _ in range(4):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         decision = session.state.pending_decision
         self.assertEqual("aura.entry", decision.kind)
@@ -343,8 +516,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, doubler, bounce):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"U": 1})
-        self.prepare(game, mana={"U": 2, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "C": 7})
         self.cast(game, "A", spell, ["B"])
         self.cast(game, "B", bounce, [departed.ref])
         game = self.replay(game, load=True)
@@ -369,9 +541,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Clone Legion", zone="hand")
         self.add(game.engine, "Grizzly Bears", seat="C", ref="legion-untargeted-creature")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 2, "C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 2, "C": 7})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in rows if row["id"] == f"cast:{spell.ref}")
         before = authoritative_state_hash(game.state)
@@ -403,9 +573,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.create_token("A", name="Treasure", characteristics={"type_line": "Token Artifact — Treasure"})
         game.engine.create_token("B", name="Food", characteristics={"type_line": "Token Artifact — Food"})
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 2, "C": 2})
         previous = {card.object_id for card in self._tokens(game)}
         self.assertEqual(2, len(previous))
         cursor = len(game.state.events)
@@ -423,8 +591,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         choose = {"action_id": "choose", "aura_target": new_host.ref}
         self.assertFalse(game.act("pilot:B", choose).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         self.assertIsNone(self.resolve(game))
         copies = [card for card in self._tokens(game) if card.object_id not in previous]
         self.assertCountEqual(["Mind Control", "Treasure"], [game.engine.display_name(c.object_id) for c in copies])
@@ -446,9 +613,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.create_token("A", name="Excluded Wolf",
                                  characteristics={"type_line": "Token Creature — Wolf", "power": "2", "toughness": "2"})
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 2, "C": 5})
         previous = {card.object_id for card in self._tokens(game)}
         cursor = len(game.state.events)
         self.cast(game, "A", spell)
@@ -477,7 +642,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == TOKEN_COPY_BATCH_CAPABILITY).update(
             status="blocked", blockers=["Scoped current copy batch withdrawal"],
@@ -550,10 +715,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         bear.tapped = True
         bear.counters["+1/+1"] = 2
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.assert_closed(game, doubler)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, doubler, mana={"C": 4, "U": 2})
         before = authoritative_state_hash(game.state)
         for targets in ([bear.ref, other_b.ref], [own.ref], [private.ref]):
             denied = game.act("pilot:A", {"action_id": f"cast:{spell.ref}", "targets": targets, "pay": "auto"})
@@ -591,8 +753,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 for card in (spell, response):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 4, "U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 2})
                 self.cast(game, "A", spell, [selected.ref, other.ref] if case == "controller" else [selected.ref])
                 if case == "controller":
                     self.priority(game, "C")
@@ -624,9 +785,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(60121103)
         spell = self.add(game.engine, "Elminster's Simulacrum", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 4, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 4, "U": 2})
         self.cast(game, "A", spell, [])
         self.assertEqual([], game.state.stack[-1].targets)
         cursor = len(game.state.events)
@@ -649,7 +808,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = ANNOUNCED_OPPONENT_COPY_BATCH_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped announced creature copy withdrawal"],
@@ -716,8 +875,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, spell)
                 self.assert_closed(game, shrouded)
                 self.assertIn("shroud", game.engine._combat_keywords(shrouded))
-                self.prepare(game, mana={"U": 1, "C": 6})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 6})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in actions if row["id"] == f"cast:{spell.ref}")
                 self.assertEqual({"normal", "overload"}, {row["id"] for row in action["cost_options"]})
@@ -758,12 +916,10 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (spell, copier):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"R": 2})
-        self.prepare(game, mana={"C": 6, "U": 1})
-        self.checkpoint(game)
-        accepted = game.act("pilot:A", {
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 1})
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": f"cast:{spell.ref}", "cost_option": "overload", "targets": [], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         original = game.state.stack[-1]
         self.cast(game, "B", copier, [original.ref])
         self.resolve_top(game)
@@ -792,7 +948,7 @@ class TokenCopyBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = TOKEN_COPY_BATCH_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped overloaded copy batch withdrawal"],
@@ -922,8 +1078,7 @@ class ChosenEntryTokenCopyNativeTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("soldier", game.state.cards[source.object_id].annotations["chosen_creature_type"])
 
         self.cast(game, "A", harvest)

@@ -53,22 +53,6 @@ pub(crate) struct ImpulseTemplate<T> {
     pub spawn_settlement: bool,
 }
 
-fn fixed_number_word(word: &str) -> bool {
-    matches!(
-        word,
-        "a" | "one"
-            | "two"
-            | "three"
-            | "four"
-            | "five"
-            | "six"
-            | "seven"
-            | "eight"
-            | "nine"
-            | "ten"
-    )
-}
-
 fn play_clause(play: &str) -> Option<(&str, &'static str, bool)> {
     if let Some((duration, reference)) = play.split_once(", you may play ") {
         let resolved = match duration {
@@ -152,7 +136,7 @@ pub(crate) fn parse<T, E>(
 }
 
 pub(crate) fn quantity_is_word(value: &str) -> bool {
-    fixed_number_word(value)
+    crate::small_cardinal::parse(value).is_some()
 }
 
 pub(crate) fn template_id(duration: &str, spawn_settlement: bool) -> &'static str {

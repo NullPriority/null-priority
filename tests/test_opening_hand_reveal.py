@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -24,6 +25,7 @@ from quorune.semantic_runtime.action_permissions import OpeningHandRevealPermiss
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_opening_hand_battlefield as battlefield
+from native_database_fixture import native_database_teardown
 
 
 TEXT='You may reveal this card from your opening hand. If you do, scry 3 at the beginning of your first upkeep.'
@@ -40,7 +42,7 @@ class OpeningRevealCompilerTests(unittest.TestCase):
         from quorune.oracle_ir import _effect_template
         self.assertEqual('drain_each_opponent',_effect_template('Each opponent loses 3 life and you gain 3 life.',card_name='Fixture')[1][0]['op'])
         for missing in (ACTUAL_LIFE_TRANSFER_CAPABILITY,'life.change.effect'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['Actual life transfer dependency omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record('Each opponent loses 3 life, then you gain life equal to the life lost this way.','Sorcery'),capability_registry=CapabilityRegistry(raw)).status)
 
@@ -120,7 +122,7 @@ class OpeningRevealCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.runtime_templates.opening_hand_reveal_permission_handler',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Creature'),capability_registry=registry).status)
         for missing in (OPENING_REVEAL_CAPABILITY,'library.scry.fixed_controller'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['Opening reveal dependency omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Creature'),capability_registry=CapabilityRegistry(raw)).status)
         context=SimpleNamespace(actor='A',query=SimpleNamespace(active_seats=tuple('ABCD')),source_ref='SOURCE',stack_label='Actual loss')
@@ -174,8 +176,7 @@ class OpeningRevealRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/targeted-graveyard-cast-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def action(self,session,label,actor='A'):
         decision=session.packet('pilot:'+actor,full=True)['decision']

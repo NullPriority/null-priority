@@ -1,23 +1,19 @@
 """The same entering incarnation owns its selected opponent and linked rules."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.entry_designations import ENTRY_DESIGNATION_CAPABILITY, linked_opponent_upkeep_condition
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -27,16 +23,11 @@ CURSED = "Cursed Rack"
 
 
 class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-entry-opponent.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-entry-opponent-hand-rules-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked entry opponent", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-entry-opponent.sqlite3",
+        sources=("linked-entry-opponent-hand-rules-cards.json",),
+        deck_name="Linked entry opponent",
+    )
 
     def test_original_sources_keep_the_nontargeting_choice_and_all_linked_results(self):
         for name, event in ((VISE, "step.begin"), (RACK, "step.begin"), (CURSED, "characteristics.evaluate")):
@@ -91,8 +82,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         invalid = options[seat].rsplit(":", 1)[0] + ":A"
         self.assertFalse(game.act("pilot:A", {**command, "choices": {"replacement": invalid}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
 
@@ -115,8 +105,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         self.add(engine, "Plains", seat="B", ref="linked-vise-white")
         for card in (source, draw, destroy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_for(game, "A", source)
         self.choose_opponent(game, source, "B")
 
@@ -146,10 +135,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
             engine.move_card(object_id, "library", log=False)
         if len(game.state.players["B"].zones["hand"]) > 6:
             engine.move_card(game.state.players["B"].zones["hand"][-1], "library", log=False)
-        self.assert_closed(game, source)
-        self.assert_closed(game, donate)
-        self.prepare(game, mana={"C": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, donate, mana={"C": 3, "U": 1})
         self.cast_for(game, "A", source, reserve={"C": 2, "U": 1})
         self.choose_opponent(game, source, "C")
         self.cast_for(game, "A", donate, ["C", source.ref])
@@ -170,8 +156,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         donate = self.add(engine, "Donate", zone="hand")
         for card in (source, older, donate):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 1})
         self.assertEqual(2, effective_maximum_hand_size(engine, "B"))
         self.cast_for(game, "A", source, reserve={"C": 2, "U": 1})
         self.choose_opponent(game, source, "B")
@@ -206,10 +191,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         engine = game.engine
         source = self.add(engine, CURSED, zone="hand")
         flicker = self.add(engine, "Flicker", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, flicker)
-        self.prepare(game, mana={"C": 5, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, flicker, mana={"C": 5, "W": 1})
         self.cast_for(game, "A", source, reserve={"C": 1, "W": 1})
         self.choose_opponent(game, source, "B")
         old_identity = game.state.cards[source.object_id].logical_object_id

@@ -1,17 +1,15 @@
 """The delayed return adds counters from the original cards' prospective entry types."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import (
     LINKED_TYPE_ENTRY_COUNTERS_CAPABILITY,
     LINKED_TYPE_ENTRY_COUNTERS_VERSION,
@@ -20,8 +18,6 @@ from quorune.linked_exile_return_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -31,16 +27,11 @@ PROFILE = "commander_review"
 class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-return-entry-type-counters.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-return-entry-type-counters-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked return counters by entry type", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="linked-return-entry-type-counters.sqlite3",
+        sources=("linked-return-entry-type-counters-cards.json",),
+        deck_name="Linked return counters by entry type",
+    )
 
     def test_complete_semesters_end_keeps_its_two_bound_phases_and_exact_target_union(self):
         report, semantics = register_card(self.db, self.registry, "Semester's End")
@@ -94,8 +85,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
             self.assert_closed(game, card)
         walker.counters["loyalty"] = 6
         loamspeaker.acquired_control_turn_count = -1
-        self.prepare(game, actor="A", active="A", mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "W": 1})
         action, = (ability for ability in game.engine._activated_abilities(loamspeaker) if not ability.mana_ability)
         activation = f"activate:{loamspeaker.ref}:{action.ability_id}"
         self.priority(game, "A")
@@ -130,8 +120,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
                 before = authoritative_state_hash(resumed.state)
                 self.assertFalse(resumed.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(resumed.state))
-                chosen = resumed.act("pilot:A", command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, resumed.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(resumed))
                 self.assertEqual(1, self.current(resumed, creature).counters.get("+1/+1", 0))
                 self.assertEqual(4, self.current(resumed, walker).counters.get("loyalty", 0))
@@ -148,8 +137,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
         scales = self.add(game.engine, "Hardened Scales", seat="B")
         for card in (spell, borrow, creature, scales):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"U": 7, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 7, "W": 1})
         self.cast_for(game, "A", borrow, [creature.ref], reserve={"U": 3, "W": 1})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", self.current(game, creature).controller)

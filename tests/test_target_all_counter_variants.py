@@ -1,4 +1,7 @@
 """CR122/608 and original Hapatra/Omen rulings, with complete printed sources."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +34,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as compiler_controls
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/target-all-counter-variants-cards.json'
 CANDIDATES = ("Hapatra's Mark", 'Purging Stormbrood // Absorb Essence')
@@ -110,7 +114,7 @@ class TargetAllCounterCompilerTests(unittest.TestCase):
             self.assertEqual(text[node.span.start:node.span.end], node.text)
             self.assertIn(required, node.capability_dependencies)
             for missing in (required, 'counter.removal.all_effect', 'target.revalidate_resolution'):
-                raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['all-counter authority withdrawn'])
                 registry = CapabilityRegistry(raw)
                 registry.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -133,6 +137,10 @@ class TargetAllCounterCompilerTests(unittest.TestCase):
                         program = compile_best_available_card_program(db, card, semantic_registry=semantics,
                             capability_registry=self.registry, capability_profile='commander_review')
                         binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
+                        if name == 'Mutated Cultist':
+                            # The cast trigger must also reduce the next spell's cost.
+                            self.assertFalse(binding['strict_capability_ready'])
+                            self.assertIn('trust_basis:unresolved', binding['blockers'])
                         self.assertEqual(name in (*CANDIDATES, 'Blitz Leech', 'Vampire Hexmage'),
                             bool(binding['strict_capability_ready'] and binding['trust_basis'] == 'capability_closed'), binding['blockers'])
                         if name in CANDIDATES:
@@ -162,18 +170,13 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'target-all-native.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('All-counter target variants', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='target-all-native.sqlite3',
+        sources=('bound-effect-program-cards.json', 'target-all-counter-variants-cards.json'),
+        deck_name='All-counter target variants',
+    )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, name=CANDIDATES[0], *, counters=None, extra=(), target=True):
         session = self.session(seed)
@@ -197,8 +200,7 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
         if targets:command['targets'] = list(targets)
         if face is not None:command['face'] = face
         if offered.get('cost_options'):command['cost_option'] = offered['cost_options'][0]['id']
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def reject(self, session, command, *, seat='A'):
         before = authoritative_state_hash(session.state)
@@ -324,8 +326,7 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
             self.assertEqual(['pilot:B'], list(session.pending_principals()))
             self.reject(session, {'action_id': 'choose', 'pay': pay}, seat='A')
             session = self.private_replay(session, private)
-            result = session.act('pilot:B', {'action_id': 'choose', 'pay': pay})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'choose', 'pay': pay})
             self.assertIsNone(self.resolve(session))
             self.assertEqual(38 if pay else 40, session.state.players['B'].life)
             self.assertEqual(2 if pay else 0, session.state.cards[source.object_id].marked_damage)

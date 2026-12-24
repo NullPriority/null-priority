@@ -5,7 +5,11 @@ from enum import Enum
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .target_source import TargetingSource
-from .qualified_hexproof import qualified_hexproof_prohibits
+from .qualified_hexproof import (
+    HEXPROOF_COLORS,
+    color_hexproof_keywords,
+    qualified_hexproof_prohibits,
+)
 
 from .protection import ProtectionVerdict
 
@@ -61,16 +65,39 @@ class TargetProtectionSnapshot:
     player_protection_from_everything: bool = False
     protection_verdict: ProtectionVerdict = ProtectionVerdict.ALLOWED
     source_qualities: TargetingSource | None = None
+    # Existing free-for-all callers derive the relation from seat identity.
+    # Team-aware callers supply the relation of this exact controller pair.
+    acting_is_opponent: bool | None = None
+
+    # Authoritative grants already scoped to this target and current instant.
+    hexproof_bypass_controllers: frozenset[str] = frozenset()
+
+    @property
+    def opposed(self) -> bool:
+        if self.acting_is_opponent is not None:
+            return self.acting_is_opponent
+        return self.acting_controller != self.protected_controller
 
     def __post_init__(self) -> None:
+        if not isinstance(self.hexproof_bypass_controllers, frozenset) or any(
+            type(seat) is not str or not seat or seat != seat.strip()
+            for seat in self.hexproof_bypass_controllers
+        ):
+            raise TargetProtectionError("Hexproof bypass requires explicit controller identities")
+        if self.acting_is_opponent is not None and type(self.acting_is_opponent) is not bool:
+            raise TargetProtectionError("acting_is_opponent must be boolean when supplied")
+        if self.acting_is_opponent and self.acting_controller == self.protected_controller:
+            raise TargetProtectionError("A controller cannot be its own opponent")
         if self.source_qualities is not None:
             from .target_source import TargetingSource
             if not isinstance(self.source_qualities,TargetingSource):raise TargetProtectionError('Target source qualities must be typed')
-        if not isinstance(self.acting_controller, str) or not self.acting_controller:
+        if (not isinstance(self.acting_controller, str) or not self.acting_controller
+                or self.acting_controller != self.acting_controller.strip()):
             raise TargetProtectionError("acting_controller must be nonempty")
         if (
             not isinstance(self.protected_controller, str)
             or not self.protected_controller
+            or self.protected_controller != self.protected_controller.strip()
         ):
             raise TargetProtectionError("protected_controller must be nonempty")
         if type(self.target_is_player) is not bool:
@@ -94,10 +121,25 @@ class TargetProtectionSnapshot:
             field_name="controller_hexproof_colors",
             upper=True,
         )
+        # Validate even when a bypass or another prohibition short-circuits.
+        from .qualified_hexproof import checked_hexproof_variants
+        try:
+            checked_hexproof_variants(self.target_keywords)
+        except ValueError as exc:
+            raise TargetProtectionError(str(exc)) from exc
+        if not self.controller_hexproof_colors.issubset(HEXPROOF_COLORS.values()):
+            raise TargetProtectionError("Controller hexproof requires Magic colors")
         if not isinstance(self.protection_verdict, ProtectionVerdict):
             raise TargetProtectionError(
                 "protection_verdict must be a ProtectionVerdict"
             )
+
+
+@dataclass(frozen=True, slots=True)
+class _LegacySourceColors:
+    """Unbound sources provide only color facts for the legacy controller grant."""
+
+    colors: frozenset[str]
 
 
 def target_protection_verdict(
@@ -111,18 +153,20 @@ def target_protection_verdict(
         )
     if snapshot.target_is_player and snapshot.player_protection_from_everything:
         return TargetProtectionVerdict.PLAYER_PROTECTION
-    if (
-        snapshot.acting_controller != snapshot.protected_controller
-        and snapshot.source_colors.intersection(
-            snapshot.controller_hexproof_colors
-        )
-    ):
-        return TargetProtectionVerdict.CONTROLLER_HEXPROOF_FROM_COLOR
+    opposed = (
+        snapshot.opposed
+        and snapshot.acting_controller not in snapshot.hexproof_bypass_controllers
+    )
+    if opposed and snapshot.controller_hexproof_colors:
+        variants = color_hexproof_keywords(snapshot.controller_hexproof_colors)
+        source = snapshot.source_qualities or _LegacySourceColors(snapshot.source_colors)
+        if qualified_hexproof_prohibits(variants, source):
+            return TargetProtectionVerdict.CONTROLLER_HEXPROOF_FROM_COLOR
     if "shroud" in snapshot.target_keywords:
         return TargetProtectionVerdict.SHROUD
-    if (
-        ("hexproof" in snapshot.target_keywords or qualified_hexproof_prohibits(snapshot.target_keywords,snapshot.source_qualities))
-        and snapshot.acting_controller != snapshot.protected_controller
+    if opposed and (
+        "hexproof" in snapshot.target_keywords
+        or qualified_hexproof_prohibits(snapshot.target_keywords, snapshot.source_qualities)
     ):
         return TargetProtectionVerdict.HEXPROOF
     if snapshot.protection_verdict is ProtectionVerdict.BLOCKED:

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -146,8 +148,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
     def _cast_favor(self, game, favor, actor, modes, targets):
         self.priority(game, actor)
         command = {"action_id": "cast:" + favor.ref, "modes": modes, "targets": targets, "pay": "auto"}
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_actual_favor_copies_then_changes_the_same_original_spell_and_replays(self):
         game = self.session(70710051)
@@ -166,11 +167,10 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         original = self._spell(game, shock).ref
         self.priority(game, "C")
         before = authoritative_state_hash(game.state)
-        illegal = game.act("pilot:C", {
+        illegal = scenario.rejected_action_without_message(self, game.act, "pilot:C", {
             "action_id": "cast:" + favor.ref, "modes": ["mode_1"],
             "targets": [self._spell(game, creature).ref], "pay": "auto",
         })
-        self.assertFalse(illegal.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self._cast_favor(game, favor, "C", ["mode_2", "mode_1"], [original, original])
         item = self._spell(game, favor)
@@ -376,8 +376,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         self._lands(game, "C", ("Island", "Forest", "Forest", "Forest"))
         for card in (shock, counter, redirect):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
 
         self.cast(game, "A", shock, ["D"])
         original = self._spell(game, shock).ref
@@ -391,8 +390,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:C", full=True)))
         before = authoritative_state_hash(game.state)
         for actor, fields in (("A", {"targets": [resolving]}), ("C", {"targets": [original]}), ("C", {})):
-            rejected = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
@@ -412,8 +410,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         mana, = self._lands(game, "B", ("Mountain",))
         for card in (sorcerer, terror, reduction, bend):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.priority(game, "A")
         action, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith("activate:" + sorcerer.ref + ":"))
@@ -433,8 +430,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         decision = game.state.pending_decision
         self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
         self.assertFalse(decision.payload_by_actor["A"]["payable"])
-        declined = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(game))
         self.assertEqual((0, 40), (game.state.cards[terror.object_id].marked_damage, game.state.players["D"].life))
         self.replay(game, load=True)
@@ -448,8 +444,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         self._lands(game, "C", ("Mountain", "Mountain", "Forest"))
         for card in (creature, counter, shunt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "G": 2})
         self.cast(game, "A", creature)
         original = self._spell(game, creature).ref
         self.cast(game, "B", counter, [original])
@@ -474,8 +469,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         self._lands(game, "C", ("Island", "Mountain"))
         for card in (common, growth, escape, swerve, departed, survivor):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 2, "W": 1})
         action = self.action(game, "A", common)
         accepted = game.act("pilot:A", {"action_id": action["id"], "targets": [survivor.ref, survivor.ref],
                                        "pay": "manual", "payment": {"C": 1, "G": 1, "W": 1}})
@@ -511,8 +505,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         pitch = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         for card in (twin, misdirection, pitch):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         action = self.action(game, "A", twin)
         cast = game.act("pilot:A", {"action_id": action["id"], "targets": ["C"], "pay": "auto",
                                    "damage_allocation": {"C": 2}})
@@ -525,8 +518,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         option, = (row for row in action["cost_options"] if row["choice_schema"].get("exile_cards"))
         command = {"action_id": action["id"], "targets": [subject], "cost_option": option["id"],
                    "exile_cards": [pitch.ref], "pay": "auto"}
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("exile", game.state.cards[pitch.object_id].zone)
         self.assertEqual(option["id"], self._spell(game, misdirection).context["cost_option"])
         self.assertIn("D", self._choice(game, "B"))
@@ -543,8 +535,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         self._lands(game, "B", ("Mountain",))
         for card in (shock, lightning):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", shock, ["C"])
         subject = self._spell(game, shock).ref
         self.priority(game, "B")
@@ -575,7 +566,7 @@ class MandatorySingleStackTargetChangeTests(InheritedNativeFixture, unittest.Tes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in ("target.revalidate_resolution", TARGET_ANNOUNCEMENT):

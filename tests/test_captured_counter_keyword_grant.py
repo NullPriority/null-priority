@@ -1,24 +1,20 @@
 """Counter failure and later entrants separate captured cohort from results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_KEYWORD_CAPABILITY, CAPTURED_COUNTER_KEYWORD_OPERATION,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Felidar Retreat"
@@ -26,32 +22,24 @@ PROFILE = "commander_review"
 
 
 class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "captured-counter-keyword-grant.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-public-state-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-            fixtures / "captured-counter-keyword-grant-cards.json",
-            fixtures / "additional-token-definition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Captured counter and keyword", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="captured-counter-keyword-grant.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "activation-public-state-cards.json",
+            "counter-prohibition-cards.json",
+            "captured-counter-keyword-grant-cards.json",
+            "additional-token-definition-cards.json",
+        ),
+        deck_name="Captured counter and keyword",
+    )
 
     def begin(self, game, source, land, *, mana=None):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
         self.prepare(game, mana=mana or {})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         decision = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
         self.assertIsNone(game.packet("spectator", full=True)["decision"])
@@ -71,8 +59,7 @@ class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase
                     self.assert_closed(game, self.add(game.engine, "Solemnity", seat="C"))
                 self.assert_closed(game, virtue)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 3, "W": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
                 action = self.action(game, "A", virtue)
                 result = game.act("pilot:A", {"action_id": action["id"], "cost_option": "normal", "pay": "auto"})
                 self.assertTrue(result.ok, result.summary)
@@ -113,8 +100,7 @@ class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "modes": ["mode_1", "mode_2"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("priority", game.state.pending_decision.kind)
         item, = game.state.stack
         self.assertEqual(([mode], []), (item.modes, item.targets))
@@ -259,10 +245,7 @@ class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase
                 if prevented:
                     self.add(game.engine, "Solemnity", seat="C")
                 game.state.config.semantic_policy = "trusted_only"
-                self.assert_closed(game, source)
-                self.assert_closed(game, late)
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, late, mana={"C": 1, "W": 1})
                 programs = game.engine.semantics.runtime_handler_programs_for_oracle(
                     source.oracle_id, active_zone="battlefield", event="activate",
                 )
@@ -276,8 +259,7 @@ class CapturedCounterKeywordGrantTests(InheritedNativeFixture, unittest.TestCase
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", cmd).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                answer = game.act("pilot:A", cmd)
-                self.assertTrue(answer.ok, answer.summary)
+                answer = scenario.accepted_action(self, game.act, "pilot:A", cmd)
                 self.assertEqual(5, game.state.cards[source.object_id].counters["loyalty"])
                 game = self.replay(game, load=True)
                 self.resolve_top(game)

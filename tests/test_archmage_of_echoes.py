@@ -1,5 +1,6 @@
 """Controller Faerie or Wizard permanent spells are copied as spells."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -49,8 +50,7 @@ class ArchmageOfEchoesTests(InheritedNativeFixture, unittest.TestCase):
         faerie = self.add(game.engine, FAERIE, zone="hand", ref="echoes-kindred-faerie")
         for card in (archmage, wizard, faerie):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 1})
         for spell, subtype in ((wizard, "wizard"), (faerie, "faerie")):
             with self.subTest(spell=spell.printed_name):
                 self.cast_for(game, "A", spell, reserve={"B": 1} if subtype == "wizard" else {})

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -147,8 +149,7 @@ class DistinctCreatureDamageAlternativePriceTests(InheritedNativeFixture, unitte
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _reject_alt(self, game, seat, trap, target):
@@ -164,8 +165,7 @@ class DistinctCreatureDamageAlternativePriceTests(InheritedNativeFixture, unitte
         self.assertEqual({"R": 1}, {key: count for key, count in option["requirements"].items() if count})
         cast = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
         self._reject(game, seat, {**cast, "targets": ["D"]})
-        accepted = game.act("pilot:" + seat, {**cast, "targets": [target.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, {**cast, "targets": [target.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
 
@@ -192,8 +192,7 @@ class DistinctCreatureDamageAlternativePriceTests(InheritedNativeFixture, unitte
         for card in (own, other):
             card.counters["+1/+1"] = 3
         own_id, other_id = own.logical_object_id, other.logical_object_id
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._ping(game, "A", own, "A")
         self._ping(game, "A", own, "A")
         self._reject_alt(game, "A", trap, target)
@@ -229,8 +228,7 @@ class DistinctCreatureDamageAlternativePriceTests(InheritedNativeFixture, unitte
             self.assert_closed(game, card)
         for card in (first, second):
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(first, "B"), (second, "B")])
         self._reject_alt(game, "B", trap, target)
         self.until(game, lambda current: len(self._actual_sources(current, "B")) >= 2)
@@ -255,7 +253,7 @@ class DistinctCreatureDamageAlternativePriceTests(InheritedNativeFixture, unitte
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):

@@ -15,6 +15,12 @@ points. Both entry points consume detached, validated state
 and leave authoritative mutations, events, and persistence with their
 existing owners.
 
+Closed small-cardinal words are shared through the private
+`src/small_cardinal.rs` parser. Cast-Amass, impulse-access and paired-counter
+grammars keep their own clause recognition, normalization and cardinality
+constraints; the shared parser accepts only their existing `a` and `one` through
+`ten` vocabulary. It adds no Python export or ABI.
+
 ```powershell
 cargo test --locked --no-default-features --manifest-path rust/rules-runtime/Cargo.toml
 $build = ./.venv/Scripts/python.exe -B rust/migration/build_native.py | ConvertFrom-Json

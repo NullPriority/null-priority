@@ -1,7 +1,11 @@
 """Pinned Discover eligibility and resumable procedure contracts."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
+from activated_oracle_fixture import ActivatedOracleFixture
+from native_database_fixture import native_database_teardown
 
 
 MOTHER_LODE_TEXT = ("Discover 10. If the discovered card's mana value is less than 10, "
@@ -82,7 +86,7 @@ class DiscoverTreasureValueTests(unittest.TestCase):
         registry = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(source, capability_registry=registry,
             capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(row for row in raw['capabilities'] if row['id'] == capability)
         row.update(status='blocked', blockers=['The discovered-card result was withdrawn'])
         withdrawn = CapabilityRegistry(raw)
@@ -120,7 +124,7 @@ class DiscoverValueTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(record(changed), capability_registry=registry).status)
         with patch.object(discover_templates, '_TARGETED_QUALIFIED_SCAN', re.compile(r'(?!)')):
             self.assertNotEqual('exact', compile_oracle_card(record(text), capability_registry=registry).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(row for row in raw['capabilities'] if row['id'] == QUALIFIED_SCAN_CAPABILITY)
         row.update(status='blocked', blockers=['Withheld for supplier-boundary test'])
         self.assertNotEqual('exact', compile_oracle_card(record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -158,7 +162,7 @@ class DiscoverValueTests(unittest.TestCase):
         ir = compile_oracle_card(source, capability_registry=registry)
         self.assertEqual('exact', ir.status, ir.material_residuals)
         self.assertIn(NONLAND_SCAN_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         owner = next(row for row in raw['capabilities'] if row['id'] == NONLAND_SCAN_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         disabled = compile_oracle_card(source, capability_registry=CapabilityRegistry(raw))
@@ -271,7 +275,7 @@ class DiscoverValueTests(unittest.TestCase):
             capability_profile='commander_review').status)
         for text in ('Discover X.','Discover 3 twice.','Discover 3, then exile the discovered card.'):
             self.assertIsNone(discover_effect_template(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.discover.controller','casting.permission.one_shot_exile_without_mana'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for focused mutation']
@@ -301,7 +305,7 @@ class VariableDiscoverValueTests(unittest.TestCase):
         source=replace(query_record('When this creature dies, you may discover X, where X is its toughness.'),power='0',toughness='3')
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (DECLARED_AMOUNT_CAPABILITY,SCALAR_AMOUNT_CAPABILITY):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for variable Discover mutation']
@@ -482,8 +486,7 @@ class DiscoverNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Discover',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime
@@ -499,8 +502,7 @@ class DiscoverNativeTests(unittest.TestCase):
         self.closed(source)
         action = H.ready(self, session, source, {'R': 3, 'C': 4})
         H.checkpoint(self, session)
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual([], session.state.stack[-1].targets)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         return source
@@ -582,8 +584,7 @@ class DiscoverNativeTests(unittest.TestCase):
         forged = {'action_id': 'choose', 'choice': 'cast', 'cast': {**cast, 'face': 'Dead // Gone'}}
         self.assertFalse(session.act('pilot:A', forged).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertEqual('stack', session.state.cards[candidate.object_id].zone)
         self.assertEqual('library', session.state.cards[skip.object_id].zone)
@@ -708,8 +709,7 @@ class DiscoverNativeTests(unittest.TestCase):
                         wrong = {**command, 'cast': {**command['cast'], 'targets': [source.ref]}}
                         self.assertFalse(session.act('pilot:A', wrong).ok)
                         self.assertEqual(before, authoritative_state_hash(session.state))
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     if choice == 'cast':
                         spell, = session.state.stack
                         self.assertEqual('A', spell.controller)
@@ -762,8 +762,7 @@ class DiscoverNativeTests(unittest.TestCase):
                     else:
                         self.assertEqual('priority', kind)
                         command = {'action_id': 'pass'}
-                    accepted = session.act(session.pending_principals()[0], command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
                 else:
                     self.fail('The actual combat damage did not reach its supplied-card choice')
                 self.assertEqual(40 - damage, session.state.players['B'].life)
@@ -791,8 +790,7 @@ class DiscoverNativeTests(unittest.TestCase):
         H.checkpoint(self, session)
         result = session.act('pilot:A', {'action_id': action['id'], 'targets': ['B'], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
-        result = session.act('pilot:A', {'action_id': 'pass'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'pass'})
         self.assertEqual(['pilot:B'], session.pending_principals())
         result = session.act('pilot:B', {'action_id': 'concede', 'choices': {'confirm_concede': True}})
         self.assertTrue(result.ok, result.summary)
@@ -850,8 +848,7 @@ class DiscoverNativeTests(unittest.TestCase):
                     malformed = {**command, 'cast': {**command['cast'], 'targets': [discard.ref]}}
                     self.assertFalse(session.act('pilot:A', malformed).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act('pilot:A', command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertIsNone(H.resolve(self, session))
                 self.assertEqual('exile', session.state.cards[cards[0].object_id].zone)
                 self.assertEqual('library', session.state.cards[cards[2].object_id].zone)
@@ -898,9 +895,8 @@ class DiscoverNativeTests(unittest.TestCase):
         self.assertEqual('exile', session.state.cards[land.object_id].zone)
         self.assertEqual('exile', session.state.cards[third.object_id].zone)
         option, = session.packet('pilot:A', full=True)['decision']['ctx']['cast_options']
-        result = session.act('pilot:A', {'action_id': 'choose', 'choice': 'cast',
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'choice': 'cast',
                                          'cast': {'cost_option': option['id'], 'targets': ['B']}})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(H.resolve(self, session))
         self.assertEqual(31, session.state.players['B'].life)
         self.assertEqual('graveyard', session.state.cards[third.object_id].zone)
@@ -1000,8 +996,7 @@ class DiscoverNativeTests(unittest.TestCase):
         action=next(row for row in actions if row['id'].startswith('activate:'+source.ref+':')
             and 'Discover' in row.get('label',''))
         H.checkpoint(self,session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('graveyard',engine.state.cards[source.object_id].zone)
         self.assertEqual(0,sum(engine.state.players['A'].mana_pool.values()))
         self.assertIsNotNone(H.resolve(self,session))
@@ -1040,9 +1035,8 @@ class DiscoverNativeTests(unittest.TestCase):
         accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary);self.assertIsNotNone(H.resolve(self,session))
         options=session.packet('pilot:A',full=True)['decision']['ctx']['cast_options']
-        accepted=session.act('pilot:A',{'action_id':'choose','choice':'cast',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'cast',
             'cast':{'cost_option':options[0]['id'],'sacrifice_cards':[cost.ref]}})
-        self.assertTrue(accepted.ok,accepted.summary)
         self.assertEqual('aura.entry',session.state.pending_decision.kind)
         self.assertEqual(['pilot:C'],list(session.pending_principals()))
         self.assertEqual(('graveyard','exile','stack','stack'),tuple(engine.state.cards[card.object_id].zone
@@ -1118,8 +1112,7 @@ class DiscoverNativeTests(unittest.TestCase):
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual('stack',engine.state.cards[source.object_id].zone)
         selected=session.packet('pilot:A',full=True)['decision']['ctx']['options'][0]['id']
-        accepted=session.act('pilot:A',{'action_id':'choose','replacement':selected})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','replacement':selected})
         self.assertEqual('exile',engine.state.cards[source.object_id].zone)
         self.assertIsNotNone(H.resolve(self,session))
         self.assertEqual('graveyard',engine.state.cards[target.object_id].zone)
@@ -1154,8 +1147,7 @@ class DiscoverNativeTests(unittest.TestCase):
                 before=authoritative_state_hash(engine.state)
                 rejected=session.act('pilot:B',response)
                 self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(engine.state))
-                accepted=session.act('pilot:A',response)
-                self.assertTrue(accepted.ok,accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A',response)
                 if choice=='cast':
                     self.assertTrue(any(item.card_object_id==cards[2].object_id and item.kind=='spell' for item in session.state.stack))
                 H.resolve(self,session)
@@ -1194,9 +1186,8 @@ class DiscoverNativeTests(unittest.TestCase):
         session=H.replay(self,session,load=True);engine=session.engine
         options=session.packet('pilot:A',full=True)['decision']['ctx']['cast_options']
         self.assertEqual(['Cascade Creature'],[option.get('face') for option in options])
-        accepted=session.act('pilot:A',{'action_id':'choose','choice':'cast',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'cast',
             'cast':{'face':'Cascade Creature','cost_option':options[0]['id']}})
-        self.assertTrue(accepted.ok,accepted.summary)
         self.assertEqual('graveyard',engine.state.cards[source.object_id].zone)
         self.assertEqual('hand',engine.state.cards[cards[2].object_id].zone)
         self.assertTrue(any(item.kind=='spell' and item.card_object_id==cards[1].object_id for item in session.state.stack))
@@ -1284,8 +1275,7 @@ class DiscoverNativeTests(unittest.TestCase):
         action=H.ready(self,session,source,{'R':1});H.checkpoint(self,session)
         accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary);self.assertIsNotNone(H.resolve(self,session))
-        accepted=session.act('pilot:A',{'action_id':'choose','choice':'decline'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','choice':'decline'})
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual(('exile','exile','library'),tuple(engine.state.cards[card.object_id].zone
             for card in (commander,other,tail)))
@@ -1361,23 +1351,20 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual(["A"], game.state.pending_decision.actors)
         self.assertEqual({"B", "C", "D"}, set(game.packet("pilot:A", full=True)["decision"]["ctx"]["opponents"]))
         for viewer in "BCD":
             self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{viewer}", full=True)))
-        response = game.act("pilot:A", {"action_id": "choose", "choice": "B"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "B"})
         self.assertEqual(["B"], game.state.pending_decision.actors)
         choices = game.packet("pilot:B", full=True)["decision"]["ctx"]["objects"]
         self.assertEqual({first.ref, second.ref, excluded.ref, unused.ref}, {card["id"] for card in choices})
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:B", {"action_id": "choose", "objects": [land.ref]})
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "choose", "objects": [land.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         response = game.act("pilot:B", {"action_id": "choose", "objects": [excluded.ref]})
         self.assertTrue(response.ok, response.summary)
@@ -1386,12 +1373,10 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         cmd = {"action_id": "choose", "choice": "cast",
                "cast": {"cost_option": option["id"], "sacrifice_cards": [land.ref]}}
         before = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:A", cmd)
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:A", cmd)
         self.assertEqual(before, authoritative_state_hash(game.state))
         cmd["cast"]["sacrifice_cards"] = [sacrifice.ref]
-        response = game.act("pilot:A", cmd)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.assertEqual("graveyard", game.state.cards[sacrifice.object_id].zone)
         self.assertEqual("stack", game.state.cards[first.object_id].zone)
         first_spell, = (item for item in game.state.stack if item.card_object_id == first.object_id)
@@ -1416,12 +1401,10 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        response = game.act("pilot:A", {"action_id": "choose", "choice": "B"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "B"})
         self.assertEqual([only_spell.ref], [row["id"] for row in
             game.packet("pilot:B", full=True)["decision"]["ctx"]["objects"]])
         response = game.act("pilot:B", {"action_id": "choose", "objects": [only_spell.ref]})
@@ -1454,8 +1437,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
     def _cast_prisoners(self, session, spell, mode, target):
         offered = self.action(session, "A", spell)
         command = {"action_id": offered["id"], "modes": [mode], "targets": [target], "pay": "auto"}
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_prisoners_artifact_mode_destroys_only_the_announced_artifact(self):
         from dataclasses import replace
@@ -1471,9 +1453,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(session.engine, "Generic Bound Mentor", seat="B")
         bear = self.add(session.engine, "Grizzly Bears", seat="B")
         library_top = self.add(session.engine, "Mountain", seat="B", zone="library", ref="prisoners-untouched")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, "R": 1})
         source = self.action(session, "A", spell)
         initial = authoritative_state_hash(session.state)
         for mode, target in (("mode_1", bear.ref), ("mode_2", "A")):
@@ -1504,9 +1484,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         bear = self.add(session.engine, "Grizzly Bears", seat="B", zone="library", ref="prisoners-bear")
         land = self.add(session.engine, "Mountain", seat="B", zone="library", ref="prisoners-land")
         bolt = self.add(session.engine, "Lightning Bolt", seat="B", zone="library", ref="prisoners-bolt")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, "R": 1})
         self._cast_prisoners(session, spell, "mode_2", "B")
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual({bear.ref, land.ref, bolt.ref}, self.chosen_impulse_options(session))
@@ -1551,8 +1529,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             self.add(session.engine, "Mountain", seat="B", zone="library", ref=f"prisoners-redirect-{n}")
             for n in range(3)
         ]
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "R": 1})
         self._cast_prisoners(session, spell, "mode_2", "B")
         collector = zone_replacements.collect_zone_change_replacement_effects
         redirect = ReplacementEffect(
@@ -1594,12 +1571,10 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(60828103)
         spell = self.add(session.engine, "You Find Some Prisoners", zone="hand")
         land = self.add(session.engine, "Mountain", seat="B", zone="library", ref="prisoners-expiring-land")
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "R": 1})
         self._cast_prisoners(session, spell, "mode_2", "B")
         self.assertIsNotNone(self.resolve(session))
-        choice = session.act("pilot:A", {"action_id": "choose", "objects": [land.ref]})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": [land.ref]})
         self.assertIsNone(self.resolve(session))
         start = session.state.players["A"].turns_begun
         self._advance_prisoners_to(session, lambda state:
@@ -1654,8 +1629,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "choose", "pay": False, "cards": []} if decline else {
                     "action_id": "choose", "cards": [hand.ref],
                 }
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 if decline:
                     self.assertEqual("hand", game.state.cards[hand.object_id].zone)
                     self.assertEqual(library_before, tuple(game.state.players["A"].zones["library"]))
@@ -1731,9 +1705,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="unchosen-bolt")
         land = self.add(engine, "Mountain", zone="library", ref="chosen-land")
         unrelated = self.add(engine, "Mountain", zone="exile", ref="unrelated-exile")
-        self.assert_closed(session, sweep)
-        self.prepare(session, mana={"U": 3, "C": 8, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, sweep, mana={"U": 3, "C": 8, "R": 1})
         self.cast_riverwheel(session, sweep, creature)
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual({bolt.ref, land.ref}, self.chosen_impulse_options(session))
@@ -1746,16 +1718,14 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                                     ("pilot:A", [unrelated.ref]), ("pilot:A", [bolt.ref, land.ref])):
             self.assertFalse(session.act(principal, {"action_id": "choose", "objects": selected}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "choose", "objects": [land.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": [land.ref]})
         self.assertIsNone(self.resolve(session))
         self.priority(session, "A")
         ids = {row["id"] for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
         self.assertIn(f"play-land:{land.ref}", ids)
         self.assertNotIn(f"cast:{bolt.ref}", ids)
         self.assertNotIn(f"play-land:{unrelated.ref}", ids)
-        result = session.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.assertEqual("battlefield", engine.state.cards[land.object_id].zone)
         self.assertEqual("exile", engine.state.cards[bolt.object_id].zone)
         self.priority(session, "A")
@@ -1770,25 +1740,20 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         mountain = self.add(engine, "Mountain", zone="hand")
         bear = self.add(engine, "Grizzly Bears", zone="library", ref="desk-unchosen-bear")
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="desk-chosen-bolt")
-        self.assert_closed(session, desk)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, desk, mana={"C": 1})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = [row for row in actions if row.get("source") == desk.ref and row["action"] == "activate"]
-        result = session.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("graveyard", engine.state.cards[desk.object_id].zone)
         self.assertIsNotNone(self.resolve(session))
         session = self.replay(session, load=True)
         self.assertEqual({bear.ref, bolt.ref}, self.chosen_impulse_options(session))
-        result = session.act("pilot:A", {"action_id": "choose", "objects": [bolt.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": [bolt.ref]})
         self.assertIsNone(self.resolve(session))
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row["id"] == f"cast:{bolt.ref}" for row in actions))
-        result = session.act("pilot:A", {"action_id": f"play-land:{mountain.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{mountain.ref}"})
         self.cast_for(session, "A", bolt, ["D"])
         self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.cards[mountain.object_id].tapped)
@@ -1804,8 +1769,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         unsummon = self.add(engine, "Unsummon", seat="B", zone="hand")
         top = self.add(engine, "Mountain", zone="library", ref="untouched-top")
         session.state.players["B"].mana_pool["U"] = 1
-        self.prepare(session, mana={"U": 3, "C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 3, "C": 8})
         self.cast_riverwheel(session, sweep, creature)
         self.cast_for(session, "B", unsummon, [creature.ref])
         self.assertIsNone(self.resolve(session))
@@ -1823,9 +1787,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 bolt = self.add(engine, "Lightning Bolt", zone="hand")
                 bear = self.add(engine, "Grizzly Bears", zone="library", ref="mentor-bear")
                 land = self.add(engine, "Mountain", zone="library", ref="mentor-land")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"R": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"R": 1})
                 if life_lost:
                     self.cast_for(session, "A", bolt, ["C"])
                     self.assertIsNone(self.resolve(session))
@@ -1851,9 +1813,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(engine, "Heroes' Hangout", zone="hand")
         bear = self.add(engine, "Grizzly Bears", zone="library", ref="hangout-bear")
         land = self.add(engine, "Mountain", zone="library", ref="hangout-land")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"R": 1})
         offered = self.action(session, "A", spell)
         self.assertEqual(["mode_1"], offered["target_schema"]["legal_modes"])
         before = authoritative_state_hash(session.state)
@@ -1864,8 +1824,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual({bear.ref, land.ref}, self.chosen_impulse_options(session))
-        chosen = session.act("pilot:A", {"action_id": "choose", "objects": [land.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": [land.ref]})
         self.replay(session)
 
     def test_strongbox_raid_uses_the_actual_turn_attack(self):
@@ -1878,16 +1837,13 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
             self.add(engine, "Mountain", ref=f"raid-mountain-{index}")
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="raid-bolt")
         land = self.add(engine, "Mountain", zone="library", ref="raid-land")
-        self.assert_closed(session, raider)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, raider)
         self.attack(session, [(attacker, "D")])
         self.until(session, lambda game: game.state.phase == "postcombat_main" and game.state.pending_decision is not None)
         self.cast_for(session, "A", raider)
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual({bolt.ref, land.ref}, self.chosen_impulse_options(session))
-        chosen = session.act("pilot:A", {"action_id": "choose", "objects": [land.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": [land.ref]})
         self.replay(session)
 
     def test_declared_impulse_count_requires_typed_x_and_its_runtime_capability(self):
@@ -1929,9 +1885,8 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
     def cast_impulse_x(self, session, card, amount, *, reserve=None):
         self.priority(session, "A")
         offer = self.action(session, "A", card)
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "x": amount,
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "x": amount,
                                            "pay": "auto", "reserve": reserve or {}})
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def test_commune_uses_announced_x_and_keeps_ordinary_play_costs_and_timing(self):
         session = self.session(60828031)
@@ -1941,9 +1896,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(engine, "Generic Bound Plains", zone="library", ref="commune-unexiled")
         land = self.add(engine, "Mountain", zone="library", ref="commune-exiled-land")
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="commune-exiled-bolt")
-        self.assert_closed(session, zero)
-        self.prepare(session, active="B", mana={"R": 5, "C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, zero, active="B", mana={"R": 5, "C": 6})
         initial = tuple(session.state.players["A"].zones["library"])
         self.cast_impulse_x(session, zero, 0, reserve={"R": 3})
         self.assertIsNone(self.resolve(session))
@@ -1972,8 +1925,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         top = self.add(engine, "Mountain", zone="library", ref="hugs-exiled-land")
         self.assert_closed(session, hugs)
         session.state.players["B"].mana_pool["U"] = 1
-        self.prepare(session, mana={"R": 2, "G": 2, "C": 14})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 2, "G": 2, "C": 14})
         initial = tuple(session.state.players["A"].zones["library"])
         self.assertGreater(len(initial), 12)
         self.cast_impulse_x(session, hugs, 12)
@@ -2020,8 +1972,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = [row for row in actions if row.get("source") == yasmin.ref and row["action"] == "activate"]
-        result = session.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
 
     def has_exiled_instant_offer(self, session, card):
@@ -2036,9 +1987,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         yasmin.acquired_control_turn_count = -1
         mountain = self.add(engine, "Mountain")
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="yasmin-expiring-bolt")
-        self.assert_closed(session, yasmin)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, yasmin)
         self.activate_yasmin_impulse(session, yasmin)
         self.assertTrue(self.has_exiled_instant_offer(session, bolt))
         self.until(session, lambda game: game.state.step == "end_step" and game.state.pending_decision is not None)
@@ -2055,8 +2004,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Mountain")
         warp = self.add(engine, "Time Warp", zone="hand")
         bolt = self.add(engine, "Lightning Bolt", zone="library", ref="yasmin-extra-turn-bolt")
-        self.prepare(session, mana={"U": 2, "C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 3})
         self.cast_for(session, "A", warp, ["A"])
         self.assertIsNone(self.resolve(session))
         self.until(session, lambda game: game.state.step == "end_step" and game.state.pending_decision is not None)
@@ -2080,9 +2028,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.add(engine, "Mountain")
         first = self.add(engine, "Lightning Bolt", zone="hand", ref="wiccan-triggering-bolt")
         exiled = self.add(engine, "Lightning Bolt", zone="library", ref="wiccan-exiled-bolt")
-        self.assert_closed(session, wiccan)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, wiccan, mana={"R": 1})
         self.cast_for(session, "A", first, ["D"])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("exile", engine.state.cards[exiled.object_id].zone)
@@ -2202,8 +2148,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         option, = self.options(session)
         self.assertEqual(spell.ref, option["card"])
         self.assertEqual(1, option["requirements"]["U"])
-        result = session.act("pilot:A", self.resolving_play_command(option))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", self.resolving_play_command(option))
         self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
         self.assertEqual("exile", engine.state.cards[land.object_id].zone)
         self.assertNotIn("temporary_play_permission", engine.state.cards[land.object_id].annotations)
@@ -2226,8 +2171,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
                 choices = [option for option in self.options(session) if option["card"] == land.ref]
                 self.assertEqual({False, True}, {option["pay_life"] for option in choices})
                 paid, = [option for option in choices if option["pay_life"]]
-                result = session.act("pilot:A", self.resolving_play_command(paid))
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", self.resolving_play_command(paid))
                 self.assertEqual("battlefield", engine.state.cards[land.object_id].zone)
                 self.assertFalse(engine.state.cards[land.object_id].tapped)
                 self.assertEqual(38, session.state.players["A"].life)
@@ -2262,8 +2206,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("Bala Ged Sanctuary", engine.state.cards[modal.object_id].active_face)
         remaining, = self.options(session)
         self.assertEqual(later.ref, remaining["card"])
-        declined = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual("exile", engine.state.cards[later.object_id].zone)
         self.assertNotIn("temporary_play_permission", engine.state.cards[later.object_id].annotations)
         self.replay(session, load=True)
@@ -2280,8 +2223,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.prepare(session)
         self.resolve_runestone_fixture(session, source)
         option, = [row for row in self.options(session) if row["card"] == land.ref]
-        result = session.act("pilot:A", self.resolving_play_command(option))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", self.resolving_play_command(option))
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertEqual("exile", session.state.cards[land.object_id].zone)
         session = self.replay(session, load=True)
@@ -2322,8 +2264,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + LIBRARY_REVEALED_ENTRY_FOLLOWUP_CAPABILITY,
                       binding["blockers"])
-        self.prepare(session, mana={"C": 3, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 2})
         initial_shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
         start_turn = session.state.turn_sequence
         self.cast_for(session, "A", source)
@@ -2347,8 +2288,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         session = self.replay(session, load=True)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         choice = next(option["id"] for option in options if scales.ref in option["id"])
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": choice})
         current = session.state.cards[selected.object_id]
         self.assertEqual(("battlefield", {"+1/+1": 8}), (current.zone, current.counters))
         self.assertNotEqual(original, current.logical_object_id)
@@ -2376,9 +2316,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         deeper = self.add(engine, "Grizzly Bears", zone="library", ref="throne-creature-after-the-prefix")
         for index in range(10):
             self.add(engine, "Generic Bound Plains", zone="library", ref=f"throne-public-plains-{index}")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         initial_shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
@@ -2422,12 +2360,10 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         fling = self.add(engine, "Fling", zone="library", ref="lair-first-original-draw")
         for card in (source, dredger, fling):
             self.assert_closed(session, card)
-        self.prepare(session, active="B")
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B")
         self.cast_for(session, "A", source)
         self.assertEqual("draw.replacement", self.resolve(session).kind)
-        ordinary = session.act("pilot:A", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(ordinary.ok, ordinary.summary)
+        ordinary = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "draw"})
         self.assertEqual("draw.replacement", session.state.pending_decision.kind)
         self.assertNotIn(fling.ref, str(session.packet("pilot:C", full=True)))
         session = self.replay(session, load=True)
@@ -2475,10 +2411,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(engine, "Generic Resolving Draw Cast Fixture", zone="hand")
         reflection = self.add(engine, "Thought Reflection")
         candidate = self.add(engine, "Lightning Bolt", zone="library", ref="lair-replacement-result")
-        self.assert_closed(session, source)
-        self.assert_closed(session, reflection)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, reflection)
         before = len(session.state.events)
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
@@ -2498,14 +2431,12 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         fling = self.add(engine, "Fling", zone="library", ref="lair-drawn-fling")
         for index in range(2):
             self.add(engine, "Dauthi Voidwalker", seat="B", ref=f"lair-replacement-{index}")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.cast_for(session, "A", source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         option, = self.options(session)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "cast",
             "cast": {"cost_option": option["id"], "targets": ["D"], "sacrifice_cards": [price.ref]}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         self.assertEqual("hand", session.state.cards[fling.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[price.object_id].zone)
@@ -2519,8 +2450,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(CAPTURED_HAND_CONTEXT, parent.context)
         self.assertEqual("replacement.order", session.state.pending_decision.kind)
         entry = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
-        result = session.act("pilot:A", {"action_id": "choose", "replacement": entry})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "replacement": entry})
         self.assertEqual("exile", session.state.cards[source.object_id].zone)
         self.assertEqual(1, sum(event.code == "cost.sacrifice" and event.details.get("object") == price.ref
                                 for event in session.state.events))
@@ -2531,14 +2461,12 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Generic Resolving Draw Cast Fixture", zone="hand")
         spell = self.add(engine, "Divination", zone="library", ref="lair-declined-draw")
-        self.prepare(session, active="B")
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active="B")
         self.cast_for(session, "A", source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         option, = self.options(session)
         self.assertEqual(spell.ref, option["card"])
-        result = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual("hand", session.state.cards[spell.object_id].zone)
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertNotIn("known_hand", session.packet("spectator", full=True)["state"]["players"]["A"])
@@ -2606,8 +2534,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         engine.change_control(artifact.object_id, "A", reason="Fixture control change")
         creature = self.add(engine, "Grizzly Bears", ref="oubliette-creature")
         land = self.add(engine, "Mountain", ref="oubliette-land")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.cast_for(session, "A", source)
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         self.assertNotIn(discard.ref, str(session.packet("pilot:B", full=True)))
@@ -2643,8 +2570,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(engine, "Generic Distinct Sacrifice Fixture", zone="hand")
         ornithopter = self.add(engine, "Ornithopter")
         citadel = self.add(engine, "Darksteel Citadel")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.cast_for(session, "A", source)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual([ornithopter.ref], self.sacrifice_role_offer(session)["legal_refs"])
@@ -2653,8 +2579,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         offer = self.sacrifice_role_offer(session)
         self.assertEqual([citadel.ref], offer["legal_refs"])
         self.assertEqual(0, offer["minimum"])
-        skipped = session.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(skipped.ok, skipped.summary)
+        skipped = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": []})
         offer = self.sacrifice_role_offer(session)
         self.assertEqual([citadel.ref], offer["legal_refs"])
         self.assertEqual(1, offer.get("minimum", 1))
@@ -2706,9 +2631,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(engine, "Generic Bound Growth", seat="C", zone="library", ref="top-exile-private-next-card")
         bear = self.add(engine, "Grizzly Bears", seat="C", zone="library", ref="top-exile-unused-spell")
         land = self.add(engine, "Generic Bound Plains", seat="D", zone="library", ref="top-exile-land")
-        self.assert_closed(session, etali)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, etali)
         self.attack(session, [(etali, "D")])
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual(["exile"] * 4, [session.state.cards[c.object_id].zone for c in (bolt, twincast, bear, land)])
@@ -2728,8 +2651,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_result(session, twincast, [bolt_item.ref])
         self.assertEqual([bear.ref], [row["card"] for row in self.options(session)])
         self.assertEqual(["triggered_ability", "spell", "spell"], [item.kind for item in session.state.stack])
-        declined = session.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(["spell", "spell"], [item.kind for item in session.state.stack])
         self.assertEqual("exile", session.state.cards[bear.object_id].zone)
         self.assertEqual("exile", session.state.cards[land.object_id].zone)
@@ -2748,9 +2670,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         lower = self.add(engine, "Generic Bound Growth", seat="B", zone="library", ref="dilation-untouched")
         supplied = self.add(engine, "Grizzly Bears", seat="B", zone="library", ref="dilation-supplied")
         land = self.add(engine, "Generic Bound Plains", seat="C", zone="library", ref="dilation-nonspell")
-        self.assert_closed(session, dilation)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, dilation)
         self.cast(session, "B", first, ["D"])
         self.assertIsNotNone(self.resolve(session))
         self.assertEqual([supplied.ref], [row["card"] for row in self.options(session)])
@@ -2784,8 +2704,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
         self.assertEqual([40, 40, 40], [session.state.players[seat].life for seat in "BCD"])
         self.replay(session, load=True)
-        result = declined.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(declined))
         self.assertEqual([38, 38, 38], [declined.state.players[seat].life for seat in "BCD"])
         self.assertEqual("exile", declined.state.cards[bear.object_id].zone)
@@ -2795,8 +2714,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(session)
         actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
         action, = [row for row in actions if row["id"] == f"activate:{chandra.ref}:ab1"]
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_chandra_offers_face_down_cast_and_excludes_absent_printed_price(self):
         for seed, name in ((6082805, "Zoetic Cavern"), (6082806, "Ancestral Vision")):
@@ -2835,9 +2753,7 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         morph = self.add(session.engine, "Zoetic Cavern", seat="B", zone="library", ref="etali-morph")
         for seat in "CD":
             self.add(session.engine, "Generic Bound Plains", seat=seat, zone="library", ref=f"etali-method-{seat}")
-        self.assert_closed(session, prototype)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, prototype, mana={"C": 3})
         self.attack(session, [(etali, "D")])
         self.assertIsNotNone(self.resolve(session))
         options = self.options(session)
@@ -2936,7 +2852,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
             self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
 
         for capability, face in ((EACH_NONLAND_EXILE_CAST_CAPABILITY, front), (COMBAT_DAMAGE_POISON_CAPABILITY, back)):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["Scoped Etali capability withdrawal"])
             withdrawn = CapabilityRegistry(raw)
@@ -2976,8 +2892,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.assert_closed(game, etali)
         self.assert_closed(game, flicker)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="B", mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"W": 1})
         self.cast(game, "A", flicker, [etali.ref])
         self.resolve_top(game)
         current = game.state.cards[etali.object_id]
@@ -3071,8 +2986,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.cast_result(game, copy, (first.ref,))
         self.cast_result(game, recovery, (recipient.ref,))
         self.assertEqual([leftover.ref], [row["card"] for row in self.options(game)])
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual([bolt.object_id, copy.object_id, recovery.object_id], [item.card_object_id for item in game.state.stack])
         self.assertEqual([first.ref], game.state.stack[1].targets)
         self.assertEqual([recipient.ref], game.state.stack[2].targets)
@@ -3102,8 +3016,7 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Plains")
         self.assert_closed(game, etali)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 9, "G": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "G": 1, "B": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability, = [row for row in actions if row["id"].startswith("activate:" + etali.ref + ":")]
         green, = [option for option in ability["cost_options"] if option["requirements"]["G"] == 1]
@@ -3131,4 +3044,90 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(9, game.state.players["B"].poison)
         self.assertEqual(31, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+
+class OpponentSpellRollTests(ActivatedOracleFixture, unittest.TestCase):
+    fixture = "pinned-ci-backfill-part-02-cards.json"
+    name = "Wand of Wonder"
+    options = FixedTopExileTests.options
+    cast_result = FixedTopExileTests.cast_result
+
+    def test_paid_roll_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition(self.name, [DeckEntry(self.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+
+    def activate_roll(self, seed):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(seed)
+        source = self.add(game.engine, self.name)
+        self.assert_closed(game, source)
+        hits = []
+        for seat in "BCD":
+            self.add(game.engine, "Generic Bound Body", seat=seat, zone="library", ref=f"private-{seat}")
+            hits.append(self.add(game.engine, "Generic Bound Draw Loss", seat=seat, zone="library", ref=f"hit-{seat}"))
+            self.add(game.engine, "Generic Bound Plains", seat=seat, zone="library", ref=f"return-{seat}")
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
+        shuffled = {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in legal if row["id"].startswith(f"activate:{source.ref}:")]
+        command = {"action_id": action["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        roll, = [event for event in game.state.events if event.code == "die.roll"]
+        for seat in "ABCD":
+            self.assertEqual(shuffled[seat] + (seat != "A"), game.state.players[seat].stats.get("shuffle_count", 0))
+        for principal in ("pilot:A", "spectator"):
+            packet = str(game.packet(principal, full=True))
+            for card in hits:
+                self.assertNotIn(f"private-{card.owner}", packet)
+                self.assertIn(card.ref, packet)
+                self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                returned, = [c for c in game.state.cards.values() if c.ref == f"return-{card.owner}"]
+                self.assertEqual("library", returned.zone)
+                self.assertFalse(returned.known_to)
+        return game, hits, roll
+
+    def test_roll_limits_free_cast_order_and_decline(self):
+        from quorune.record import authoritative_state_hash
+
+        for seed, limit in ((710021, 1), (710027, 2), (710002, 3)):
+            with self.subTest(seed=seed):
+                game, hits, roll = self.activate_roll(seed)
+                game = self.replay(game, load=True)
+                for index, hit in enumerate(hits[:limit]):
+                    options = self.options(game)
+                    self.assertEqual({c.ref for c in hits[index:]}, {o["card"] for o in options}, str(roll))
+                    rejected = {"action_id": "choose", "choice": "cast",
+                                "cast": {"cost_option": "not-an-offer", "targets": ["A"]}}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", rejected).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.cast_result(game, hit, ["A"])
+                self.assertEqual([c.object_id for c in hits[:limit]],
+                                 [s.card_object_id for s in game.state.stack if s.kind == "spell"], str(roll))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40 - 2 * limit, game.state.players["A"].life)
+                for index, hit in enumerate(hits):
+                    self.assertEqual("graveyard" if index < limit else "exile", game.state.cards[hit.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_decline_leaves_all_hits_exiled(self):
+        game, hits, _ = self.activate_roll(710002)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "exile" for c in hits))
         self.replay(game, load=True)

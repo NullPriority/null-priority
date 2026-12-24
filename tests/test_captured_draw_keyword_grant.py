@@ -1,26 +1,22 @@
 """Draw for and grant a keyword to one sampled set of existing creatures."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousEffect, ContinuousObjectIdentity
 from quorune.continuous_effect_state import matching_battlefield_objects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.captured_draw_keyword_grant import (
     CAPTURED_DRAW_KEYWORD_CAPABILITY, CAPTURED_DRAW_KEYWORD_GRANT_FIELD,
     captured_countered_creature_query, captured_draw_keyword_instruction,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_fixed_one_counter_movement as movement_fixture
 
@@ -34,22 +30,15 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
     lands = movement_fixture.FixedOneCounterMovementTests.lands
     activate = movement_fixture.FixedOneCounterMovementTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "captured-draw-keyword-grant.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "external-entry-counter-cards.json",
-            fixtures / "captured-draw-keyword-grant-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Captured draw and grant", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="captured-draw-keyword-grant.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "external-entry-counter-cards.json",
+            "captured-draw-keyword-grant-cards.json",
+        ),
+        deck_name="Captured draw and grant",
+    )
 
     def test_original_draw_and_keyword_grant_require_the_complete_captured_set_owner(self):
         card = self.db.lookup("Inspiring Call", fuzzy=False)
@@ -146,8 +135,7 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
             else:
                 self.fail(f"Unexpected turn transition decision {decision.kind}")
             principal, = game.pending_principals()
-            result = game.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, command)
         else:
             self.fail("The ordinary turn change did not occur")
         self.assertFalse(any(self.indestructible(game, card) for card in eligible))
@@ -166,8 +154,7 @@ class CapturedDrawKeywordGrantTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "choice": options[0]["id"]}
         self.reject(game, "B", command)
         game = self.replay(game, load=True)
-        applied = game.act("pilot:A", command)
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         bears = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
         self.assertEqual(2, len(bears))

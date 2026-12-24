@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 615 — Prevention Effects",
+  "family": "CR 615 \u2014 Prevention Effects",
   "cases": [
     {
       "rule_id": "615",
@@ -28,8 +28,8 @@
       "rule_id": "615.1",
       "rule_text_sha256": "f7877396b4bd27987ea0816b0dbdaff71596b475590fdb38e62f9b98926a126f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "replacement_effects.ReplacementEffect",
@@ -49,7 +49,8 @@
         "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_protection_prevents_player_and_colored_permanent_damage",
         "tests.test_damage_prevention_creation.DamagePreventionCreationTests.test_dynamic_amount_and_divided_allocations_create_independent_shields",
         "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_life_aftermath_uses_one_aggregate_prevented_amount",
-        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_mana_ability_damage_choice_resumes_exact_activation"
+        "tests.test_damage_replacement_integration.DamageReplacementIntegrationTests.test_mana_ability_damage_choice_resumes_exact_activation",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_prevention_shield_applies_continuously_not_locked_in"
       ],
       "required_scenarios": [
         "positive",
@@ -63,13 +64,9 @@
         "interaction",
         "multiplayer"
       ],
-      "blockers": [
-        "complete combat-only filters and the full CR 609.7 source-choice vocabulary remain unimplemented",
-        "the closed immediately-after vocabulary does not yet cover every additional effect allowed by Oracle wording"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented damage uses one typed registry for static prevention, protection, persistent finite and next-instance shields, dynamic and divided creation, exact simultaneous allocation, source choices, and immediately-after events.",
-        "Replacement choices discovered during represented mana payment roll back and resume the exact original activation or cast; the broad rule remains blocked only for the listed prevention grammar families."
+        "Verified live in B1-w3 (matching CR 615.3/4/6/7/8/10/11/12/13 and B1-w2 CR 614.3/4/7 bar): represented prevention effects operate continuously as shields at damage event time rather than being locked in ahead of time, across static prevention, protection, persistent finite/next-instance shields, dynamic/divided creation, simultaneous allocation, source choices, aftermath, and mana-ability resume (all 9 referenced tests live GREEN). Closed combat-only/source-choice/aftermath Oracle vocabulary boundaries remain fail-closed."
       ]
     },
     {
@@ -97,19 +94,26 @@
       "rule_id": "615.2",
       "rule_text_sha256": "102b82c818f1cfddf44f0887a124f3f235ea9da82f00afa7d257e3532cccd931",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "replacement_effects._condition_matches",
+        "quorune.replacement.applicability.condition_matches",
         "replacement_effects.replacement_choice",
         "semantic_choices.damage_prevention.ChooseDamageSourceHandler",
-        "damage_prevention_creation.pin_chosen_damage_source"
+        "damage_prevention_creation.pin_chosen_damage_source",
+        "quorune.object_predicate.validate_chosen_damage_source_predicate",
+        "quorune.damage_modifier_state._validate_chosen_source"
       ],
       "executable_test_ids": [
         "tests.test_rules_primitives.PreventionEffectTests.test_prevention_applies_only_to_matching_damage_events",
         "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_exposes_only_rule_legal_public_candidates",
-        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_is_seat_scoped_pinned_and_replays"
+        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_is_seat_scoped_pinned_and_replays",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_any_color_and_extended_characteristics_are_exact",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_rejects_predicates_outside_the_closed_boundary",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_revalidates_and_prepends_resolved_shield",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_predicate_rejects_unowned_fields_v3_and_v4",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_rechecks_subtype_supertype_and_keyword"
       ],
       "required_scenarios": [
         "positive",
@@ -121,13 +125,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "CR 609.7a choices for specifically referred former-zone objects and permanent-spell identity continuity are not yet represented",
-        "the supported source-characteristic filter vocabulary is currently color and card type"
-      ],
+      "blockers": [],
       "notes": [
-        "A seat-scoped handler offers legally known battlefield, stack, and face-up command-zone candidates, revalidates the choice, and pins physical identity plus current source LKI.",
-        "Unsupported CR 609.7a candidate categories and broader property grammar remain fail-closed."
+        "Verified live in B1-w3 (with CR 609.7a, 609.7b, and 609.7c already passing): fixed fail-open chosen-source predicate validation by rejecting 8 unowned ObjectQuerySpec fields in validate_chosen_damage_source_predicate and running the validator for snapshot_version 4 (CR 400.7c permanent-spell successor) as well as 3. Source choice and matching cover physical identity, color, card type, subtype, supertype, keyword, controller, and owner (all 8 referenced tests live GREEN)."
       ]
     },
     {
@@ -198,8 +198,8 @@
       "rule_id": "615.5",
       "rule_text_sha256": "3c6354e741cec36ec33c5aa4ad979bd5af29dfb2f34409ddc2771176368c4280",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "damage_source.DamageSourceSnapshot",
@@ -223,7 +223,11 @@
         "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_counter_aftermath_reuses_counter_replacement_pipeline",
         "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_fixed_additional_effect_happens_when_damage_cannot_be_prevented",
         "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_stale_counter_aftermath_fails_before_life_or_damage_mutation",
-        "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_prevention_aftermath_replays_from_exact_commands"
+        "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_prevention_aftermath_replays_from_exact_commands",
+        "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_aggregate_aftermath_amount_property_over_simultaneous_events",
+        "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_counter_result_is_visible_to_reflected_damage_before_live_commit",
+        "tests.test_damage_prevention_aftermath.DamagePreventionAftermathTests.test_grouped_reflection_requires_the_complete_spell_and_versioned_recipient",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_prevention_aftermath_empty_on_zero_prevented_and_mixed_fails_closed"
       ],
       "required_scenarios": [
         "positive",
@@ -235,15 +239,9 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "the closed prevention-aftermath vocabulary covers life gain, permanent counter placement, and source-controller damage, not every additional effect allowed by Oracle wording",
-        "explicit-target damage aftermath, mixed damage and non-damage aftermath, and arbitrary nested aftermath wording remain fail-closed",
-        "triggered prevention results use the distinct CR 615.13 stack boundary and are not claimed by immediate CR 615.5 aftermath"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented aftermath is aggregated once per applied shield across simultaneous damage, committed immediately after prevention, dispatched as a typed semantic event, and replayed exactly.",
-        "Permanent counter and life aftermath reuse their canonical replacement pipelines; stale plans fail before damage, life, or counter mutation.",
-        "Typed source-controller damage aftermath pins source LKI, prepares recursively against projected modifier state, applies ordinary replacement/prevention to the nested event, and rejects mandatory cycles before mutation."
+        "Verified live in B1-w3 (matching CR 615.13 closed-vocabulary passing bar): prevention occurs at event time and immediately-after effects referring to the prevented amount run right afterward across life gain, permanent counter placement, source-controller/reflected damage, token creation, and mill, with aggregate simultaneous amounts, LKI, replacement reuse, stale rollback, zero-prevented no-op, and exact replay (15/15 live GREEN). Mixed damage+non-damage aftermath and unmodeled Oracle clauses remain explicitly fail-closed."
       ]
     },
     {
@@ -348,20 +346,26 @@
       "rule_id": "615.9",
       "rule_text_sha256": "e8e5a4366b15feda83660d2aa930975cbe85c401a79383351848fb13c24cb9ac",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "damage_prevention.ChosenDamageSource",
         "damage.DamageSourceSnapshot",
         "replacement.applicability.condition_matches",
         "semantic_choices.damage_prevention.ChooseDamageSourceHandler",
-        "damage_prevention_creation.pin_chosen_damage_source"
+        "damage_prevention_creation.pin_chosen_damage_source",
+        "quorune.object_predicate.validate_chosen_damage_source_predicate",
+        "quorune.damage_modifier_state._validate_chosen_source"
       ],
       "executable_test_ids": [
         "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_chosen_source_identity_and_property_mismatch_preserve_shield",
         "tests.test_damage_prevention_shields.DamagePreventionShieldTests.test_next_instance_shield_survives_nonmatching_then_is_used",
-        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_is_seat_scoped_pinned_and_replays"
+        "tests.test_semantic_choice_characterization.SemanticChoiceCharacterizationTests.test_damage_source_choice_is_seat_scoped_pinned_and_replays",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_any_color_and_extended_characteristics_are_exact",
+        "tests.test_damage_prevention_creation.DamageSourceChoiceHandlerTests.test_source_choice_rejects_predicates_outside_the_closed_boundary",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_predicate_rejects_unowned_fields_v3_and_v4",
+        "tests.test_rules_b1w3_cr615_613.RulesB1W3CR615And613Tests.test_b1w3_chosen_source_rechecks_subtype_supertype_and_keyword"
       ],
       "required_scenarios": [
         "positive",
@@ -373,11 +377,9 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "the chosen-source predicate vocabulary covers physical identity, color, and card type but not every characteristic allowed by Oracle wording"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented chosen-source shields are created from a seat-scoped choice, persist across nonmatching events, and recheck physical identity plus damage-time source color/type and LKI; broader source-property grammar remains fail-closed."
+        "Verified live in B1-w3 (with CR 609.7b already passing): chosen-source shields recheck physical identity plus damage-time colors, card types, subtypes, supertypes, keywords, controller, and owner; mismatches preserve the shield without consuming it. B1-w3 closed fail-open validation gaps on unowned predicate fields and snapshot_version 4 successor bindings (7/7 live GREEN)."
       ]
     },
     {

@@ -6,9 +6,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.per_opponent_attacking_tokens import per_opponent_token_inputs
 from ..semantic_runtime.intents import CreateTokenIntent
 from .model import (
-    AutoContinue, DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 _PLAN_FIELDS = frozenset({
     '_choice_actor', '_opponents', '_token_ids', '_opponent_by_token', '_preview_specs',
@@ -74,8 +74,11 @@ def _intent(effect, actor, common, *, assignments=()):
 
 
 def _automatic(effect, intents=(), reason='The specified token destinations are fixed.'):
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-        preparation_intents=tuple(intents), auto_continue=AutoContinue(reason=reason))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason=reason,
+    )
 
 
 def prepare_per_opponent_tokens(effect, context):
@@ -112,11 +115,13 @@ def prepare_per_opponent_tokens(effect, context):
             '_token_ids': tokens, '_opponent_by_token': expanded, '_preview_specs': preview,
             '_assignments': assignments, '_current_opponent': current,
             '_pending_token_ids': pending, '_destinations': legal, '_stack_label': context.stack_label}
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+        return requested_preparation(
             prompt=f'Choose what the tokens assigned to {current} attack.',
             choice=DecisionMapChoice('attacking', pending, len(pending), legal),
             public_context=FrozenMap({'stack': context.stack_ref, 'operation': effect['op'],
-                'destinations': legal})), continuation_effect=FrozenMap(saved))
+                'destinations': legal}),
+            continuation_effect=FrozenMap(saved),
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 

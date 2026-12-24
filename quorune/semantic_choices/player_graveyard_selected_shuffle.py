@@ -6,6 +6,7 @@ from ..rules.player_graveyard_selected_shuffle import CAPABILITY,OPERATION
 from ..semantic_runtime.intents import ShuffleLibraryIntent
 from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class PlayerGraveyardSelectedShuffleChoice:
@@ -32,6 +33,9 @@ class PlayerGraveyardSelectedShuffleChoice:
         moves=(MoveObjectsSimultaneouslyIntent(actor=actor,object_refs=tuple(refs),expected_zones=('graveyard',),
             destination='library',reason=context.stack_label),) if refs else ()
         shuffle=ShuffleLibraryIntent(actor=actor,player=player,reason=context.stack_label)
-        return SemanticChoicePreparation(None,FrozenMap(effect),preparation_intents=(*moves,shuffle),
-            auto_continue=AutoContinue('Shuffle the targeted player library.'))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=(*moves,shuffle),
+            reason='Shuffle the targeted player library.',
+        )
     def complete(self,continuation,response,query):raise SemanticChoiceError('The targeted shuffle has no further choice')

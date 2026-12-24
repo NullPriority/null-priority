@@ -6,6 +6,7 @@ from . import regex_working_set as re
 
 from ..mana_value_limit import ManaValueLimitSpec
 from ..library_battlefield_model import (
+    BUDGETED_NONLAND_ENTRY_VERSION, budgeted_nonland_entry_effect,
     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LIBRARY_SHUFFLE_REMAINDER, validate_library_battlefield_effect,
     land_count_creature_entry_effect, public_revealed_land_graveyard_effect, random_revealed_creature_entry_effect,
     PRIVATE_CREATURE_ENTRY_COUNTER_VERSION, private_creature_entry_counter_effect,
@@ -37,9 +38,29 @@ _LAND_COUNT_CREATURE = re.compile(
 )
 
 
+_BUDGETED_NONLAND_ENTRY = re.compile(
+    rf"Look at the top (?P<count>{FIXED_COUNT_PATTERN}) cards of your library\. "
+    r"Put any number of nonland permanent cards with total mana value (?P<budget>0|[1-9][0-9]*) or less "
+    r"from among them onto the battlefield\. "
+    r"Put the rest on the bottom of your library in a random order\.?",
+    re.I,
+)
+
+
 def library_battlefield_selection_effect_template(text):
     material=without_ability_word_label(' '.join(text.strip().split()))
     if material is None or re.search(r'\btapped and attacking\b',material,re.I):return None
+    if budgeted := _BUDGETED_NONLAND_ENTRY.fullmatch(material):
+        count = fixed_number(budgeted["count"])
+        budget = int(budgeted["budget"])
+        if 1 <= count <= 20 and 0 <= budget <= 20:
+            return (
+                f"budgeted-nonland-battlefield-entry-v{BUDGETED_NONLAND_ENTRY_VERSION}",
+                (budgeted_nonland_entry_effect(count, budget),),
+                None,
+                ("fixed-library-selection",),
+            )
+        return None
     if subtype := native.native_revealed_land_hand_subtype(material):
         from ..rules.revealed_land_hand import descriptor
 
@@ -79,6 +100,8 @@ def library_battlefield_selection_effect_template(text):
     proxy=re.sub(r'onto the battlefield(?: tapped)?','into your hand',proxy,flags=re.I)
     proxy=re.sub(r'Put all (.+?) cards from among them into your hand',
         r'Put all \1 cards revealed this way into your hand',proxy,flags=re.I)
+    # Both alternatives share the trailing creature-card requirement.
+    proxy = proxy.replace("a Klingon or Warrior creature card", "a Klingon creature or Warrior creature card")
     fixed=fixed_library_selection_effect_template(proxy)
     if fixed is None:return None
     effect={**fixed.compiled()[1][0],'schema_version':3,'selected_destination':'battlefield',

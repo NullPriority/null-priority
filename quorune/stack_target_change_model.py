@@ -97,7 +97,12 @@ def power_adjusted_retarget_target_schema():
 
 
 def matches_announced_stack_target(item):
-    return item.kind in REPRESENTED_STACK_TARGET_CHANGE_KINDS and any(item.targets)
+    from .selection.target_query import TargetSlotQuery
+
+    return (
+        item.kind in REPRESENTED_STACK_TARGET_CHANGE_KINDS
+        and TargetSlotQuery.for_item(item).count > 0
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,7 +230,12 @@ def validate_stack_target_change_payment_effect(effect, *, resolved=False):
 
 
 def matches_single_announced_stack_target(item):
-    return item.kind in REPRESENTED_STACK_TARGET_CHANGE_KINDS and len(item.targets) == 1
+    from .selection.target_query import TargetSlotQuery
+
+    return (
+        item.kind in REPRESENTED_STACK_TARGET_CHANGE_KINDS
+        and TargetSlotQuery.for_item(item).count == 1
+    )
 
 
 def _has_exact_target_change_marker(effect, field):

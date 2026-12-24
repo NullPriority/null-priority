@@ -295,9 +295,9 @@ def _target_boolean_fields(raw: Mapping[str, Any]) -> dict[str, Any]:
 
 _TARGET_COMBAT_STATES = frozenset({
     "attacking", "unblocked_attacking", "blocked_attacking", "blocking", "attacking_or_blocking",
-    "attacking_actor", "blocking_source", "blocked_by_source", "attacking_or_tapped",
+    "attacking_actor", "blocking_source", "blocked_by_source", "blocking_equipped_creature", "attacking_or_tapped",
     "attacking_actor_or_planeswalker", "blocking_or_blocked_by_source", "blocking_or_tapped",
-    "nonattacking", "attacking_alone",
+    "nonattacking", "attacking_alone", "blocking_alone", "attacking_actor_alone",
 })
 
 
@@ -355,6 +355,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "owner_relation",
         "player_relation",
         "excluded_player_seat",
+        "required_rules_name",
         "unique_controlled_rules_name",
         "graveyard_attachment_entry",
         "attacking",
@@ -406,6 +407,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "distinct_controllers",
         "retain_controller",
         "distinct_mana_values",
+        "shared_creature_type",
         "mana_value_total_max",
         "mana_value_total_scope",
     }
@@ -466,6 +468,7 @@ class TargetGroup:
     distinct_controllers: bool = False
     retain_controller: bool = False
     distinct_mana_values: bool = False
+    shared_creature_type: bool = False
     mana_value_total_max: int | None = None
     mana_value_total_scope: str | None = None
     different_from_groups: tuple[str, ...] = ()
@@ -482,12 +485,34 @@ class TargetGroup:
     unique_controlled_rules_name: bool = False
     graveyard_attachment_entry: Mapping[str, Any] | None = None
 
-    def __post_init__(self) -> None:
+    required_rules_name: str | None = None
+
+    def _validate_turn_relative_target(self):
+        if self.controller_relation not in (DEFENDING_CONTROLLER_RELATION, "active_player"):
+            return
+        shape = self.zones, self.categories, self.types_any
+        creature = shape == (("battlefield",), ("permanent",), ("creature",))
+        opponent = (self.controller_relation == "active_player" and self.player_relation == "opponent"
+                    and shape == (("player",), ("player",), ()))
+        if not (creature or opponent) or self.controller_seat is not None or (self.min_targets, self.max_targets) != (1, 1):
+            raise ValueError("A defending-player controller requires one battlefield creature")
+
+    def _validate_public_name_filters(self) -> None:
+        if self.required_rules_name is not None and (
+            type(self.required_rules_name) is not str or not self.required_rules_name
+            or self.required_rules_name != self.required_rules_name.strip()
+            or (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
+            != (("battlefield",), ("permanent",), ("creature",), 1, 1)
+        ):
+            raise ValueError("A named target requires one battlefield creature and an exact rules name")
         if type(self.unique_controlled_rules_name) is not bool or self.unique_controlled_rules_name and (
             (self.zones, self.categories, self.types_any, self.controller_relation,
              self.min_targets, self.max_targets) != (("battlefield",), ("permanent",), ("enchantment",), "you", 1, 1)
         ):
             raise ValueError("Unique rules-name targeting requires one controlled enchantment")
+
+    def __post_init__(self) -> None:
+        self._validate_public_name_filters()
         if self.graveyard_attachment_entry is not None and (
             not isinstance(self.graveyard_attachment_entry, Mapping)
             or (self.zones, self.categories, self.owner_relation, self.subtypes_any, self.min_targets)
@@ -505,7 +530,13 @@ class TargetGroup:
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
-            or self.zones != ("graveyard",) or self.categories != ("card",)
+            or not (
+                (self.zones, self.categories) == (("graveyard",), ("card",))
+                or (
+                    (self.zones, self.categories) == (("stack",), ("spell",))
+                    and not self.owner_seat.startswith('$')
+                )
+            )
             or self.owner_relation not in {"any", "opponent"}
         ):
             raise ValueError("Exact owner seat targets require one represented public graveyard")
@@ -516,12 +547,7 @@ class TargetGroup:
             raise ValueError("Entry exchange requires one battlefield permanent target")
         if self.aura_attachment is not None:
             validate_aura_attachment_target_group(self)
-        if self.controller_relation in (DEFENDING_CONTROLLER_RELATION, "active_player") and (
-            (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
-            != (("battlefield",), ("permanent",), ("creature",), 1, 1)
-            or self.controller_seat is not None
-        ):
-            raise ValueError("A defending-player controller requires one battlefield creature")
+        self._validate_turn_relative_target()
         if any(type(value)is not bool for value in (self.distinct_controllers,self.retain_controller)):
             raise ValueError('Controller target constraints must be boolean')
         if (self.distinct_controllers or self.retain_controller) and (self.zones!=('battlefield',) or self.categories!=('permanent',)):
@@ -535,6 +561,18 @@ class TargetGroup:
             )
         ):
             raise ValueError("Distinct mana value requires a typed own-graveyard creature group")
+        if type(self.shared_creature_type) is not bool or (
+            self.shared_creature_type
+            and (
+                (self.zones, self.categories, self.owner_relation, self.types_any)
+                != (("graveyard",), ("card",), "you", ("creature",))
+                or self.min_targets != 2
+                or self.max_targets != 2
+                or self.allow_reuse
+                or not self.distinct
+            )
+        ):
+            raise ValueError("Shared creature type requires two distinct own-graveyard creature cards")
         if self.mana_value_total_scope is not None and (
             self.mana_value_total_scope != "own_graveyard" or self.mana_value_total_max is None
         ):
@@ -737,6 +775,7 @@ class TargetGroup:
             "owner_seat": raw.get("owner_seat"),
             "player_relation": player_relation,
             "excluded_player_seat": raw.get("excluded_player_seat"),
+            "required_rules_name": raw.get("required_rules_name"),
             "unique_controlled_rules_name": raw.get("unique_controlled_rules_name", False),
             "graveyard_attachment_entry": raw.get("graveyard_attachment_entry"),
             **_target_boolean_fields(raw),
@@ -752,6 +791,7 @@ class TargetGroup:
             "distinct_controllers": raw.get('distinct_controllers',False),
             "retain_controller": raw.get('retain_controller',False),
             "distinct_mana_values": raw.get("distinct_mana_values", False),
+            "shared_creature_type": raw.get("shared_creature_type", False),
             "mana_value_total_max": raw.get("mana_value_total_max"),
             "mana_value_total_scope": raw.get("mana_value_total_scope"),
             "different_from_groups": _strings(raw.get("different_from_groups")),
@@ -787,6 +827,7 @@ class TargetGroup:
             **({'distinct_controllers':True} if self.distinct_controllers else {}),
             **({'retain_controller':True} if self.retain_controller else {}),
             **({"distinct_mana_values": True} if self.distinct_mana_values else {}),
+            **({"shared_creature_type": True} if self.shared_creature_type else {}),
             "different_from_groups": list(self.different_from_groups),
             "legal_refs": list(legal_refs),
         }
@@ -857,6 +898,20 @@ def _scoped_mode_group_data(definition,mode):
     return tuple(groups),tuple((ids[p[0]],ids[p[1]]) for p in pairs),ids
 
 
+def _mode_target_groups(definition, mode):
+    """CR 115.10. Resolution recipients never contribute announcement slots."""
+    if "group_scope" in definition:
+        return _scoped_mode_group_data(definition, mode)[0]
+    groups = definition.get("groups")
+    if groups is not None:
+        return tuple(dict(group) for group in groups)
+    # Legacy single-target modes store the target selector alongside effects.
+    inline = {key: value for key, value in definition.items() if key not in {"effects", "mechanics"}}
+    if not inline and definition.get("effects"):
+        return ()
+    return (inline,)
+
+
 def target_group_mappings(
     schema: Mapping[str, Any],
     modes: Sequence[str] = (),
@@ -868,39 +923,20 @@ def target_group_mappings(
     mode_definitions = schema.get("modes")
     raw_groups: list[Mapping[str, Any]] = []
     if isinstance(mode_definitions, Mapping):
-        minimum_modes = int(schema.get("min_modes", schema.get("mode_count", 1)))
-        maximum_modes = int(schema.get("max_modes", schema.get("mode_count", 1)))
-        if require_modes and not (
-            minimum_modes <= len(selected_modes) <= maximum_modes
-        ):
-            raise ValueError(
-                f"Action requires between {minimum_modes} and {maximum_modes} mode(s)"
-            )
-        if len(set(selected_modes)) != len(selected_modes):
-            raise ValueError("The same mode cannot be selected twice")
-        mode_order = {str(mode): index for index, mode in enumerate(mode_definitions)}
-        if any(mode not in mode_order for mode in selected_modes):
-            unknown = next(mode for mode in selected_modes if mode not in mode_order)
-            raise ValueError(f"Unknown target mode {unknown!r}")
-        if tuple(sorted(selected_modes, key=mode_order.__getitem__)) != selected_modes:
+        from .pawprint_modes import PAWPRINT_SELECTION_FIELD, REPEATABLE_MODE_SELECTION_FIELD
+        from .rules.modal_selection import canonical_modes
+
+        ordered = canonical_modes(schema, selected_modes, require_modes=require_modes)
+        if (require_modes and (schema.get(PAWPRINT_SELECTION_FIELD) or schema.get(REPEATABLE_MODE_SELECTION_FIELD))
+                and ordered != tuple(mode_definitions)):
+            raise ValueError("Expanded mode instances must match the paid announcement")
+        if ordered != selected_modes:
             raise ValueError("Selected modes must remain in printed order")
         for mode in selected_modes:
             definition = mode_definitions.get(mode)
             if not isinstance(definition, Mapping):
                 raise ValueError(f"Unknown target mode {mode!r}")
-            if 'group_scope' in definition:
-                raw_groups.extend(_scoped_mode_group_data(definition,mode)[0])
-                continue
-            groups = definition.get("groups")
-            if groups is None:
-                groups = [
-                    {
-                        key: value
-                        for key, value in definition.items()
-                        if key not in {"effects", "mechanics"}
-                    }
-                ]
-            raw_groups.extend(dict(group) for group in groups)
+            raw_groups.extend(_mode_target_groups(definition, mode))
     else:
         groups = schema.get("groups")
         if groups is None:
@@ -988,13 +1024,15 @@ def _mode_target_frames(
     target_groups: Mapping[str, Sequence[Any]] | None,
 ) -> tuple[tuple[Mapping[str, Any], int, str | None], ...]:
     """Use the same normalized groups and IDs as target selection."""
-    plan = target_plan(schema, modes, require_modes=False)
+    # An expanded quote fixes the full set of paid instances even when
+    # a reader would otherwise accept a partial modal preview.
+    plan = target_plan(schema, modes, require_modes=has_repeatable_mode_slots(schema))
     cursor = 0
     frames = []
     for mode in modes:
         definition = schema['modes'][str(mode)]
         raw = definition.get('groups')
-        group_count = 1 if raw is None else len(raw)
+        group_count = len(_mode_target_groups(definition, mode))
         groups = plan.groups[cursor:cursor + group_count]
         count = (
             sum(len(target_groups.get(group.group_id, ())) for group in groups)

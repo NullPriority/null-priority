@@ -1,23 +1,18 @@
 """Native controlled planeswalker loyalty grants and a public counter-kind choice."""
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import (
     CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY, GrantedActivatedAbilitySpec,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_counter_placement import CAST_CHOSEN_COUNTER_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Ichormoon Gauntlet"
@@ -26,17 +21,11 @@ PROFILE = "commander_review"
 
 
 class ControlledPlaneswalkerLoyaltyGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "controlled-loyalty.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-planeswalker-loyalty-grant-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled walkers", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-loyalty.sqlite3",
+        sources=("controlled-planeswalker-loyalty-grant-cards.json",),
+        deck_name="Controlled walkers",
+    )
 
     def act(self, game, seat, command, *, accepted=True):
         before = authoritative_state_hash(game.state)

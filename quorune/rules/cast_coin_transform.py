@@ -7,8 +7,8 @@ from ..linked_exile_return_model import (
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION,
     LINKED_TRANSFORMED_OWNER_RETURN_VERSION, LinkedExileReturnSpec,
 )
-from ..replacement.immutable import FrozenMap, thaw_value
-from .random_selection import flip_fixed_coin
+from ..replacement.immutable import FrozenMap
+from .random_selection import bind_coin_receipt, flip_fixed_coin
 
 
 CAPABILITY = "random.coin.source_damage_or_transformed_return"
@@ -111,49 +111,27 @@ def _available_source(host, item):
     ) else None
 
 
-def _receipt(host, item):
-    # This production has exactly one original instruction. Choice children
-    # use their own subsequent pointers and must refer back to that flip.
-    won = flip_fixed_coin(seed=host.state.config.seed, instruction_key=f"{item.ref}|0", seat=item.controller)
-    return {"schema_version": 1, "stack": item.ref, "player": item.controller, "won": won}
-
-
-def _has_original_receipt(host, item, *, needs_win):
-    stored = item.context.get(OUTCOME_FIELD)
-    expected = _receipt(host, item)
-    return (isinstance(stored, Mapping) and thaw_value(stored) == expected
-            and type(stored.get("schema_version")) is int and type(stored.get("won")) is bool
-            and (not needs_win or expected["won"]))
-
-
-def _bind_flip(host, item, effect):
+def _bind_flip(host, item, effect, coin):
     _require_resolving_trigger(host, item)
     if (FrozenMap(effect) != FrozenMap(coin_instruction()) or type(effect.get(VERSION_FIELD)) is not int
             or type(effect.get("amount")) is not int):
         raise ValueError("The source coin instruction changed")
     if item.controller not in host.active_seats:
         return None
-    receipt = _receipt(host, item)
-    if OUTCOME_FIELD in item.context:
-        if not _has_original_receipt(host, item, needs_win=False):
-            raise ValueError("The resolving coin outcome changed")
-    else:
-        item.context[OUTCOME_FIELD] = receipt
-        result = "won" if receipt["won"] else "lost"
-        host._log(
-            item.controller, "coin.flip", f"{item.controller} {result} the coin flip.",
-            receipt, importance=2,
-        )
-    if not receipt["won"]:
+    outcome = bind_coin_receipt(host, item, OUTCOME_FIELD, sampler=flip_fixed_coin, decision=coin, scored=True, first_step=True)
+    if outcome.flipper_won is False:
         return {key: value for key, value in effect.items() if key != VERSION_FIELD}
+    if outcome.flipper_won is None:
+        return None
     if _available_source(host, item) is None:
         return None
     return {"op": "offer_optional_effect", "player": "$controller", "effects": list(owner_transform_instructions())}
 
 
-def _bind_return_phase(host, item, effect):
+def _bind_return_phase(host, item, effect, coin):
     _require_resolving_trigger(host, item)
-    if not _has_original_receipt(host, item, needs_win=True):
+    outcome = bind_coin_receipt(host, item, OUTCOME_FIELD, sampler=flip_fixed_coin, decision=coin, scored=True, first_step=False)
+    if outcome.flipper_won is not True:
         raise ValueError("The source exile and return require the original winning flip")
     if effect.get("phase") == "exile":
         source = _available_source(host, item)
@@ -170,11 +148,14 @@ def _bind_return_phase(host, item, effect):
     return effect if BINDING in item.context.get("linked_exile_returns", {}) else None
 
 
-def bind_owner_transform_resolution(host, item, effect):
+def bind_owner_transform_resolution(host, item, effect, *, coin=None):
     from .loot_transform_graveyard import bind_loot_transform
 
     if VERSION_FIELD in effect:
-        return _bind_flip(host, item, effect)
+        return _bind_flip(host, item, effect, coin)
     if effect.get("binding_id") == BINDING:
-        return _bind_return_phase(host, item, effect)
+        return _bind_return_phase(host, item, effect, coin)
+    from .liliana_heretical_healer import LILIANA_FRONT_BINDING, bind_liliana_front
+    if effect.get("binding_id") == LILIANA_FRONT_BINDING:
+        return bind_liliana_front(host, item, effect)
     return bind_loot_transform(host, item, effect)

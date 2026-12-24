@@ -1,36 +1,27 @@
 """CR 608.2b. Each mandatory role keeps its own zone and revalidation."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class MixedZoneSpellPairTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mixed.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/mixed-zone-spell-pair-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mixed zones", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="mixed.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "independent-target-clause-cards.json",
+            "mixed-zone-spell-pair-cards.json",
+        ),
+        deck_name="Mixed zones",
+        land="Generic Bound Plains",
+    )
 
     def reject(self, game, action, targets):
         before = authoritative_state_hash(game.state)
@@ -62,9 +53,7 @@ class MixedZoneSpellPairTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Forest", seat="D", zone="graveyard")
                 response = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                 self.add(game.engine, "Plains", seat="B")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"G": 1, "U": 1, "C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"G": 1, "U": 1, "C": 3})
                 self.reject(game, "cast:" + spell.ref, [body.ref, foreign.ref])
                 self.reject(game, "cast:" + spell.ref, [body.ref])
                 self.cast(game, "A", spell, [body.ref, own.ref])
@@ -87,9 +76,7 @@ class MixedZoneSpellPairTests(InheritedNativeFixture, unittest.TestCase):
                 basic = self.add(game.engine, "Island", seat="B", ref="first-island")
                 self.add(game.engine, "Island", seat="B", ref="second-island")
                 response = self.add(game.engine, "Boomerang", seat="B", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "R": 1, "C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "R": 1, "C": 4})
                 self.priority(game, "A")
                 action = f"cast:{spell.ref}:face:Bedazzle"
                 self.reject(game, action, [basic.ref, "C"])

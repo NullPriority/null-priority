@@ -14,7 +14,7 @@ from ..cycling_abilities import (
     TypecyclingAbilitySpec,
 )
 from ..rules.capabilities import load_default_capability_registry
-from .component_registry import RuntimeComponentRegistry, exact_fields
+from .component_registry import RuntimeComponentRegistry, validate_handler_envelope
 from .context import SemanticNodeError
 
 
@@ -38,21 +38,7 @@ class OrdinaryCyclingAbilityHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> OrdinaryCyclingAbilitySpec:
-        exact_fields(
-            descriptor,
-            {"handler_id", "schema_version", "event", "ability"},
-            field="ordinary Cycling handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Cycling handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported ordinary Cycling handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Ordinary Cycling handler must use the activate event"
-            )
+        validate_handler_envelope(self, descriptor, {"ability"}, require_integer_version=True)
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError("Cycling ability must be an object")
@@ -93,6 +79,8 @@ class TypecyclingAbilityHandler:
         "702.29",
         "702.29c",
         "702.29d",
+        "702.29e",
+        "702.29f",
     )
     capability_dependencies: tuple[str, ...] = (
         "activation.typecycling.hand",
@@ -101,21 +89,7 @@ class TypecyclingAbilityHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> TypecyclingAbilitySpec:
-        exact_fields(
-            descriptor,
-            {"handler_id", "schema_version", "event", "ability"},
-            field="Typecycling handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Typecycling handler ID mismatch")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                "Unsupported Typecycling handler schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                "Typecycling handler must use the activate event"
-            )
+        validate_handler_envelope(self, descriptor, {"ability"}, require_integer_version=True)
         ability = descriptor["ability"]
         if not isinstance(ability, Mapping):
             raise SemanticNodeError("Typecycling ability must be an object")
@@ -161,17 +135,10 @@ def default_ordinary_cycling_ability_registry() -> CyclingAbilityRegistry:
 def ordinary_cycling_specs_from_descriptors(
     descriptors: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
 ) -> tuple[OrdinaryCyclingAbilitySpec, ...]:
-    registry = default_cycling_ability_registry()
-    result: list[OrdinaryCyclingAbilitySpec] = []
-    for descriptor in descriptors:
-        if registry.describe(str(descriptor.get("handler_id") or "")) is None:
-            continue
-        result.extend(
-            spec
-            for spec in registry.lower(descriptor, None)
-            if isinstance(spec, OrdinaryCyclingAbilitySpec)
-        )
-    return tuple(result)
+    return tuple(
+        spec for spec in cycling_specs_from_descriptors(descriptors)
+        if isinstance(spec, OrdinaryCyclingAbilitySpec)
+    )
 
 
 def cycling_specs_from_descriptors(
@@ -179,10 +146,26 @@ def cycling_specs_from_descriptors(
 ) -> tuple[OrdinaryCyclingAbilitySpec | TypecyclingAbilitySpec, ...]:
     registry = default_cycling_ability_registry()
     result: list[OrdinaryCyclingAbilitySpec | TypecyclingAbilitySpec] = []
+    seen: set[str] = set()
+    indexed_lines: dict[int, bool] = {}
     for descriptor in descriptors:
-        if registry.describe(str(descriptor.get("handler_id") or "")) is None:
+        if not isinstance(descriptor, Mapping):
+            raise SemanticNodeError("Cycling catalog descriptors must be objects")
+        handler_id = str(descriptor.get("handler_id") or "")
+        if registry.describe(handler_id) is None:
+            # Never let a future or malformed cycling version appear to be
+            # an untyped, legacy activation at the commit boundary.
+            if handler_id.startswith(("ability.activated.cycling.", "ability.activated.typecycling.")):
+                raise SemanticNodeError("Unsupported cycling activation handler")
             continue
-        result.extend(registry.lower(descriptor, None))
+        for spec in registry.lower(descriptor, None):
+            if spec.ability_id in seen:
+                raise SemanticNodeError("Duplicate cycling activation identity")
+            indexed = ":" in spec.ability_id
+            if indexed_lines.setdefault(spec.line_index, indexed) != indexed:
+                raise SemanticNodeError("Cycling line mixes indexed and unindexed activations")
+            seen.add(spec.ability_id)
+            result.append(spec)
     return tuple(result)
 
 

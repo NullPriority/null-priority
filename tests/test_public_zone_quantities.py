@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -7,6 +9,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import public_object_rules_names
 from quorune.deck import DeckDefinition,DeckEntry
@@ -26,6 +29,8 @@ from quorune.query_effect_amount_model import (
 from scripts.build_test_database import build_fixture_database
 import test_created_token_counters as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 COLLECTION='quantity_expression.public_owned_zone_collection'
 SIZE='quantity_expression.zone_cardinality'
@@ -100,22 +105,17 @@ class PublicNamedQuantityContractTests(unittest.TestCase):
 
 
 class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "public-named-quantity.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "conditional-copy-value-cards.json",
-            fixtures / "face-down-method-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-            fixtures / "public-named-quantity-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public named quantities", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="public-named-quantity.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditional-copy-value-cards.json",
+            "face-down-method-cards.json",
+            "additional-conditional-modifier-cards.json",
+            "public-named-quantity-cards.json",
+        ),
+        deck_name="Public named quantities",
+    )
 
     def test_original_named_owners_close_and_runtime_requires_the_dependency(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -158,9 +158,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(engine, "Powerstone Shard", zone="hand")
         self.add(engine, "Powerstone Shard", seat="B", ref="opposing-shard")
         self.add(engine, "Golem-Skin Gauntlets", ref="unrelated-artifact")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 6})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.priority(session, "A")
@@ -171,8 +169,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:B", {"action_id": offered["id"]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         mana = session.state.players["A"].mana_pool["C"]
-        accepted = session.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"]})
         self.assertEqual(mana + 1, session.state.players["A"].mana_pool["C"])
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
@@ -188,8 +185,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         counterpart = self.add(engine, "Cackling Counterpart", zone="hand")
         for card in (opposing, manifest, clone, counterpart):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 15, "U": 7, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 15, "U": 7, "W": 2})
         self.cast(session, "A", manifest)
         self.assertIsNone(self.resolve(session))
         hidden = session.state.cards[hidden.object_id]
@@ -226,8 +222,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         opposing = self.add(engine, "Plague Rats", seat="B", ref="other-plague-rats")
         self.assert_closed(session, source)
         self.assertEqual(1, engine._numeric_stat(opposing.object_id, "power"))
-        self.prepare(session, mana={"C": 5, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "B": 2})
         self.cast(session, "A", source)
         self.assertIsNone(self.resolve(session))
         for card in (source, opposing):
@@ -242,8 +237,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         murder = self.add(engine, "Murder", zone="hand")
         for card in (servant, murder):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 8, "B": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8, "B": 5})
         self.cast(session, "A", servant)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, servant))
@@ -258,21 +252,16 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-relative-effect-count.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "attached-exile-activation-cards.json",
-            fixtures / "source-attack-alone-cards.json",
-            fixtures / "source-relative-effect-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source-relative effects", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="source-relative-effect-count.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "attached-exile-activation-cards.json",
+            "source-attack-alone-cards.json",
+            "source-relative-effect-count-cards.json",
+        ),
+        deck_name="Source-relative effects",
+    )
 
     def test_hare_counts_a_returned_source_as_another_creature(self):
         for blink in (False, True):
@@ -284,9 +273,7 @@ class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(engine, "Hare Apparent", seat="B", ref="opposing-hare")
                 private = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-relative-effect")
                 shift = self.add(engine, "Cloudshift", zone="hand") if blink else None
-                self.assert_closed(session, first)
-                self.prepare(session, mana={"C": 7, "W": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, first, mana={"C": 7, "W": 4})
                 self.cast(session, "A", first)
                 self.assertIsNone(self.resolve(session))
                 self.assertFalse(any(card.is_token for card in session.state.cards.values()))
@@ -325,9 +312,7 @@ class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
                 removal = self.add(engine, "Disenchant", seat="B", zone="hand")
                 for index in (1, 2):
                     self.add(engine, "Generic Bound Plains", seat="B", ref=f"sigil-removal-land-{index}")
-                self.assert_closed(session, sigil)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, sigil)
                 self.attack(session, [(attacker, "B")] if alone else [(attacker, "B"), (other, "B")])
                 self.assertEqual(int(alone), self.trigger_count(session, sigil))
                 if alone:
@@ -416,11 +401,9 @@ class PublicZoneQuantityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'public-zone-quantity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/public-zone-quantity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Closed card collection quantities',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Closed card collection quantities')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def clear_hands(self,s):
         for player in s.state.players.values():
@@ -602,7 +585,7 @@ class PublicZoneQuantityTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
         from copy import deepcopy
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in ((COLLECTION,'Crackling Drake'),(SIZE,'Body of Research')):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn public collection'],dependency_fail_closed_status='not_run')
             registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

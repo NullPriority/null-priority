@@ -2,23 +2,19 @@ from __future__ import annotations
 
 """Typed fixed Suspend special action and exile trigger lifecycle."""
 
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 if TYPE_CHECKING:
     from .cost_payments import ManaCostPayment
+    from .counter_state import CounterTransition
 
 from .cast_lifecycles import (
     FixedCastLifecycleKind,
     FixedCastLifecycleSpec,
     SUSPEND_HASTE_CONTEXT_FIELD,
 )
-from .cast_timing import cast_timing_is_legal
-from .compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_specs
-from .compiled_cast_timing import (
-    compiled_cast_timing_permissions, compiled_self_cast_restriction_reason,
-    owned_off_battlefield_flash_permissions,
-)
+from .cast_timing import cast_timing_is_legal, type_line_has_card_type
+from .compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_spec
 from .counter_placement import (
     commit_prepared_counter_placements,
     CounterPlacementError,
@@ -36,10 +32,7 @@ from .mana_undo import clear_mana_undo_stack
 from .model import CardInstance, StackItem
 from .rules.action_proposals import ActionOffer, freeze_json
 from .rules.cast_spell_suspend import CastSuspendedExile, EXILE_MARKER, current_cast_suspended_exile
-from .rules.temporary_cast_timing import temporary_cast_timing_permissions
-from .semantic_runtime.static_cast_rules import static_cast_prohibition_reason
 from .stack_resolution import complete_stack_resolution
-from .trigger_processing import enqueue_trigger_batch
 
 
 SUSPEND_UPKEEP_SEMANTIC_KEY = "builtin:suspend-upkeep-counter"
@@ -108,12 +101,7 @@ def _suspend_spec(
     host: SuspendHost,
     card: CardInstance,
 ) -> FixedCastLifecycleSpec | None:
-    values = tuple(
-        spec
-        for spec in compiled_fixed_cast_lifecycle_specs(host, card)
-        if spec.kind is FixedCastLifecycleKind.SUSPEND
-    )
-    return values[0] if len(values) == 1 else None
+    return compiled_fixed_cast_lifecycle_spec(host, card, FixedCastLifecycleKind.SUSPEND)
 
 
 def record_cast_suspension(host: SuspendHost, card: CardInstance) -> None:
@@ -124,12 +112,27 @@ def record_cast_suspension(host: SuspendHost, card: CardInstance) -> None:
     card.annotations[EXILE_MARKER] = marker.to_dict()
 
 
-def _exile_suspend_spec(host: SuspendHost, card: CardInstance):
+def _exile_suspend_spec(
+    host: SuspendHost, card: CardInstance,
+) -> FixedCastLifecycleSpec | CastSuspendedExile | None:
+    # CR 406.3a. Never read or announce a hidden card's printed ability.
+    if card.zone != "exile" or card.object_kind != "card" or card.face_down:
+        return None
     spec = _suspend_spec(host, card)
     if spec is not None:
         return spec
     marker = current_cast_suspended_exile(card)
     return marker if marker is not None and marker.grants_suspend else None
+
+
+def suspended_card_spec(
+    host: SuspendHost, card: CardInstance,
+) -> FixedCastLifecycleSpec | CastSuspendedExile | None:
+    """CR 702.62b. Last-counter events instead inspect the transition."""
+    count = card.counters.get("time", 0)
+    if type(count) is not int or count <= 0:
+        return None
+    return _exile_suspend_spec(host, card)
 
 
 def _suspend_timing_is_legal(
@@ -143,15 +146,23 @@ def _suspend_timing_is_legal(
     face = record.faces[0] if record.faces else None
     type_line = str(face.get("type_line") or "") if face else record.type_line
     face_name = str(face.get("name") or "") if face else None
-    temporary = temporary_cast_timing_permissions(host, seat, card, face=face)
-    if (compiled_self_cast_restriction_reason(host, seat, card, face_name=face_name)
-            or static_cast_prohibition_reason(host, seat, card, face=face, x_unannounced=True)):
-        return False
     from .rules.casting.face_queries import prospective_cast_card
+    from .rules.casting.proposal import _static_cast_rule_state
+    from .rules.casting.public_conditions import legendary_spell_cast_is_legal
+    from .rules.cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
-    printed = compiled_cast_timing_permissions(host, card, face_name=face_name, actor=seat)
-    live = owned_off_battlefield_flash_permissions(host, prospective_cast_card(host, card, face_name), seat)
-    return cast_timing_is_legal(host.state, seat, type_line, (*printed, *live, *temporary))
+    # CR 702.62c stops before target selection and spell price construction.
+    prospective = prospective_cast_card(host, card, face_name)
+    type_line = prospective_cross_zone_spell_type_line(host, prospective, seat, type_line) or type_line
+    # Match the cast proposal's prospective type check. Playing an already
+    # suspended land is a separate resolution path.
+    if type_line_has_card_type(type_line, "land") or not legendary_spell_cast_is_legal(host, seat, type_line):
+        return False
+    prohibition, permissions = _static_cast_rule_state(
+        host, seat, prospective,
+        face=face, face_name=face_name, face_down=False, x_unannounced=True,
+    )
+    return prohibition is None and cast_timing_is_legal(host.state, seat, type_line, permissions)
 
 
 def build_suspend_offer(
@@ -159,14 +170,25 @@ def build_suspend_offer(
     seat: str,
     card: CardInstance,
 ) -> ActionOffer | None:
+    action = _suspend_action(host, seat, card)
+    return action[0] if action is not None else None
+
+
+def _suspend_action(
+    host: SuspendHost,
+    seat: str,
+    card: CardInstance,
+) -> tuple[ActionOffer, FixedCastLifecycleSpec] | None:
+    """Rebuild at commit and pay the very descriptor bound to the offer."""
+    if card.zone != "hand" or card.owner != seat or card.object_kind != "card":
+        return None
+    if card.object_id not in host.state.players[seat].zones["hand"]:
+        return None
     spec = _suspend_spec(host, card)
     if (
         spec is None
         or spec.mana_cost is None
         or spec.counter_count is None
-        or card.zone != "hand"
-        or card.owner != seat
-        or card.object_kind != "card"
         or card.annotations.get("copy_overrides") is not None
         or not _suspend_timing_is_legal(host, seat, card)
         or not host._cost_is_affordable(
@@ -176,7 +198,7 @@ def build_suspend_offer(
         )
     ):
         return None
-    return ActionOffer(
+    offer = ActionOffer(
         action_id=f"suspend:{card.ref}:{spec.ability_id}",
         action="suspend",
         seat=seat,
@@ -197,6 +219,7 @@ def build_suspend_offer(
             }
         ),
     )
+    return offer, spec
 
 
 def _replacement_selections(
@@ -234,6 +257,8 @@ def commit_suspend(
     response: Mapping[str, Any],
 ) -> None:
     host._check_priority(seat)
+    from .rules.game_numbers import reject_fixed_special_action_x
+    reject_fixed_special_action_x(response)
     ref = response.get("card") or response.get("id")
     if type(ref) is not str or not ref:
         raise GameRuleError("Suspend actions require a card ref")
@@ -243,23 +268,16 @@ def commit_suspend(
         zones={"hand"},
         owned_only=True,
     )
-    offer = build_suspend_offer(host, seat, card)
-    if offer is None:
+    action = _suspend_action(host, seat, card)
+    if action is None:
         raise GameRuleError("This card cannot currently be suspended")
-    supplied = response.get("proposal_fingerprint")
-    if supplied is not None:
-        expiry = response.get("expiry_revision", offer.expiry_revision)
-        if (
-            type(expiry) is not int
-            or host.state.revision not in {expiry, expiry + 1}
-            or str(supplied)
-            != replace(offer, expiry_revision=expiry).fingerprint
-        ):
-            raise GameRuleError("The advertised Suspend action is stale")
-    spec = _suspend_spec(host, card)
+    offer, spec = action
+    from .rules.staged_cast_lifecycles import validate_staging_quote
+    validate_staging_quote(offer, response)
+    if not offer.matches_submission(response, revision=host.state.revision):
+        raise GameRuleError("The advertised Suspend action is stale")
     if (
-        spec is None
-        or spec.mana_cost is None
+        spec.mana_cost is None
         or spec.counter_count is None
         or response.get("ability") != spec.ability_id
     ):
@@ -339,6 +357,33 @@ def commit_suspend(
     host.turn_priority.complete_special_action(seat)
 
 
+def _suspend_trigger(
+    host: SuspendHost,
+    card: CardInstance,
+    spec: FixedCastLifecycleSpec | CastSuspendedExile,
+    *,
+    upkeep: bool,
+) -> StackItem:
+    """Pin both exile abilities to the same incarnation and typed receipt."""
+    ref = host._next_ref("S")
+    action = "remove a time counter" if upkeep else "cast from Suspend"
+    return StackItem(
+        stack_id=host._stable_runtime_id("stack", ref),
+        ref=ref,
+        kind="triggered_ability",
+        controller=card.owner,
+        label=f"{card.printed_name} — {action}",
+        source_object_id=card.object_id,
+        semantic_key=SUSPEND_UPKEEP_SEMANTIC_KEY if upkeep else SUSPEND_CAST_SEMANTIC_KEY,
+        visibility=list(host.seats),
+        context={
+            "event": "step.begin" if upkeep else "counter.removed",
+            "source_logical_object_id": card.logical_object_id,
+            "suspend_spec": spec.to_dict(),
+        },
+    )
+
+
 def suspend_upkeep_trigger_items(
     host: SuspendHost,
     *,
@@ -347,65 +392,40 @@ def suspend_upkeep_trigger_items(
     result: list[StackItem] = []
     for object_id in tuple(host.state.players[active_player].zones["exile"]):
         card = host.state.cards[object_id]
-        spec = _exile_suspend_spec(host, card)
-        if (
-            spec is None
-            or card.owner != active_player
-            or card.counters.get("time", 0) <= 0
-        ):
+        spec = suspended_card_spec(host, card)
+        if spec is None or card.owner != active_player:
             continue
-        ref = host._next_ref("S")
-        result.append(
-            StackItem(
-                stack_id=host._stable_runtime_id("stack", ref),
-                ref=ref,
-                kind="triggered_ability",
-                controller=card.owner,
-                label=f"{card.printed_name} — remove a time counter",
-                source_object_id=card.object_id,
-                semantic_key=SUSPEND_UPKEEP_SEMANTIC_KEY,
-                visibility=list(host.seats),
-                context={
-                    "event": "step.begin",
-                    "source_logical_object_id": card.logical_object_id,
-                    "suspend_spec": spec.to_dict(),
-                },
-            )
-        )
+        result.append(_suspend_trigger(host, card, spec, upkeep=True))
     return tuple(result)
 
 
 def _current_trigger_card(
     host: SuspendHost,
     item: StackItem,
-) -> tuple[CardInstance | None, FixedCastLifecycleSpec | CastSuspendedExile | None]:
+) -> CardInstance | None:
     card = host.state.cards.get(item.source_object_id or "")
     raw_spec = item.context.get("suspend_spec")
-    try:
-        if isinstance(raw_spec, Mapping) and "grants_suspend" in raw_spec:
-            marker = CastSuspendedExile.from_dict(raw_spec)
-            if marker.grants_suspend and marker == current_cast_suspended_exile(card) and card.owner == item.controller:
-                if card.logical_object_id == item.context.get("source_logical_object_id"):
-                    return card, marker
-            return None, None
-        spec = (
-            FixedCastLifecycleSpec.from_dict(raw_spec)
-            if isinstance(raw_spec, Mapping)
-            else None
-        )
-    except (TypeError, ValueError):
-        spec = None
     if (
         card is None
-        or spec is None
-        or spec.kind is not FixedCastLifecycleKind.SUSPEND
         or card.zone != "exile"
-        or card.logical_object_id
-        != item.context.get("source_logical_object_id")
+        or card.object_kind != "card"
+        or card.logical_object_id != item.context.get("source_logical_object_id")
         or card.owner != item.controller
+        or not isinstance(raw_spec, Mapping)
     ):
-        return None, None
-    return card, spec
+        return None
+    # CR 113.7a, 603.4. Validate the receipt, not the current number of
+    # counters. Only the upkeep ability rechecks suspended status.
+    try:
+        if "grants_suspend" in raw_spec:
+            marker = CastSuspendedExile.from_dict(raw_spec)
+            if not marker.grants_suspend or marker != current_cast_suspended_exile(card):
+                return None
+        elif FixedCastLifecycleSpec.from_dict(raw_spec).kind is not FixedCastLifecycleKind.SUSPEND:
+            return None
+    except (TypeError, ValueError):
+        return None
+    return card
 
 
 def _finish_intrinsic_trigger(
@@ -434,9 +454,7 @@ def _finish_intrinsic_trigger(
 
 def suspend_last_counter_trigger_items(
     host: SuspendHost,
-    transitions: Sequence[Any],
-    *,
-    cast_suspended_only: bool = False,
+    transitions: Sequence[CounterTransition],
 ) -> tuple[StackItem, ...]:
     result: list[StackItem] = []
     for transition in transitions:
@@ -448,31 +466,16 @@ def suspend_last_counter_trigger_items(
         ):
             continue
         card = host.state.cards.get(transition.subject_id)
-        if card is None or card.zone != "exile":
-            continue
-        if (current_cast_suspended_exile(card) is not None) != cast_suspended_only:
+        if (
+            card is None
+            or transition.expected_zone not in (None, "exile")
+            or transition.expected_logical_object_id not in (None, card.logical_object_id)
+        ):
             continue
         spec = _exile_suspend_spec(host, card)
         if spec is None:
             continue
-        ref = host._next_ref("S")
-        result.append(
-            StackItem(
-                stack_id=host._stable_runtime_id("stack", ref),
-                ref=ref,
-                kind="triggered_ability",
-                controller=card.owner,
-                label=f"{card.printed_name} — cast from Suspend",
-                source_object_id=card.object_id,
-                semantic_key=SUSPEND_CAST_SEMANTIC_KEY,
-                visibility=list(host.seats),
-                context={
-                    "event": "counter.removed",
-                    "source_logical_object_id": card.logical_object_id,
-                    "suspend_spec": spec.to_dict(),
-                },
-            )
-        )
+        result.append(_suspend_trigger(host, card, spec, upkeep=False))
     return tuple(result)
 
 
@@ -480,8 +483,9 @@ def resolve_suspend_upkeep_trigger(
     host: SuspendHost,
     item: StackItem,
 ) -> None:
-    card, _spec = _current_trigger_card(host, item)
-    if card is None or card.counters.get("time", 0) <= 0:
+    card = _current_trigger_card(host, item)
+    # The intervening condition must still hold at resolution.
+    if card is None or suspended_card_spec(host, card) is None:
         _finish_intrinsic_trigger(host, item, outcome="source_unavailable")
         return
     try:
@@ -495,11 +499,9 @@ def resolve_suspend_upkeep_trigger(
                 expected_logical_object_id=card.logical_object_id,
             ),
         )
-        result = commit_counter_removal_effect(host, plan)
+        result = commit_counter_removal_effect(host, plan, actor=item.controller)
     except CounterRemovalError as exc:
         raise GameRuleError(str(exc)) from exc
-    triggers = suspend_last_counter_trigger_items(host, plan.counter_plan.transitions)
-    enqueue_trigger_batch(host, triggers)
     _finish_intrinsic_trigger(
         host,
         item,
@@ -511,13 +513,14 @@ def resolve_suspend_cast_trigger(
     host: Any,
     item: StackItem,
 ) -> None:
-    card, _spec = _current_trigger_card(host, item)
+    card = _current_trigger_card(host, item)
     if card is None:
         _finish_intrinsic_trigger(host, item, outcome="source_unavailable")
         return
     options = host._one_shot_exile_cast_options(
         actor=item.controller,
         card=card,
+        producer=SUSPEND_EXILE_CAST_PRODUCER,
         maximum_mana_value=None,
     )
     if not options:
@@ -547,6 +550,7 @@ __all__ = [
     "SUSPEND_EXILE_CAST_PRODUCER",
     "SUSPEND_HASTE_CONTEXT_FIELD",
     "SUSPEND_UPKEEP_SEMANTIC_KEY",
+    "suspended_card_spec",
     "suspend_last_counter_trigger_items",
     "suspend_upkeep_trigger_items",
 ]

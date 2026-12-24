@@ -1,42 +1,33 @@
 """Native fixed-color results with unrestricted modal target announcement."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.conditional_target_preparation_model import RESOLUTION_TARGET_COLOR_CAPABILITY, RESOLUTION_TARGET_COLOR_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 
 
 class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "conditional-modal-target-color.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "conditional-modal-target-color-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Conditional modal colors", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="conditional-modal-target-color.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditional-modal-target-color-cards.json",
+        ),
+        deck_name="Conditional modal colors",
+    )
 
     def _ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
@@ -44,8 +35,7 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 2, "U": 2, "R": 2, "W": 1})
         game.state.players["C"].mana_pool["U"] = 4
-        self.prepare(game, mana={"U": 4, "R": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 4, "R": 4})
 
     def _mode_command(self, game, seat, card, mode, target):
         self.priority(game, seat)
@@ -57,8 +47,7 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
 
     def _cast_mode(self, game, seat, card, mode, target):
         command = self._mode_command(game, seat, card, mode, target)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         stack_item = game.state.stack[-1]
         self.assertEqual([mode], stack_item.modes)
         return stack_item.ref
@@ -117,10 +106,8 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
 
         command = self._mode_command(game, "A", neutral_blast, "mode_2", neutral.ref)
         initial = authoritative_state_hash(game.state)
-        wrong = game.act("pilot:B", command)
-        self.assertFalse(wrong.ok)
-        invalid = game.act("pilot:A", {**command, "modes": ["mode_1"]})
-        self.assertFalse(invalid.ok)
+        wrong = scenario.rejected_action_without_message(self, game.act, "pilot:B", command)
+        invalid = scenario.rejected_action_without_message(self, game.act, "pilot:A", {**command, "modes": ["mode_1"]})
         self.assertEqual(initial, authoritative_state_hash(game.state))
         neutral_ref = self._cast_mode(game, "A", neutral_blast, "mode_2", neutral.ref)
         self.assertIsNone(self.resolve(game))
@@ -160,8 +147,7 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(["C"], choice.actors)
         self.assertIsNone(game.packet("pilot:A", full=True)["decision"])
         game = self.replay(game, load=True)
-        result = game.act("pilot:C", {"action_id": "choose", "targets": [first]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": [first]})
         copy = next(item for item in game.state.stack if item.kind == "spell_copy")
         self.assertEqual((["mode_1"], [first]), (copy.modes, copy.targets))
         self.assertIsNone(self.resolve(game))
@@ -216,9 +202,12 @@ class ConditionalModalTargetColorTests(InheritedNativeFixture, unittest.TestCase
                     self.assertFalse(bind_semantic_program_runtime(
                         changed, capability_registry=self.registry, profile="commander_review",
                     )["strict"])
-                data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(r for r in data["capabilities"] if r["id"] == RESOLUTION_TARGET_COLOR_CAPABILITY)
                 row.update(status="blocked", blockers=["the current color authority was withdrawn"])
                 self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=CapabilityRegistry(data)).status)
-                with patch("quorune.compiler.conditional_target_preparation.fixed_target_color_result_template", return_value=None):
+                with (
+                    patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+                    patch("quorune.compiler.conditional_target_preparation.fixed_target_color_result_template", return_value=None),
+                ):
                     self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)

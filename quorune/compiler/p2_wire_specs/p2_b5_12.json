@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-12-gnashing-of-teeth",
+      "card_name": "Gnashing of Teeth",
+      "face_name": "Gnashing of Teeth",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Target creature gets -5/-5 until end of turn. If that creature would die this turn, exile it instead.\n• Creatures target player controls get -1/-1 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-12-gnashing-of-teeth-v1",
+          "effects": [
+            {
+              "op": "p2_b5_12_gnashing_of_teeth",
+              "p2_b5_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-12",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-611-2c",
+            "cr-613-4c",
+            "cr-614-1a",
+            "cr-700-2",
+            "cr-704-5f"
+          ],
+          "capability_deps": [
+            "spell.gnashing_of_teeth.modal_minus_five_exile_or_wipe_one"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GnashingOfTheTeethChoiceHandler and GnashingOfTheTeethIntent: modal sorcery (CR 700.2). Mode 0 gives target creature -5/-5 until end of turn (Layer 7c, CR 613.4c; respecting shroud/hexproof/protection) and installs a CR 614.1a/400.7 die-to-exile replacement rider on PlayerState.stats keyed to that object_id and turn_sequence. Mode 1 gives all creatures target player currently controls -1/-1 until end of turn (Layer 7c, CR 611.2c snapshot; targets the player so hexproof/shroud/protection creatures are still affected, and does not install the exile replacement)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-12-thranduils-decree",
+      "card_name": "Thranduil's Decree",
+      "face_name": "Thranduil's Decree",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Counter target spell. If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-12-thranduils-decree-v1",
+          "effects": [
+            {
+              "op": "p2_b5_12_thranduils_decree",
+              "p2_b5_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-12",
+            "cr-101-2",
+            "cr-115-1",
+            "cr-118-9",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-701-5a"
+          ],
+          "capability_deps": [
+            "spell.thranduils_decree.counter_permanent_exile_cast_free"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThranduilsDecreeChoiceHandler and ThranduilsDecreeIntent: counters target spell on the stack (respecting can't-be-countered, CR 101.2/701.5a). Non-permanent spells go to their owner's graveyard. Permanent spells countered this way are exiled instead via ZoneTransitionOwner.move_card when available, and a CR 400.7/118.9 cast-without-paying-mana-cost permission rider is installed on PlayerState.stats valid for as long as that card object remains exiled."
+        }
+      ]
+    }
+  ]
+}

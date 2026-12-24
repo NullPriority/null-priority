@@ -141,8 +141,8 @@ function DeferredConcessionControl({ scheduled, onSchedule, onCancel }: {
   </>;
 }
 
-export function GameMenuQuickActions({ showInspection, onInspect, onLog }: {
-  showInspection: boolean; onInspect: () => void; onLog: () => void;
+export function GameMenuQuickActions({ showInspection, onInspect, onLog, onResults }: {
+  showInspection: boolean; onInspect: () => void; onLog: () => void; onResults?: () => void;
 }) {
   return <>
     <button type="button" className="secondary-button" data-testid="inspect-game"
@@ -150,6 +150,11 @@ export function GameMenuQuickActions({ showInspection, onInspect, onLog }: {
     <FullscreenToggle />
     <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
       onClick={onLog}>Game log</button>
+    {onResults && <button type="button" className="secondary-button" onClick={event => {
+      event.currentTarget.closest(".game-menu")?.removeAttribute("open");
+      onResults();
+      window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".session-outcomes .outcome-toggle")?.focus());
+    }}>Recent results</button>}
   </>;
 }
 

@@ -8,13 +8,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.per_player_target_sets import per_player_target_set_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.per_player_target_sets import per_player_target_node_capabilities
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 _TRIBUNAL = "For any number of opponents, destroy target nonland permanent that opponent controls."
@@ -36,10 +34,7 @@ class OpposingControllerDestructionWitnesses(InheritedNativeFixture, unittest.Te
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "event-player-subject-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Borough Tribunal", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Borough Tribunal")
 
     def test_opponent_subset_syntax_reuses_the_original_per_controller_authority(self):
         lowered = per_player_target_set_template(_TRIBUNAL)

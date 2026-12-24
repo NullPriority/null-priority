@@ -1,0 +1,193 @@
+{
+  "wave": "P2-wire-lifelink-curses",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-lifelink_curses",
+  "branch": "private/wire-lifelink_curses-20261219",
+  "status": "ready-to-wire",
+  "scope": "Compiler wiring for the 6 residual cards in p2-lifelink-crs (Glass-Cast Heart is already exact under default registry)",
+  "cards": [
+    {"name": "G'raha Tia, Scion Reborn", "oracle_id": "f558c758-8f12-45f9-8683-eee33ba1fb0d"},
+    {"name": "Krile Baldesion", "oracle_id": "546a217a-ac24-4fc0-97a8-424cfe1aafc0"},
+    {"name": "Mog, Moogle Warrior", "oracle_id": "f18cce8c-8fb6-49a7-8f79-2529c0ee3ecc"},
+    {"name": "Curse of Vitality", "oracle_id": "6d2eb412-e09b-4ab3-8653-b458e9f38eff"},
+    {"name": "Archnemesis", "oracle_id": "c408717c-e07b-484f-9c81-5666595adf81"},
+    {"name": "Become the Pilot", "oracle_id": "7e079dd3-3397-491f-a6c5-7be5ade687d3"}
+  ],
+  "already_exact_cards": [
+    {"name": "Glass-Cast Heart", "oracle_id": "3edd6272-20fa-4c3a-bf34-2f253cc8ac9e"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.cast.noncreature_pay_mv_life_hero_token_once_per_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "202.3e", "603.2", "603.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.change.effect",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.should_trigger_graha_tia",
+        "quorune.rules.p2_lifelink_curses.resolve_graha_tia_trigger",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_graha_tia_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_graha_tia_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.noncreature_return_matching_mv_creature_once_per_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3e", "603.2", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.krile_valid_targets",
+        "quorune.rules.p2_lifelink_curses.resolve_krile_trigger",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_krile_baldesion_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_krile_baldesion_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.end_step.dance_discard_draw_moogle_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "513.1", "603.2", "702.15"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.result.lifelink",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.should_trigger_mog_dance",
+        "quorune.rules.p2_lifelink_curses.resolve_mog_dance",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_mog_moogle_warrior_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_mog_moogle_warrior_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.enchanted_player_controller_and_attackers_gain_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.1", "508.2", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.change.effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.should_trigger_curse_of_vitality",
+        "quorune.rules.p2_lifelink_curses.resolve_curse_of_vitality",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_curse_of_vitality_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_curse_of_vitality_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.enchanted_opponent_lose_life_draw_gain_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.1", "508.2", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.change.effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.should_trigger_archnemesis_attack",
+        "quorune.rules.p2_lifelink_curses.resolve_archnemesis_attack",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_archnemesis_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.attacked_player_optional_reattach_aura",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "508.2", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.typed_restriction",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.archnemesis_reattach_candidates",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_archnemesis_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.aura.noncommander_control_pump_owner_only_block",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "509.1b", "613.1b", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.typed_restriction",
+        "continuous.control.attached_source"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_lifelink_curses.is_legal_become_the_pilot_target",
+        "quorune.rules.p2_lifelink_curses.become_the_pilot_static_effects",
+        "quorune.rules.p2_lifelink_curses.can_block_piloted_creature",
+        "quorune.compiler.p2_wire_lifelink_curses.compile_become_the_pilot_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_all_seven_cards_exact_with_caps",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap",
+        "tests.test_p2_wire_lifelink_curses.P2WireLifelinkCursesTests.test_p2_wire_lifelink_curses_archnemesis_and_become_the_pilot_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_lifelink_curses.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune.compiler.p2_face_registry.discover_p2_face_handlers()"
+      ]
+    }
+  ],
+  "note": "All 7 p2-lifelink-crs cards compile to status='exact', material_residuals=() under commander_review when the 7 capabilities above are promoted to trusted."
+}

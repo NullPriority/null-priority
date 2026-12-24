@@ -6,7 +6,8 @@ from ..cast_lifecycles import GRANTED_ESCAPE_CAPABILITY, granted_escape_descript
 from ..object_predicate import ObjectQuerySpec
 from ..rules.turn_cast_grant_model import (
     TURN_CAST_GRANT_CAPABILITY, TURN_CAST_GRANT_EVENT, TURN_CAST_GRANT_HANDLER, TurnCastGrantSpec,
-    TURN_CAST_RIDER_HANDLERS, TurnCastGrantScope, permanent_type_graveyard_grant,
+    TURN_CAST_RIDER_HANDLERS, TURN_CAST_SERRA_CAPABILITY, TurnCastGrantScope,
+    once_graveyard_mv3_death_exile_life_grant, permanent_type_graveyard_grant,
     own_turn_graveyard_retrace_grant,
 )
 
@@ -32,6 +33,13 @@ _GRANTED_RETRACE = re.compile(
     r"in addition to paying their other costs\.\))?",
     re.IGNORECASE,
 )
+_SERRA_PARAGON_CLAUSE = re.compile(
+    r"Once during each of your turns, you may play a land from your graveyard or "
+    r"cast a permanent spell with mana value 3 or less from your graveyard\. "
+    r'If you do, it gains "When this permanent is put into a graveyard from the '
+    r'battlefield, exile it and you gain 2 life\."',
+    re.IGNORECASE,
+)
 
 
 def command_graveyard_cast_grant_handler(text):
@@ -55,7 +63,7 @@ def command_graveyard_cast_grant_handler(text):
 
 def _spell_predicate(subject):
     from .cast_cost_modifier_templates import fixed_spell_predicate
-    from .creature_subtypes import canonical_creature_subtype
+    from ..creature_subtypes import canonical_creature_subtype
     if subject.endswith(' creature'):
         subtype = canonical_creature_subtype(subject[:-9])
         if subtype is not None:
@@ -73,6 +81,16 @@ def turn_cast_grant_handler(text):
     if _GRANTED_RETRACE.fullmatch(material):
         spec = own_turn_graveyard_retrace_grant()
         return ("source-granted-own-turn-retrace-v1", {
+            "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
+            "requires_complete_card_program": True, "grant": spec.to_dict(),
+        }, spec.capability_dependencies)
+    if _SERRA_PARAGON_CLAUSE.fullmatch(material):
+        from ..rules.capabilities import load_default_capability_registry
+
+        if load_default_capability_registry().capability(TURN_CAST_SERRA_CAPABILITY) is None:
+            return None
+        spec = once_graveyard_mv3_death_exile_life_grant()
+        return ("once-own-turn-graveyard-mv3-death-exile-life-v1", {
             "handler_id": spec.handler_id, "schema_version": 1, "event": TURN_CAST_GRANT_EVENT,
             "requires_complete_card_program": True, "grant": spec.to_dict(),
         }, spec.capability_dependencies)

@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-26-phyresis-outbreak",
+      "card_name": "Phyresis Outbreak",
+      "face_name": "Phyresis Outbreak",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent gets a poison counter. Then each creature your opponents control gets -1/-1 until end of turn for each poison counter its controller has."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-26-phyresis-outbreak-v1",
+          "effects": [
+            {
+              "op": "p2_b3_26_phyresis_outbreak",
+              "p2_b3_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-26",
+            "cr-122-1-counters",
+            "cr-704-5c-poison-loss",
+            "cr-611-2a-until-end-of-turn",
+            "cr-611-2c-locked-characteristic-set",
+            "cr-613-4c-layer-7c-pt-modification"
+          ],
+          "capability_deps": [
+            "spell.phyresis_outbreak.poison_and_minus_pt",
+            "counter.producer.fixed_player_effect"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_26_phyresis_outbreak'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-26-cruel-revival",
+      "card_name": "Cruel Revival",
+      "face_name": "Cruel Revival",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target non-Zombie creature. It can't be regenerated. Return up to one target Zombie card from your graveyard to your hand."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "categories": [
+              "creature"
+            ],
+            "zones": [
+              "battlefield"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-26-cruel-revival-v1",
+          "effects": [
+            {
+              "op": "p2_b3_26_cruel_revival",
+              "p2_b3_26_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-26",
+            "cr-701-7-destroy",
+            "cr-701-15-cant-regenerate",
+            "cr-608-2b-partial-illegal-target",
+            "cr-404-1-graveyard-to-hand"
+          ],
+          "capability_deps": [
+            "spell.cruel_revival.destroy_non_zombie_return_zombie",
+            "card.return.own_graveyard_to_owner_hand"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CruelRevivalIntent reusing destroy_permanent_refs(regeneration_prohibited=True) and move_card graveyard-to-hand; awaiting trust-prom promotion of spell.cruel_revival.destroy_non_zombie_return_zombie."
+        }
+      ]
+    }
+  ]
+}

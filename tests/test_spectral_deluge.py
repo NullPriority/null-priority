@@ -1,18 +1,13 @@
 """Spectral Deluge reads Islands and affected creature toughness at resolution."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.island_toughness_return import CAPABILITY, payload_dependencies
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Spectral Deluge"
@@ -20,26 +15,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class SpectralDelugeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "spectral-deluge.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "spectral-deluge-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Spectral Deluge",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='spectral-deluge.sqlite3',
+        sources=('bound-effect-program-cards.json', 'spectral-deluge-cards.json'),
+        deck_name='Spectral Deluge',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast_deluge(self, seed):
         game = self.session(seed)

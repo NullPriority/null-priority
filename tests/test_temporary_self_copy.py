@@ -1,4 +1,6 @@
 """Native witnesses for temporary self-copy through ordinary activation."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -57,11 +59,9 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
             command.update(pay="manual", payment=payment)
         before = authoritative_state_hash(game.state)
         for candidate in reject:
-            result = game.act("pilot:A", {**command, "targets":[candidate.ref]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets":[candidate.ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        sent = game.act("pilot:A", command)
-        self.assertTrue(sent.ok, sent.summary)
+        sent = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
 
     def test_two_temporary_copies_change_the_same_source_then_expire(self):
@@ -74,10 +74,7 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         source.counters["+1/+1"] = 1
         creature.counters["+1/+1"] = 3
         artifact.tapped = True
-        self.assert_closed(game, source)
-        self.assert_closed(game, artifact)
-        self.prepare(game, mana={"C":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, artifact, mana={"C":4})
         quote = self.quote(game,source)
         self.assertNotIn(hidden.ref,json.dumps(quote))
         self.activate(game, source, artifact, reject=(hidden, decoy))
@@ -114,8 +111,7 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game,removal)
         self.assert_closed(game,restore)
         game.state.players["B"].mana_pool.update({"W":1,"C":1})
-        self.prepare(game,mana={"W":1,"C":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W":1,"C":2})
         self.activate(game,source,artifact,payment={"C":2})
         self.cast(game,"B",removal,[source.ref])
         self.resolve_top(game)
@@ -141,8 +137,7 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game,source)
         self.assert_closed(game,removal)
         game.state.players["B"].mana_pool.update({"W":1,"C":1})
-        self.prepare(game,mana={"C":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":2})
         self.activate(game,source,artifact)
         self.cast(game,"B",removal,[artifact.ref])
         self.resolve_top(game)
@@ -159,7 +154,7 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         actual=compile(row,self.registry)
         self.assertEqual("exact",actual.status,actual.material_residuals)
         self.assertIn(TEMPORARY_SELF_COPY_CAPABILITY,actual.faces[0].nodes[0].capability_dependencies)
-        raw=json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap=next(r for r in raw["capabilities"] if r["id"]==TEMPORARY_SELF_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Temporary copy owner withdrawn."])
         withdrawn=CapabilityRegistry(raw)

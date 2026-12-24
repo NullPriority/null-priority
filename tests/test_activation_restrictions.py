@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
 from test_linked_abilities import move_choosing_entry_name
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.activation_restriction_templates import (
@@ -23,6 +23,8 @@ from quorune.semantic_runtime.activation_restrictions import (
     default_activation_restriction_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 _RESTRICTION_TEXT = (
@@ -45,26 +47,15 @@ def _permanent(
     name: str = "Activation Restriction Fixture",
     faces: tuple[dict[str, object], ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
         mana_value=1.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
         layout="transform" if faces else "normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=faces,
-        raw={},
     )
 
 
@@ -327,9 +318,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -340,14 +329,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -520,11 +502,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
             needle.annotations["chosen_name"],
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "chosen-name-restriction-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "chosen-name-restriction-replay")
 
 
 if __name__ == "__main__":

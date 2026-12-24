@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Native attachment and target restrictions of fixed-cost Equip abilities."""
 
@@ -114,9 +116,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
         commander_id, = session.state.players["A"].zones["command"]
         commander = session.state.cards[commander_id]
         ordinary = self.add(session.engine, "Grizzly Bears")
-        self.assert_closed(session, equipment)
-        self.prepare(session, mana={"W": 1, "C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, equipment, mana={"W": 1, "C": 8})
         for card in (commander, equipment):
             self.cast(session, "A", card)
             self.assertIsNone(self.resolve(session))
@@ -144,10 +144,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
         bearer = self.add(session.engine, "Grizzly Bears")
         bearer.counters["charge"] = 2
         private = self.add(session.engine, "Disenchant", seat="D", zone="hand", ref="equip-private-discard")
-        self.assert_closed(session, source)
-        self.assert_closed(session, walker)
-        self.prepare(session, mana={"W": 2, "C": 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, walker, mana={"W": 2, "C": 6})
         for card in (source, walker):
             self.cast(session, "A", card)
             self.assertIsNone(self.resolve(session))
@@ -199,8 +196,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Swamp", seat="B", ref="equip-b1")
         self.add(session.engine, "Swamp", seat="B", ref="equip-b2")
         self.add(session.engine, "Swamp", seat="B", ref="equip-b3")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         self.submit(session, "A", self.equip_command(session, source, other), valid=False)
         self.submit(session, "A", self.equip_command(session, source, creature), valid=False)
         self.submit(session, "A", self.equip_command(session, source, own, planeswalker=False), valid=False)
@@ -226,8 +222,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(session.engine, "Disenchant", seat="B", zone="hand")
         self.add(session.engine, "Plains", seat="B", ref="equip-source-b1")
         self.add(session.engine, "Plains", seat="B", ref="equip-source-b2")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         self.submit(session, "A", self.equip_command(session, source, walker))
         self.assertIsNone(self.resolve(session))
         self.assert_stats(session, walker, (6, 6))
@@ -258,7 +253,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
     def test_withdrawn_verified_equip_authority_blocks_the_original(self):
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PLANESWALKER_EQUIP_CAPABILITY).update(
             status="blocked", blockers=["Equip planeswalker authority withdrawn"]
         )

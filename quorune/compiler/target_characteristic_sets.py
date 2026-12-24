@@ -4,8 +4,8 @@ from . import regex_working_set as re
 from ..rules.target_characteristic_sets import OPERATION
 from .fixed_target_effect_sequences import fixed_target_characteristics_effect_template
 
-_PATTERN=re.compile(r'(?P<prefix>Until end of turn, )?(?:(?P<count>Up to (?:one|two|three|four|five|six)|One or two|Two|Three|Four|Five|Six) )?(?P<other>other )?target (?P<subject>.+?) (?:each )?(?P<verb>get|gets|gain|gains) (?P<body>.+)',re.I)
-_NUMBERS={'one':1,'two':2,'three':3,'four':4,'five':5,'six':6}
+_PATTERN=re.compile(r'(?P<prefix>Until end of turn, )?(?:(?P<count>Up to (?:one|two|three|four|five|six|seven)|One or two|Two|Three|Four|Five|Six) )?(?P<other>other )?target (?P<subject>.+?) (?:each )?(?P<verb>get|gets|gain|gains) (?P<body>.+)',re.I)
+_NUMBERS={'one':1,'two':2,'three':3,'four':4,'five':5,'six':6,'seven':7}
 
 
 def target_characteristic_set_template(text, *, include_single=False):
@@ -16,6 +16,12 @@ def target_characteristic_set_template(text, *, include_single=False):
     verb='gets' if match['verb'].lower().startswith('get') else 'gains'
     if verb=='gets':result=re.sub(r'\band gain\b','and gains',result,flags=re.I)
     subject=re.sub(r'\b(creature|permanent)s\b',r'\1',match['subject'],flags=re.I)
+    if subject.casefold() == 'klingons and/or warriors you control':
+        subject = 'Klingon or Warrior you control'
+    if (match['count'] or '').casefold() == 'up to seven' and (
+            subject.casefold() != 'attacking creature' or match['other']
+            or verb != 'gains' or result.casefold().rstrip('.') != 'flying until end of turn'):
+        return None
     singular=('another ' if match['other'] else '')+'target '+subject+' '+verb+' '+result
     template=fixed_target_characteristics_effect_template(singular,extended=True)
     if template is None or template.target_schema is None or any(v is not None and type(v) is not int for v in (template.power,template.toughness)):return None

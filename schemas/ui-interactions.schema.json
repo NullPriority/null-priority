@@ -1,0 +1,384 @@
+{
+  "type": "object",
+  "required": [
+    "$schema",
+    "version",
+    "source_review",
+    "operation_groups",
+    "seed_revision",
+    "snapshot",
+    "ui_card_denominator",
+    "boundary_profile",
+    "owners",
+    "defaults",
+    "controls",
+    "response_shapes",
+    "native_producers",
+    "context_probes",
+    "contract_reviews",
+    "families",
+    "scenarios",
+    "variants",
+    "capabilities",
+    "witnesses"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "operation_groups": {
+      "type": "object",
+      "required": ["automatic", "objects", "scalar"],
+      "additionalProperties": false,
+      "properties": {
+        "automatic": {"const": "platform/ui-automatic-families.json"},
+        "objects": {"const": "platform/ui-object-families.json"},
+        "scalar": {"const": "platform/ui-scalar-families.json"}
+      }
+    },
+    "source_review": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "seed_revision": {
+      "type": "string"
+    },
+    "snapshot": {
+      "type": "string"
+    },
+    "ui_card_denominator": {
+      "type": "null"
+    },
+    "boundary_profile": {
+      "type": "object"
+    },
+    "owners": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "defaults": {
+      "type": "object"
+    },
+    "controls": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "contract_reviews": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["family", "wire", "status", "witness", "scope", "gate", "repair"],
+        "properties": {
+          "family": {"type": "string"},
+          "wire": {"type": "string", "pattern": "^p2_b[0-9]+_[0-9]+[.]json$"},
+          "status": {"enum": ["missing_capability", "blocked_producer"]},
+          "witness": {"type": "string"},
+          "scope": {"type": "string"},
+          "gate": {"type": "string"},
+          "repair": {"type": "string"},
+          "parent": {"type": "string"},
+          "continuation": {"type": "object"},
+          "bound_fields": {"type": "object"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "context_probes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["field", "context"],
+        "properties": {
+          "field": {"type": "string"},
+          "context": {"type": "object"},
+          "legal_values": {"type": "array"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "native_producers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["owner", "fields", "scope", "automatic_only"],
+        "properties": {
+          "owner": {"type": "string"},
+          "scope": {"type": "string"},
+          "fields": {"type": "object", "additionalProperties": {"type": "string"}},
+          "automatic_only": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "response_shapes": {
+      "type": "object",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "families": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "priority",
+          "extremes",
+          "reusable_general_controls",
+          "status",
+          "decisions",
+          "controls",
+          "source",
+          "reader",
+          "operations",
+          "scope",
+          "response",
+          "result",
+          "lab",
+          "next"
+        ],
+        "properties": {
+          "id": {
+            "pattern": "^F[0-9]{2}$",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "extremes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "reusable_general_controls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "status": {
+            "enum": [
+              "source_found",
+              "unclassified",
+              "profile_dependent",
+              "unsupported",
+              "missing"
+            ]
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "controls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "source": {
+            "type": "string"
+          },
+          "reader": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "scope": {
+            "type": "string"
+          },
+          "response": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "lab": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "family_ids",
+          "boundaries",
+          "expected_outcomes",
+          "scope",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "family_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "boundaries": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "uniqueItems": true
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            ]
+          },
+          "expected_outcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "fixture_slice",
+              "design_only"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "family",
+          "operation",
+          "scope",
+          "result"
+        ],
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "uniqueItems": true
+      }
+    },
+    "witnesses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "test",
+          "status",
+          "families",
+          "scope"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "test": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "declared",
+              "browser_verified",
+              "browser_server_verified",
+              "server_verified"
+            ]
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false,
+  "$id": "https://mtg-commander-sim.local/schemas/ui-interactions-v1.json",
+  "title": "Null Priority UI interaction catalogue",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

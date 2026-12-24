@@ -5,9 +5,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec
-from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
+from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..characteristic_read_frames import characteristic_read_method
-from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
+from ..semantic_runtime.player_target_protection import evaluate_player_continuous_effects
+from ..team import TeamLedger
 
 
 MATCH_OUTCOME_RESTRICTION_CAPABILITY = "rule.player.static_match_outcome_restriction"
@@ -80,16 +81,25 @@ def compile_match_outcome_component(text: str) -> MatchOutcomeRestrictionSpec | 
     return MatchOutcomeRestrictionSpec(kind) if kind is not None else None
 
 
+def _outcome_sides(
+    controller: str, active: frozenset[str], ledger: TeamLedger,
+) -> tuple[frozenset[str], frozenset[str]]:
+    # CR 810.8a shares prohibitions. Shared life alone does not do so.
+    own = ledger.members(controller) if ledger.pairs else (controller,)
+    opponents = frozenset(s for s in active if ledger.are_opponents(controller, s))
+    return active.intersection(own), opponents
+
+
 def static_match_outcome_restrictions(
     kind: MatchOutcomeRestrictionKind, controller: str, active_seats: frozenset[str],
+    *, ledger: TeamLedger = TeamLedger(),
 ) -> MatchOutcomeRestrictions:
     """Resolve a represented live source's scope against the active roster."""
     if not isinstance(kind, MatchOutcomeRestrictionKind):
         raise ValueError("A match outcome restriction must name a fixed controller relation")
     if controller not in active_seats:
         return MatchOutcomeRestrictions()
-    own = frozenset({controller})
-    opponents = active_seats - own
+    own, opponents = _outcome_sides(controller, active_seats, ledger)
     if kind is MatchOutcomeRestrictionKind.CONTROLLER_CANNOT_LOSE:
         return MatchOutcomeRestrictions(loss_prohibited=own, win_prohibited=opponents)
     return MatchOutcomeRestrictions(loss_prohibited=opponents, win_prohibited=own)
@@ -118,15 +128,24 @@ def match_outcome_restriction_runtime_dependencies(program) -> tuple[str, ...]:
 def current_match_outcome_restrictions(host) -> MatchOutcomeRestrictions:
     """Combine live battlefield abilities and already resolved turn effects."""
     active = frozenset(host.active_seats)
-    if has_all_player_turn_rule(host.state.continuous_effects, AllPlayerTurnRule.NO_GAME_OUTCOME):
+    seats = tuple(dict.fromkeys((*getattr(host.state, "players", ()), *host.active_seats)))
+    snapshots = [
+        (seat, evaluate_player_continuous_effects(
+            host, seat, include_keywords=False, include_protection=False,
+        ))
+        for seat in seats
+    ]
+    if any(AllPlayerTurnRule.NO_GAME_OUTCOME in snapshot.turn_rules for _, snapshot in snapshots):
         return MatchOutcomeRestrictions(active, active)
+    ledger = TeamLedger.read(host.state)
     losing: set[str] = set()
     winning: set[str] = set()
-    for rule in host.state.continuous_effects or ():
-        if isinstance(rule, ResolvedTurnMatchOutcomeProtection):
-            if rule.controller in active:
-                losing.add(rule.controller)
-            winning.update(active - {rule.controller})
+    for seat, snapshot in snapshots:
+        if snapshot.has_match_outcome_protection:
+            # A resolved turn effect still restricts opponents after departure.
+            own, opponents = _outcome_sides(seat, active, ledger)
+            losing.update(own)
+            winning.update(opponents)
     for source in host._semantic_event_sources(zones={"battlefield"}):
         if source.phased_out or source.controller not in active:
             continue
@@ -140,7 +159,7 @@ def current_match_outcome_restrictions(host) -> MatchOutcomeRestrictions:
                 continue
             descriptor, = program.handlers
             spec = MatchOutcomeRestrictionSpec.from_descriptor(descriptor)
-            rules = static_match_outcome_restrictions(spec.kind, source.controller, active)
+            rules = static_match_outcome_restrictions(spec.kind, source.controller, active, ledger=ledger)
             losing.update(rules.loss_prohibited)
             winning.update(rules.win_prohibited)
     return MatchOutcomeRestrictions(frozenset(losing), frozenset(winning))

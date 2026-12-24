@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-14-tenacious-underdog",
+      "card_name": "Tenacious Underdog",
+      "face_name": "Tenacious Underdog",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Blitz—{2}{B}{B}, Pay 2 life."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "hand",
+          "event": "cast_alt_cost",
+          "template_id": "p2-b6-14-tenacious-underdog-blitz-v1",
+          "effects": [
+            {
+              "op": "p2_b6_14_tenacious_underdog_blitz",
+              "p2_b6_14_version": 1,
+              "player": "$controller",
+              "mana_cost": "{2}{B}{B}",
+              "life_cost": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b6-14",
+            "cr-119-4",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-702-152"
+          ],
+          "capability_deps": [
+            "cast.tenacious_underdog.blitz_life_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TenaciousUnderdogBlitzChoiceHandler, TenaciousUnderdogBlitzCastIntent, TenaciousUnderdogBlitzDieIntent, and TenaciousUnderdogBlitzSacIntent: casts for blitz cost {2}{B}{B} plus paying 2 life, enters with haste, draws a card when this incarnation dies, and sacrifices it at the beginning of the next end step."
+        },
+        {
+          "match": {
+            "exact_material": "You may cast this card from your graveyard using its blitz ability."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "graveyard",
+          "event": "cast_from_graveyard",
+          "template_id": "p2-b6-14-tenacious-underdog-gy-blitz-v1",
+          "effects": [
+            {
+              "op": "p2_b6_14_tenacious_underdog_graveyard_blitz",
+              "p2_b6_14_version": 1,
+              "player": "$controller",
+              "mana_cost": "{2}{B}{B}",
+              "life_cost": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b6-14",
+            "cr-601-2",
+            "cr-702-152"
+          ],
+          "capability_deps": [
+            "cast.tenacious_underdog.graveyard_blitz"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TenaciousUnderdogGraveyardBlitzChoiceHandler and TenaciousUnderdogBlitzCastIntent: authorizes casting Tenacious Underdog from its owner's graveyard using its blitz ability ({2}{B}{B}, Pay 2 life)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-14-brazen-blademaster",
+      "card_name": "Brazen Blademaster",
+      "face_name": "Brazen Blademaster",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks while you control two or more artifacts, it gets +2/+1 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b6-14-brazen-blademaster-v1",
+          "effects": [
+            {
+              "op": "p2_b6_14_brazen_blademaster_attack",
+              "p2_b6_14_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-14",
+            "cr-508-1",
+            "cr-603-4",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "trigger.brazen_blademaster.attack_two_artifacts_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BrazenBlademasterAttackChoiceHandler and BrazenBlademasterAttackIntent: intervening-if attack trigger checking two or more controlled artifacts on trigger and resolution (CR 603.4) before granting +2/+1 until end of turn."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 """Expensive Taste gives only its caster the original private top-exile play grants."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -68,8 +69,7 @@ class DecadentDragonTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offer["id"], "face": ADVENTURE, "targets": ["B"], "pay": "auto", "reserve": {"C": 1}}
         if offer.get("cost_options"):
             command["cost_option"] = offer["cost_options"][0]["id"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual("A", game.state.cards[source.object_id].annotations["adventure_cast_permission"]["player"])
@@ -91,13 +91,11 @@ class DecadentDragonTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row.get("card") == spell.ref and row["id"].startswith("cast:") for row in actions))
         play, = (row for row in actions if row["id"] == f"play-land:{land.ref}")
-        result = game.act("pilot:A", {"action_id": play["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": play["id"]})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana, = (row for row in actions if row.get("mana_ability") and land.ref in row["id"])
-        result = game.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.cast_for(game, "A", spell)
         self.resolve_top(game)
         live = game.state.cards[spell.object_id]

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -129,9 +131,7 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual(expected.object_id, intent.target_snapshot["object_id"])
 
     def _queue_entry(self, game, source):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 2})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))
@@ -142,8 +142,7 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_hag_returns_the_live_cda_maximum_automatically_after_a_response(self):
@@ -193,8 +192,7 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
         for invalid in (None, lower.ref, artifact.ref, other.ref):
             self._reject(game, "A", {"action_id": "choose", "card": invalid})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", self._zone(game, tied))
         self.assertEqual({"graveyard"}, {self._zone(game, card) for card in (first, lower, artifact, other)})
@@ -231,7 +229,7 @@ class GreatestPowerGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declared = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (CAPABILITY, GREATEST_POWER_CAPABILITY):

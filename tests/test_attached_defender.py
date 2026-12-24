@@ -1,4 +1,6 @@
 """Direct declarations, CR 508.3 and CR 608.2h."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
 import unittest
@@ -12,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
@@ -34,10 +37,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
             helpers.DeckEntry(commander, 1, "commander"), helpers.DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack(self, name, color, *, wrong=False):
         game = self.session(5083205)
@@ -45,9 +45,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
         first, second, other = self.ready_attackers(game, "B", 3)
         walker = self.add(game.engine, "Jace Beleren", seat="C")
         walker.counters["loyalty"] = 3
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={color: 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={color: 1, "C": 2})
         self.cast_for(game, "A", aura, ["C"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("player:C", game.state.cards[aura.object_id].attached_to)
@@ -81,8 +79,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:B", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
             self.resolve(game)
         self.assertFalse(game.state.cards[first.object_id].tapped)
         self.replay(game, load=True)
@@ -97,7 +94,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
                 card = self.db.lookup(name)
                 text = card.oracle_text.splitlines()[-1]
                 self.assertIsNone(direct_player_attack_binding_spec(text + " Draw a card."))
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == cap)
                 row.update(status="blocked", blockers=["Authority withdrawn"])
                 registry = CapabilityRegistry(raw)

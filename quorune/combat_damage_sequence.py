@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -58,13 +59,7 @@ class CombatDamageAnnouncement:
         object.__setattr__(self, "assignments", assignments)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "actor": self.actor,
-            "announcement_index": self.announcement_index,
-            "automatic": self.automatic,
-            "proposal_id": self.proposal_id,
-            "assignments": [value.to_dict() for value in self.assignments],
-        }
+        return _value_record_to_dict(self, __class__, convert={'assignments': 'record_list'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CombatDamageAnnouncement":

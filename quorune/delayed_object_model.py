@@ -22,6 +22,11 @@ GRAVEYARD_RETURN_VERSION = 5
 GRAVEYARD_COUNTER_RETURN_VERSION = 6
 CONTROLLED_ATTACKER_PHASE_OUT_VERSION = 7
 DELAYED_SOURCE_CONVERT_VERSION = 10
+DELAYED_SOURCE_TRANSFORM_VERSION = 16
+DELAYED_FACE_ACTIONS = {
+    DELAYED_SOURCE_CONVERT_VERSION: "convert",
+    DELAYED_SOURCE_TRANSFORM_VERSION: "transform",
+}
 ARTIFACT_GRAVEYARD_RETURN_VERSION = 11
 ARTIFACT_GRAVEYARD_RETURN_EVENT = "artifact.graveyard"
 ARTIFACT_GRAVEYARD_COMPOSITION_FIELD = "delayed_artifact_graveyard_arrivals"
@@ -65,7 +70,7 @@ _ACTIONS_BY_VERSION = {
     GRAVEYARD_RETURN_VERSION: frozenset({"bounce"}),
     GRAVEYARD_COUNTER_RETURN_VERSION: frozenset({"return_with_counter"}),
     CONTROLLED_ATTACKER_PHASE_OUT_VERSION: frozenset({"phase_out"}),
-    DELAYED_SOURCE_CONVERT_VERSION: frozenset({"convert"}),
+    **{version: frozenset({action}) for version, action in DELAYED_FACE_ACTIONS.items()},
 }
 FORCED_BLOCK_STATUS_CAPABILITIES = ("combat.declaration.typed_components",
     "target.revalidate_resolution", "trigger.event.normalized_public_action")
@@ -92,11 +97,20 @@ def is_closed_paid_source_owner_hand_program(program):
             and set(required) <= set(program.capability_dependencies))
 
 
-def delayed_source_convert_effect():
+def _delayed_source_face_effect(version: int):
     return {
-        "op": SCHEDULE_OBJECT_ACTION, "schema_version": DELAYED_SOURCE_CONVERT_VERSION,
-        "object": "$source.zone_object", "action": "convert", "timing": "end_of_combat",
+        "op": SCHEDULE_OBJECT_ACTION, "schema_version": version,
+        "object": "$source.zone_object", "action": DELAYED_FACE_ACTIONS[version],
+        "timing": "end_of_combat",
     }
+
+
+def delayed_source_convert_effect():
+    return _delayed_source_face_effect(DELAYED_SOURCE_CONVERT_VERSION)
+
+
+def delayed_source_transform_effect():
+    return _delayed_source_face_effect(DELAYED_SOURCE_TRANSFORM_VERSION)
 
 
 def resolved_source_convert_effect(*, reference, logical_object_id, transform_count):
@@ -278,7 +292,7 @@ def validate_delayed_object_instruction(effect,*,compiled=False):
         if not isinstance(effect["_replacement_selections"], (tuple, list)):
             raise ValueError("A delayed owner-hand move requires its zone replacement selections")
         fields.add("_replacement_selections")
-    if version == DELAYED_SOURCE_CONVERT_VERSION and not compiled:
+    if type(version) is int and version in DELAYED_FACE_ACTIONS and not compiled:
         fields.add("expected_transform_count")
     if (op not in {SCHEDULE_OBJECT_ACTION,RESOLVE_OBJECT_ACTION} or set(effect)!=fields
             or type(version)is not int or version not in _ACTIONS_BY_VERSION
@@ -300,14 +314,14 @@ def validate_delayed_object_instruction(effect,*,compiled=False):
             or compiled and dict(effect) != controlled_attacker_delayed_phase_out_effect()
     ):
         raise ValueError("Delayed phasing requires the original attacker at end of combat")
-    if version == DELAYED_SOURCE_CONVERT_VERSION:
-        if (compiled and dict(effect) != delayed_source_convert_effect()
+    if version in DELAYED_FACE_ACTIONS:
+        if (compiled and dict(effect) != _delayed_source_face_effect(version)
                 or op == SCHEDULE_OBJECT_ACTION and effect["timing"] != "end_of_combat"):
-            raise ValueError("Delayed conversion requires its original source at end of combat")
+            raise ValueError("Delayed face change requires its original source at end of combat")
         if not compiled:
             count = effect["expected_transform_count"]
             if count is not None and (type(count) is not int or count < 0):
-                raise ValueError("Delayed conversion requires its nonnegative creation count")
+                raise ValueError("Delayed face change requires its nonnegative creation count")
             if effect["object"] is None and count is None:
                 return effect
     if version==2 and (type(effect['counter'])is not str or not effect['counter']

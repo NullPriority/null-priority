@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.engine import TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 class UpkeepStepRuleTests(unittest.TestCase):
@@ -16,9 +19,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -30,14 +31,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(session, owner: str, name: str):
@@ -142,14 +136,13 @@ class UpkeepStepRuleTests(unittest.TestCase):
         engine.pump()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         for seat in ("A", "B"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "a": "pass",
                     "reason": "Pass the ordinary upkeep priority window.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(
             ("precombat_main", "main"),
@@ -229,7 +222,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
             by_label["CR 503 became-untapped trigger"],
         ]
         session.initial_checkpoint = checkpoint_envelope(engine.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -240,7 +233,6 @@ class UpkeepStepRuleTests(unittest.TestCase):
                 ),
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
         self.assertEqual("A", engine.state.priority_player)
         self.assertEqual(
@@ -335,7 +327,7 @@ class UpkeepStepRuleTests(unittest.TestCase):
             item["id"]
             for item in packet["decision"]["ctx"]["triggers"]
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -345,7 +337,6 @@ class UpkeepStepRuleTests(unittest.TestCase):
                 ),
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, len(engine.state.stack))
         self.assertEqual("A", engine.state.priority_player)
 

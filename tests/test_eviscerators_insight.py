@@ -1,5 +1,7 @@
 """Both casting origins require the same artifact-or-creature sacrifice."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,12 +10,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.flashback import FLASHBACK_CAST_ANNOTATION, FLASHBACK_CAST_OPTION_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -44,11 +43,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "eviscerators-insight.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(INSIGHT, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name="Eviscerator's Insight", land='Generic Bound Plains')
 
     def test_eviscerators_insight_pays_sacrifice_on_both_origin_paths(self):
         game = self.session(4463335)
@@ -57,9 +52,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
         creature = self.add(game.engine, "Grizzly Bears", ref="insight-creature-price")
         land = self.add(game.engine, "Generic Bound Plains", ref="insight-invalid-land")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="insight-foreign-creature")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "B": 2})
         for mode, price, amount, destination in (
             ("normal", artifact, 1, "graveyard"),
             (FLASHBACK_CAST_OPTION_ID, creature, 4, "exile"),
@@ -81,8 +74,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
                 result = game.act("pilot:A", {**command, "sacrifice_cards": invalid})
                 self.assertFalse(result.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
             if mode == FLASHBACK_CAST_OPTION_ID:
                 self.assertIs(True, game.state.cards[spell.object_id].annotations[FLASHBACK_CAST_ANNOTATION])

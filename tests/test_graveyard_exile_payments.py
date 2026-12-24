@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/603.12: exact owned graveyard exile costs preserve result timing."""
 
@@ -9,8 +10,6 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec
 from quorune.object_predicate import ObjectQuerySpec
@@ -20,6 +19,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GraveyardExilePaymentCompilerTests(unittest.TestCase):
@@ -96,7 +96,7 @@ class GraveyardExilePaymentCompilerTests(unittest.TestCase):
                     self.assertEqual(link=='When',node.target_schema is None)
                     self.assertIn('cost.exile.owned_graveyard_resolution',node.capability_dependencies)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='cost.exile.owned_graveyard_resolution').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record(text,'Creature — Human'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
@@ -131,12 +131,9 @@ class GraveyardExilePaymentRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/graveyard-exile-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Exile payment witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Exile payment witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def choose(self,session,actor='A',**response):
         result=session.act('pilot:'+actor,{'action_id':'choose',**response})

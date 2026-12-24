@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -5,13 +6,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_self_return import GRAVEYARD_SELF_RETURN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 SOURCE = "Centaur Vinecrasher"
 
@@ -39,16 +38,9 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
             subset.write_text(json.dumps(data), encoding="utf-8")
             paths.append(subset)
         build_fixture_database(paths, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Land return")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_opponent_land_pay_decline(self):
         for pay in (False, True):
@@ -57,9 +49,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, SOURCE, zone="graveyard")
                 land = self.add(game.engine, "Generic Bound Plains", seat="B", ref="foreign-land")
                 rain = self.add(game.engine, "Stone Rain", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"R": 1, "G": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 1, "G": 4})
                 self.cast(game, "A", rain, [land.ref])
                 decision = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
@@ -95,8 +85,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
         for seat in "AB":
             self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard", ref="land-" + seat)
         self.add(game.engine, "Generic Bound Body", zone="graveyard")
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -116,8 +105,7 @@ class LandArrivalReturnTests(InheritedNativeFixture, unittest.TestCase):
             for card in (source, other):
                 library.remove(card.object_id)
                 library.append(card.object_id)
-            self.prepare(game, mana={"G": 4})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"G": 4})
             self.assertNotIn(source.ref, json.dumps(game.packet("pilot:B", full=True)))
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

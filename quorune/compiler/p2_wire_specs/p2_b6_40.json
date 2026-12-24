@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-40-tandem-takedown",
+      "card_name": "Tandem Takedown",
+      "face_name": "Tandem Takedown",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Up to two target creatures you control each get +1/+0 until end of turn. They each deal damage equal to their power to another target creature, planeswalker, or battle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-40-tandem-takedown-v1",
+          "effects": [
+            {
+              "op": "p2_b6_40_tandem_takedown",
+              "p2_b6_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-40",
+            "cr-115-1a",
+            "cr-120-2",
+            "cr-120-3",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.tandem_takedown.up_to_two_pump_bite_permanent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TandemTakedownChoiceHandler, TandemTakedownTargetChoiceHandler, and TandemTakedownIntent: up to two target creatures you control each get +1/+0 until end of turn, then each deals damage equal to its power to another target creature, planeswalker, or battle."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-40-porcelain-zealot",
+      "card_name": "Porcelain Zealot",
+      "face_name": "Porcelain Zealot",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, target creature you control gets +1/+1 until end of turn. If that creature has toxic, instead it gets +2/+2 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "begin_combat",
+          "template_id": "p2-b6-40-porcelain-zealot-v1",
+          "effects": [
+            {
+              "op": "p2_b6_40_porcelain_zealot",
+              "p2_b6_40_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-40",
+            "cr-507-1",
+            "cr-603-2",
+            "cr-613-4c",
+            "cr-702-164"
+          ],
+          "capability_deps": [
+            "trigger.porcelain_zealot.begin_combat_pump_toxic"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PorcelainZealotChoiceHandler and PorcelainZealotIntent: at the beginning of combat on your turn, target creature you control gets +1/+1 until end of turn, or +2/+2 instead if it has toxic."
+        }
+      ]
+    }
+  ]
+}

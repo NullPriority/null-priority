@@ -1,20 +1,15 @@
 """The stock counter allocation completes before the title-dependent doubling."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.monarch_counter_doubling_condition import is_monarch_counter_doubling
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.monarch_counter_distribution import MONARCH_COUNTER_DISTRIBUTION_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_monarch_movement_replacements as movement_fixture
 
@@ -28,17 +23,11 @@ class MonarchCounterDistributionDoublingTests(InheritedNativeFixture, unittest.T
     transfer = movement_fixture.MonarchMovementReplacementTests.transfer
     reject = movement_fixture.MonarchMovementReplacementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "monarch-counter-distribution.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/monarch-counter-distribution-doubling-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Court of Garenbrig", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="monarch-counter-distribution.sqlite3",
+        sources=("monarch-counter-distribution-doubling-cards.json",),
+        deck_name="Court of Garenbrig",
+    )
 
     def start(self, seed, *, scales=False, bounce=False, title=False):
         game = self.session(seed)

@@ -16,6 +16,34 @@ from ..qualified_attack_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
+NO_OTHER_DINOSAUR_CAPABILITY = "trigger.attack.intervening_if_no_other_dinosaur_stun_counter"
+NO_OTHER_DINOSAUR_FIELD = "declared_without_other_controlled_dinosaur"
+
+
+def no_other_dinosaur_attack_condition():
+    return {"all": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": NO_OTHER_DINOSAUR_FIELD, "op": "eq", "value": True},
+    ]}
+
+
+def controlled_dinosaur_ids(host, controller):
+    """Capture effective subtypes of all controlled permanents, including nonattackers."""
+    return frozenset(
+        card.object_id for card in host.state.cards.values()
+        if card.zone == "battlefield" and not card.phased_out and card.controller == controller
+        and "dinosaur" in host._public_object_query_result(card).subtypes
+    )
+
+
+def _uses_dinosaur_absence(value):
+    if isinstance(value, Mapping):
+        return value.get("field") == NO_OTHER_DINOSAUR_FIELD or any(
+            _uses_dinosaur_absence(child) for child in value.values()
+        )
+    return isinstance(value, (tuple, list)) and any(_uses_dinosaur_absence(child) for child in value)
+
+
 FIRST_SOURCE_ATTACK_FIELD = "first_source_declared_attack_this_turn"
 FIRST_SOURCE_ATTACK_VARIANT = "first_source_attack_extra_combat"
 FIRST_SOURCE_ATTACK_BINDING_TEMPLATE = "fixed-counter-first-source-attack-extra-combat-v1"
@@ -194,6 +222,19 @@ def qualified_attack_runtime_dependencies(program):
     from .attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, MOST_LIFE_ATTACK_BINDING_TEMPLATE
 
     template = getattr(program, "provenance", {}).get("template_id")
+    if (_uses_dinosaur_absence(program.event_condition)
+            or NO_OTHER_DINOSAUR_CAPABILITY in getattr(program, "capability_dependencies", ())):
+        condition = thaw_value(program.event_condition)
+        if (condition != no_other_dinosaur_attack_condition() or condition["all"][1]["value"] is not True
+                or program.event != "creature.attacks" or program.active_zone != "battlefield"
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or "intervening_condition" in getattr(program, "coverage", ())
+                or thaw_value(program.effects) != [{"op": "place_counters", "card": "$source.zone_object",
+                                                   "counter": "stun", "amount": 1, "source": "$source"}]
+                or type(program.effects[0]["amount"]) is not int):
+            raise ValueError("A declaration without another Dinosaur requires one source stun counter")
+        return (NO_OTHER_DINOSAUR_CAPABILITY, "counter.producer.fixed_effect",
+                "trigger.event.normalized_public_action", "trigger.placement.apnap")
     scoped = SOURCE_ATTACK_POWER_STATS_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
     if (scoped in str(template or "").split("+")
             or SOURCE_ATTACK_POWER_STATS_CAPABILITY in getattr(program, "capability_dependencies", ())):

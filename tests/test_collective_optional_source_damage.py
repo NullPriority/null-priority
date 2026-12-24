@@ -1,47 +1,36 @@
 """Exercise actual printed choices across multiple opponents."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.collective_source_damage import (
     COLLECTIVE_DECLINE_DESTRUCTION_CAPABILITY,
     COLLECTIVE_SOURCE_DAMAGE_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "collective-damage.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "greatest-power-affected-sacrifice-cards.json",
-            fixtures / "shared-type-library-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "collective-optional-source-damage-cards.json",
-            fixtures / "collective-decline-destruction-cards.json",
-            fixtures / "regeneration-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Collective optional damage", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = bound_native_database_setup(
+        filename="collective-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "greatest-power-affected-sacrifice-cards.json",
+            "shared-type-library-cards.json",
+            "ability-source-counter-cards.json",
+            "collective-optional-source-damage-cards.json",
+            "collective-decline-destruction-cards.json",
+            "regeneration-cards.json",
+        ),
+        deck_name="Collective optional damage",
+    )
 
     def scene(self, seed, name):
         game = self.session(seed)
@@ -69,15 +58,12 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "choice": answer}
         self.assertFalse(game.act("pilot:" + invalid, command).ok)
         self.assertEqual(previous, authoritative_state_hash(game.state))
-        choice = game.act("pilot:" + seat, command)
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_browbeat_collects_each_acceptance_before_one_damage_batch(self):
         game, spell, hidden = self.scene(2072981, "Browbeat")
         timing = self.add(game.engine, "Vedalken Orrery", ref="OFF-TURN-CHOICES")
-        self.assert_closed(game, timing)
-        self.prepare(game, actor="A", active="C", mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, timing, actor="A", active="C", mana={"C": 2, "R": 1})
         self.cast_for(game, "A", spell, ["D"])
         self.assertIsNotNone(self.resolve(game))
         life = {seat: game.state.players[seat].life for seat in "ABCD"}
@@ -97,8 +83,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
 
     def test_book_burning_follows_the_original_target_when_all_players_decline(self):
         game, spell, hidden = self.scene(2072982, "Book Burning")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.cast_for(game, "A", spell, ["C"])
         self.assertIsNotNone(self.resolve(game))
         piles = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
@@ -114,9 +99,8 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
     def test_vexing_devil_sacrifices_after_a_fully_prevented_accepted_choice(self):
         game, source, hidden = self.scene(2072983, "Vexing Devil")
         prevention = self.add(game.engine, "The Wanderer", seat="B", ref="OPTIONAL-DAMAGE-PREVENTION")
-        self.assert_closed(game, prevention)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        prevention.counters["loyalty"] = 5
+        scenario.prepare_checkpoint(self, game, prevention, mana={"R": 1})
         self.cast_for(game, "A", source)
         self.assertIsNotNone(self.resolve(game))
         before = game.state.players["B"].life
@@ -132,9 +116,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
     def test_longhorn_firebeast_damage_uses_the_original_source_after_it_leaves(self):
         game, source, hidden = self.scene(2072984, "Longhorn Firebeast")
         bounce = self.add(game.engine, "Unsummon", zone="hand", ref="REMOVE-THE-ORIGINAL")
-        self.assert_closed(game, bounce)
-        self.prepare(game, mana={"C": 2, "R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bounce, mana={"C": 2, "R": 1, "U": 1})
         self.cast_for(game, "A", source, reserve={"U": 1})
         self.resolve_top(game)
         self.cast_for(game, "A", bounce, [source.ref])
@@ -181,8 +163,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
         land = self.add(game.engine, "Generic Bound Plains", seat="B", ref="NONCREATURE-LAND")
         for card in (shield, shielded, unshielded, indestructible, land):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", mana={"C": 3, "R": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", mana={"C": 3, "R": 3, "W": 1})
         self.cast_for(game, "A", shield, [shielded.ref])
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[shielded.object_id].regeneration_shields)
@@ -206,11 +187,9 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
     def test_prevented_accepted_damage_skips_the_destruction(self):
         game, spell, hidden = self.scene(608020532, "Generic Decline Destruction")
         prevention = self.add(game.engine, "The Wanderer", seat="B", ref="PREVENT-DAMAGE")
+        prevention.counters["loyalty"] = 5
         creature = self.add(game.engine, "Drudge Skeletons", seat="C", ref="UNDAMAGED-CREATURE")
-        self.assert_closed(game, prevention)
-        self.assert_closed(game, creature)
-        self.prepare(game, actor="A", mana={"C": 2, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, prevention, creature, actor="A", mana={"C": 2, "R": 3})
         self.cast_for(game, "A", spell)
         self.assertIsNotNone(self.resolve(game))
         life = {seat: player.life for seat,player in game.state.players.items()}

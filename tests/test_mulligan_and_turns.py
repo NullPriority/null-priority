@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -9,9 +11,11 @@ class MulliganAndTurnTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def test_browser_london_mulligan_waits_for_keep_and_replays(self):
@@ -64,7 +68,7 @@ class MulliganAndTurnTests(unittest.TestCase):
             GameConfig.from_dict({**legacy, "mulligan_bottom_on_keep_version": True})
 
     def test_multiplayer_first_mulligan_is_free_and_redraws_seven(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=11)
+        session = make_session(self.db, self.mishra, self.zimone, seed=11, prepared_rules_by_players=self._prepared_rules_by_players)
         self.assertTrue(session.act("pilot:A", {"a": "mulligan"}).ok)
         for seat in "BCD":
             self.assertTrue(session.act(f"pilot:{seat}", {"a": "keep"}).ok)
@@ -77,7 +81,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertIn("KEEP any functional hand", packet["decision"]["ctx"]["decision_policy"])
 
     def test_second_hand_can_be_kept_at_seven(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=12)
+        session = make_session(self.db, self.mishra, self.zimone, seed=12, prepared_rules_by_players=self._prepared_rules_by_players)
         session.act("pilot:A", {"a": "mulligan"})
         for seat in "BCD":
             session.act(f"pilot:{seat}", {"a": "keep"})
@@ -86,7 +90,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertTrue(session.state.started)
 
     def test_second_counted_mulligan_bottoms_one(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=13)
+        session = make_session(self.db, self.mishra, self.zimone, seed=13, prepared_rules_by_players=self._prepared_rules_by_players)
         session.act("pilot:A", {"a": "mulligan"})
         for seat in "BCD":
             session.act(f"pilot:{seat}", {"a": "keep"})
@@ -101,7 +105,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertEqual(6, len(session.state.players["A"].zones["hand"]))
 
     def test_two_counted_mulligans_accept_typed_card_ids(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=131)
+        session = make_session(self.db, self.mishra, self.zimone, seed=131, prepared_rules_by_players=self._prepared_rules_by_players)
         self.assertTrue(session.act("pilot:A", {"a": "keep"}).ok)
         self.assertTrue(session.act("pilot:B", {"a": "keep"}).ok)
         self.assertTrue(session.act("pilot:C", {"a": "mulligan"}).ok)
@@ -125,14 +129,13 @@ class MulliganAndTurnTests(unittest.TestCase):
         for seat in "CD":
             packet = session.packet(f"pilot:{seat}")
             card = packet["decision"]["ctx"]["hand"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "bottom",
                     "card_ids": [card],
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(6, len(session.state.players["C"].zones["hand"]))
         self.assertEqual(6, len(session.state.players["D"].zones["hand"]))
@@ -140,7 +143,7 @@ class MulliganAndTurnTests(unittest.TestCase):
 
 
     def test_functional_post_free_hand_requires_override_to_mulligan_again(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=100)
+        session = make_session(self.db, self.mishra, self.zimone, seed=100, prepared_rules_by_players=self._prepared_rules_by_players)
         # Force the first free redraw, then select a seed until the packet marks
         # the new hand functional. This seed is deterministic for the bundled lists.
         session.act("pilot:A", {"a": "mulligan"})
@@ -148,14 +151,13 @@ class MulliganAndTurnTests(unittest.TestCase):
             session.act(f"pilot:{seat}", {"a": "keep"})
         packet = session.packet("pilot:A")
         self.assertTrue(packet["decision"]["ctx"]["signals"]["functional_baseline"])
-        rejected = session.act("pilot:A", {"a": "mulligan"})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"a": "mulligan"})
         self.assertIn("functional baseline", rejected.summary)
         accepted = session.act("pilot:A", {"a": "mulligan", "override_reason": "No access to a commander color and no turn-two plan"})
         self.assertTrue(accepted.ok, accepted.summary)
 
     def test_mulligan_declarations_follow_turn_order_then_redraw_together(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=14)
+        session = make_session(self.db, self.mishra, self.zimone, seed=14, prepared_rules_by_players=self._prepared_rules_by_players)
         self.assertEqual(["pilot:A"], session.pending_principals())
         self.assertTrue(session.act("pilot:A", {"a": "mulligan"}).ok)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -173,7 +175,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertFalse(session.state.started)
 
     def test_first_player_draws_on_first_multiplayer_turn(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=15)
+        session = make_session(self.db, self.mishra, self.zimone, seed=15, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         self.assertEqual(("beginning", "upkeep"), (session.state.phase, session.state.step))
         for _ in range(4):
@@ -182,7 +184,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertEqual(8, len(session.state.players["A"].zones["hand"]))
 
     def test_priority_rotates_all_four_seats(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=16)
+        session = make_session(self.db, self.mishra, self.zimone, seed=16, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         observed = []
         for _ in range(4):
@@ -191,7 +193,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertEqual(["pilot:A", "pilot:B", "pilot:C", "pilot:D"], observed)
 
     def test_yields_skip_redundant_priority_windows(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=17)
+        session = make_session(self.db, self.mishra, self.zimone, seed=17, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         pass_current(session)
         pass_current(session, yield_mode="until_my_turn")
@@ -204,7 +206,7 @@ class MulliganAndTurnTests(unittest.TestCase):
         self.assertEqual(["pilot:A"], session.pending_principals())
 
     def test_empty_known_priority_windows_are_skipped_without_model_calls(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=171, auto_pass_empty=True)
+        session = make_session(self.db, self.mishra, self.zimone, seed=171, auto_pass_empty=True, prepared_rules_by_players=self._prepared_rules_by_players)
         engine = session.engine
         # Give every player a lands-only opening hand.  The command-zone cards
         # are not castable during upkeep, so the entire opening upkeep priority
@@ -282,8 +284,7 @@ class SerumPowderTests(unittest.TestCase):
         )
 
     def _act(self, session, seat, action, **fields):
-        result = session.act("pilot:" + seat, {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, {"action_id": action, **fields})
 
     def _assert_replay(self, session):
         from pathlib import Path
@@ -474,7 +475,7 @@ class SerumPowderTests(unittest.TestCase):
         for capability in (MULLIGAN_REDRAW_CAPABILITY, "zone.change.destination_replacement",
                            "zone.draw.library_to_hand"):
             with self.subTest(withdrawn=capability):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Capability withdrawn in admission witness"],
                 )

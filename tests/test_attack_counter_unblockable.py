@@ -1,4 +1,6 @@
 """One attack, a simultaneous fixed counter group, and its own target's evasion."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -64,8 +66,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
             prevention = self.add(game.engine, self.prevent, seat="C", ref="COUNTER-PREVENTION")
             self.assert_closed(game, prevention)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.attack(game, [(source, "B"), (target, "B")])
         pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
@@ -90,8 +91,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(self.choose(game, (ref,)).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        choice = self.choose(game, (target.ref,))
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, self.choose, game, (target.ref,))
         self.assertEqual((0, 0), self.counts(game, source, target))
         self.assertIsNone(self.resolve(game))
         self.assertEqual((1, 1), self.counts(game, source, target))
@@ -107,8 +107,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_zero_targets_keeps_only_the_source_counter(self):
         game, source, target, _, _, _ = self.scene(508115002)
-        choice = self.choose(game, ())
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, self.choose, game, ())
         self.assertIsNone(self.resolve(game))
         self.assertEqual((1, 0), self.counts(game, source, target))
         self.assertEqual(set(), self.restriction_refs(game))
@@ -118,8 +117,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
         for remove_target in (True, False):
             with self.subTest(remove_target=remove_target):
                 game, source, target, _, _, bounce = self.scene(508115003 + remove_target)
-                choice = self.choose(game, (target.ref,))
-                self.assertTrue(choice.ok, choice.summary)
+                choice = scenario.accepted_action(self, self.choose, game, (target.ref,))
                 removed = target if remove_target else source
                 self.cast(game, "B", bounce, [removed.ref])
                 self.resolve_top(game)
@@ -132,8 +130,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_preventing_counters_still_grants_evasion_to_the_selected_attacker(self):
         game, source, target, _, _, _ = self.scene(508115005, counter_prevention=True)
-        choice = self.choose(game, (target.ref,))
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, self.choose, game, (target.ref,))
         self.assertIsNone(self.resolve(game))
         self.assertEqual((0, 0), self.counts(game, source, target))
         self.assertEqual({target.ref}, self.restriction_refs(game))
@@ -155,7 +152,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
                      record.oracle_text.replace("target attacking", "target blocking"),
                      record.oracle_text + " Draw a card."):
             self.assertNotEqual("exact", compile_card(replace(record, oracle_text=text), self.registry).status)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in data["capabilities"] if row["id"] == ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY)
         capability.update(status="blocked", blockers=["Paired attack result authority withdrawn."])
         registry = CapabilityRegistry(data)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -41,6 +42,8 @@ from quorune.semantic_runtime.ability_fragments import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 CAPABILITY_ID = "continuous.characteristics.devoid"
@@ -106,10 +109,7 @@ class DevoidCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Devoid Test Drone")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_devoid_compiles_to_all_zone_characteristic_definition(self):
         ir = compile_oracle_card(
@@ -197,7 +197,7 @@ class DevoidCompilerTests(unittest.TestCase):
         )
 
     def test_devoid_dependency_and_compiler_mutations_fail_closed(self):
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in raw["capabilities"]
@@ -308,10 +308,7 @@ class DevoidRuntimeTests(unittest.TestCase):
         cls.record = cls.db.lookup("Devoid Test Drone")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -354,9 +351,25 @@ class DevoidRuntimeTests(unittest.TestCase):
                 self.assertIn("Devoid", current["keywords"])
                 self.assertIn(DEVOID_FRAGMENT, current["ability_fragments"])
 
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.designated_construction import IdentitySnapshot
+
         self.assertEqual(("U",), self.record.color_identity)
+        registered = replace(
+            card,
+            is_commander=True,
+            initial_identity=IdentitySnapshot.capture(self.record),
+        )
+        cards = {
+            oid: existing
+            for oid, existing in engine.state.cards.items()
+            if not (existing.owner == "A" and existing.is_commander)
+        }
+        cards[registered.object_id] = registered
         engine.state.commander_oracle_ids["A"] = [self.record.oracle_id]
-        self.assertEqual({"U"}, engine._commander_identity("A"))
+        with patch.dict(engine.state.cards, cards, clear=True):
+            self.assertEqual({"U"}, engine._commander_identity("A"))
 
     def test_devoid_orders_before_layer_five_color_addition_and_after_copy_values(self):
         card = devoid_card()
@@ -652,11 +665,7 @@ class DevoidRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "devoid-characteristics"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "devoid-characteristics")
 
 
 if __name__ == "__main__":

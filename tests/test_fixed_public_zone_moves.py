@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from copy import deepcopy
@@ -10,7 +13,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import AttachmentReferenceKind
 from quorune.carddb import CardDatabase, CardRecord
@@ -75,6 +80,7 @@ from quorune.semantic_runtime.zone_replacement_model import (
     ZoneChangeSubjectSnapshot,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def card_record(
@@ -83,7 +89,7 @@ def card_record(
     type_line: str = "Instant",
     name: str = "Fixed Public Zone Move Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000298",
         name=name,
         mana_cost="{1}{U}",
@@ -92,17 +98,8 @@ def card_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -336,11 +333,7 @@ class FixedPublicZoneMoveCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        cls.registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
 
     def compile(
         self,
@@ -986,9 +979,11 @@ class _RuntimeBase(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls._prepared_rules_by_spell = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_spell.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -998,6 +993,7 @@ class _RuntimeBase(unittest.TestCase):
             next(
                 entry for entry in mishra.entries if entry.board == "mainboard"
             ).name = spell
+        prepared_rules = self._prepared_rules_by_spell.setdefault(spell, {})
         session = make_session(
             self.db,
             mishra,
@@ -1005,16 +1001,10 @@ class _RuntimeBase(unittest.TestCase):
             players=4,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=prepared_rules,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, *, name: str | None = None, exclude=()):
@@ -1091,8 +1081,7 @@ class _RuntimeBase(unittest.TestCase):
             if decision is not None and decision.kind != "priority":
                 return decision
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Zone-move choice was not reached")
 
     def resolve_all(self, session, *, apply_replacements: bool = True):
@@ -1114,16 +1103,14 @@ class _RuntimeBase(unittest.TestCase):
                     "action_id": "choose",
                     "replacement": selected["id"],
                 }
-                result = session.act(principal, payload)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, payload)
                 continue
             if decision is not None and decision.kind == "state.commander_zone":
                 principal = session.pending_principals()[0]
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principal,
                     {"a": "choose", "choice": "command"},
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if session.state.stack:
                 principals = session.pending_principals()
@@ -1146,11 +1133,10 @@ class _RuntimeBase(unittest.TestCase):
                     for row in projected["ctx"]["legal"]["actions"]
                     if row.get("action") == "pass"
                 )
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     principals[0],
                     {"action_id": pass_action["id"]},
                 )
-                self.assertTrue(result.ok, result.summary)
                 continue
             if decision is None:
                 return
@@ -1247,8 +1233,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve_all(session)
         self.assertEqual('battlefield', session.state.cards[blue.object_id].zone)
         self.assertEqual('battlefield', session.state.cards[noncreature.object_id].zone)
@@ -1305,7 +1290,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1313,7 +1298,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 2, "U": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(session)
         self.assertEqual("graveyard", source.zone)
         self.assertTrue(controlled[0].tapped)
@@ -1356,7 +1340,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         land_session.initial_checkpoint = checkpoint_envelope(land_engine.state)
         land_session.commands.clear()
         land_session.decisions.clear()
-        cast = land_session.act(
+        cast = scenario.accepted_action(self, land_session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1364,7 +1348,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 3, "G": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(land_session)
         self.assertEqual("graveyard", source.zone)
         for card in lands:
@@ -1419,7 +1402,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         )
         creature_session.commands.clear()
         creature_session.decisions.clear()
-        cast = creature_session.act(
+        cast = scenario.accepted_action(self, creature_session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1427,7 +1410,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 5, "B": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(creature_session)
         self.assertEqual("graveyard", source.zone)
         for creature in creatures:
@@ -1464,7 +1446,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1472,7 +1454,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.pass_until_choice(session)
         self.assertEqual(["pilot:A"], session.pending_principals())
         actor_decision = StateProjector(self.db, engine.state)._decision("pilot:A")
@@ -1482,11 +1463,10 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         opponent_packet = json.dumps(session.packet("pilot:B", full=True))
         self.assertNotIn(candidate.ref, opponent_packet)
         self.assertNotIn(candidate.object_id, opponent_packet)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "card": candidate.ref},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.resolve_all(session)
         self.assertEqual("battlefield", candidate.zone)
         self.assertEqual("A", candidate.controller)
@@ -1515,7 +1495,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             "Fixed Hand Entry Fixture",
             {"C": 1},
         )
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1523,15 +1503,13 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.pass_until_choice(session)
         engine.move_card(candidate.object_id, "graveyard", log=False)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": "choose", "card": candidate.ref},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_targeted_effect_then_private_hand_choice_revalidates_and_replays(self):
@@ -1577,7 +1555,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1586,7 +1564,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "G": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.pass_until_choice(session)
         self.assertEqual("graveyard", target.zone)
         self.assertEqual("hand", land.zone)
@@ -1599,11 +1576,10 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         opponent_packet = json.dumps(session.packet("pilot:B", full=True))
         self.assertNotIn(land.ref, opponent_packet)
         self.assertNotIn(land.object_id, opponent_packet)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "card": land.ref},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.resolve_all(session)
         self.assertEqual("battlefield", land.zone)
         self.assertEqual("A", land.controller)
@@ -1660,7 +1636,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             "Generic Target Then Hand Entry Fixture",
             {"C": 1, "G": 1},
         )
-        cast = stale.act(
+        cast = scenario.accepted_action(self, stale.act,
             "pilot:A",
             {
                 "action_id": stale_action["id"],
@@ -1669,7 +1645,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "G": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         stale_engine.move_card(stale_target.object_id, "hand", log=False)
         stale.initial_checkpoint = checkpoint_envelope(stale_engine.state)
         stale.commands.clear()
@@ -1812,8 +1787,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             if row.get("source") == jirina.ref
             and row.get("ability") == "ab2"
         )
-        accepted = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual("graveyard", jirina.zone)
         for iteration in range(24):
             if not session.state.stack:
@@ -1827,14 +1801,13 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                     engine.state.stack[-1].semantic_key
                 )
                 self.assertIsNotNone(stack_program)
-                resolved = session.act(
+                resolved = scenario.accepted_action(self, session.act,
                     "arbiter",
                     {
                         "action_id": "resolve",
                         "effects": stack_program.effects,
                     },
                 )
-                self.assertTrue(resolved.ok, resolved.summary)
                 continue
             self.assertEqual(
                 "priority",
@@ -1886,7 +1859,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1895,7 +1868,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_all(session)
         self.assertEqual("exile", target.zone)
         self.assertEqual("graveyard", source.zone)
@@ -1909,7 +1881,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         source, action = self.ready_spell(
             session, "Public Grave Exile", {"B": 1}
         )
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1918,7 +1890,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
         engine.move_card(target.object_id, "hand", log=False)
         session.initial_checkpoint = checkpoint_envelope(engine.state)
@@ -1969,7 +1940,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -1978,7 +1949,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_all(session)
         self.assertEqual("exile", creature.zone)
         self.assertEqual("graveyard", noncreature.zone)
@@ -2005,7 +1975,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2014,7 +1984,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 3, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_all(session, apply_replacements=True)
         self.assertTrue(all(card.zone == "command" for card in commanders))
         self.assertEqual("graveyard", source.zone)
@@ -2107,7 +2076,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2116,7 +2085,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"W": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(session)
         self.assertEqual("graveyard", face_up.zone)
         self.assertEqual("B", face_up.owner)
@@ -2151,7 +2119,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             {"C": 1, "U": 1},
         )
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2160,7 +2128,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         engine.change_control(target.object_id, "D", reason="owner-zone witness")
         engine.permissions.invalidate_current()
         priority_player = engine.state.priority_player
@@ -2203,7 +2170,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             "Owner Library Move Fixture",
             {"C": 1, "U": 1},
         )
-        accepted = stale.act(
+        accepted = scenario.accepted_action(self, stale.act,
             "pilot:A",
             {
                 "action_id": stale_action["id"],
@@ -2212,7 +2179,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         stale_engine.move_card(stale_target.object_id, "exile", log=False)
         stale_engine.move_card(
             stale_target.object_id,
@@ -2258,7 +2224,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         recycle.initial_checkpoint = checkpoint_envelope(recycle_engine.state)
         recycle.commands.clear()
         recycle.decisions.clear()
-        activated = recycle.act(
+        activated = scenario.accepted_action(self, recycle.act,
             "pilot:A",
             {
                 "action_id": recycle_action["id"],
@@ -2267,7 +2233,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 2},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.resolve_all(recycle)
         self.assertTrue(recycler.tapped)
         self.assertEqual("library", recycle_target.zone)
@@ -2286,7 +2251,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             "Owner Self Return Fixture",
             {"U": 1},
         )
-        activated = source_session.act(
+        activated = scenario.accepted_action(self, source_session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2294,7 +2259,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         source_engine.move_card(source.object_id, "exile", log=False)
         source_engine.move_card(
             source.object_id,
@@ -2352,11 +2316,10 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         )
         attachment_session.commands.clear()
         attachment_session.decisions.clear()
-        activated = attachment_session.act(
+        activated = scenario.accepted_action(self, attachment_session.act,
             "pilot:A",
             {"action_id": attachment_action["id"]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("graveyard", aura.zone)
         self.resolve_all(attachment_session)
         self.assertEqual("hand", target.zone)
@@ -2402,7 +2365,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         )
         choice_session.commands.clear()
         choice_session.decisions.clear()
-        activated = choice_session.act(
+        activated = scenario.accepted_action(self, choice_session.act,
             "pilot:A",
             {
                 "action_id": choice_action["id"],
@@ -2410,13 +2373,11 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"G": 1},
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.pass_until_choice(choice_session)
-        chosen = choice_session.act(
+        chosen = scenario.accepted_action(self, choice_session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [land.ref]},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.resolve_all(choice_session)
         self.assertEqual("hand", land.zone)
         self.assertEqual("B", land.owner)
@@ -2478,7 +2439,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        equipped = session.act(
+        equipped = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": equip_action["id"],
@@ -2487,7 +2448,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1},
             },
         )
-        self.assertTrue(equipped.ok, equipped.summary)
         self.resolve_all(session)
         self.assertEqual(target.object_id, equipment.attached_to)
 
@@ -2500,7 +2460,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
             and str(row.get("id") or "").startswith("activate:")
             and not row.get("target_schema", {}).get("legal_refs")
         )
-        returned = session.act(
+        returned = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": return_action["id"],
@@ -2508,7 +2468,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1},
             },
         )
-        self.assertTrue(returned.ok, returned.summary)
         self.resolve_all(session)
         self.assertEqual("hand", equipment.zone)
         self.assertEqual("A", equipment.owner)
@@ -2556,7 +2515,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         move_session.initial_checkpoint = checkpoint_envelope(move_engine.state)
         move_session.commands.clear()
         move_session.decisions.clear()
-        cast = move_session.act(
+        cast = scenario.accepted_action(self, move_session.act,
             "pilot:A",
             {
                 "action_id": move_action["id"],
@@ -2566,7 +2525,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "U": 1, "R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(move_session)
         self.assertEqual("library", creature.zone)
         self.assertEqual("C", creature.owner)
@@ -2594,7 +2552,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         )
         damage_session.commands.clear()
         damage_session.decisions.clear()
-        cast = damage_session.act(
+        cast = scenario.accepted_action(self, damage_session.act,
             "pilot:A",
             {
                 "action_id": damage_action["id"],
@@ -2604,7 +2562,6 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"C": 1, "U": 1, "R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_all(damage_session)
         self.assertEqual(life_before - 2, damage_engine.state.players["B"].life)
         self.assertEqual("graveyard", damage_source.zone)
@@ -2649,7 +2606,7 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -2657,15 +2614,13 @@ class FixedPublicZoneMoveRuntimeTests(_RuntimeBase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.pass_until_choice(session)
         for index, seat in enumerate("ABCD"):
             self.assertEqual(f"pilot:{seat}", session.pending_principals()[0])
-            chosen = session.act(
+            chosen = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"action_id": "choose", "cards": [selected[seat].ref]},
             )
-            self.assertTrue(chosen.ok, chosen.summary)
             if index < 3:
                 self.assertTrue(
                     all(card.zone == "battlefield" for card in selected.values())
@@ -2778,8 +2733,7 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
         engine.move_card(card.object_id, "graveyard", log=False)
         self.assertTrue(engine._stabilize())
         self.assertEqual(["pilot:B"], list(session.pending_principals()))
-        result = session.act("pilot:B", {"a": "choose", "choice": "remain"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "choose", "choice": "remain"})
         first = card.logical_object_id
         self.assertEqual(first, card.commander_zone_choice_logical_id)
         self.assertFalse(engine._stabilize())
@@ -2801,8 +2755,7 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
         before = authoritative_state_hash(engine.state)
         self.assertFalse(session.act("pilot:A", {"a": "choose", "choice": "command"}).ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        result = session.act("pilot:B", {"a": "choose", "choice": "command"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "choose", "choice": "command"})
         self.assertEqual("command", engine.state.cards[card.object_id].zone)
         self.assert_replays(session, "owner-reentry")
 
@@ -2837,11 +2790,10 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
                 session.initial_checkpoint = checkpoint_envelope(engine.state)
                 session.commands.clear()
                 session.decisions.clear()
-                accepted = session.act(
+                accepted = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {"a": "choose", "choice": choice},
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 expected = "command" if choice == "command" else zone
                 self.assertEqual(expected, commander.zone)
                 if choice == "remain":
@@ -2867,11 +2819,10 @@ class CommanderZoneMoveRuntimeTests(_RuntimeBase):
         self.assertTrue(engine._stabilize())
         engine.move_card(commander.object_id, "exile", log=False)
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "choose", "choice": "command"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
 
@@ -3046,7 +2997,7 @@ class TargetedOwnerLibraryCompilerTests(unittest.TestCase):
                 ir = self.compile(body)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == FIXED_OWNER_ZONE_MOVE_CAPABILITY).update(
             status="blocked", blockers=["owner library mover unavailable"])
         blocked = compile_oracle_card(card_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -3083,15 +3034,9 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "targeted-owner-library.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/targeted-owner-library-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owner library", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Owner library", land_count=99)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -3193,8 +3138,7 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
         self.assertFalse(baseline.act("pilot:A", {**command, "targets": [targets[0].ref, other.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(baseline.state))
         announced = [commander.ref, *(card.ref for card in targets)]
-        cast = baseline.act("pilot:A", {**command, "targets": announced})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, baseline.act, "pilot:A", {**command, "targets": announced})
         self.assertEqual("semantic.choice", self.resolve(baseline).kind)
         self.assertEqual(("pilot:A",), tuple(baseline.pending_principals()))
         self.assertIsNone(baseline.packet("pilot:B", full=True)["decision"])
@@ -3206,8 +3150,7 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
         for reverse in (False, True):
             session = self.replay(baseline, load=True)
             private = [announced[2], announced[0], announced[1]] if reverse else announced
-            chosen = session.act("pilot:A", {"action_id": "choose", "cards": private})
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": private})
             self.assertEqual("replacement.order", session.state.pending_decision.kind)
             self.assertEqual(("pilot:B",), tuple(session.pending_principals()))
             for card in (commander, *targets):
@@ -3307,8 +3250,7 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
                     self.assertFalse(session.act("pilot:B", {**command, "targets": [target.ref]}).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     command["targets"] = [target.ref]
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if name != "Noxious Revival":
                     self.assertEqual("semantic.target", self.resolve(session).kind)
                     schema = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
@@ -3441,8 +3383,7 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
         action = self._witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, {"C": 1, "W": 1})
         self.assertTrue(action["id"].startswith("activate:" + source.ref + ":"))
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertEqual("semantic.search", self.resolve(session).kind)
         candidates = session.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
@@ -3478,9 +3419,8 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
                 action = self.ready(session, source, {}, "graveyard")
                 self.checkpoint(session)
                 before = len(session.state.players["A"].zones["hand"])
-                accepted = session.act("pilot:A", {"action_id": action["id"],
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"],
                     "targets": [target.ref] if selected else [], "pay": "auto"})
-                self.assertTrue(accepted.ok, accepted.summary)
                 if selected:
                     self.assertTrue(session.act("pilot:A", {"action_id": "pass"}).ok)
                     actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -3607,21 +3547,12 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
 
 
 class EventLibraryDepartureNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "departed-library.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-public-zone-move-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Departed library moves",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 14)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='departed-library.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json'),
+        deck_name='Departed library moves',
+        land_count=14,
+    )
 
     def test_original_oketra_departure_choice_uses_controller_and_owner(self):
         for exile in (False, True):
@@ -3647,8 +3578,7 @@ class EventLibraryDepartureNativeTests(InheritedNativeFixture, unittest.TestCase
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(session))
                 if exile:
                     self.assertEqual("library", session.state.cards[god.object_id].zone)
@@ -3694,18 +3624,11 @@ if __name__ == "__main__":
 
 
 class StonespeakerCrystalNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "stonespeaker-crystal.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "stonespeaker-crystal-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Selected graveyards", [DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='stonespeaker-crystal.sqlite3',
+        sources=('bound-effect-program-cards.json', 'stonespeaker-crystal-cards.json'),
+        deck_name='Selected graveyards',
+    )
 
     def test_stonespeaker_pays_once_exiles_legal_selected_graveyards_and_draws_if_resolved(self):
         for index, scene in enumerate(("zero", "both", "partial", "all_illegal")):
@@ -3717,8 +3640,7 @@ class StonespeakerCrystalNativeTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Murder", zone="graveyard", seat="C", ref="stonespeaker-second-C")
                 self.assert_closed(game, source)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:")
                            and row.get("target_schema"))
@@ -3782,11 +3704,7 @@ class NonhistoricNonlandReturnTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "fixed-public-zone-move-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Nonhistoric return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Nonhistoric return")
 
     def save_replay(self, game, name):
         from hashlib import file_digest
@@ -3827,8 +3745,7 @@ class NonhistoricNonlandReturnTests(InheritedNativeFixture, unittest.TestCase):
         )]
         for card in (spell, borrow, coating):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "R": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 1, "U": 2})
         self.cast_for(game, "A", borrow, [borrowed.ref], reserve={"C": 2, "U": 2})
         self.resolve_top(game)
         self.assertEqual(("B", "A"), (game.state.cards[borrowed.object_id].owner,
@@ -3925,23 +3842,12 @@ class NonhistoricNonlandReturnTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "legendary-spell-exile.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "fixed-public-zone-move-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Legendary spell", [
-                DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ], ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='legendary-spell-exile.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json'),
+        deck_name='Legendary spell',
+        land='Generic Bound Plains',
+    )
 
     def test_legendary_spell_reminder_requires_its_matching_type_line(self):
         oracle = (
@@ -3987,6 +3893,7 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         walker = self.add(engine, "Karn, Scion of Urza")
+        walker.counters["loyalty"] = 5
         self.prepare(session)
         self.assertEqual("payable", build_cast_offer(engine, "A", source).status)
         self.checkpoint(session)
@@ -4008,8 +3915,7 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(session.engine, "Sol Ring", seat="C")
         bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         self.add(session.engine, "Island", seat="B")
-        self.prepare(session, mana={"C": 4, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 1})
         self.cast(session, "A", source)
         self.cast_for(session, "B", bounce, (qualifier.ref,))
         self.resolve_top(session)
@@ -4021,17 +3927,11 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class RepeatPrivateLandEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "repeat-private-land-entry.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/repeat-private-land-entry-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Repeat private land entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='repeat-private-land-entry.sqlite3',
+        sources=('repeat-private-land-entry-cards.json',),
+        deck_name='Repeat private land entry',
+    )
 
     def setup(self, seed):
         game = self.session(seed)
@@ -4052,8 +3952,7 @@ class RepeatPrivateLandEntryTests(InheritedNativeFixture, unittest.TestCase):
 
     def cast_colossus(self, game, source):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"G": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 7})
         self.cast(game, "A", source)
         self.resolve_top(game)
         return game.state.stack[-1]
@@ -4127,8 +4026,7 @@ class RepeatPrivateLandEntryTests(InheritedNativeFixture, unittest.TestCase):
         pending = game.state.pending_decision
         if pending is not None and pending.kind == "trigger.order":
             ids = [row["id"] for row in pending.payload_by_actor["A"]["triggers"]]
-            result = game.act("pilot:A", {"action_id": "order", "triggers": ids})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": ids})
         self.assertEqual([tracker.object_id] * 2, [item.source_object_id for item in game.state.stack])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before_power + 4, game.engine._numeric_stat(tracker.object_id, "power"))
@@ -4234,16 +4132,11 @@ WAKE_THE_PAST = "Wake the Past"
 
 
 class ArtifactBatchHasteTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "wake-the-past.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/wake-the-past-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Artifact batch haste", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-                                  [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='wake-the-past.sqlite3',
+        sources=('wake-the-past-cards.json',),
+        deck_name='Artifact batch haste',
+    )
 
     def send(self, game, seat, command, *, valid=True):
         before = authoritative_state_hash(game.state)
@@ -4492,8 +4385,7 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
     def test_end_step_source_moves_and_shuffles_its_owner_library_on_another_turn(self):
         game = self.session(870820601)
         source = self._off_turn_source(game)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         item = self._find_end_step_trigger(game, source)
         self.assertEqual(("A", "C", "B"), (game.state.active_player, item.controller, source.owner))
         owners = list(game.state.players["B"].zones["library"])
@@ -4511,8 +4403,7 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(870820603)
         source = self._off_turn_source(game)
         source.unearthed = True
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._find_end_step_trigger(game, source)
         before = list(game.state.players["B"].zones["library"])
         count = self._shuffle_count(game, "B")
@@ -4527,9 +4418,7 @@ class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
         source = self._off_turn_source(game)
         original = source.logical_object_id
         bounce = self.add(game.engine, self.bounce_name, seat="A", zone="hand")
-        self.assert_closed(game, bounce)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bounce)
         self._find_end_step_trigger(game, source)
         self.cast_for(game, "A", bounce, (source.ref,))
         self.resolve_top(game)
@@ -4634,8 +4523,7 @@ class OptionalCreatureSpareDestructionTests(InheritedNativeFixture, unittest.Tes
                 walker.counters['loyalty'] = 4
                 for card in (spell,indestructible):
                     self.assert_closed(game,card)
-                self.prepare(game,mana={'W':1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'W':1})
                 self.cast(game,'A',spell)
                 self.assertEqual('semantic.choice',self.resolve(game).kind)
                 objective = authoritative_state_hash(game.state)
@@ -4738,8 +4626,7 @@ class MissingColorDestructionTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, self.OTHER, seat="A", ref="noncreature-color-deficiency")
         for card in (spell, all_colors, four, zero, safe, artifact):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.assertEqual(set("WUBRG"), set(game.engine._effective_card_data(all_colors)["colors"]))
         self.cast(game, "A", spell)
         game = self.replay(game, load=True)

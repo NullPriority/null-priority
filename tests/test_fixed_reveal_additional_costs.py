@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -17,6 +18,7 @@ from quorune.rules.reveal_additional_cost import FixedRevealAdditionalCost,REVEA
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as bound
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CLAUSE='As an additional cost to cast this spell, reveal a Kithkin card from your hand or pay {3}.'
@@ -57,11 +59,9 @@ class FixedRevealCostRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name)/'reveal-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-reveal-additional-cost-cards.json'],p)
-        cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Reveal cost witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, p, deck_name='Reveal cost witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fund(self,session,mana,actor='A'):
         e=session.engine;e.permissions.invalidate_current();e.state.pending_decision=None;e.state.priority_passes=[]
@@ -185,7 +185,7 @@ class FixedRevealCostRuntimeTests(unittest.TestCase):
         with patch('quorune.compiler.spell_additional_cost_templates._fixed_alternative_leaf_template',return_value=None):
             ir=compile_oracle_card(record(CLAUSE+'\nDraw a card.','Sorcery'),capability_registry=self.registry)
             self.assertNotEqual('exact',ir.status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==REVEAL_ADDITIONAL_COST_CAPABILITY).update(status='blocked',blockers=['Reveal cost omitted'])
         self.assertNotEqual('exact',compile_oracle_card(record(CLAUSE+'\nDraw a card.','Sorcery'),capability_registry=CapabilityRegistry(raw)).status)
         with patch('quorune.rules.casting.reveal_costs.begin_stack_cost_hand_reveal',return_value=None):

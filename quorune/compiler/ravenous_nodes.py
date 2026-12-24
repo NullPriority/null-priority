@@ -18,12 +18,11 @@ def ravenous_keyword_nodes(*,record,node_id,line,material_line,span,printed_card
         kind='static_ability',event='zone.change',active_zone='all',runtime_coverage=(),mechanics=('ravenous',),
         dependency_reason='Ravenous entry requires its dynamic counter and entry-X contract',capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     gate=explicit_capabilities_gate((RAVENOUS_CAPABILITY,'zone.draw.library_to_hand','trigger.event.normalized_zone_change','trigger.placement.apnap'),capability_registry=capability_registry,capability_profile=capability_profile)
-    rid=(append_residual(residuals,kind='dependency_contract',text=line,span=span,reason='Ravenous draw lacks trusted entry-X authority',blockers=gate.blockers),) if gate.blockers else ()
+    rid=gate.blocked_residuals(residuals,text=line,span=span,reason='Ravenous draw lacks trusted entry-X authority',)
     draw=OracleNode(node_id=node_id+':draw',kind='triggered_ability',text=line,span=span,active_zone='battlefield',event='permanent.enter.self',
         event_condition=ravenous_condition(),lowerable=True,exact=not gate.blockers,template_id='ravenous-entry-draw-v1',
         effects=({'op':'draw','player':'$controller','count':1,'private':True},),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,'intervening_condition','ravenous_entry_x'),
-        mechanics=('ravenous','cr-603-handling-triggered-abilities'),residual_ids=rid,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        mechanics=('ravenous','cr-603-handling-triggered-abilities'),residual_ids=rid,**gate.node_capabilities(),)
     return entry,draw
 
 

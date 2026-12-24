@@ -32,7 +32,19 @@ _UNSAFE_LINKAGE = re.compile(
 
 
 def _top_level_positions(text: str, needle: str) -> tuple[int, ...] | None:
-    positions: list[int] = []
+    if '"' not in text and "(" not in text and ")" not in text:
+        if needle not in text:
+            return ()
+        positions: list[int] = []
+        start = 0
+        step = len(needle)
+        while True:
+            found = text.find(needle, start)
+            if found == -1:
+                return tuple(positions)
+            positions.append(found)
+            start = found + step
+    positions = []
     parenthetical_depth = 0
     quoted = False
     index = 0
@@ -216,6 +228,8 @@ def closed_effect_program_template(
     has_linkage = _UNSAFE_LINKAGE.search(normalized) is not None
     if has_linkage and "additional land" not in normalized.casefold():
         return None
+    from .attraction_templates import ATTRACTION_OPERATION
+
     for clauses in _candidate_partitions(normalized):
         if has_linkage and _has_unowned_linkage(clauses):
             continue
@@ -223,6 +237,7 @@ def closed_effect_program_template(
         if any(
             template_id is None
             or not effects
+            or any(effect.get("op") == ATTRACTION_OPERATION for effect in effects)
             or not mechanics
             or CLOSED_EFFECT_PROGRAM_MECHANIC in mechanics
             for template_id, effects, _target_schema, mechanics in compiled

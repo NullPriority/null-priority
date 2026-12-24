@@ -1,21 +1,16 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-import tempfile
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_targeted_graveyard_cast as casts
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_graveyard_cast_model import OPPONENT_CAST_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
@@ -23,19 +18,11 @@ class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
     _choice = casts.TargetedGraveyardCastRuntimeTests._choice
     name = "Diluvian Primordial"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-casts.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "targeted-graveyard-cast-cards.json",
-            "precons-finish-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent spells", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='opponent-casts.sqlite3',
+        sources=('bound-effect-program-cards.json', 'targeted-graveyard-cast-cards.json', 'precons-finish-cards.json'),
+        deck_name='Opponent spells',
+    )
 
     def test_entry_cast_per_opponent(self):
         record = self.db.lookup(self.name, fuzzy=False)
@@ -69,8 +56,7 @@ class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         b, c, other = [self.add(game.engine, "Concentrate", seat=seat, zone="graveyard", ref="loan-" + str(i))
                        for i, seat in enumerate("BCB")]
-        self.prepare(game, mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 2, "C": 5})
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.target", self.resolve(game).kind)
         targets = [{"group": "seat_b", "ref": b.ref}, {"group": "seat_c", "ref": other.ref}]

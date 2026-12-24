@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -121,8 +123,7 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Mountain", seat="C", ref="unlocked-defender-mountain")
         for card in (source, walker, bounce, red, flash, unaffected):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, walker.ref), (other, "C")])
         trigger, = game.state.stack
         self.assertEqual((source.object_id, "B", []),
@@ -160,9 +161,8 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "cleanup.discard")
         cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
-        discarded = game.act("pilot:A", {"a": "discard",
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard",
             "cards": [row["id"] for row in cleanup["hand"][:cleanup["count"]]]})
-        self.assertTrue(discarded.ok, discarded.summary)
         self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
         self.assertFalse(any(isinstance(effect, ResolvedCastRestriction) for effect in game.state.continuous_effects))
         self.assertTrue(ids <= {row["id"] for row in self.offers(game, "B")})
@@ -174,9 +174,7 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         source.acquired_control_turn_count = -1
         spell = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
         self.add(game.engine, "Mountain", seat="D")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "C")])
         self.priority(game, "C")
         result = game.act("pilot:C", {"action_id": "concede", "choices": {"confirm_concede": True}})
@@ -203,7 +201,7 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (CAPABILITY, ATTACK):

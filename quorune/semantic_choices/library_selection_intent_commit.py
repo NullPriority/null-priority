@@ -47,6 +47,7 @@ def commit_library_selection_intent(
             entry_aura_target_ref=intent.entry_aura_target_ref,
             committed_graveyard_treasure=intent.committed_graveyard_treasure,
             announce_selection=intent.announce_selection,
+            attacking_entry_target=intent.attacking_entry_target,
             **({"require_graveyard_order": True, "graveyard_orders": intent.graveyard_orders}
                if intent.require_graveyard_order else {}),
         )

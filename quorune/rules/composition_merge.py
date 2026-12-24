@@ -12,6 +12,36 @@ from ..model import CardInstance
 from ..permanent_composition import MergePosition
 from ..replacement.immutable import FrozenMap,thaw_value
 from .composition_capture import capture_composition_object
+from .name_stickers import PLACEMENTS, placements
+
+
+def pooled_storage(storage: PermanentCompositionStorage) -> PermanentCompositionStorage:
+    """Only the carrier owns occupied slots. Never resurrect a superseded timestamp on split."""
+    from dataclasses import replace
+
+    if not any(PLACEMENTS in part.card_state.get("annotations", {}) for part in storage.parts):
+        return storage
+    parts = []
+    for part in storage.parts:
+        physical = part.detached_card()
+        physical.annotations.pop(PLACEMENTS, None)
+        parts.append(replace(part, card_state=FrozenMap(physical.to_dict())))
+    return replace(storage, parts=tuple(parts))
+
+
+def combine_stickers(root: CardInstance, incoming: CardInstance) -> None:
+    """Pool live ledgers only. Component snapshots are historical, even on a second merge."""
+    rows = (*placements(root), *placements(incoming))
+    if not rows:
+        return
+    if root.owner != incoming.owner:
+        raise ValueError("Composed stickers require one owner")
+    pooled = [row.to_dict() for row in rows]
+    # Validate cross-component slot and timestamp uniqueness before changing the carrier.
+    from dataclasses import replace
+
+    validated = placements(replace(root, annotations={**root.annotations, PLACEMENTS: pooled}))
+    root.annotations[PLACEMENTS] = [row.to_dict() for row in validated]
 
 
 @dataclass(frozen=True,slots=True)
@@ -74,19 +104,30 @@ def prepare_composition_merge(host,*,target:ContinuousObjectIdentity,source:Cont
     root=host.state.cards.get(target.object_id)
     if root is None or root.zone!='battlefield' or root.logical_object_id!=target.logical_object_id:
         raise ValueError('A physical merge requires its current battlefield target')
-    from .name_stickers import placements
-
     spell = host.state.cards.get(source.object_id)
-    if placements(root) or (spell is not None and placements(spell)):
-        raise ValueError("Merging a stickered object requires its physical marker allocation rules")
+    arriving = placements(spell) if spell is not None else ()
+    clock = host.state.timestamp_sequence
+    if type(clock) is not int or clock < 0 or any(
+            row.timestamp > clock for row in (*placements(root), *arriving)):
+        raise ValueError("A merge cannot renew stickers from a future timestamp")
+    if arriving:
+        from dataclasses import replace
+
+        combine_stickers(replace(root, annotations=dict(root.annotations)), spell)
     members=tuple(seat for seat,player in host.state.players.items()
         for object_id in player.zones.get('battlefield',()) if object_id==root.object_id)
     if members!=(root.controller,):raise ValueError('Physical merge target membership is ambiguous')
     types,subtypes,_=host._type_parts(str(host._effective_card_data(root).get('type_line') or ''))
     if 'creature' not in types or 'human' in subtypes:raise ValueError('Physical merge target must be a non-Human creature')
     incoming=capture_composition_object(host,source,expected_zone='stack',expected_stack_ref=stack_ref)
+    from .composition_faces import project_flip_component, retained_flip_status, validate_component_status
+
+    # Only project the arriving component. The merge owner adopts the new
+    # top's face status silently, without an explicit turn-up transaction.
+    incoming=project_flip_component(host,incoming,flipped=retained_flip_status(host,root))
     if root.permanent_composition is None:
         prior=PermanentCompositionStorage.single(capture_composition_object(host,target,expected_zone='battlefield'))
     else:
-        root.permanent_composition.validate_carrier(root);prior=root.permanent_composition
+        prior=root.permanent_composition
+        validate_component_status(root,prior)
     return PreparedCompositionMerge(root.to_dict(),prior,incoming,position,host.state.timestamp_sequence+1)

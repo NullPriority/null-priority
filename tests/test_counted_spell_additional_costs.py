@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -8,8 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -18,6 +17,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CountedSpellCostCompilerTests(unittest.TestCase):
@@ -48,7 +48,7 @@ class CountedSpellCostCompilerTests(unittest.TestCase):
     def test_counted_price_requires_its_cost_and_result_dependencies(self):
         text='As an additional cost to cast this spell, discard two cards.\nDraw three cards.'
         for dependency in ('casting.additional_cost.zone_change.fixed_discard','zone.draw.library_to_hand','zone.change.destination_replacement'):
-            value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row=next(r for r in value['capabilities'] if r['id']==dependency);row.update(status='blocked',blockers=['required owner unavailable'])
             registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status)
@@ -59,10 +59,8 @@ class CountedSpellCostRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'counted-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/counted-spell-additional-costs.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Counted spell costs',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Counted spell costs')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

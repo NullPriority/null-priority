@@ -1,4 +1,5 @@
 """Original Oracle/rulings: ordered whole-hand results and optional exile costs."""
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -43,8 +44,7 @@ class AdditionalCompositionNativeTests(InheritedNativeFixture, unittest.TestCase
                         session.engine.move_card(oid,'library',log=False,semantic_events=False)
                 source = self.add(session.engine,'Heartwarming Redemption',zone='hand')
                 private = self.add(session.engine,'Counterspell',seat='B',zone='hand',ref='redemption-private')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':2,'R':1,'W':1});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':2,'R':1,'W':1})
                 self.cast(session,'A',source)
                 discarded = tuple(session.state.players['A'].zones['hand'])
                 library = len(session.state.players['A'].zones['library'])
@@ -68,8 +68,7 @@ class AdditionalCompositionNativeTests(InheritedNativeFixture, unittest.TestCase
                 bounce = self.add(session.engine,'Unsummon',seat='B',zone='hand')
                 self.add(session.engine,'Island',seat='B')
                 private = self.add(session.engine,'Counterspell',seat='B',zone='hand',ref='showdown-private')
-                self.assert_closed(session,source)
-                self.prepare(session,mana={'C':2,'R':2});self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C':2,'R':2})
                 self.cast(session,'A',source,targets=[target.ref if invalid else 'B'])
                 hand = tuple(session.state.players['A'].zones['hand'])
                 library = len(session.state.players['A'].zones['library']);life = session.state.players['B'].life

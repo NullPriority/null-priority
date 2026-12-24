@@ -1,45 +1,33 @@
 """APNAP object choices commit their ordered physical cards together."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, ApnapCompositionOrder
-from scripts.build_test_database import build_fixture_database
 
 
 class ApnapCompositionNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "apnap-composed-departures.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/apnap-composed-departures-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("APNAP departures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="apnap-composed-departures.sqlite3",
+        sources=("apnap-composed-departures-cards.json",),
+        deck_name="APNAP departures",
+    )
 
     def mutate_bear(self, game, bear, heron):
         for card in (bear, heron):
             self.assert_closed(game, card)
         offer = self.action(game, "A", heron)
         option, = [choice["id"] for choice in offer["cost_options"] if choice["id"].startswith("mutate")]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "cost_option": option, "targets": [bear.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(game))
         self.assertIsNotNone(game.state.cards[bear.object_id].permanent_composition)
 
@@ -95,9 +83,7 @@ class ApnapCompositionNativeTests(InheritedNativeFixture, unittest.TestCase):
         first_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="apnap-ordinary-b")
         second_b = self.add(game.engine, "Grizzly Bears", seat="B", ref="apnap-ordinary-b2")
         barter = self.add(game.engine, "Barter in Blood", zone="hand")
-        self.assert_closed(game, barter)
-        self.prepare(game, mana={"C": 5, "U": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, barter, mana={"C": 5, "U": 1, "B": 2})
         self.mutate_bear(game, bear, heron)
         self.cast_for(game, "A", barter)
         self.assertEqual(("choice.apnap", ["A"]), (self.resolve(game).kind, game.state.pending_decision.actors))

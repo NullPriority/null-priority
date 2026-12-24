@@ -1,4 +1,6 @@
 """Native evidence for excluding the exact referenced spell from turn history."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -144,8 +146,7 @@ class OtherSpellCastThisTurnTests(InheritedNativeFixture, unittest.TestCase):
                 self.priority(game, "A")
                 ring_action = self.action(game, "A", ring)
                 payment = {"action_id": ring_action["id"], "pay": "manual", "payment": {"C": 1}}
-                outcome = game.act("pilot:A", payment)
-                self.assertTrue(outcome.ok, outcome.summary)
+                outcome = scenario.accepted_action(self, game.act, "pilot:A", payment)
                 self.cast(game, "B", counter, [game.state.stack[-1].ref])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", game.state.cards[ring.object_id].zone)
@@ -165,8 +166,7 @@ class OtherSpellCastThisTurnTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(77155020)
         slick = self.add(game.engine, SLICK, zone="hand")
         copier = self.add(game.engine, LITHOFORM)
-        self.prepare(game, mana={"C": 3, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "R": 1})
         self.cast(game, "A", slick, ["B"])
         original = game.state.stack[-1]
         original_id = game.state.cards[original.card_object_id].logical_object_id
@@ -178,11 +178,9 @@ class OtherSpellCastThisTurnTests(InheritedNativeFixture, unittest.TestCase):
         before_wrong = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before_wrong, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         copy = game.state.stack[-1]
         self.assertEqual("spell_copy", copy.kind)
         self.assertNotEqual(original_id, game.state.cards[copy.card_object_id].logical_object_id)
@@ -266,7 +264,7 @@ class OtherSpellCastThisTurnTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap, denied in ((HISTORY, set(NAMES)), (DRAW, {SLICK}), (EVENT_SPELL_COPY_CAPABILITY, {SAGE})):

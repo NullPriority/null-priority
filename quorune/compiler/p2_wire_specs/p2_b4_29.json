@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-29-netherborn-altar",
+      "card_name": "Netherborn Altar",
+      "face_name": "Netherborn Altar",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}, Put a soul counter on this artifact: Put your commander into your hand from the command zone. Then you lose 3 life for each soul counter on this artifact."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b4-29-netherborn-altar-v1",
+          "effects": [
+            {
+              "op": "p2_b4_29_netherborn_altar",
+              "p2_b4_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-29",
+            "cr-122-1",
+            "cr-602-2",
+            "cr-608-2h",
+            "cr-903-3",
+            "cr-903-8"
+          ],
+          "capability_deps": [
+            "activated.netherborn_altar.commander_to_hand_soul_counter_life_loss"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NetherbornAltarChoiceHandler and NetherbornAltarIntent: pays tap and soul counter cost, chooses one commander in the command zone if multiple exist (or resolves life loss even if none is there), moves it to hand without increasing commander tax, and causes loss of 3 life per soul counter using live or last-known-information counter count."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-29-selective-adaptation",
+      "card_name": "Selective Adaptation",
+      "face_name": "Selective Adaptation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Reveal the top seven cards of your library. Choose from among them a card with flying, a card with first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, reach, trample, and vigilance. Put one of the chosen cards onto the battlefield, the other chosen cards into your hand, and the rest into your graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-29-selective-adaptation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_29_selective_adaptation",
+              "p2_b4_29_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-29",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-16",
+            "cr-702-1"
+          ],
+          "capability_deps": [
+            "spell.selective_adaptation.reveal_seven_keyword_select_split"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SelectiveAdaptationChoiceHandler and SelectiveAdaptationIntent: reveals the top seven cards of controller's library, assigns at most one distinct card per listed keyword (allowing choice when a card has multiple keywords), puts one chosen card onto the battlefield, the other chosen cards into hand, and the rest into the graveyard."
+        }
+      ]
+    }
+  ]
+}

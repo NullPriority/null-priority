@@ -1,34 +1,25 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_attack_legendary_coattacker import SOURCE_TEMPLATE
-from scripts.build_test_database import build_fixture_database
 
 
 class DeclaredCoattackerDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "declared-coattacker-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/declared-coattacker-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("One source and a coattacker", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="declared-coattacker-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "declared-coattacker-draw-cards.json",
+        ),
+        deck_name="One source and a coattacker",
+        land="Generic Bound Plains",
+    )
 
     def test_requires_source_and_minimum_one_other_creature(self):
         record = self.db.lookup("Sokka, Lateral Strategist", fuzzy=False)
@@ -52,9 +43,7 @@ class DeclaredCoattackerDrawTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Grizzly Bears", ref="second-coattacker")
                 for card in (source, first, second):
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 before = len(game.state.players["A"].draw_history)
                 declarations = {
                     "pair": [(source, "B"), (first, "B")],

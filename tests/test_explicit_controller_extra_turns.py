@@ -1,4 +1,5 @@
 """An explicit you retains the resolving ability controller without targeting."""
+import scenario_protocol_fixture as scenario
 import unittest
 import tempfile
 from pathlib import Path
@@ -6,12 +7,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.extra_turn_templates import fixed_extra_turn_effect_template
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ExplicitControllerExtraTurnCompilerTests(unittest.TestCase):
@@ -87,16 +87,9 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
             ROOT/'tests/fixtures/attacking-creature-next-untap-cards.json',
             ROOT/'tests/fixtures/additional-conditional-modifier-cards.json',
             ROOT/'tests/fixtures/trouble-in-pairs-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Explicit controller turns', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Explicit controller turns')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def world(self, seed, *, donate=False):
         session = self.session(seed)
@@ -110,8 +103,7 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
             self.assert_closed(session, flash)
             self.assert_closed(session, gift)
         for card in (source, bounce):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 10, 'U': 6})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 10, 'U': 6})
         return session, source, bounce, private, gift
 
     def test_actual_trouble_checks_the_source_when_the_opponents_extra_turn_would_begin(self):
@@ -121,10 +113,7 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
                 source = self.add(session.engine, "Trouble in Pairs")
                 warp = self.add(session.engine, "Time Warp", zone="hand")
                 bounce = self.add(session.engine, "Boomerang", zone="hand")
-                self.assert_closed(session, source)
-                self.assert_closed(session, warp)
-                self.prepare(session, mana={"C": 10, "U": 10})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, warp, mana={"C": 10, "U": 10})
                 target = "A" if mode == "own turn" else "B"
                 self.cast(session, "A", warp, [target])
                 self.assertIsNone(self.resolve(session))
@@ -173,8 +162,7 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
                 self.assertFalse(session.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.assertEqual("C", session.state.active_player)
                 self.assertFalse(session.state.current_turn.extra)
                 self.assertEqual([grant.grant_id] if static else [],
@@ -205,10 +193,9 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
         self.assertIsNone(self.resolve(session))
         self.assertEqual(2, len(set(session.state.players["A"].zones["hand"]) - hand))
         self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
-        result = session.act("pilot:B", {"action_id": "attack", "attackers": {
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "attack", "attackers": {
             attackers[0].ref: "A", attackers[1].ref: "A", attackers[2].ref: "C",
         }})
-        self.assertTrue(result.ok, result.summary)
         self.resolve(session)
         drawn = set(session.state.players["A"].zones["hand"]) - hand
         self.assertEqual(3, len(drawn))

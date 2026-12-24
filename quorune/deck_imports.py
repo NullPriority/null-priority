@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 import csv
+from html.parser import HTMLParser
 import io
 import json
 import re
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .card_printing import CardPrinting
 from .deck import (
@@ -25,11 +27,20 @@ class DeckImportError(RuntimeError):
 def public_deck_source(value: str) -> tuple[str, str] | None:
     try:
         parsed = urlsplit(value.strip())
-        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or parsed.port is not None:
+        if parsed.scheme not in {"http", "https"} or parsed.username is not None or parsed.password is not None or parsed.port is not None:
             return None
     except ValueError:
         return None
     host = (parsed.hostname or "").removeprefix("www.")
+    if host == "mtggoldfish.com":
+        match = re.fullmatch(r"/deck/(?:(?:download|arena_download)/)?([1-9][0-9]{0,17})/?", parsed.path)
+        return ("mtggoldfish", match[1]) if match else None
+    if host == "mtgtop8.com" and parsed.path.rstrip("/") in {"/event", "/mtgo"}:
+        ids = parse_qs(parsed.query, keep_blank_values=True).get("d", [])
+        return ("mtgtop8", ids[0]) if len(ids) == 1 and re.fullmatch(r"[1-9][0-9]{0,17}", ids[0]) else None
+    if host == "mtg.wtf":
+        match = re.fullmatch(r"/deck/([a-z0-9]{1,16})/([a-z0-9][a-z0-9-]{0,150})/?", parsed.path)
+        return ("mtgwtf", f"{match[1]}-{match[2]}") if match else None
     if host == "archidekt.com":
         match = re.fullmatch(r"/decks/([1-9]\d*)(?:/[A-Za-z0-9_-]+)?/?", parsed.path)
         return ("archidekt", match[1]) if match else None
@@ -160,6 +171,170 @@ def parse_tappedout_csv(raw: str, *, source: str, name: str) -> DeckDefinition:
     return _make_deck(name, entries, source, "tappedout")
 
 
+PUBLIC_DECK_SITES = "Moxfield, Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF"
+_LABELS = {"archidekt": "Archidekt", "tappedout": "TappedOut", "mtggoldfish": "MTGGoldfish",
+           "mtgtop8": "MTGTop8", "mtgwtf": "MTG.WTF"}
+
+
+def _quantity(value: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", value) or int(value) > 10000:
+        raise DeckParseError("Invalid public deck quantity")
+    return int(value)
+
+
+class _GoldfishExport(HTMLParser):
+    """Only consume the Arena copy box. Prices, recommendations and scripts are unrelated."""
+
+    def __init__(self):
+        super().__init__()
+        self.reading = False
+        self.text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "textarea":
+            self.reading = "copy-paste-box" in (dict(attrs).get("class") or "").split()
+
+    def handle_data(self, data):
+        if self.reading:
+            self.text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "textarea":
+            self.reading = False
+
+
+def parse_goldfish(raw: str, *, source: str) -> DeckDefinition:
+    page = _GoldfishExport()
+    page.feed(raw)
+    page.close()
+    lines = [line.strip() for line in "".join(page.text).splitlines() if line.strip()]
+    if page.reading or "Deck" not in lines:
+        raise DeckParseError("Missing MTGGoldfish export")
+    if lines[0] == "About":
+        lines.pop(0)
+    name = lines.pop(0)[5:].strip() if lines[0].startswith("Name ") else "MTGGoldfish deck"
+    total = 0
+    for line in lines:
+        if line in {"Commander", "Commanders", "Deck", "Sideboard", "Companion", "Maybeboard"}:
+            continue
+        qty, _, title = line.partition(" ")
+        total += _quantity(qty)
+        if not title.strip() or total > 10000:
+            raise DeckParseError("Invalid MTGGoldfish card list")
+    deck = parse_deck_text("\n".join(lines), name=name, source=source)
+    deck.metadata["import_provider"] = "mtggoldfish"
+    return deck
+
+
+def _goldfish_printings(deck: DeckDefinition, raw: str) -> None:
+    # The print-specific export loses board boundaries and can reorder rows.
+    # Match each unambiguous row independently. Some exports omit a card.
+    by_card = defaultdict(list)
+    for index, line in enumerate(raw.splitlines()):
+        if index >= 20000:
+            return
+        if not line.strip():
+            continue
+        qty, _, title = line.strip().partition(" ")
+        if not title or not re.fullmatch(r"[1-9][0-9]{0,4}", qty):
+            return
+        if len(by_card) >= 10000 or len(line) > 1000:
+            return
+        entry = parse_deck_text(line).entries[0]
+        by_card[entry.name.casefold(), entry.quantity].append(entry.printing)
+    counts = Counter((e.name.casefold(), e.quantity) for e in deck.entries)
+    for entry in deck.entries:
+        key = entry.name.casefold(), entry.quantity
+        choices = by_card[key]
+        if counts[key] == 1 and len(choices) == 1 and choices[0]:
+            entry.printing = choices[0]
+
+
+class _DeckPage(HTMLParser):
+    """Read section headings and direct card-name text from MTGTop8 or MTG.WTF."""
+
+    def __init__(self, provider: str):
+        super().__init__()
+        self.top = provider == "mtgtop8"
+        self.title = ""
+        self.field = ""
+        self.heading = ""
+        self.board = None
+        self.entry = False
+        self.qty = self.card = ""
+        self.printing = None
+        self.entries = []
+        self.total = 0
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        classes = (attributes.get("class") or "").split()
+        if tag == "title":
+            self.field = "title"
+        elif (self.top and tag == "div" and "O14" in classes) or (not self.top and tag == "h6"):
+            self.heading = ""
+            self.field = "heading"
+        elif tag == "div" and ("deck_line" if self.top else "card_entry") in classes:
+            if self.entry:
+                raise DeckParseError("Nested public deck row")
+            self.entry = True
+            self.qty = self.card = ""
+            self.printing = None
+            self.field = "qty"
+        elif self.entry and self.top and tag == "span" and "L14" in classes:
+            self.field = "card"
+        elif self.entry and not self.top and tag == "a":
+            match = re.match(r"^/card/([a-zA-Z0-9]+)/([a-zA-Z0-9-]+)/", attributes.get("href") or "")
+            if match:
+                self.printing = CardPrinting.from_dict({"set_code": match[1], "collector_number": match[2]})
+            self.field = "card" if (attributes.get("href") or "").startswith("/card/") else ""
+        elif self.entry and self.field == "card":
+            self.field = ""
+
+    def handle_data(self, data):
+        if self.field:
+            setattr(self, self.field, getattr(self, self.field) + data)
+
+    def handle_endtag(self, tag):
+        if self.field == "heading" and tag == ("div" if self.top else "h6"):
+            label = re.sub(r"\s*\([0-9]+\)$", "", self.heading.strip()).casefold()
+            label = re.sub(r"^[0-9]+\s+", "", label)
+            self.board = _BOARD_NAMES.get(_name_key(label), "mainboard")
+            if label in {"display commander", "display commanders", "oversized commander", "oversized", "display cards"}:
+                self.board = "skip"
+            elif label in {"tokens", "token"}:
+                self.board = "tokens"
+            self.field = ""
+        elif self.entry and tag == "div":
+            self.entry = False
+            self.field = ""
+            if self.board == "skip":
+                return
+            qty = _quantity(self.qty.strip())
+            self.total += qty
+            if not self.board or not self.card.strip() or self.total > 10000:
+                raise DeckParseError("Incomplete public deck row")
+            name = self.card.strip()
+            if not self.top:
+                # MTG.WTF shows alternate printed names as "Alias (Oracle name)".
+                alias = re.fullmatch(r".+ \(([^()]+)\)", name)
+                if alias:
+                    name = alias[1]
+            self.entries.append(DeckEntry(name, qty, self.board, printing=self.printing))
+        elif tag == "title" or (self.field == "card" and tag in {"a", "span"}):
+            self.field = ""
+
+
+def parse_deck_page(raw: str, *, source: str, provider: str) -> DeckDefinition:
+    page = _DeckPage(provider)
+    page.feed(raw)
+    page.close()
+    if page.entry or not page.title.strip():
+        raise DeckParseError("Incomplete public deck page")
+    name = page.title.split(" @ mtgtop8.com")[0] if page.top else page.title.split(" - ")[0]
+    return _make_deck(name.strip(), page.entries, source, provider)
+
+
 def _download(host: str, endpoint: str, timeout: float, budget: HttpsFetchBudget) -> str:
     try:
         text, _ = _read_public_deck_export(
@@ -181,18 +356,47 @@ def fetch_public_deck(
 ) -> DeckDefinition:
     identity = public_deck_source(value)
     if identity is None:
-        raise ValueError("Enter a public Archidekt or TappedOut deck link")
+        raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck link")
     provider, deck_id = identity
-    host = f"{provider}.{'com' if provider == 'archidekt' else 'net'}"
-    source = f"https://{host}/{'decks' if provider == 'archidekt' else 'mtg-decks'}/{deck_id}/"
+    host, route = {
+        "archidekt": ("archidekt.com", f"decks/{deck_id}/"),
+        "tappedout": ("tappedout.net", f"mtg-decks/{deck_id}/"),
+        "mtggoldfish": ("mtggoldfish.com", f"deck/{deck_id}"),
+        "mtgtop8": ("mtgtop8.com", f"event?d={deck_id}"),
+        "mtgwtf": ("mtg.wtf", "deck/" + deck_id.replace("-", "/", 1)),
+    }[provider]
+    source = f"https://{host}/{route}"
+    if provider == "mtggoldfish":
+        source = f"https://www.mtggoldfish.com/deck/{deck_id}"
     cache = cache_dir / f"{provider}-{deck_id}.json" if cache_dir is not None else None
     if cache is not None and cache.is_file() and not force_refresh:
         return DeckDefinition.from_dict(json.loads(cache.read_text(encoding="utf-8")))
-    budget = HttpsFetchBudget(timeout if provider == "archidekt" else timeout * 2)
+    budget = HttpsFetchBudget(timeout * 2 if provider in {"mtggoldfish", "tappedout", "mtgtop8"} else timeout)
     try:
         if provider == "archidekt":
             endpoint = f"https://{host}/api/decks/{deck_id}/"
             deck = parse_archidekt(json.loads(_download(host, endpoint, timeout, budget)), source=source)
+        elif provider == "mtggoldfish":
+            root = "https://www.mtggoldfish.com/deck"
+            raw = _download(host, f"{root}/arena_download/{deck_id}", timeout, budget)
+            deck = parse_goldfish(raw, source=source)
+            try:
+                printing_text = _download(host, f"{root}/download/{deck_id}?output=moxfield&type=paper", timeout, budget)
+                _goldfish_printings(deck, printing_text)
+            except (HTTPError, URLError, UnicodeError, ValueError):
+                # Printing annotations are optional. The public deck itself must be complete.
+                pass
+        elif provider in {"mtgtop8", "mtgwtf"}:
+            endpoint = f"https://www.{host}/{route}" if provider == "mtgtop8" else source
+            try:
+                html = _download(host, endpoint, timeout, budget)
+            except HTTPError:
+                raise
+            except (URLError, TimeoutError):
+                if endpoint == source:
+                    raise
+                html = _download(host, source, timeout, budget)
+            deck = parse_deck_page(html, source=source, provider=provider)
         else:
             name = deck_id.replace("-", " ")
             try:
@@ -208,6 +412,6 @@ def fetch_public_deck(
             cache.parent.mkdir(parents=True, exist_ok=True)
             _write_public_deck_cache(cache, deck.to_dict(), budget)
     except (HTTPError, URLError, TimeoutError, UnicodeError, ValueError) as exc:
-        label = "Archidekt" if provider == "archidekt" else "TappedOut"
+        label = _LABELS[provider]
         raise DeckImportError(f"Could not import this public {label} deck. Export a text list and paste it instead.") from exc
     return deck

@@ -1,34 +1,24 @@
 """Native counted Forest search, simultaneous entry choices and replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.library_search_model import UP_TO_TWO_FOREST_BATCH_CAPABILITY, FixedCountedLibrarySearchTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class UpToTwoForestSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "two-forest-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/up-to-two-forest-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Two Forest search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="two-forest-search.sqlite3",
+        sources=("up-to-two-forest-search-cards.json",),
+        deck_name="Two Forest search",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -63,8 +53,7 @@ class UpToTwoForestSearchTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, card)
         if shocks:
             game.state.players["A"].life = 3
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         before = game.state.players["A"].stats.get("shuffle_count", 0)
         self.cast_for(game, "A", source)
         self.assertEqual("semantic.search", self.resolve(game).kind)
@@ -108,12 +97,10 @@ class UpToTwoForestSearchTests(InheritedNativeFixture, unittest.TestCase):
             {row["label"] for row in options},
         )
         before_choice = authoritative_state_hash(game.state)
-        denied = game.act("pilot:A", {"action_id": "choose", "choice": "entry-3"})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "entry-3"})
         self.assertEqual(before_choice, authoritative_state_hash(game.state))
         pay, = [row for row in options if row["label"] == "Pay 2 life for Temple Garden"]
-        result = game.act("pilot:A", {"action_id": "choose", "choice": pay["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": pay["id"]})
         paid_index = garden.object_id
         self.assertEqual(1, game.state.players["A"].life)
         self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])

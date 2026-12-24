@@ -1,41 +1,32 @@
 """A source-exile cost stays outside its later all-creature linked return."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import (
     LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION,
     LinkedExileReturnSpec,
     LinkedPublicSetScope,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class SourceExileGlobalCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-exile-global-creature-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-exile-global-creature-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Global linked creature return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-exile-global-creature-return.sqlite3",
+        sources=("source-exile-global-creature-return-cards.json",),
+        deck_name="Global linked creature return",
+    )
 
     def test_complete_planar_guide_keeps_the_source_exile_cost_and_global_creature_return(self):
         report, semantics = register_card(self.db, self.registry, "Planar Guide")
@@ -73,8 +64,7 @@ class SourceExileGlobalCreatureReturnTests(InheritedNativeFixture, unittest.Test
         mana = tuple(self.add(game.engine, "Plains", ref=f"guide-payment-{i}") for i in range(4))
         for card in (source, own, other, walker, token_spell, *mana):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"W": 2})
         self.cast_for(game, "A", token_spell, reserve={})
         self.assertIsNone(self.resolve(game))
         tokens = tuple(card.object_id for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
@@ -84,8 +74,7 @@ class SourceExileGlobalCreatureReturnTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "A")
         offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         choice, = (entry for entry in offered if entry["id"].startswith(f"activate:{source.ref}:"))
-        activated = game.act("pilot:A", {"action_id": choice["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": choice["id"], "pay": "auto"})
         self.assertEqual("exile", self.current(game, source).zone)
         self.assertEqual("battlefield", self.current(game, other).zone)
         self.assertIsNone(self.resolve(game))

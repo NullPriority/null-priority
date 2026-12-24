@@ -1,15 +1,14 @@
 """CR109.5/903.3: designated objects, current control, and noncopiable status."""
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameConfig
 from quorune.object_predicate import ObjectQuerySpec
@@ -21,9 +20,9 @@ from quorune.rules.commander_keyword_grants import (
 from quorune.semantic_runtime.commander_keyword_grants import CommanderKeywordGrantHandler
 from quorune.semantic_runtime.continuous_components import FixedQueryKeywordGrantHandler
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class CommanderPermanentGrantCompilerTests(unittest.TestCase):
@@ -62,7 +61,7 @@ class CommanderPermanentGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id'] == CAPABILITY).update(status='blocked', blockers=['Commander-permanent query withdrawn'])
         registry = CapabilityRegistry(raw)
         index = build_index(registry_value=raw,
@@ -151,15 +150,12 @@ class CommanderPermanentGrantRuntimeTests(unittest.TestCase):
     replay = native.AbilitySourceCounterRuntimeTests.replay
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory();path = Path(cls.temporary.name) / 'commander-permanent-keywords.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/commander-permanent-keyword-cards.json'], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='commander-permanent-keywords.sqlite3',
+        sources=('bound-effect-program-cards.json', 'commander-permanent-keyword-cards.json'),
+    )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         names = {'A': 'Shorikai, Genesis Engine', 'B': 'Isamaru, Hound of Konda',

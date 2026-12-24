@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Temporary life-total and permanent protection through native spell resolution."""
 
@@ -161,7 +162,7 @@ class TemporaryLifeTotalAndPermanentProtectionTests(InheritedNativeFixture, unit
         from scripts.update_capability_evidence import build_index, discover_tests
 
         card = self.db.lookup(ORIGINAL)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == TEMPORARY_LIFE_TOTAL_PROHIBITION_CAPABILITY).update(
             status="blocked", blockers=["The exact compound temporary life authority was withdrawn"],
         )

@@ -12,7 +12,7 @@ from .creature_power_damage_templates import (
     fixed_creature_power_damage_effect_template,
 )
 from .damage_templates import source_pronoun_damage_effect_template
-from .explore_templates import single_explore_effect_template
+from . import explore_templates
 from .connive_templates import fixed_connive_effect_template
 from .endure_templates import source_endure_trigger_result
 from .declared_effect_amounts import declared_effect_amount_template
@@ -66,10 +66,11 @@ def _entry_target_effect(body, *, card_name):
         from ..rules.optional_entry_tap_proliferate import INSTRUCTION
 
         return "optional-entry-tap-proliferate-v1", (INSTRUCTION,), None, (), None
-    if " ".join(body.casefold().split()) in ("choose a land card name.", "choose the name of a land card."):
-        from ..rules.resolved_land_name import CHOICE, TEMPLATE
+    from ..rules.resolved_land_name import resolving_name_instruction
 
-        return TEMPLATE, (CHOICE,), None, (), None
+    if instruction := resolving_name_instruction(body):
+        template, choice = instruction
+        return template, (choice,), None, (), None
     from .fixed_control_templates import creature_exchange_energy_entry_template
 
     if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
@@ -199,6 +200,10 @@ def _source_death_result(body, *, card_name, effect_template):
 
         return ("fixed-destruction-next-end-step-v1", (next_end_step_destruction_effect(),),
                 None, ("destroy", "destroy-fixed-set"), None)
+    from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
+
+    if proliferate := fixed_proliferate_sequence_template(body, allow_repeated_clause=True):
+        return (*proliferate, None)
     return None
 
 
@@ -276,6 +281,9 @@ def _departure_mana_or_damage_result(body, event_phrase):
 
         if mana := retained_event_mana_result(body, "creature.dies.self", None):
             return (*mana, None)
+        from ..semantic_runtime.graveyard_adventure import graveyard_adventure_template
+        if gy_adv := graveyard_adventure_template(body):
+            return (*gy_adv, None)
     if event_phrase == "dies" and re.fullmatch(
         r"you may pay any amount of \{r\}\. when you do, it deals that much damage to any target\.",
         " ".join(body.casefold().split()),
@@ -313,6 +321,14 @@ def _entry_cast_guard(body):
     paid = re.fullmatch(r"if \{([WUBRGC])\} was spent to cast it, (.+)", body.strip(), re.I)
     if paid:
         return paid[2], source_entry_cast_condition(any_caster=True, spent_color=paid[1].upper()), None
+    treasure_paid = re.fullmatch(
+        r"if mana from a treasure was spent to cast it, (.+)", body.strip(), re.I,
+    )
+    if treasure_paid:
+        tail = re.sub(
+            r"^(you draw a card) and you (lose \d+ life\.)$", r"\1 and \2", treasure_paid[1], flags=re.I,
+        )
+        return tail, source_entry_cast_condition(any_caster=True, paid_treasure=True), None
     guard=re.fullmatch(r'if you cast it(?P<origin> from your hand)?, (?P<body>.+)',body.strip(),re.I)
     if guard is not None:
         body = guard['body']
@@ -326,12 +342,23 @@ def _entry_cast_guard(body):
 
             return body, condition, (CAST_ENTRY_PROTECTION_TEMPLATE, (cast_entry_protection_effect(),), None,
                     (SOURCE_ENTRY_CAST_MECHANIC, CAST_ENTRY_PROTECTION_MECHANIC), condition)
+        if not guard['origin']:
+            from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_template
+
+            mass_sac = mass_sac_reanimate_prior_template(body)
+            if mass_sac is not None:
+                tpl_id, effects, target_schema, mechanics = mass_sac
+                return body, condition, (tpl_id, effects, target_schema,
+                        (SOURCE_ENTRY_CAST_MECHANIC, *mechanics), condition)
     return body, condition, None
 
 
 def _entry_condition_mechanics(mechanics, condition):
     from ..source_entry_cast_information import (
-        PAID_COLOR_CONDITION_MECHANIC, SOURCE_ENTRY_CAST_MECHANIC, SOURCE_ENTRY_CAST_HAND_MECHANIC,
+        PAID_COLOR_CONDITION_MECHANIC,
+        PAID_TREASURE_CONDITION_MECHANIC,
+        SOURCE_ENTRY_CAST_MECHANIC,
+        SOURCE_ENTRY_CAST_HAND_MECHANIC,
     )
 
     if condition is None:
@@ -339,6 +366,8 @@ def _entry_condition_mechanics(mechanics, condition):
     mechanics = tuple(dict.fromkeys((*mechanics, SOURCE_ENTRY_CAST_MECHANIC)))
     if "spent_color" in condition:
         mechanics = (*mechanics, PAID_COLOR_CONDITION_MECHANIC)
+    if condition.get("paid_treasure") is True:
+        mechanics = (*mechanics, PAID_TREASURE_CONDITION_MECHANIC)
     if condition.get("origin") == "hand":
         mechanics = (*mechanics, SOURCE_ENTRY_CAST_HAND_MECHANIC)
     return mechanics
@@ -554,6 +583,7 @@ def _source_self_reflexive_payment(body, *, card_name, event_phrase, effect_temp
 _SOURCE_EVENT = re.compile(
     r"(?P<prefix>(?:When|Whenever) )(?P<subject>.+?)"
     r"(?P<tail> (?:attacks|blocks|becomes blocked|deals combat damage to a player|"
+    r"deal combat damage to a player|"
     r"deals combat damage to an opponent|deals damage to an opponent|is dealt damage), .+)",
     re.IGNORECASE,
 )
@@ -578,11 +608,19 @@ def normalized_source_event_line(text: str, *, source_name: str, named_only: boo
         rf"(?P<prefix>(?:When|Whenever) )(?P<subject>{SourceReferenceSpec(source_name).regex_pattern}"
         r"|this (?:artifact|enchantment|land|permanent|planeswalker|Saga|Spacecraft|Class|Vehicle))"
         r"(?P<tail> (?:attacks|blocks|becomes blocked|deals combat damage to a player|"
+        r"deal combat damage to a player|"
         r"deals combat damage to an opponent|deals damage to an opponent|is dealt damage), .+)",
         text, re.IGNORECASE,
     )
+    if source is None:
+        return None
+    tail = source["tail"]
+    if tail.casefold().startswith(" deal combat damage to a player,"):
+        if source["subject"].casefold().startswith("this "):
+            return None
+        tail = " deals" + tail[5:]
     # The label identifies this object under CR 201.5, not a type predicate.
-    return source["prefix"] + "this creature" + source["tail"] if source is not None else None
+    return source["prefix"] + "this creature" + tail
 
 
 def _source_entry_opponent_damage_and_token(body):
@@ -669,7 +707,7 @@ def source_self_contextual_effect_template(
     if normalized is not None and compile_effect is not None:
         value=compile_effect(normalized,card_name=card_name)
         if value[0] is not None:return pin_source_result_incarnation(value)
-    explored = single_explore_effect_template(
+    explored = explore_templates.single_explore_effect_template(
         text,
         allow_source_pronoun=True,
     )
@@ -815,11 +853,22 @@ def normalized_source_result_body(body: str) -> str | None:
     """Bind only a complete source-led result, never new-object anaphora."""
     if re.fullmatch(r"It becomes prepared\.?", body, re.I):
         return "This creature becomes prepared."
+    if re.fullmatch(r"(?:it|he|she) explores\.?", body, re.I):
+        if explore_templates.single_explore_effect_template("This creature explores.") is None:
+            return None
+        return "This creature explores."
     if re.fullmatch(r"Switch its power and toughness until end of turn\.?", body, re.I):
         return "Switch this creature's power and toughness until end of turn."
+    attach = re.fullmatch(
+        r"(?P<prefix>Attach (?:up to one )?target Equipment(?: you control| an opponent controls)? to )(?:it|him|her)\.?",
+        body.strip(), re.I,
+    )
+    if attach is not None:
+        return f"{attach['prefix']}this creature."
     if re.search(r'\b(?:target|create|choose|another|that)\b',body,re.I):return None
     if not (re.match(r'(?:it|him|her) (?:gets|gains|deals)\b',body,re.I)
             or re.fullmatch(r'(?:Tap|Untap) (?:it|him|her)\.',body,re.I)
+            or re.fullmatch(r'(?:Tap|Untap) (?:it|him|her) and (?:(?:it|him|her) gets [+-]\d+/[+-]\d+ until end of turn|you gain [1-9]\d* life)\.',body,re.I)
             or re.fullmatch(r'(?:(?:you may )?put .+? counter(?:s)? on|double the number of .+? counters on) (?:it|him|her)\.',body,re.I)):
         return None
     return re.sub(r'\b(?:it|him|her)\b','this creature',body,flags=re.I)

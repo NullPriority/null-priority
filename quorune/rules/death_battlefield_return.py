@@ -1,6 +1,7 @@
 """Return the exact physical cards of a qualified creature death together."""
 
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 
@@ -56,10 +57,7 @@ class DeathBattlefieldArrival:
             raise ValueError("Death return requires an exact public card incarnation and its owner")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {
-            "object_id": self.object_id, "reference": self.reference,
-            "zone_change_counter": self.zone_change_counter, "owner": self.owner,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: object) -> DeathBattlefieldArrival:
@@ -158,8 +156,14 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY, OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY,
     )
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
+    from .minus_counter_death import CAPABILITY as MINUS_DEATH_CAPABILITY, capture_death_context as capture_minus_death
     from .revival_return import CAPABILITY as REVIVAL_CAPABILITY, capture_revival_death_count
 
+    minus_death = not permanent_graveyard and event_has_capability_subscriber(
+        host, "creature.dies.self", MINUS_DEATH_CAPABILITY,
+    )
+    if minus_death:
+        context = capture_minus_death(context, occurrence)
     revival = not permanent_graveyard and event_has_capability_subscriber(
         host, "creature.dies.self", REVIVAL_CAPABILITY,
     )
@@ -175,6 +179,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     from .linked_death_cast import CAPABILITY as LINKED_DEATH_CAST_CAPABILITY
 
     from .attached_death_reattachment import CAPABILITY as ATTACHED_DEATH_REATTACHMENT
+    from .liliana_heretical_healer import LILIANA_EMBLEM_CAPABILITY
     watched = (
         ("creature.dies", ATTACHED_DEATH_REATTACHMENT),
         ("creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY),
@@ -182,6 +187,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         ("creature.dies", DEATH_BATTLEFIELD_RETURN_CAPABILITY),
         ("creature.dies", OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY),
         ("creature.dies", EQUIPPED_DEATH_DELAYED_RETURN_CAPABILITY),
+        ("creature.dies", LILIANA_EMBLEM_CAPABILITY),
         ("creature.dies", LINKED_DEATH_UPKEEP_CAPABILITY),
         ("creature.dies.self", GRANTED_DEATH_ROLE_RETURN_CAPABILITY),
     )

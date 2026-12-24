@@ -1,5 +1,7 @@
 """Witness a public roll feeding an ordinary draw before a durable player rule."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -36,7 +39,7 @@ class PublicResolutionDieRollTests(unittest.TestCase):
         scope = dict(controller="A", stack_ref="S17", instruction_pointer=2, sides=20)
         expected_keys = ("S17|2", "S17|2|roll:2", "S17|2|roll:3")
         expected_faces = [roll_fixed_die(20, seed=seed, instruction_key=key, seat="A") for key in expected_keys]
-        with patch("quorune.rules.random_selection.roll_fixed_die", wraps=roll_fixed_die) as roll:
+        with patch("quorune.rules.die_roll_occurrence.roll_fixed_die", wraps=roll_fixed_die) as roll:
             faces = [publish_resolution_die_roll(host, **scope, roll_ordinal=index) for index in (1, 2, 3)]
         self.assertEqual(expected_faces, faces)
         self.assertEqual(list(expected_keys), [call.kwargs["instruction_key"] for call in roll.call_args_list])
@@ -60,26 +63,20 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
     casting_mana = {"U": 1, "C": 1}
     haste_provider = None
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "single-d20-draw.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "single-d20-draw-cards.json",
-            fixtures / "controller-hand-count-game-size-test-cards.json",
-            fixtures / "draw-discard-replacement-cards.json",
-            fixtures / "combat-damage-dealer-recipient-control-cards.json",
-            fixtures / "source-keyword-choice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Single d20 draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 37),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='single-d20-draw.sqlite3',
+        sources=(
+            'single-d20-draw-cards.json',
+            'controller-hand-count-game-size-test-cards.json',
+            'draw-discard-replacement-cards.json',
+            'combat-damage-dealer-recipient-control-cards.json',
+            'source-keyword-choice-cards.json',
+        ),
+        deck_name='Single d20 draw',
+        land_count=37,
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -97,13 +94,17 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         parent, child = ir.faces[0].nodes
         self.assertEqual((ROLL_TEMPLATE, CLEANUP_TEMPLATE), (parent.template_id, child.template_id))
         self.assertEqual(card.oracle_text, parent.text)
+        self.assertEqual(card.oracle_text, card.oracle_text[parent.span.start:parent.span.end])
         self.assertEqual("At end of combat, exile this token.", child.text)
         self.assertEqual("you", parent.target_schema["controller_relation"])
+        self.assertEqual(1, len(parent.effects))
         for altered in (
+            card.oracle_text.replace("roll a d20.", "roll a d20.\nAdd 1 to the result."),
             card.oracle_text.replace("15—20", "16—20"),
             card.oracle_text.replace("You may roll again.", "Roll again."),
             card.oracle_text.replace("exile this token", "sacrifice this token"),
         ):
+            self.assertNotEqual(card.oracle_text, altered)
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=altered), capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
@@ -123,16 +124,13 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         if bounce:
             self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="delina-target-bounce")
             self.add(game.engine, "Island", seat="B", ref="delina-bounce-mana")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         self.attack(game, [(source, "D")])
         pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
         self.assertFalse(self.roll_events(game))
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [foreign.ref]})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [foreign.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         accepted = game.act("pilot:A", {"action_id": "choose", "targets": [original.ref]})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -146,8 +144,7 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_delina_native_repeats_after_token_and_exiles_both_as_intrinsic_triggers(self):
         game, _, original = self.delina_attack(706005)
@@ -158,14 +155,17 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(1, len(self.roll_events(game)))
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
         self.assertEqual("offer_optional_effect", game.packet("pilot:A", full=True)["decision"]["ctx"]["operation"])
+        before = authoritative_state_hash(game.state)
+        for observer in ("pilot:B", "pilot:C"):
+            self.assertNotIn("copy_snapshot", json.dumps(game.packet(observer, full=True).get("decision")))
+            self.assertFalse(game.act(observer, {"action_id": "choose", "choice": "apply"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertEqual(2, len(self.roll_events(game)))
         self.choose_delina_token_destination(game, "B")
         if self.roll_events(game)[-1].details["result"] >= 15:
-            decline = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-            self.assertTrue(decline.ok, decline.summary)
+            decline = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         tokens = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
         self.assertEqual(2, len(tokens))
         self.assertTrue(all(token.tapped and token.attacking for token in tokens))
@@ -188,7 +188,10 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertGreaterEqual(self.roll_events(game)[0].details["result"], 15)
         self.choose_delina_token_destination(game, "B")
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        game = self.replay(game, load=True)
+        with patch("quorune.rules.die_roll_occurrence.roll_fixed_die",
+                   side_effect=AssertionError("Declining sampled another die")):
+            result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(self.roll_events(game)))
         self.assertEqual(1, sum(card.is_token and card.zone == "battlefield" for card in game.state.cards.values()))
@@ -215,6 +218,45 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(token.tapped)
         self.assertEqual("B", game.state.combat.attackers[token.object_id])
         self.replay(game, load=True)
+
+    def test_delina_injected_final_zero_skips_both_rows_and_replays(self):
+        from quorune.rules import targeted_attack_die_copy as attack
+
+        # The existing seed gives natural 14. Substitute only the instruction
+        # plan to exercise the consumer without admitting a new Oracle shape.
+        with patch.object(attack, "ATTACK_ROLL", replace(attack.ATTACK_ROLL, adjustment=-14)):
+            game, _, _ = self.delina_attack(706006)
+            self.assertIsNone(self.resolve(game))
+            event, = self.roll_events(game)
+            self.assertEqual(0, event.details["result"])
+            self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+            self.replay(game, load=True)
+
+    def test_delina_injected_adjustment_is_reapplied_on_accepted_repeat(self):
+        from quorune.rules import targeted_attack_die_copy as attack
+
+        with patch.object(attack, "ATTACK_ROLL", replace(attack.ATTACK_ROLL, adjustment=1)):
+            game, _, _ = self.delina_attack(706006)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            first, = self.roll_events(game)
+            self.assertEqual(15, first.details["result"])
+            self.choose_delina_token_destination(game, "B")
+            game = self.replay(game, load=True)
+            with patch("quorune.rules.die_roll_occurrence.roll_fixed_die", wraps=roll_fixed_die) as sample:
+                result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
+            self.assertTrue(result.ok, result.summary)
+            sample.assert_called_once()
+            args, kwargs = sample.call_args
+            self.assertEqual((20,), args)
+            self.assertTrue(kwargs["instruction_key"].endswith("|roll:2"))
+            first, second = self.roll_events(game)
+            self.assertEqual(first.details["stack"], second.details["stack"])
+            self.assertEqual(roll_fixed_die(*args, **kwargs) + 1, second.details["result"])
+            self.choose_delina_token_destination(game, "C")
+            if 15 <= second.details["result"] <= 20:
+                decline = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+                self.assertTrue(decline.ok, decline.summary)
+            self.replay(game, load=True)
 
     def attack_for_trigger(self, game, source, defender="D"):
         self.attack(game, [(source, defender)])
@@ -261,9 +303,7 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Test Hall Census", zone="hand")
         response = self.add(game.engine, "Unsummon", zone="hand")
         other = self.add(game.engine, "Isamaru, Hound of Konda", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"U": 2})
         self.cast_for(game, "A", spell)
         announced_hand_count = len(game.state.players["A"].zones["hand"])
         self.cast_for(game, "A", response, [other.ref])
@@ -359,8 +399,7 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("draw.discard", decision["kind"])
             card = game.state.cards[game.state.players["A"].zones["hand"][0]]
             capability = game.engine.permissions.capability_for("pilot:A")
-            choice = game.act("pilot:A", {"action_id": "choose", "card": card.ref})
-            self.assertTrue(choice.ok, choice.summary)
+            choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": card.ref})
             if index == 0:
                 before = authoritative_state_hash(game.state)
                 with self.assertRaises(PermissionDenied):
@@ -441,17 +480,11 @@ class SingleD20DrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.test_unmodified_roll_draws_for_locked_controller_and_cleanup_survives_departure()
 
 class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "thunderwave.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/thunderwave-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        leader = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("A closed die table", [
-            DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 30),
-        ], [leader])
+    setUpClass = native_database_setup(
+        filename="thunderwave.sqlite3",
+        sources=("thunderwave-cards.json",),
+        deck_name="A closed die table",
+    )
 
     def scene_for_roll(self, face, *, shield=False):
         from quorune.rules.random_selection import roll_fixed_die
@@ -472,8 +505,7 @@ class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, wanderer)
             other_small.counters["shield"] = 1
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 10, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "R": 2})
         self.cast(game, "A", wave)
         item, = game.state.stack
         self.assertEqual(("S1", []), (item.ref, item.targets))
@@ -491,8 +523,7 @@ class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_thunderwave_roll_ranges_and_untargeted_spare_replay(self):
@@ -632,13 +663,7 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "additional-token-definition-cards.json",
             fixtures / "bound-effect-program-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat d20 token count", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Combat d20 token count', cleanup_database=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -670,8 +695,7 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, *modifiers):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.assertEqual(0, self.trigger_count(game, source))
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
@@ -738,8 +762,7 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(receipt, game.state.stack[-1].context[OUTCOME])
         with patch("quorune.rules.die_roll_token_count.roll_adjusted_game_die",
                    side_effect=AssertionError("Resuming token creation cannot reroll")):
-            choice = game.act("pilot:A", command)
-            self.assertTrue(choice.ok, choice.summary)
+            choice = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
         self.assert_roll(game, item, 2)
         self.assertEqual(8, len(self.tokens(game)))
@@ -756,8 +779,7 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "choose", "choice": f"night-shift:die:1:{delta:+d}"}
                 with patch("quorune.rules.night_shift_dice.plan_replaced_game_die",
                            side_effect=AssertionError("Resuming the adjustment cannot reroll")):
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                 self.assert_roll(game, item, expected)
                 self.assertEqual(expected, len(self.tokens(game)))
@@ -771,9 +793,7 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
         defender.counters["loyalty"] = 7
         for attacker in (dragon, other):
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, dragon)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dragon)
         self.attack(game, [(dragon, defender.ref), (other, "C")])
         self.until(game, lambda current: current.state.step == "end_combat")
         self.assertEqual(1, game.state.cards[defender.object_id].counters["loyalty"])
@@ -871,8 +891,7 @@ class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCa
         if extra:
             self.assert_closed(game, self.add(game.engine, "Pixie Guide"))
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertIn("flying", game.engine._combat_keywords(dragon))
         self.assertEqual((7, 6), tuple(game.engine._numeric_stat(dragon.object_id, stat) for stat in ("power", "toughness")))
         self.attack(game, [(dragon, "B")])
@@ -915,8 +934,7 @@ class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCa
         self.assertIsNone(trigger.target_schema)
         self.assertEqual((die_counter_result_effect(),), trigger.effects)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(bronze, "B")])
         self.until(game, lambda current: self.trigger_count(current, bronze) == 1)
         parent, = game.state.stack
@@ -1003,8 +1021,7 @@ class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCa
         self.open_reflexive(game, parent)
         game = self.replay(game, load=True)
         before = {seat: tuple(game.state.players[seat].zones["graveyard"]) for seat in "ABCD"}
-        result = game.act("pilot:A", {"action_id": "choose", "targets": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before, {seat: tuple(game.state.players[seat].zones["graveyard"]) for seat in "ABCD"})
         self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))

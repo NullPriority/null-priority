@@ -1,0 +1,77 @@
+"""Shared helpers for R-dup-5 rule clusters."""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Iterable, Mapping, Sequence
+
+from ..fixed_mana_abilities import MANA_COST_KEYS
+
+_NATIVE_VALUE_ERRORS = (ValueError, TypeError, KeyError)
+
+
+def call_native(fn: Callable[..., Any], error_cls: type[Exception], *args: Any) -> Any:
+    try:
+        return fn(*args)
+    except _NATIVE_VALUE_ERRORS as exc:
+        raise error_cls(str(exc)) from exc
+
+
+def is_closed_native_program(runtime_dependencies_fn: Callable[[Any], Any], program: Any) -> bool:
+    try:
+        required = runtime_dependencies_fn(program)
+    except _NATIVE_VALUE_ERRORS:
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def match_single_upkeep_effect(
+    effects: Sequence[Mapping[str, Any]], event_condition: Mapping[str, Any] | None,
+    target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str],
+    *, mechanic: str, expected_condition: Mapping[str, Any], casefold: bool = True,
+) -> Mapping[str, Any] | None:
+    mechanics = {str(v).casefold() for v in mechanic_ids} if casefold else mechanic_ids
+    if (mechanic not in mechanics or len(effects) != 1
+            or target_schema is not None or dict(event_condition or {}) != expected_condition):
+        return None
+    return effects[0]
+
+
+def fixed_mana_upkeep_node_capabilities(
+    effects: Sequence[Mapping[str, Any]], event_condition: Mapping[str, Any] | None,
+    target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str],
+    *, mechanic: str, op: str, cost_key: str,
+    expected_condition: Mapping[str, Any], capability: str, require_nonzero: bool,
+) -> tuple[str, ...]:
+    effect = match_single_upkeep_effect(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic=mechanic, expected_condition=expected_condition,
+    )
+    if effect is None:
+        return ()
+    cost = effect.get(cost_key)
+    if (set(effect) != {"op", "player", "source", cost_key} or effect.get("op") != op
+            or effect.get("player") != "$controller" or effect.get("source") != "$source"
+            or not isinstance(cost, Mapping) or set(cost) != set(MANA_COST_KEYS)
+            or any(type(v) is not int or v < 0 for v in cost.values())
+            or (require_nonzero and not any(cost.values()))):
+        return ()
+    return (capability,)
+
+
+def intervening_echo_runtime_dependencies(
+    program: Any, *, template_id: str, uses_effect: Callable[[Mapping[str, Any]], bool],
+    node_capabilities: Callable[..., tuple[str, ...]], error_message: str,
+) -> tuple[str, ...]:
+    marked = program.provenance.get("template_id") == template_id
+    if not marked and not any(uses_effect(effect) for effect in program.effects):
+        return ()
+    required = node_capabilities(
+        effects=program.effects, event_condition=program.event_condition,
+        target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not marked or not required
+            or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or program.cost_schema is not None or program.handlers
+            or "intervening_condition" not in program.coverage):
+        raise ValueError(error_message)
+    return required

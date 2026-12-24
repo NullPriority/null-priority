@@ -1,4 +1,6 @@
 """Dusk and Dawn through their normal split-face and public graveyard owners."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -76,8 +78,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(face, item.label)
         self.assertEqual([], item.targets)
@@ -162,9 +163,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Sol Ring", zone="graveyard")
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="dawn-foreign-bear")
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="dawn-private")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "W": 4})
 
         item = self._cast_face(game, spell, "Dusk")
         self.assertNotIn("fixed_cast_lifecycle", item.context)
@@ -195,8 +194,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         ring = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard")
         for card in (spell, wurm, lord):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
 
         self._cast_face(game, spell, "Dawn")
         self.assertEqual(2, game.engine._numeric_stat(wurm.object_id, "power"))
@@ -244,7 +242,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

@@ -1,24 +1,20 @@
 """Native APNAP draw-result attribution and whole-card admission."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_draw_result import OPPONENT_DRAW_CAPABILITY, OPPONENT_DRAW_RESULT_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Cut a Deal"
@@ -26,23 +22,17 @@ PROFILE = "commander_review"
 
 
 class CutADealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cut-a-deal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / name for name in (
-                "bound-effect-program-cards.json", "faction-entry-trigger-cards.json",
-                "paired-opponent-draw-cards.json", "redirected-draw-cards.json", "cut-a-deal-cards.json",
-            )],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Opponent draw follow-up",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='cut-a-deal.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'faction-entry-trigger-cards.json',
+            'paired-opponent-draw-cards.json',
+            'redirected-draw-cards.json',
+            'cut-a-deal-cards.json',
+        ),
+        deck_name='Opponent draw follow-up',
+    )
 
     @staticmethod
     def _draw_order(game, start):
@@ -100,8 +90,7 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "forged"}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.settle(game)
                 expected = ["A", "D", "D", "C", "C"] if dredge else ["A", "B", "D", "D", "C", "C", "C"]
                 self.assertEqual(expected, committed_before_pause + self._draw_order(game, resume_after))
@@ -145,8 +134,7 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
                 redirect = self.add(game.engine, "Notion Thief", seat=thief)
                 for card in (spell, redirect):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"W": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 2})
                 start = game.state.events[-1].event_id
                 self.cast_for(game, "A", spell)
                 self.assertIsNone(self.resolve(game))

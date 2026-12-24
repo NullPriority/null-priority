@@ -5,8 +5,11 @@ from typing import Any
 from ..flashback import (
     compile_fixed_mana_flashback,
     compile_fixed_sacrifice_flashback,
+    compile_fixed_tap_flashback,
     FixedSacrificeFlashbackSpec,
+    FixedTapFlashbackSpec,
     SACRIFICE_FLASHBACK_CAPABILITY_ID,
+    TAP_FLASHBACK_CAPABILITIES,
     flashback_handler_descriptor,
     FLASHBACK_CAPABILITY_ID,
     FLASHBACK_MECHANIC_ID,
@@ -46,6 +49,10 @@ def ordinary_fixed_mana_flashback_keyword_node(
             material_line=material_line, oracle_line=line, line_index=span.line - 1,
         )
     if spec is None:
+        spec = compile_fixed_tap_flashback(
+            material_line=material_line, oracle_line=line, line_index=span.line - 1,
+        )
+    if spec is None:
         residual_id = append_residual(
             residuals,
             kind="keyword_grammar",
@@ -74,6 +81,10 @@ def ordinary_fixed_mana_flashback_keyword_node(
         capabilities = (SACRIFICE_FLASHBACK_CAPABILITY_ID,)
         template_id = "fixed-creature-sacrifice-flashback-v1"
         cost_coverage = ("fixed_creature_sacrifice_alternate_cost",)
+    elif isinstance(spec, FixedTapFlashbackSpec):
+        capabilities = TAP_FLASHBACK_CAPABILITIES
+        template_id = "fixed-white-creature-tap-flashback-v1"
+        cost_coverage = ("fixed_white_creature_tap_alternate_cost",)
     else:
         capabilities = (FLASHBACK_CAPABILITY_ID,)
         template_id = FLASHBACK_TEMPLATE_ID
@@ -87,18 +98,12 @@ def ordinary_fixed_mana_flashback_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="fixed Flashback lacks trusted capability closure",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="fixed Flashback lacks trusted capability closure",
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -118,16 +123,7 @@ def ordinary_fixed_mana_flashback_keyword_node(
         ),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

@@ -1,4 +1,5 @@
 """Public keyword qualifications count through layer6, below their P/T result."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
@@ -16,9 +17,9 @@ from quorune.continuous_effect_model import Layer
 from quorune.dynamic_characteristics import query_characteristic_count
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='quantity_expression.keyword_layer_count'
 
@@ -105,7 +106,7 @@ class QualifiedQuantityCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['keyword-layer count withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['keyword-layer count withdrawn'])
         reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
         self.assertNotEqual('exact',compile_oracle_card(query_record('This creature gets +1/+1 for each other creature you control with flying.'),capability_registry=reg).status)
         self.assertEqual('exact',compile_oracle_card(query_record('This creature gets +1/+1 for each artifact you control.'),capability_registry=reg).status)
@@ -132,8 +133,7 @@ class QualifiedQuantityNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Qualified quantities',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_skycat_uses_current_layer_six_keywords_and_own_controller_scope(self):
         session=self.session(613641001);source=self.add(session.engine,'Skycat Sovereign',zone='hand');body=self.add(session.engine,'Grizzly Bears')

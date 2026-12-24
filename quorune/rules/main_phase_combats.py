@@ -36,6 +36,11 @@ ENTRY_IMMEDIATE_UNTAP_DEPENDENCIES = (
 def main_phase_combat_payload_dependencies(effect):
     if MAIN_COMBAT_FIELD in effect:
         instruction = main_phase_combat_instruction(effect)
+        if instruction is MainPhaseCombatInstruction.SECOND_MAIN_DELAYED_UNTAP:
+            from .p2_sa_11 import WORLD_AT_WAR_CAPABILITY
+
+            return (*DEPENDENCIES, WORLD_AT_WAR_CAPABILITY, "turn.phase.extra_combat_and_main_after_main",
+                    "trigger.event.normalized_public_action")
         if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP:
             return IMMEDIATE_COMBAT_DEPENDENCIES
         if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS:

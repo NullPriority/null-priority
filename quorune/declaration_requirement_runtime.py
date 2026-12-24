@@ -10,15 +10,34 @@ from .model import CardInstance
 from .combat_entry_activations import encore_attack_requirement
 
 
+def _other_player_requirement(
+    attacker: CardInstance,
+    active_seats: Sequence[str],
+    *,
+    excluded: str,
+    requirement_id: str,
+    name: str,
+) -> DeclarationRequirement:
+    # Only players satisfy this preference. Legality and optional attack
+    # costs stay in the declaration solver, including when no player fits.
+    return DeclarationRequirement(
+        requirement_id=requirement_id,
+        kind="choose_option_in",
+        variable=attacker.ref,
+        options=tuple(seat for seat in active_seats if seat not in {attacker.controller, excluded}),
+        label=f"{name} attacks a player other than {excluded} if able.",
+    )
+
+
 def typed_attacker_requirements(
     host: Any,
     attacker: CardInstance,
     *,
     active_seats: Sequence[str],
     error_type: type[Exception],
-    goading_players: Sequence[str] = (),
+    goading_players: Sequence[str] | None = None,
 ) -> list[DeclarationRequirement]:
-    """Return current intrinsic attack requirements for one legal attacker."""
+    """Return attack requirements, including designations independent of abilities."""
 
     from .rules.chosen_attack_turn import chosen_attack_turn_requirements
     result = list(chosen_attack_turn_requirements(host.state, attacker))
@@ -29,13 +48,13 @@ def typed_attacker_requirements(
     from .rules.bound_static_declarations import bound_declaration_requirements
     from .continuous_effect_state import active_resolution_declaration_rule_effects
     from .declaration_fragments import DeclarationRequirementTemplate
-    from .declaration_rule_effects import ResolutionDeclarationRuleEffect
+    from .maximum_hand_size import collect_game_rule_effects
 
     has_live_requirement = any(
-        isinstance(effect, ResolutionDeclarationRuleEffect)
-        and isinstance(effect.restriction, DeclarationRequirementTemplate)
-        and effect.live_query is not None
-        for effect in host.state.continuous_effects or ()
+        entry.kind == "resolution_declaration_rule"
+        and isinstance(entry.spec.restriction, DeclarationRequirementTemplate)
+        and entry.spec.live_query is not None
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
     )
     query_row = host._public_object_query_result(attacker) if has_live_requirement else None
     matched = sorted(active_resolution_declaration_rule_effects(host.state, attacker, query_row=query_row),
@@ -46,17 +65,16 @@ def typed_attacker_requirements(
         )
     ))
     resolved = tuple((f"resolved:{effect.effect_id}", effect.restriction) for effect in matched
-                     if isinstance(effect.restriction, DeclarationRequirementTemplate))
+                     if isinstance(effect.restriction, DeclarationRequirementTemplate) and effect.controlled_source is None)
     for effect in matched:
         if (effect.live_query is None or not isinstance(effect.restriction, DeclarationRequirementTemplate)
                 or effect.expires_on_next_turn_of is None):
             continue
         excluded = effect.expires_on_next_turn_of
-        result.append(DeclarationRequirement(
+        result.append(_other_player_requirement(
+            attacker, active_seats, excluded=excluded,
             requirement_id=f"attack:{attacker.ref}:other-player:{effect.effect_id}",
-            kind="choose_option_in", variable=attacker.ref,
-            options=tuple(seat for seat in active_seats if seat not in {attacker.controller, excluded}),
-            label=f"{host.display_name(attacker.object_id)} attacks a player other than {excluded} if able.",
+            name=host.display_name(attacker.object_id),
         ))
     for index, requirement in (*intrinsic,*bound_declaration_requirements(host,attacker,error_type=error_type),*resolved):
         if requirement.kind == "attack_specific_player" and requirement.defender in active_seats:
@@ -96,6 +114,12 @@ def typed_attacker_requirements(
                 ),
             )
         )
+    if goading_players is None:
+        # CR 701.15b. Direct queries need the same timed and attached
+        # designations as the engine's precomputed declaration snapshot.
+        from .semantic_runtime.combat_metadata import active_goading_players
+
+        goading_players = active_goading_players(host, attacker)
     for goader in goading_players:
         name = host.display_name(attacker.object_id)
         result.extend((
@@ -105,12 +129,9 @@ def typed_attacker_requirements(
                 variable=attacker.ref,
                 label=f"{name} attacks this combat if able because {goader} goaded it.",
             ),
-            DeclarationRequirement(
+            _other_player_requirement(
+                attacker, active_seats, excluded=goader, name=name,
                 requirement_id=f"attack:{attacker.ref}:goad:{goader}:other",
-                kind="choose_option_in",
-                variable=attacker.ref,
-                options=tuple(seat for seat in active_seats if seat not in {attacker.controller, goader}),
-                label=f"{name} attacks a player other than {goader} if able.",
             ),
         ))
     return result
@@ -237,6 +258,11 @@ def typed_attacker_block_requirements(
                     ),
                 )
             )
+    from .semantic_runtime.combat_triggers_12_runtime import nacatl_exact_one_blocker_requirement
+
+    exact_one = nacatl_exact_one_blocker_requirement(host, attacker)
+    if exact_one is not None:
+        result.append(exact_one)
     return result
 
 

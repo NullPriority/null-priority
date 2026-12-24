@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-29-unbreathing-horde",
+      "card_name": "Unbreathing Horde",
+      "face_name": "Unbreathing Horde",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This creature enters with a +1/+1 counter on it for each other Zombie you control and each Zombie card in your graveyard."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-29-unbreathing-horde-etb-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b3_29_unbreathing_horde_entry_counters",
+              "p2_b3_29_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-29",
+            "cr-614-1c-enters-with-counters",
+            "cr-122-1a-plus-one-counter"
+          ],
+          "capability_deps": [
+            "replacement.entry.unbreathing_horde_zombie_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via compute_unbreathing_horde_entry_counters and apply_unbreathing_horde_entry_counters; counts other Zombies controlled on the battlefield and Zombie cards in controller's graveyard."
+        },
+        {
+          "match": {
+            "exact_material": "If this creature would be dealt damage, prevent that damage and remove a +1/+1 counter from it."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-29-unbreathing-horde-damage-prevention-v1",
+          "effects": [
+            {
+              "op": "p2_b3_29_unbreathing_horde_prevent_damage",
+              "p2_b3_29_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-29",
+            "cr-615-1-prevention-effect",
+            "cr-122-1a-plus-one-counter"
+          ],
+          "capability_deps": [
+            "replacement.damage.unbreathing_horde_prevent_and_remove_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via resolve_unbreathing_horde_damage_prevention; prevents all damage dealt to Unbreathing Horde (even at 0 counters) and removes at most one +1/+1 counter per damage event."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-29-unlicensed-disintegration",
+      "card_name": "Unlicensed Disintegration",
+      "face_name": "Unlicensed Disintegration",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target creature. If you control an artifact, Unlicensed Disintegration deals 3 damage to that creature's controller."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "creature"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-29-unlicensed-disintegration-v1",
+          "effects": [
+            {
+              "op": "p2_b3_29_unlicensed_disintegration",
+              "p2_b3_29_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-29",
+            "cr-701-7a-destroy",
+            "cr-608-2h-last-known-controller",
+            "cr-120-3a-damage"
+          ],
+          "capability_deps": [
+            "spell.unlicensed_disintegration.destroy_and_conditional_damage",
+            "permanent.destroy.fixed_set",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_29_unlicensed_disintegration'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 """Chainsaw binds an optional single creature before dealing ordinary fixed damage."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -43,11 +42,7 @@ class ChainsawTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "chainsaw.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(CHAINSAW, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Chainsaw', land='Generic Bound Plains')
 
     def test_chainsaw_target_is_optional_and_a_real_death_updates_equipped_power(self):
         for selected in (False, True):
@@ -57,9 +52,7 @@ class ChainsawTests(InheritedNativeFixture, unittest.TestCase):
                 recipient = self.add(game.engine, "Grizzly Bears", ref="chainsaw-equipped-bear")
                 victim = self.add(game.engine, "Grizzly Bears", seat="B", ref="chainsaw-victim")
                 forbidden = self.add(game.engine, "Sol Ring", seat="B", ref="chainsaw-forbidden-noncreature")
-                self.assert_closed(game, original)
-                self.prepare(game, mana={"C": 4, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, original, mana={"C": 4, "R": 1})
                 self.cast_for(game, "A", original, reserve={"C": 3})
                 self.resolve_top(game)
                 self.until(game, lambda s: s.state.pending_decision.kind == "semantic.target")

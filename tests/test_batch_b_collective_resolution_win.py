@@ -1,5 +1,6 @@
 """Original collective land/color win, public scope and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,12 +11,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.upkeep_game_win import COLLECTIVE_RESOLUTION_WIN_FIELD
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CollectiveResolutionWinWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -44,10 +43,7 @@ class CollectiveResolutionWinWitnesses(InheritedNativeFixture, unittest.TestCase
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         path = folder / "chromatic-atlas.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Complete the Atlas", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Complete the Atlas")
 
     def _begin(self, seed, *, case):
         game = self.session(seed)
@@ -57,9 +53,7 @@ class CollectiveResolutionWinWitnesses(InheritedNativeFixture, unittest.TestCase
             land.phased_out = True
         self.add(game.engine, "Chromatic Emblem" if case == "noncreature" else "Spectrum Caravan",
                  seat="C" if case == "foreign_creature" else "A")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1})
         self.cast(game, "A", spell)
         self.assertFalse(game.state.game_over)
         return game, spell

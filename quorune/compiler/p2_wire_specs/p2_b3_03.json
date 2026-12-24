@@ -1,0 +1,144 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-03-the-twelfth-doctor",
+      "card_name": "The Twelfth Doctor",
+      "face_name": "The Twelfth Doctor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The first spell you cast from anywhere other than your hand each turn has demonstrate."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-03-twelfth-doctor-demonstrate-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_03_twelfth_doctor_grant_demonstrate",
+              "p2_b3_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-03",
+            "cr-702-144-demonstrate",
+            "cr-707-10-copy-spell",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "static.spell_grant.demonstrate_first_nonhand_spell",
+            "keyword.demonstrate.intrinsic",
+            "stack.copy.cast_event_spell",
+            "trigger.event.normalized_spell_cast",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TwelfthDoctorDemonstrateChoiceHandler and TwelfthDoctorDemonstrateIntent; awaiting trust promotion of static.spell_grant.demonstrate_first_nonhand_spell."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you copy a spell, put a +1/+1 counter on The Twelfth Doctor."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.copied",
+          "template_id": "p2-b3-03-twelfth-doctor-copy-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b3_03_twelfth_doctor_copy_trigger",
+              "p2_b3_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-03",
+            "cr-707-10-copy-spell",
+            "cr-122-1a-plus-counters",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.spell_copied.twelfth_doctor_counter",
+            "stack.copy.cast_event_spell",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_03_twelfth_doctor_copy_trigger'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-03-the-valeyard",
+      "card_name": "The Valeyard",
+      "face_name": "The Valeyard",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If an opponent would face a villainous choice, they face that choice an additional time."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-03-the-valeyard-extra-villainous-choice-v1",
+          "effects": [
+            {
+              "op": "p2_b3_03_valeyard_extra_villainous_choice",
+              "p2_b3_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-03",
+            "cr-701-55-villainous-choice",
+            "cr-614-replacement-effects"
+          ],
+          "capability_deps": [
+            "replacement.villainous_choice.valeyard_opponent_extra",
+            "choice.affected_player.fixed_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via valeyard_additional_villainous_choices and valeyard_augment_villainous_effect; awaiting trust promotion of replacement.villainous_choice.valeyard_opponent_extra."
+        },
+        {
+          "match": {
+            "exact_material": "While voting, you may vote an additional time."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-03-the-valeyard-extra-vote-v1",
+          "effects": [
+            {
+              "op": "p2_b3_03_valeyard_extra_vote",
+              "p2_b3_03_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-03",
+            "cr-701-38-voting"
+          ],
+          "capability_deps": [
+            "static.voting.valeyard_extra_vote"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via valeyard_vote_counts and P2B303ValeyardVoteChoiceHandler; awaiting trust promotion of static.voting.valeyard_extra_vote."
+        }
+      ]
+    }
+  ]
+}

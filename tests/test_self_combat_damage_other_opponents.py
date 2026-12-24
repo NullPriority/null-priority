@@ -1,37 +1,28 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import SELF_COMBAT_DAMAGE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class SelfCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "self-combat-damage.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/self-combat-damage-other-opponents-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Self combat damage to other opponents", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="self-combat-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "self-combat-damage-other-opponents-cards.json",
+        ),
+        deck_name="Self combat damage to other opponents",
+        land="Generic Bound Plains",
+    )
 
     def test_native_grammar_and_exact_dealer_incarnation_are_required(self):
         game = self.session(35250010)
@@ -64,10 +55,7 @@ class SelfCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestC
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         dealer.acquired_control_turn_count = healer.acquired_control_turn_count = -1
-        self.assert_closed(game, dealer)
-        self.assert_closed(game, healer)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dealer, healer)
         initial = tuple(game.state.players[seat].life for seat in "ABCD")
 
         self.attack(game, [(dealer, "B")])

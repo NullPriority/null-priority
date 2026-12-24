@@ -2,18 +2,37 @@
 title: "Codex project instructions"
 status: "current"
 authoritative_source: "repository-wide agent boundaries and navigation"
-verified: "2026-12-01"
+verified: "2026-12-22"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
 
 # Codex project instructions
 
-Check the actual Git worktree, branch, and relevant CI state. Start with the
-[architecture map](ARCHITECTURE.md) and the scoped instructions below. Code,
+Check the actual worktree, branch, local edits and relevant CI state. Read
+the applicable scoped instructions. Use the [architecture map](ARCHITECTURE.md)
+for ownership boundaries. Code,
 versioned schemas, executable tests, machine-readable policy, and pinned
 snapshots define behavior. Follow the [documentation map](docs/index.md) to
 generated evidence for changing measurements.
+
+## Code navigation
+
+For code questions, debugging and change impact, start with one bounded
+`spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
+`NullPriority/null-priority` and the absolute worktree path as `projectPath`
+when required. Ask one focused question or group related symbols and a
+filename. For a flow, name both endpoints. Start with `maxFiles` of 1–3 and
+widen only for a missing dependency. Skip discovery for a known line, literal
+lookup, log or configuration value.
+
+Use the returned source, paths, callers and dependents directly. Avoid
+rereading unchanged code or dumping entire responses, inventories or logs.
+Keep only relevant excerpts and file locations. Compare the indexed SHA
+with HEAD and check staged, unstaged and untracked files. For changed or
+missing code, read the affected local ranges. Use targeted search for dynamic
+dispatch, excluded files, fixtures and missing callers. A missing edge never
+proves code is unused. If MCP is unavailable, proceed locally.
 
 | Work | Start here |
 | --- | --- |
@@ -48,15 +67,81 @@ generated evidence for changing measurements.
   downloaded card data out of Git. Use scoped worktree ownership and inspect
   staged paths before committing.
 
+## Integration checkout and SpannerCG
+
+Use one persistent checkout as the local graph writer and consolidation point.
+Keep task worktrees separate. The checkout has two modes, detached for tracking
+and on a local branch for consolidation. Use the integration controller when
+installed. Without it, follow the same checks manually. Never move a checkout
+containing local work to make it match a graph or remote.
+
+### Select the source
+
+- Resolve the default branch from live GitHub metadata. Only follow open PRs
+  into that branch from this same repository, authored by the repository
+  owner or the verified Codex connector bot. Verify repository and author IDs.
+  Codex acting under the owner's credentials counts as the owner. Ignore
+  forks, labels, names in commit text and branch naming conventions.
+- Prefer an explicit eligible PR pin, then the current eligible PR, then a sole
+  eligible PR. Stop on an invalid pin or multiple ambiguous candidates.
+  Drafts may be indexed. With no eligible PR, track the default branch.
+  Re-evaluate after merge or closure, including squash merges. Never push
+  consolidation work to the default branch. A task's explicit target governs
+  that task and does not implicitly retarget the shared checkout.
+- Compare the PR metadata, its pull ref and the actual remote head branch.
+  Fetch and verify the exact SHA again before switching. Require a fast-forward
+  for the same target. A confirmed change of target may cross histories only
+  from a clean detached checkout at the last recorded SHA. Retain a recovery
+  ref. Stop on divergence, a renamed head, dirty files, unrecorded commits,
+  an unfinished Git operation or unavailable metadata. Never reset or stash
+  another task's work.
+
+### Consolidate, publish and cut over
+
+1. Serialize refreshes and take a persistent hold before integrating. Start a
+   dedicated local branch at the resolved PR head. Record the PR, remote head
+   branch, base SHA, local branch, claims and evidence outside Git. Preserve
+   existing source branches. Inventory local-only commits before selecting
+   work. Bring in explicitly scoped, reviewed commits by fast-forward or
+   cherry-pick. Resolve overlap with the owner. Never sweep in all worktrees.
+2. Freeze the exact candidate. Follow the [development workflow](docs/development/agent-workflow.md)
+   for environment, impact, tests, generation and independent review. Record
+   the commit and tree hashes. A changed input invalidates affected evidence.
+   Keep the hold across sessions and failures. Check remote freshness before
+   publishing. If the PR moves, preserve the candidate, reconcile on the new
+   head and repeat affected checks.
+3. Only with publication authorization, push the exact reviewed checkout to
+   that PR's head through the normal hooks. No force pushes or automatic merge.
+   Confirm GitHub's head SHA and CI status separately. Release the hold only
+   with a clean, confirmed remote match, then refresh the graph. Retain
+   unpublished branches for explicit recovery if the PR closes mid-session.
+4. Cutover requires separate authorization. Build from the verified consolidation
+   commit, record release and browser identities, preserve the previous release
+   and durable store, check backups and probe the candidate. For a server switch,
+   confirm the listener, active games, artwork batches, recipe leases and pending
+   renders. Completed or failed images with leftover progress rows do not count
+   as active. Never clear leases to force a window. Verify health, served asset
+   hashes and data continuity after switching. Keep a tested rollback path.
+   Publication, CI, deployment and merge are separate outcomes.
+
+### Graph freshness
+
+The watcher updates only the clean detached checkout and local Omni.
+During a hold the graph stays at the last verified revision. The controller
+verifies the loopback backend, repo ID, indexed commit and sample queries.
+Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
+Readers must not reindex, change MCP settings or bypass SCIP guards.
+Use the impact plan and executable tests for verification.
+
 ## Local checks
 
 Use a real worktree-local CPython 3.12 `.venv` and the repository's
 [worktree readiness command](docs/development/agent-workflow.md#local-environment).
 Inspect `scripts/quick_gate.py --dry-run` and run the exact focused checks
-it identifies for your change. Read the
-[finalization workflow](docs/development/agent-workflow.md#verify-and-finalize)
-before a final commit. Broader checks run in exact-head public CI unless the
-user authorizes a specific local diagnostic.
+it identifies for your change. Ordinary source changes push directly on the
+feature branch with a fast safety pre-push hook; generated reports, full corpus
+audits, architecture validation, and broad checks run automatically in CI as
+described in the [generated reports section](docs/development/ci-pipeline.md#generated-reports).
 
 Use Conventional Commit subjects. Before opening or updating a pull request
 or diagnosing CI, follow the [CI pipeline](docs/development/ci-pipeline.md)

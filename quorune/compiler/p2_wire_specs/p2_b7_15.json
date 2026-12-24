@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-15-starnheim-unleashed",
+      "card_name": "Starnheim Unleashed",
+      "face_name": "Starnheim Unleashed",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create a 4/4 white Angel Warrior creature token with flying and vigilance. If this spell was foretold, create X of those tokens instead."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolves",
+          "template_id": "p2-b7-15-starnheim-unleashed-v1",
+          "effects": [
+            {
+              "op": "p2_b7_15_starnheim_unleashed",
+              "p2_b7_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-15",
+            "cr-111-1",
+            "cr-608-2",
+            "cr-702-9",
+            "cr-702-20",
+            "cr-702-143"
+          ],
+          "capability_deps": [
+            "spell.starnheim_unleashed.create_angel_warrior_tokens_foretold_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StarnheimUnleashedChoiceHandler: creates a 4/4 white Angel Warrior creature token with flying and vigilance, or X of those tokens if this spell was foretold."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-15-stonebinders-familiar",
+      "card_name": "Stonebinder's Familiar",
+      "face_name": "Stonebinder's Familiar",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more cards are put into exile during your turn, put a +1/+1 counter on this creature. This ability triggers only once each turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.exile",
+          "event_condition": {
+            "active_player": "$controller",
+            "min_cards": 1
+          },
+          "template_id": "p2-b7-15-stonebinders-familiar-v1",
+          "effects": [
+            {
+              "op": "p2_b7_15_stonebinders_familiar",
+              "p2_b7_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-15",
+            "cr-111-6",
+            "cr-122-1",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-2g"
+          ],
+          "capability_deps": [
+            "trigger.stonebinders_familiar.exile_during_turn_once_counter",
+            "trigger.usage.once_per_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StonebindersFamiliarChoiceHandler: whenever one or more cards (not tokens) are put into exile during your turn, put a +1/+1 counter on this creature; triggers only once each turn.",
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -25,14 +26,17 @@ class NativeV3AuditAndPilotTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def test_legacy_placeholders_are_not_reasons_or_model_calls(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=901
+            self.db, self.mishra, self.zimone, players=2, seed=901,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         decisions = [
             {
@@ -59,7 +63,8 @@ class NativeV3AuditAndPilotTests(unittest.TestCase):
 
     def test_scripted_provider_records_actual_invocation_metadata(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=902
+            self.db, self.mishra, self.zimone, players=2, seed=902,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         seen = []
 
@@ -101,7 +106,7 @@ class NativeV3AuditAndPilotTests(unittest.TestCase):
         self.assertEqual(1, len(seen))
 
     def test_elimination_preserves_hidden_identity_and_public_knowledge(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=903)
+        session = make_session(self.db, self.mishra, self.zimone, seed=903, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         hidden_hand = engine.state.players["B"].zones["hand"][0]
@@ -165,7 +170,8 @@ class NativeV3AuditAndPilotTests(unittest.TestCase):
 
     def test_native_record_has_nonempty_commands_and_command_replay(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=904
+            self.db, self.mishra, self.zimone, players=2, seed=904,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         principal = session.pending_principals()[0]
         token = session.packet(principal, full=True)["decision"]["cap"]
@@ -245,9 +251,11 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     @staticmethod
@@ -265,7 +273,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_lotus_cobra_landfall_delegates_mana_choice(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=911
+            self.db, self.mishra, self.zimone, players=2, seed=911,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -303,7 +312,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_field_of_the_dead_uses_seven_distinct_land_names(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=912
+            self.db, self.mishra, self.zimone, players=2, seed=912,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -350,7 +360,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_zimone_activation_and_second_draw_trigger(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=917
+            self.db, self.mishra, self.zimone, players=2, seed=917,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -384,7 +395,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
             for item in packet["decision"]["legal_actions"]
             if item.get("source") == zimone.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": action["id"],
@@ -393,7 +404,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "Convert recurring fodder into a draw and tapped land.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -520,8 +530,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 session.save(path, include_review=False)
                 self.assertEqual(before, replay_record(path, self.db, verify=True)["final_state_hash"])
                 session = CommanderSession.load(self.db, path)
-                chosen = session.act("pilot:B", response)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, session.act, "pilot:B", response)
                 entered = session.state.cards[choice.object_id]
                 self.assertEqual(("battlefield", True), (entered.zone, entered.tapped))
                 self.assertEqual(library_size - 2, len(session.state.players["B"].zones["library"]))
@@ -546,7 +555,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_mishra_creates_hasty_warform_and_delayed_sacrifice(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=913
+            self.db, self.mishra, self.zimone, players=2, seed=913,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -566,7 +576,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
         engine._prepare_stack_resolution()
         packet = session.packet("pilot:A", full=True)
         self.assertEqual("semantic.target", packet["decision"]["kind"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -575,7 +585,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "Target Wellspring for the required hasty 4/4 Warform.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -596,7 +605,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_zulaport_drains_each_opponent_for_simultaneous_deaths(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=4, seed=914
+            self.db, self.mishra, self.zimone, players=4, seed=914,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -682,7 +692,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_gonti_heart_energy_cost_and_extra_turn(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=916
+            self.db, self.mishra, self.zimone, players=2, seed=916,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -729,7 +740,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_red_elemental_blast_template_targets_zimone(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=914
+            self.db, self.mishra, self.zimone, players=2, seed=914,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -748,7 +760,7 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
             if item.get("card") == reb.ref
         )
         self.assertIn(zimone.ref, action["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -760,7 +772,6 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
                 "reason": "REB can legally destroy the blue Zimone and Dina permanent.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
@@ -768,7 +779,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_shortcuts_validate_sequence_priority_and_energy(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=915
+            self.db, self.mishra, self.zimone, players=2, seed=915,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -844,7 +856,8 @@ class TrustedSemanticScenarioTests(unittest.TestCase):
 
     def test_review_markdown_uses_cards_payment_and_decision_reason(self):
         session = make_session(
-            self.db, self.mishra, self.zimone, players=2, seed=916
+            self.db, self.mishra, self.zimone, players=2, seed=916,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         principal = session.pending_principals()[0]
         self.assertTrue(

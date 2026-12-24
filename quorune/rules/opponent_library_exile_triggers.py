@@ -6,6 +6,9 @@ from ..controller_creature_keyword_absence import is_controller_end_step_schedul
 from ..opponent_library_exile_model import (
     EACH_OPPONENT_TOP_EXILE_CAPABILITY,
     EACH_OPPONENT_TOP_EXILE_OPERATION,
+    FREE_ONE_TURN_PLAY_CAPABILITY,
+    FREE_ONE_TURN_PLAY_MECHANIC,
+    FREE_ONE_TURN_PLAY_VERSION,
     DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY, DAMAGED_PLAYER_PRIVATE_TOP_VERSION, DAMAGED_PLAYER_PRIVATE_TOP_EVENT,
     damaged_player_private_top_condition,
     PRIVATE_TOP_EXILE_CAPABILITY, PRIVATE_TOP_EXILE_VERSION,
@@ -75,8 +78,35 @@ def _draw_then_exile_dependencies(effects, target_schema):
             EACH_OPPONENT_TOP_EXILE_CAPABILITY, "zone.change.destination_replacement")
 
 
+_FREE_ONE_REQUIREMENTS = (
+    FREE_ONE_TURN_PLAY_CAPABILITY,
+    EACH_OPPONENT_TOP_EXILE_CAPABILITY,
+    EXILE_INCARNATION_PLAY_CAPABILITY,
+    "mana.spending.as_though",
+    "zone.change.destination_replacement",
+)
+
+
+def _free_one_activated_dependencies(effects, target_schema, cost_schema):
+    if (
+        target_schema is not None
+        or cost_schema is None
+        or len(effects) != 1
+        or effects[0].get("op") != EACH_OPPONENT_TOP_EXILE_OPERATION
+        or effects[0].get("schema_version") != FREE_ONE_TURN_PLAY_VERSION
+    ):
+        return ()
+    try:
+        validate_each_opponent_top_exile(effects[0])
+    except (TypeError, ValueError):
+        return ()
+    return _FREE_ONE_REQUIREMENTS
+
+
 def library_exile_trigger_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema):
     mechanics = set(mechanic_ids)
+    if FREE_ONE_TURN_PLAY_MECHANIC in mechanics:
+        return _free_one_activated_dependencies(effects, target_schema, cost_schema)
     if DRAW_THEN_OPPONENT_EXILE_MECHANIC in mechanics:
         return _draw_then_exile_dependencies(effects, target_schema)
     if _MECHANICS.isdisjoint(mechanics):
@@ -147,6 +177,16 @@ def is_closed_draw_then_opponent_exile_program(program):
     return set(required) <= set(program.capability_dependencies)
 
 
+def is_closed_free_one_opponent_exile_program(program):
+    if FREE_ONE_TURN_PLAY_CAPABILITY not in program.capability_dependencies:
+        return False
+    try:
+        required = library_exile_trigger_runtime_dependencies(program)
+    except (TypeError, ValueError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
 def library_exile_trigger_runtime_dependencies(program):
     from .poison_private_exile import bottom_dependencies
     if required := bottom_dependencies(program):
@@ -169,6 +209,32 @@ def library_exile_trigger_runtime_dependencies(program):
         return required
     top = EACH_OPPONENT_TOP_EXILE_OPERATION in operations
     play = OPPONENT_LIBRARY_EXILE_PLAY_OPERATION in operations or program.event == OPPONENT_LIBRARY_EXILE_EVENT
+    activated_free_one = (
+        top
+        and program.event == "activate"
+        and any(
+            effect.get("op") == EACH_OPPONENT_TOP_EXILE_OPERATION
+            and effect.get("schema_version") == FREE_ONE_TURN_PLAY_VERSION
+            for effect in program.effects
+        )
+    )
+    if activated_free_one or FREE_ONE_TURN_PLAY_CAPABILITY in program.capability_dependencies:
+        from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        required = _free_one_activated_dependencies(program.effects, program.target_schema, program.cost_schema)
+        if (
+            not required
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or not isinstance(program.cost_schema, Mapping)
+            or len(program.handlers) != 1
+            or program.event_condition is not None
+            or program.trigger_limit is not None
+        ):
+            raise ValueError("Free-one opponent-library exile requires its complete battlefield activation")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if ability.builtin_semantic_key != program.key or ability.mana_ability:
+            raise ValueError("Free-one opponent-library exile requires its original paid ability")
+        return required
     activated_top = top and program.event == "activate"
     if activated_top or DRAW_THEN_OPPONENT_EXILE_CAPABILITY in program.capability_dependencies:
         return _activated_draw_then_exile_dependencies(program)

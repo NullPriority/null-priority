@@ -1,0 +1,7 @@
+{
+  "repoId": "NullPriority/null-priority",
+  "exclude": [
+    "/web/src/generated/",
+    "/tests/fixtures/"
+  ]
+}

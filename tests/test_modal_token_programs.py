@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 111/602/700.2: modal token definitions retain closed child programs."""
 
@@ -19,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown
 
 
 CAPABILITY = 'token.creation.typed_ability_definition'
@@ -42,10 +45,7 @@ class ModalTokenProgramCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         setup_database(cls)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_modal_token_branches_retain_generated_children_and_distinct_program_keys(self):
         texts = [
@@ -87,7 +87,7 @@ class ModalTokenProgramCompilerTests(unittest.TestCase):
                         text.replace('You gain 2 life.', 'Rewrite history.')):
             self.assertNotEqual('exact', compile_oracle_card(record(altered, 'Sorcery'),
                 capability_registry=self.registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(status='blocked', blockers=['typed token owner withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Sorcery'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review').status)
@@ -136,10 +136,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Modal token witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, session, actor, response):
         before = authoritative_state_hash(session.state)
@@ -179,9 +176,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         target = self.add(session.engine, 'Generic Conditional Detective', ref='modal-token-current-target')
         haste = self.add(session.engine, 'Generic Event Subject Control', zone='hand', ref='modal-token-real-haste')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='modal-token-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'B': 1, 'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'B': 1, 'W': 2})
         session, token = self.cast_token_mode(session, source)
         self.assertIsNone(self.token_action(session, token, 'A', required=False))
         ability, = session.engine._activated_abilities(token)
@@ -222,9 +217,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         session = self.session(417020)
         source = self.add(session.engine, 'Unfortunate Accident', zone='hand', ref='modal-token-destroy-only')
         target = self.add(session.engine, 'Generic Conditional Detective', seat='B', ref='modal-token-destroy-target')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'B': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'B': 2})
         result = session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'modes': ['mode_1'],
             'targets': [target.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
@@ -243,8 +236,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
                 land = self.add(session.engine, "Generic Bound Plains", seat="B")
                 self.assert_closed(session, spell)
                 session.state.config.semantic_policy = "trusted_only"
-                self.prepare(session, mana={"C": 4})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4})
                 before = first.zone_change_counter, second.zone_change_counter
                 modes = ["mode_2", "mode_2_repeat_2", "mode_3"]
                 action, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -257,8 +249,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
                 command = {"action_id": action["id"], "cost_option": option["id"], "modes": modes, "targets": targets, "pay": "auto"}
                 self.reject(session, "B", command)
                 self.reject(session, "A", {**command, "targets": [targets[0], {**targets[1], "ref": land.ref}]})
-                cast = session.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
                 original = session.state.cards[first.object_id]

@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from ..granted_activation_model import GRANTOR_REDIRECTION_CAPABILITY, GRANTOR_REDIRECTION_VERSION
 from ..replacement.immutable import FrozenMap, thaw_value
 from .effect_shape_walkers import nested_effects
-from .finite_damage_redirection import _has_free_activation_price
+from .rdup_4_common import has_fixed_mana_price
 
 FIELD = "grantor_owned_redirect"
 MECHANIC = "grantor-only-finite-redirection"
@@ -72,7 +72,7 @@ def grantor_redirect_activation_dependencies(program):
     if (program.event != "activate" or program.active_zone != "battlefield"
             or not program.ability_id.startswith("ability:granted:")
             or "granted_activated_ability" not in program.coverage or MECHANIC not in program.coverage
-            or not _has_free_activation_price(program.cost_schema) or program.event_condition is not None
+            or not has_fixed_mana_price(program.cost_schema, text="{0}", generic=0, white=0) or program.event_condition is not None
             or program.handlers or thaw_value(program.target_schema) != grantor_redirect_activation_schema()
             or type(program.target_schema["count"]) is not int
             or tuple(map(FrozenMap, program.effects)) != (FrozenMap(grantor_redirect_effect()),)

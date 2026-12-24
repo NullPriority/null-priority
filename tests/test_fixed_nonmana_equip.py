@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.6a: fixed nonmana Equip pays its full cost before attachment."""
 
@@ -10,14 +12,12 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ("Murderer's Axe", 'Demonmail Hauberk', 'Piston Sledge', 'Nightmare Lash',
     "Shredder's Armor", 'Sigil of Distinction', "Inventor's Axe", "Dark Knight's Greatsword")
@@ -44,15 +44,9 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         path = Path(cls.temp.name)/'fixed-nonmana-equip.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-nonmana-equip-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fixed nonmana Equip', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed nonmana Equip')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_nonmana_equip_originals_have_normal_admission(self):
         for i, name in enumerate(NAMES):
@@ -90,8 +84,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         target = self.add(session.engine, "Generic Bound Body")
         keep = self.add(session.engine, "Generic Bound Growth", zone="hand", ref="forge-keep")
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="forge-private")
-        self.prepare(session, mana={"C": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "W": 1})
         result = session.act("pilot:A", {"action_id": "cast:" + forge.ref, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         pending = self.resolve(session)
@@ -143,8 +136,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         human = self.add(session.engine, "Elite Vanguard")
         rabbit = self.add(session.engine, "Rabbit Battery")
         bolt = self.add(session.engine, "Lightning Bolt", zone="hand")
-        self.prepare(session, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "R": 1, "W": 1})
         self.forge_command(session, self.forge_action(session, sword), human)
         self.assertTrue(equip_activated_this_turn(session.state, "A"))
         self.assertIsNone(self.resolve(session))
@@ -224,8 +216,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         source = self.add(session.engine, "Short Sword")
         target = self.add(session.engine, "Elite Vanguard")
         add_mana(session.state.players["A"], {"C": 2}, snow=True)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = self.forge_action(session, source)
         public = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
         row = next(row for row in public if row["id"] == action)
@@ -288,8 +279,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
                 seat=principal.removeprefix('pilot:')
                 refs=[item.ref for item in session.state.pending_trigger_batches[0].items if item.controller==seat]
                 self.assertTrue(refs)
-                result=session.act(principal,{'action_id':'order','triggers':refs})
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, session.act, principal,{'action_id':'order','triggers':refs})
             decision=controls.ProvokeTests.resolve(self,session)
             if decision is None or decision.kind!='trigger.order':return decision
         self.fail('Equipment entry trigger ordering did not settle')
@@ -298,8 +288,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         self.priority(session, 'A')
         command = {'action_id':'cast:'+source.ref,'pay':'manual','payment':payment,**choices}
         self.assertTrue(any(r['id']==command['action_id'] for r in self.actions(session)))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         decision = self.resolve(session)
         if target is not None:
             self.assertIsNotNone(decision)
@@ -400,6 +389,71 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         self.assertEqual((4,7),self.stats(session,second))
         self.equip(session,source,target,costs=[second],valid=False)
         self.replay(session)
+
+    def test_hone_requires_a_live_equipment_and_scales_before_switching(self):
+        from dataclasses import replace
+        from quorune.attachments import attach_objects
+        from quorune.continuous_effects import ContinuousObjectIdentity, ContinuousOperation
+        from test_continuous_effect_duration import locked_effect
+
+        session = self.session(759039)
+        engine = session.engine
+        target = self.add(engine, "Generic Bound Body", ref="hone-target")
+        source = self.add(engine, "Sigil of Distinction", seat="B", ref="hone-source")
+        second = self.add(engine, "Sigil of Distinction", ref="hone-second")
+        self.prepare(session)
+        for item in (source, second):
+            attach_objects(engine.state.cards, item, target, source_timestamp=engine._next_zone_timestamp())
+        self.assertEqual((2, 6), self.stats(session, target))
+        for amount in (1, 3, 0, 2):
+            source.counters["hone"] = amount
+            self.assertEqual((2 + amount, 6), self.stats(session, target))
+        second.counters["hone"] = 1
+        self.assertEqual((5, 6), self.stats(session, target))
+        self.assertEqual(2, engine._effective_card_data(target, include_base_power=True)["base_power"])
+        for viewer in ("pilot:A", "pilot:B", "spectator"):
+            rows = session.packet(viewer, full=True)["state"]["players"]["A"]["bf"]
+            row = next(r for r in rows if r["id"] == target.ref)
+            self.assertEqual((5, 6), (int(row["p"]), int(row["q"])))
+            stats = row["display_v1"]["stats"]
+            self.assertEqual([2, 6], list(map(int, stats["base"])))
+            changes = stats["reasons"]
+            self.assertEqual({source.ref, second.ref}, {change.get("source_ref") for change in changes
+                             if change["operation"] == "modify_power_toughness" and change.get("p")})
+        second.phased_out = True
+        self.assertEqual((4, 6), self.stats(session, target))
+        second.phased_out = False
+        second.annotations["copy_overrides"] = {"name": "Relic", "type_line": "Artifact"}
+        self.assertEqual((4, 6), self.stats(session, target))
+        source.attached_to = None
+        self.assertEqual((2, 6), self.stats(session, target))
+        source.attached_to = target.object_id
+        identity = ContinuousObjectIdentity(target.object_id, target.logical_object_id)
+        switch = replace(locked_effect(identity), sublayer="7d",
+                         operations=(ContinuousOperation("switch_power_toughness"),))
+        session.state.continuous_effects.append(switch)
+        self.assertEqual((6, 4), self.stats(session, target))
+        source.counters.clear()
+        self.assertEqual((6, 2), self.stats(session, target))
+
+    def test_hone_follows_attachment(self):
+        session = self.session(759035)
+        source = self.add(session.engine, "Sigil of Distinction")
+        first = self.add(session.engine, "Generic Bound Body")
+        second = self.add(session.engine, "Generic Bound Body", ref="hone-second")
+        source.counters.update({"charge": 2, "hone": 2})
+        scenario.prepare_checkpoint(self, session)
+        self.assertEqual((2, 6), self.stats(session, first))
+        for target, other, charge in ((first, second, 1), (second, first, 0)):
+            self.equip(session, source, target)
+            self.assertIsNone(self.resolve(session))
+            self.assertEqual(target.object_id, source.attached_to)
+            self.assertEqual(charge, source.counters.get("charge", 0))
+            self.assertEqual(2, source.counters["hone"])
+            self.assertEqual((2, 6), self.stats(session, other))
+            with self.subTest(charge=charge):
+                self.assertEqual((4 + charge, 6 + charge), self.stats(session, target))
+        self.replay(session, load=True)
 
     def test_actual_sigil_spends_charge_counters_and_updates_equipped_bonus(self):
         session=self.session(759035)
@@ -508,7 +562,7 @@ class FixedNonmanaEquipTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['withdrawn fixed nonmana Equip owner'])
         registry=CapabilityRegistry(raw)
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

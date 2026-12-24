@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -28,6 +31,7 @@ from quorune.record import authoritative_state_hash
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 CAP = "counter.lifecycle.fading"
@@ -35,18 +39,9 @@ EFFECT = {"op": "fixed_self_counter_keyword_action", "action": "fading", "amount
 
 
 class FadingCompilerTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fading.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fading-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(filename='fading.sqlite3', sources=('fading-cards.json',))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fading_compiles_entry_and_upkeep_as_separate_closed_nodes(self):
         for name in ("Blastoderm", "Cloudskate", "Skyshroud Ridgeback", "Rusting Golem", "Phyrexian Prowler"):
@@ -79,7 +74,7 @@ class FadingCompilerTests(unittest.TestCase):
         for mutation in ({"amount": 2}, {"amount": True}, {"source": "$target.0"}, {"extra": 0}):
             self.assertFalse(fixed_self_counter_keyword_action_node_capabilities(**{**shape, "effects": ({**EFFECT, **mutation},)}))
         for cap in (CAP, "counter.removal.fixed_effect", "zone.change.destination_replacement", "trigger.placement.apnap"):
-            value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             for row in value["capabilities"]:
                 if row["id"] == cap:
                     row.update(status="blocked", blockers=["independent owner unavailable"])
@@ -132,19 +127,13 @@ class FadingCompilerTests(unittest.TestCase):
 
 
 class FadingRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fading.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", ROOT / "tests/fixtures/fading-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fading witness", [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='fading.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fading-cards.json'),
+        deck_name='Fading witness',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = witnesses.BoundEffectProgramRuntimeTests.session
     add = witnesses.BoundEffectProgramRuntimeTests.add
@@ -187,8 +176,7 @@ class FadingRuntimeTests(unittest.TestCase):
         wrong = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(wrong.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(2, source.counters["fade"])
         self.replay(session)
@@ -349,8 +337,7 @@ class FadingRuntimeTests(unittest.TestCase):
         source.counters["fade"] = 1
         action = self.ready(session, source, {})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(0, source.counters.get("fade", 0))
         self.assertEqual("battlefield", source.zone)

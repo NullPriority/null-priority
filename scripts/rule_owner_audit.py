@@ -21,7 +21,7 @@ class OwnerIndex:
         self.short = defaultdict(set)
         self.aliases = defaultdict(set)
         self.parents = defaultdict(list)
-        for path in sorted((root / "quorune").rglob("*.py")):
+        for path in sorted(p for package in ("quorune", "server") for p in (root / package).rglob("*.py")):
             relative = path.relative_to(root)
             module = ".".join(relative.with_suffix("").parts)
             package = module.rpartition(".")[0]
@@ -53,7 +53,7 @@ class OwnerIndex:
             for name in names:
                 key = f"{scope}.{name}"
                 self.locations[key].add(f"{filename}:{node.lineno}")
-                if scope == module:
+                if scope == module and module.split(".", 1)[0] == "quorune":
                     self.short[name].add(key)
                 if isinstance(node, ast.ClassDef):
                     self.parents[key] = [
@@ -97,6 +97,13 @@ class OwnerIndex:
             matches = [path for path in paths if (self.root / path).is_file()
                        and (self.root / path).resolve().is_relative_to(self.root.resolve())]
             return matches[0] if len(matches) == 1 else None
+        spec = re.fullmatch(r"quorune\.compiler\.p2_wire_specs\.([a-z_][a-z0-9_]*)", citation)
+        if spec:
+            relative = f"quorune/compiler/p2_wire_specs/{spec[1]}.json"
+            candidate = self.root / relative
+            if candidate.is_file() and candidate.resolve().is_relative_to(self.root.resolve()):
+                return relative
+            return None
         if citation == "rules/rule-index.json":
             return citation if (self.root / citation).is_file() else None
         if citation.startswith("mechanics/contracts/"):
@@ -106,6 +113,15 @@ class OwnerIndex:
                 return citation
             return None
         if not all(part.isidentifier() for part in citation.split(".")):
+            return None
+        if citation.startswith("server."):
+            # Require a direct definition. Server aliases and basename guesses
+            # cannot supply evidence for a production admission boundary.
+            matches = self.locations.get(citation, ())
+            if len(matches) == 1 and not self.aliases.get(citation):
+                location = next(iter(matches))
+                if ":" in location:
+                    return location
             return None
         if citation.startswith("quorune."):
             candidates = [citation]

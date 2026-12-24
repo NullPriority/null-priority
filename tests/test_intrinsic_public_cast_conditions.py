@@ -1,4 +1,5 @@
 """Intrinsic cast legality reads current public counts or committed deaths."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -9,12 +10,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiled_cast_timing import compiled_self_cast_restriction_reason
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 from quorune.compiler.public_state_queries import fixed_public_state_condition
@@ -23,6 +21,7 @@ from quorune.continuous_conditions import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class IntrinsicPublicCastConditionModelTests(unittest.TestCase):
@@ -97,16 +96,9 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         path = Path(cls.temp.name)/'intrinsic-public-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/intrinsic-public-cast-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Intrinsic public casts', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Intrinsic public casts')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self, session):
         self.priority(session, 'A')
@@ -163,8 +155,7 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         bounce = self.add(session.engine, 'Boomerang', zone='hand')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, first, second, foreign, victim, aura, bounce):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 8, 'B': 2, 'G': 1, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 8, 'B': 2, 'G': 1, 'U': 2})
         offered, = self.main_rows(session, source)
         command = {'action_id': offered['id'], 'targets': [victim.ref], 'pay': 'auto'}
         self.reject(session, 'B', command)
@@ -175,8 +166,7 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         self.assertIsNone(self.resolve(session))
         offered, = self.main_rows(session, source)
         life = session.state.players['A'].life
-        result = session.act('pilot:A', {**command, 'action_id': offered['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {**command, 'action_id': offered['id']})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
@@ -194,16 +184,14 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         bounce = self.add(session.engine, 'Boomerang', zone='hand')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, live, phased, foreign, arriving, bounce):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 12, 'U': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 12, 'U': 5})
         self.assert_blocked(session, source)
         self.cast(session, 'A', arriving)
         self.assertIsNone(self.resolve(session))
         offered, = self.main_rows(session, source)
         command = {'action_id': offered['id'], 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.cast(session, 'A', bounce, [arriving.ref])
         self.resolve_top(session)
         self.assertEqual('hand', session.state.cards[arriving.object_id].zone)
@@ -221,8 +209,7 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         second = self.add(session.engine, 'Universal Automaton', zone='hand', ref='second-searched-doctor')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, found, second):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 15, 'U': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 15, 'U': 5})
         self.assert_blocked(session, source)
         adventure, = [row for row in self.actions(session)
                        if row['id'].endswith(':face:Unlikely Meeting')]
@@ -265,8 +252,7 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         self.add(session.engine, 'Generic Bound Plains', ref='later-generic')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, later, exile_victim, dying, exile, kill):self.assert_closed(session, card)
-        self.prepare(session, active='B', mana={'C': 8, 'B': 4, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B', mana={'C': 8, 'B': 4, 'W': 1})
         self.assert_blocked(session, source)
         self.cast(session, 'A', exile, [exile_victim.ref])
         self.assertIsNone(self.resolve(session))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import unittest
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import with_checked_source_residuals
@@ -37,9 +39,7 @@ class SemanticPreflightV2Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_deck_admission_requires_each_printed_trigger(self):
         caged_sun_id = "09b895ff-e729-48d1-bfc1-ea5fd7adda6a"
@@ -463,23 +463,34 @@ class TrustedOnlyPolicyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.mishra, "B": self.zimone}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            semantic_policy="trusted_only",
+            auto_pass_empty_priority=False,
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.mishra, "B": self.zimone},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                semantic_policy="trusted_only",
-                auto_pass_empty_priority=False,
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -741,22 +752,33 @@ class NormalizedZoneEventTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.zimone, "B": self.mishra}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            semantic_policy="arbitrate_or_pause",
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.zimone, "B": self.mishra},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                semantic_policy="arbitrate_or_pause",
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         session.engine.permissions.invalidate_current()
         session.state.pending_decision = None
@@ -944,7 +966,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
             item["label"]: item["id"]
             for item in packet["decision"]["ctx"]["triggers"]
         }
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -959,7 +981,6 @@ class NormalizedZoneEventTests(unittest.TestCase):
                 ),
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             ["A trigger two", "A trigger one", "B trigger"],
             [item.label for item in engine.state.stack],
@@ -1222,19 +1243,14 @@ class NormalizedZoneEventTests(unittest.TestCase):
 
 
 class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "balamb-transform-preflight.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/balamb-garden-transform-preflight-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Face activation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="balamb-transform-preflight.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "balamb-garden-transform-preflight-cards.json",
+        ),
+        deck_name="Face activation",
+    )
 
     def test_front_transform_and_back_crew_keep_distinct_current_programs(self):
         card = self.db.lookup("Balamb Garden, SeeD Academy", fuzzy=False)
@@ -1258,13 +1274,10 @@ class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
         balamb.active_face = "Balamb Garden, SeeD Academy"
         town = self.add(game.engine, "Treno, Dark City", ref="test-other-town")
         town.tapped = True
-        self.assert_closed(game, balamb)
-        self.prepare(game, mana={"C": 4, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, balamb, mana={"C": 4, "G": 1, "U": 1})
         self.priority(game, "A")
         action = f"activate:{balamb.ref}:ab3"
-        outcome = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         stack_item = game.state.stack[-1]
         self.assertEqual(
             f"{balamb.oracle_id}:ability:ab3:face:Balamb Garden, SeeD Academy",

@@ -1,24 +1,20 @@
 """Original nontoken entry counters and resolution-time repeated Proliferate."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_fixed_one_counter_movement as movement_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.external_entry_counter_model import EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_arrival_proliferate import CONTROLLED_ARRIVAL_PROLIFERATE_CAPABILITY
 from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,28 +25,22 @@ NAME = "Tromell, Seymour's Butler"
 class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestCase):
     reject = movement_fixture.FixedOneCounterMovementTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixture = Path(cls.temporary.name) / "tromell.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/tromell-entry-counter-proliferate-cards.json",
-            ROOT / "tests/fixtures/fixed-one-counter-movement-cards.json",
-            ROOT / "tests/fixtures/fixed-direct-phasing-cards.json",
-            ROOT / "tests/fixtures/activation-public-state-cards.json",
-        ], fixture)
-        cls.db = CardDatabase(fixture)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Tromell", [DeckEntry(commander, 1, "commander"),
-            DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="tromell.sqlite3",
+        sources=(
+            "tromell-entry-counter-proliferate-cards.json",
+            "fixed-one-counter-movement-cards.json",
+            "fixed-direct-phasing-cards.json",
+            "activation-public-state-cards.json",
+        ),
+        deck_name="Tromell",
+    )
 
     def start(self, game, *cards):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A")
 
     def live(self, game, card):
         return game.state.cards[card.object_id]
@@ -58,8 +48,7 @@ class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestC
     def activate(self, game, source):
         action = f"activate:{source.ref}:ab2"
         self.priority(game, "A")
-        accepted = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertTrue(self.live(game, source).tapped)
 
     def lands(self, game, color, amount, *, seat="A"):
@@ -133,8 +122,7 @@ class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "objects": list(refs)}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "objects": ["unoffered-tromell-permanent"]})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_tromell_counts_live_arrivals_once_and_each_decision_replays(self):
         game = self.session(80455002)

@@ -1,4 +1,6 @@
 """Token exclusion is a conjunctive public predicate, independent of copied text."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -62,7 +64,7 @@ class NontokenTargetCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['predicate withdrawn'])
         withdrawn = CapabilityRegistry(raw)
         index = build_index(registry_value=raw,
@@ -127,8 +129,7 @@ class NontokenTargetNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = self.command(s, source, [target.ref], face=face, forbidden=(token.ref,))
         self.reject(s, 'D', command)
         self.reject(s, 'A', {**command, 'targets':[token.ref]})
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
 
     def test_actual_flicker_accepts_a_card_copying_a_token_and_rejects_the_identical_token(self):
         extra = {}
@@ -169,8 +170,7 @@ class NontokenTargetNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNotNone(self.resolve(s))
         self.assertEqual('hand', s.state.cards[body.object_id].zone)
         self.assertIn(body.object_id, s.state.players['D'].zones['hand'])
-        result = s.act('pilot:A', {'action_id':'choose', 'objects':[own.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id':'choose', 'objects':[own.ref]})
         self.assertIsNone(self.resolve(s))
         self.finish(s, private)
 

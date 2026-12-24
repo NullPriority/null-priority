@@ -1,4 +1,6 @@
 """Native witnesses for one mandatory discard and one mandatory sacrifice."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -25,6 +27,7 @@ from quorune.rules.fixed_payment_groups import (
 )
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown
 
 
 SPELL = "Cinder's Verdict"
@@ -56,10 +59,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry(BASIC, 30)
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stage(self, seed, *, replacement=True, second=False, missing_creature=False):
         session = self.session(seed)
@@ -70,8 +70,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
         if second:
             self.add(session.engine, BRIDGE, seat="B", ref="second-replacement-source")
         target = self.add(session.engine, BODY, seat="C", ref="public-target-creature")
-        self.prepare(session, mana={"C": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "B": 1})
         return session, spell, discard, sacrifice, target
 
     def options(self, session, spell):
@@ -102,8 +101,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
                 option = next(row for row in options if row["id"].endswith("+reverse-zone-costs")==reverse)
                 self.assertIn("sacrifice, then discard" if reverse else "discard, then sacrifice", option["label"])
                 request = self.command(spell, discarded, sacrifice, target, option)
-                accepted = session.act("pilot:A", request)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", request)
                 self.assertEqual(session.state.cards[sacrifice.object_id].zone, "exile")
                 self.assertEqual(session.state.cards[discarded.object_id].zone, "graveyard" if reverse else "exile")
                 self.assertEqual(session.state.cards[spell.object_id].zone, "stack")
@@ -177,7 +175,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
         self.assertEqual(other.cost_schema["additional_costs"], list(reversed(pair.cost_schema["additional_costs"])))
         binding, _ = register_card(self.db, self.registry, SPELL)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for owner in requirements:

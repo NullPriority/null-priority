@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR605/608: public amounts after costs and source LKI."""
 
@@ -30,6 +32,7 @@ from quorune.public_quantity_mana_model import CONTROLLED_CREATURE_THRESHOLD_MAN
 THRESHOLD_MANA_CARD = "Leafkin Druid"
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
@@ -79,7 +82,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertIn(PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY)
         capability.update(status="blocked", blockers=["selected sacrifice output withdrawn"])
         missing = CapabilityRegistry(raw)
@@ -109,7 +112,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         with patch("quorune.public_quantity_mana_abilities._generic_two_tap_mana_price", return_value=True):
             with self.assertRaises(AssertionError):
                 assert_missing_price_is_rejected()
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in data["capabilities"] if row["id"] == CHOSEN_DEVOTION_MANA_CAPABILITY).update(
             status="blocked", blockers=["devotion owner unavailable"])
         missing = CapabilityRegistry(data)
@@ -130,7 +133,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
             database=type('NoRulings',(),{'rulings':lambda self,record:()})()
             program=compile_card_program(database,record,capability_registry=registry,capability_profile='commander_review',trust_level='trusted')
             self.assertTrue(bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')['strict_capability_ready'])
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             altered=copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']=='quantity_expression.public_characteristic_aggregate').update(status='blocked',blockers=['aggregate withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(altered)).status)
@@ -244,7 +247,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        source=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('mana.production.public_quantity','quantity_expression.public_query_effect_amount',
                     'quantity_expression.scalar_effect_amount','activation.tap_untap_cost.haste'):
             value={**source,'capabilities':[row for row in source['capabilities'] if row['id']!=cap]}
@@ -279,14 +282,9 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/public-quantity-mana-cards.json',
             ROOT/'tests/fixtures/live-tapped-land-mana-test-cards.json',
             ROOT/'tests/fixtures/named-graveyard-mana-test-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mana amount witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mana amount witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
@@ -320,8 +318,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertFalse(session.act("pilot:A", {**command, "mana_output": {"C": 3}}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[arbor.object_id].tapped)
         self.assertEqual(3, session.state.players["A"].mana_pool["U"])
         self.assertFalse(session.state.stack)
@@ -477,8 +474,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
         action = self.ready(session, spell, {"G": 1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(0, session.state.players["A"].mana_pool["G"])
         session = self.replay(session, load=True)
         self.resolve(session)
@@ -500,18 +496,15 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
 
         action = self.ready(session, spell, {"C": 1, "U": 1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(0, session.state.players["A"].mana_pool["U"])
 
         self.assertEqual("A", session.state.priority_player)
-        result = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual("B", session.state.priority_player)
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith(f"activate:{later.ref}:"))
-        result = session.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"]})
         self.assertTrue(session.state.cards[later.object_id].tapped)
 
         session = self.replay(session, load=True)
@@ -528,15 +521,13 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         later=self.add(engine,'Generic Public Mana Flash Body',zone='hand')
         action=self.ready(session,spell,{'R':1,'C':1})
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual(0,session.state.players['A'].mana_pool['R'])
         # A real intervening cast makes a creature enter after the mana spell
         # was announced. The count must be sampled at the later instruction.
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         flash=next(row for row in actions if row.get('card')==later.ref)
-        cast=session.act('pilot:A',{'action_id':flash['id'],'pay':'auto'})
-        self.assertTrue(cast.ok,cast.summary)
+        cast = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':flash['id'],'pay':'auto'})
         self.resolve(session)
         self.assertEqual(2,session.state.players['A'].mana_pool['R'])
         self.assertEqual('graveyard',session.state.cards[spell.object_id].zone)
@@ -615,8 +606,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.checkpoint(session);before=authoritative_state_hash(session.state)
         rejected=session.act('pilot:B',{'action_id':action['id']})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(2,session.state.players['A'].mana_pool['G'])
         self.assertEqual(0,session.state.players['B'].mana_pool['G'])
         self.assertEqual([],session.state.stack)
@@ -629,8 +619,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         source.counters['petal']=3
         action=self.ready(session,source,{})
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'mana_choice':'U'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'mana_choice':'U'})
         self.assertEqual(3,session.state.players['A'].mana_pool['U'])
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.assertEqual({},session.state.cards[source.object_id].counters)
@@ -700,8 +689,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         source=self.add(engine,'Generic Public Counter Mana');source.counters['charge']=3
         action=self.ready(session,source,{})
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(2,session.state.cards[source.object_id].counters['charge'])
         self.assertEqual(2,session.state.players['A'].mana_pool['C'])
         self.replay(session,load=True)
@@ -733,8 +721,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.add(engine,'Generic Bound Body',zone='graveyard')
         action=self.ready(session,source,{})
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(2,session.state.players['A'].mana_pool['B'])
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.replay(session,load=True)
@@ -758,8 +745,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.assertEqual(before,authoritative_state_hash(session.state))
         source.counters.clear()
         action=self.ready(session,source,{});self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()))
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.replay(session,load=True)
@@ -770,15 +756,13 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         source.acquired_control_turn_count=-1
         action=self.ready(session,source,{});self.checkpoint(session)
         self.assertEqual(3,engine._numeric_stat(source.object_id,'power'))
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(3,session.state.players['A'].mana_pool['G'])
         self.replay(session,load=True)
         restricted=self.session(283011);engine=restricted.engine
         source=self.add(engine,'Generic Public Restricted Mana');self.add(engine,'Generic Bound Body')
         action=self.ready(restricted,source,{});self.checkpoint(restricted)
-        accepted=restricted.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, restricted.act, 'pilot:A',{'action_id':action['id']})
         self.assertEqual(1,restricted.state.players['A'].mana_pool['G'])
         ability=next(row for row in engine._activated_abilities(source) if row.dynamic_mana_output is not None)
         self.assertIsNotNone(ability.mana_spend_restriction)
@@ -833,8 +817,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         session=self.session(283014);engine=session.engine
         source=self.add(engine,'Generic Public Mana Negative Power');source.acquired_control_turn_count=-1
         action=self.ready(session,source,{});self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual(0,sum(session.state.players['A'].mana_pool.values()))
         self.replay(session,load=True)
@@ -873,9 +856,8 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         self.prepare(game, mana={"C": 1, "W": 1})
         game.state.config.semantic_policy = "trusted_only"
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": "cast:" + raise_spell.ref,
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + raise_spell.ref,
                                       "pay": "manual", "payment": {"C": 1, "W": 1}})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.assertEqual(2, sum(card.is_token and card.controller == "A" and card.zone == "battlefield"
@@ -885,8 +867,7 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         action = "cast:" + priced.ref
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action, tuple(row["id"] for row in actions))
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         item, = game.state.stack
@@ -918,11 +899,9 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
         command = {"action_id": offer["id"]}
         checkpoint = authoritative_state_hash(game.state)
         for actor, candidate in (("B", command), ("A", {**command, "mana_output": {"G": 2}})):
-            result = game.act("pilot:" + actor, candidate)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + actor, candidate)
             self.assertEqual(checkpoint, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         self.assertFalse(game.state.stack)
@@ -990,8 +969,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         initial = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(initial, authoritative_state_hash(game.state))
 
     def choose(self, game, source, color):
@@ -1003,8 +981,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {"action_id": action["id"]})
         self.reject(game, "A", {**command, "mana_choice": "C"})
         self.reject(game, "A", {**command, "mana_output": {color: 90}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         return command
@@ -1088,8 +1065,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, spell):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offered = self.action(game, "A", spell)
         command = {"action_id": offered["id"], "pay": "auto"}
         self.reject(game, "B", command)
@@ -1101,8 +1077,7 @@ class TapOnlyDevotionManaNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.devotion.current_devotion", side_effect=changed_on_tap):
             self.reject(game, "A", command)
         self.assertFalse(game.state.cards[source.object_id].tapped)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         item, = game.state.stack
         self.assertEqual(("spell", spell.object_id), (item.kind, item.card_object_id))
@@ -1159,12 +1134,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
             fixture_root / "bound-effect-program-cards.json",
             fixture_root / "controlled-creature-power-mana-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Effective power mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Effective power mana")
 
     @staticmethod
     def power_mana_offer(game, source):
@@ -1182,9 +1152,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
                 rival.counters["+1/+1"] = 6
                 base = game.engine._numeric_stat(ally.object_id, "power")
                 ally.counters["+1/+1"] = (4 if enough else 3) - base
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 offer = self.power_mana_offer(game, source)
                 self.assertIsNotNone(offer)
                 command = {"action_id": offer["id"]}
@@ -1192,8 +1160,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
                 for wrong in ({"G": 1 if enough else 2}, {"R": 1 + enough}):
                     self.assertFalse(game.act("pilot:A", {**command, "mana_output": wrong}).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(1 + enough, game.state.players["A"].mana_pool["G"])
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertFalse(game.state.stack)
@@ -1206,9 +1173,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
                 source = self.add(game.engine, "Otherworld Atlas")
                 source.counters["charge"] = amount
                 source.counters["unrelated"] = 3
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action = next(r for r in rows if r["id"] == f"activate:{source.ref}:ab2")
                 before = [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"]
@@ -1236,9 +1201,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
         phased.phased_out = True
         grow = self.add(game.engine, "Generic Bound Growth", zone="hand", ref="private:A:grow")
         concealed = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="private:D:power")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"G": 1})
         before_buff = self.power_mana_offer(game, source)
         self.assertIsNotNone(before_buff)
         self.assertEqual(1, before_buff["choice_schema"]["mana_output"]["total"])
@@ -1255,11 +1218,9 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         for seat, invalid in (("A", {"U": 1, "G": 1}), ("A", {"U": 1}),
                               ("A", {"C": 2}), ("B", {"U": 2})):
-            result = game.act("pilot:" + seat, {**command, "mana_output": invalid})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {**command, "mana_output": invalid})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "mana_output": {"U": 2}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "mana_output": {"U": 2}})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(2, game.state.players["A"].mana_pool["U"])
         self.assertFalse(game.state.stack)
@@ -1272,9 +1233,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
     def test_power_mana_does_not_offer_a_new_source_and_pays_one_without_a_match(self):
         casting = self.session(605902)
         fresh = self.add(casting.engine, "Ilysian Caryatid", zone="hand")
-        self.assert_closed(casting, fresh)
-        self.prepare(casting, mana={"C": 1, "G": 1})
-        self.checkpoint(casting)
+        scenario.prepare_checkpoint(self, casting, fresh, mana={"C": 1, "G": 1})
         self.cast(casting, "A", fresh)
         self.assertIsNone(self.resolve(casting))
         self.assertEqual("battlefield", casting.state.cards[fresh.object_id].zone)
@@ -1290,8 +1249,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
         source.acquired_control_turn_count = -1
         foreign = self.add(game.engine, "Generic Bound Body", seat="B")
         foreign.counters["+1/+1"] = 5
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offer = self.power_mana_offer(game, source)
         self.assertIsNotNone(offer)
         self.assertEqual(1, offer["choice_schema"]["mana_output"]["total"])
@@ -1307,12 +1265,8 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
         source.acquired_control_turn_count = -1
         source.counters["+1/+1"] = 3
         spell = self.add(game.engine, "Generic Double Blue Cost", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, game, source, spell)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(game))
@@ -1328,7 +1282,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
             self.assertEqual("exact", ir.status, ir.material_residuals)
             node, = ir.faces[0].nodes
             self.assertIn(CONTROLLED_CREATURE_POWER_MANA_CAPABILITY, node.capability_dependencies)
-            data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(record for record in data["capabilities"]
                        if record["id"] == CONTROLLED_CREATURE_POWER_MANA_CAPABILITY)
             row.update(status="blocked", blockers=["effective power threshold withdrawn"])

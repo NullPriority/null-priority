@@ -9,14 +9,14 @@ from .public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION,
-    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput, PUBLIC_BOARD_MANA_VERSION,
+    TAP_DEVOTION_MANA_VERSION, PublicQuantityManaOutput, PUBLIC_BOARD_MANA_VERSION, CONTROLLED_COMMANDER_MANA_VERSION,
 )
 from .replacement.immutable import FrozenMap
 from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, controlled_permanent_predicate
 
 PUBLIC_QUANTITY_MANA_HANDLER_ID='ability.activated.mana.public-quantity.v1'
 _SOURCE_TAP_MANA_VERSIONS = frozenset({
-    PUBLIC_BOARD_MANA_VERSION,
+    PUBLIC_BOARD_MANA_VERSION, CONTROLLED_COMMANDER_MANA_VERSION,
     CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION,
     CONTROLLED_CREATURE_POWER_MANA_VERSION, TAP_DEVOTION_MANA_VERSION,
 })
@@ -80,7 +80,7 @@ class PublicQuantityActivatedManaAbilitySpec:
         from .rules.opponents_attacked import OpponentsAttacked
         if isinstance(self.output.amount, OpponentsAttacked) and self.costs.cost_text != "{T}":
             raise ValueError("Attack mana requires the source tap cost")
-        if self.output.schema_version == PUBLIC_BOARD_MANA_VERSION and self.costs.cost_text != "{T}":
+        if self.output.schema_version in {PUBLIC_BOARD_MANA_VERSION, CONTROLLED_COMMANDER_MANA_VERSION} and self.costs.cost_text != "{T}":
             raise ValueError("Public board mana requires the exact source tap")
         if self.output.schema_version in _SOURCE_TAP_MANA_VERSIONS:
             if not _ordinary_source_tap_mana_price(self.costs):
@@ -108,7 +108,7 @@ def compile_public_quantity_activated_mana_ability(ability,output):
     from .rules.opponents_attacked import OpponentsAttacked
     if isinstance(output.amount, OpponentsAttacked) and ability.cost_text != "{T}":
         return None
-    if output.schema_version == PUBLIC_BOARD_MANA_VERSION and ability.cost_text != "{T}":
+    if output.schema_version in {PUBLIC_BOARD_MANA_VERSION, CONTROLLED_COMMANDER_MANA_VERSION} and ability.cost_text != "{T}":
         return None
     costs = compile_mana_activation_costs(ability)
     if costs is None or (output.schema_version in {CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, CHOSEN_DEVOTION_MANA_VERSION}

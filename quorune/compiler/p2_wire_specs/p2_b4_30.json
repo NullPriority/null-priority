@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-30-tayam-luminous-enigma",
+      "card_name": "Tayam, Luminous Enigma",
+      "face_name": "Tayam, Luminous Enigma",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each other creature you control enters with an additional vigilance counter on it."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-30-tayam-etb-vigilance-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b4_30_tayam_etb_vigilance_counter",
+              "p2_b4_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-30",
+            "cr-122-1",
+            "cr-614-1c",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "replacement.etb.tayam_other_creature_vigilance_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TayamEtbVigilanceCounterChoiceHandler and TayamEtbVigilanceCounterIntent: each other creature entering the battlefield under your control enters with an additional vigilance counter on it."
+        },
+        {
+          "match": {
+            "exact_material": "{3}, Remove three counters from among creatures you control: Mill three cards, then return a permanent card with mana value 3 or less from your graveyard to the battlefield."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b4-30-tayam-mill-return-v1",
+          "effects": [
+            {
+              "op": "p2_b4_30_tayam_mill_return",
+              "p2_b4_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-30",
+            "cr-122-1",
+            "cr-202-3",
+            "cr-602-2",
+            "cr-608-2c",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "activated.tayam.remove_three_counters_mill_return_mv3"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TayamMillReturnChoiceHandler and TayamMillReturnIntent: removes three counters of any kind from among creatures you control, mills three cards, then returns a permanent card with mana value 3 or less from your graveyard to the battlefield (X in mana cost is 0)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-30-zenith-flare",
+      "card_name": "Zenith Flare",
+      "face_name": "Zenith Flare",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Zenith Flare deals X damage to any target and you gain X life, where X is the number of cards with a cycling ability in your graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-30-zenith-flare-v1",
+          "effects": [
+            {
+              "op": "p2_b4_30_zenith_flare",
+              "p2_b4_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-30",
+            "cr-115-4",
+            "cr-119-3",
+            "cr-608-2b",
+            "cr-702-29"
+          ],
+          "capability_deps": [
+            "spell.zenith_flare.cycling_count_damage_and_lifegain"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZenithFlareChoiceHandler and ZenithFlareIntent: counts cards with a cycling ability (including typecycling variants) in controller's graveyard, deals X damage to any legal target, and controller gains X life; fizzles with no life gain if target is illegal on resolution."
+        }
+      ]
+    }
+  ]
+}

@@ -15,10 +15,7 @@ from ..ability_fragments import (
 )
 from ..fixed_token_production import (
     CREATED_TOKEN_HASTE_FIELD,
-    FOOD_TOKEN_CHARACTERISTICS,
-    GOLD_TOKEN_CHARACTERISTICS,
-    POWERSTONE_TOKEN_CHARACTERISTICS,
-    TREASURE_TOKEN_CHARACTERISTICS,
+    PREDEFINED_TOKENS,
     fixed_creature_token_characteristics,
     FixedTokenCreationTemplate,
     fixed_ordinary_token_name,
@@ -46,9 +43,6 @@ _CONTROLLED_FRAME = re.compile(
     re.IGNORECASE,
 )
 _TOKEN_TREASURE = "Treasure"
-_TOKEN_FOOD = "Food"
-_TOKEN_MAP = "Map"
-_TOKEN_CLUE = "Clue"
 
 FIXED_TOKEN_DEFINITION_BATCH_MECHANIC = "fixed-token-definition-batch"
 
@@ -103,110 +97,15 @@ _FIXED_CREATURE_TOKEN = re.compile(
 _FIXED_PREDEFINED_TOKEN = re.compile(
     rf"^Create (?P<count>{FIXED_COUNT_PATTERN}|eleven|twelve|thirteen|fourteen) "
     r"(?P<tapped>tapped )?"
-    r"(?P<name>Treasure|Gold|Food|Map|Clue|Powerstone|Junk|Vibranium|Blood|Lander|Mutagen|Walker) tokens?\.?$",
+    r"(?P<name>Treasure|Gold|Food|Map|Clue|Powerstone|Junk|Vibranium|Blood|Lander|Mutagen|Walker|Shard) tokens?"
+    r"(?: with (?P<bonus>indestructible))?\.?$",
     re.IGNORECASE,
 )
 _TOKEN_DEFINITIONS: dict[str, Mapping[str, Any]] = {
-    "walker token": {
-        "name": "Walker", "type_line": "Token Creature — Zombie",
-        "colors": ["B"], "power": "2", "toughness": "2", "literal_token_name_version": 1,
-    },
-    "lander token": {
-        "name": "Lander", "type_line": "Token Artifact — Lander",
-        "display_text": "{2}, {T}, Sacrifice this token: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
-        "ability_profile": "two_tap_sac_basic_land_search_v1",
-    },
-    "mutagen token": {
-        "name": "Mutagen", "type_line": "Token Artifact — Mutagen",
-        "display_text": "{1}, {T}, Sacrifice this token: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
-        "ability_profile": "one_tap_sac_target_counter_v1",
-    },
-    "blood token": {
-        "name": "Blood",
-        "type_line": "Token Artifact — Blood",
-        "display_text": "{1}, {T}, Discard a card, Sacrifice this token: Draw a card.",
-        "ability_profile": "one_tap_discard_sac_draw_card_v1",
-    },
-    "treasure token": {"name": _TOKEN_TREASURE, **TREASURE_TOKEN_CHARACTERISTICS},
-    "gold token": {"name": "Gold", **GOLD_TOKEN_CHARACTERISTICS},
-    "food token": {
-        "name": _TOKEN_FOOD,
-        **FOOD_TOKEN_CHARACTERISTICS,
-    },
-    "map token": {
-        "name": _TOKEN_MAP,
-        "type_line": "Token Artifact — Map",
-        "display_text": (
-            "{1}, {T}, Sacrifice this token: Target creature you control "
-            "explores. Activate only as a sorcery."
-        ),
-        "ability_profile": "one_tap_sac_explore_controlled_creature_v1",
-    },
-    "clue token": {
-        "name": _TOKEN_CLUE,
-        "type_line": "Token Artifact — Clue",
-        "display_text": (
-            "{2}, Sacrifice this token: Draw a card."
-        ),
-        "ability_profile": "two_sac_draw_card_v1",
-    },
-    "powerstone token": {
-        "name": "Powerstone",
-        "type_line": POWERSTONE_TOKEN_CHARACTERISTICS["type_line"],
-        "display_text": POWERSTONE_TOKEN_CHARACTERISTICS["display_text"],
-        "ability_profile": POWERSTONE_TOKEN_CHARACTERISTICS["activated_ability_profile"],
-    },
-    "junk token": {
-        "name": "Junk",
-        "type_line": "Token Artifact — Junk",
-        "display_text": (
-            "{T}, Sacrifice this token: Exile the top card of your library. "
-            "You may play that card this turn. Activate only as a sorcery."
-        ),
-        "ability_profile": "tap_sac_impulse_one_v1",
-    },
-    "vibranium token": {
-        "name": "Vibranium",
-        "type_line": "Token Artifact — Vibranium",
-        "display_text": (
-            "{T}: Add {C}. This mana can't be spent to cast a nonartifact "
-            "spell."
-        ),
-        "keywords": ["Indestructible"],
-        "ability_profile": "tap_colorless_restricted_v1",
-    },
+    **{key: token.definition() for key, token in PREDEFINED_TOKENS.items()},
 }
 
-_PREDEFINED_CREATION_DEFINITIONS: dict[str, Mapping[str, Any]] = {
-    key: {
-        **{
-            field: value
-            for field, value in definition.items()
-            if field not in {"ability_profile"}
-        },
-        **(
-            {
-                "activated_ability_profile": definition["ability_profile"],
-            }
-            if "ability_profile" in definition
-            else {}
-        ),
-    }
-    for key, definition in _TOKEN_DEFINITIONS.items()
-    if key
-    in {
-        "lander token", "mutagen token", "walker token",
-        "blood token",
-        "treasure token",
-        "gold token",
-        "food token",
-        "map token",
-        "clue token",
-        "powerstone token",
-        "junk token",
-        "vibranium token",
-    }
-}
+_PREDEFINED_CREATION_DEFINITIONS = _TOKEN_DEFINITIONS.copy()
 
 
 def _fixed_keyword_list(value: str | None) -> tuple[str, ...] | None:
@@ -289,13 +188,13 @@ def _single_fixed_token_creation_effect_template(
             return None
         name = predefined.group("name").casefold()
         definition = _PREDEFINED_CREATION_DEFINITIONS.get(f"{name} token")
-        if definition is None:
+        bonus = bool(predefined.group("bonus"))
+        if definition is None or (bonus and name == "shard"):
             return None
         values = {field: value for field, value in definition.items() if field != "name"}
-        if values.get("literal_token_name_version") == 1:
-            token_name, characteristics = str(definition["name"]), values
-        else:
-            token_name, characteristics = predefined_token_identity(str(definition["name"]), values)
+        token_name, characteristics = predefined_token_identity(
+            str(definition["name"]), values, indestructible=bonus,
+        )
         return FixedTokenCreationTemplate(
             template_id=f"create-fixed-{name}-token-v1",
             effect={
@@ -315,7 +214,7 @@ def _single_fixed_token_creation_effect_template(
                 *(("fixed-named-token",) if definition.get("literal_token_name_version") == 1 else ()),
                 *(
                     str(keyword).casefold()
-                    for keyword in definition.get("keywords", [])
+                    for keyword in characteristics.get("keywords", [])
                 ),
             ),
         )
@@ -583,15 +482,21 @@ def static_token_quantity_replacement_handler(text: str):
         return None
     return 'fixed-token-quantity-replacement-v1', {
         'handler_id':'replacement.token.quantity.v1','schema_version':1,'event':'token.create',
-        'condition':{'event_controller':'source_controller'},'multiplier':2,
+        'condition': {
+            'event_controller': 'source_controller',
+            **({'effect_generated': True} if re.fullmatch(rf"{legacy}\x2e?", text.strip(), re.I) else {}),
+        }, 'multiplier': 2,
     }, ('token.creation.quantity_replacement',)
 
 
 def _fixed_additional_token_definition(text: str) -> Mapping[str, Any] | None:
     """Reuse the complete fixed producer; reject unrepresented creation riders."""
     normalized=" ".join(text.casefold().split())
+    # The replacement handler cannot carry Shard's private-choice dependencies.
+    if normalized.split(" with ", 1)[0] == "shard token":
+        return None
     if normalized in _PREDEFINED_CREATION_DEFINITIONS:
-        definition = _TOKEN_DEFINITIONS[normalized]
+        definition = _PREDEFINED_CREATION_DEFINITIONS[normalized]
         name, characteristics = predefined_token_identity(
             str(definition["name"]), {field: value for field, value in definition.items() if field != "name"},
         )

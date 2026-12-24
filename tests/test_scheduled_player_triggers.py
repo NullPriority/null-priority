@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.trigger_source_information import (
     TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY, tapped_draw_damage_condition,
 )
@@ -78,7 +82,7 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
 
         record=query_record("At the beginning of each player's draw step, that player draws an additional card.")
         for capability in ('trigger.event.scheduled_player_result','zone.draw.library_to_hand'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(
                 status='blocked',blockers=['draw-step authority omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record,
@@ -142,21 +146,14 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
 
 
 class AdditionalDrawStepRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'additional-draw.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                              ROOT/'tests/fixtures/additional-draw-step-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional draw',[DeckEntry('Generic Bound Commander',1,'commander'),
-                                                 DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='additional-draw.sqlite3',
+        sources=('bound-effect-program-cards.json', 'additional-draw-step-cards.json'),
+        deck_name='Additional draw',
+        land_count=12,
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
@@ -180,8 +177,7 @@ class AdditionalDrawStepRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         for _ in range(16):
             if session.state.step=='draw':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.assertEqual('draw',session.state.step)
 
     def assert_admission(self,name):
@@ -352,10 +348,8 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'scheduled.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scheduled-player-triggers.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Scheduled player',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Scheduled player')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -395,8 +389,7 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
                       session.engine.semantics.get(trigger.semantic_key).coverage)
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:B', {'action_id': 'concede'})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': 'concede'})
         self.assertEqual(before, authoritative_state_hash(session.state))
         result = session.act('pilot:B', {'action_id': 'concede', 'choices': {'confirm_concede': True}})
         self.assertTrue(result.ok, result.summary)
@@ -489,8 +482,7 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", valid).ok)
         self.assertFalse(session.act("pilot:B", {**valid, "cards": [enchantment.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", valid)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", valid)
         for card, zone in ((source, "battlefield"), (body, "battlefield"),
                            (enchantment, "battlefield"), (land, "graveyard")):
             self.assertEqual(zone, session.state.cards[card.object_id].zone)
@@ -573,23 +565,16 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
 class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
     enter_draw_step = AdditionalDrawStepRuntimeTests.enter_draw_step
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mana-vault.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "mana-vault-cards.json",
-            fixtures / "targeted-tap-state-cards.json",
-            fixtures / "announced-x-source-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source tap status on draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="mana-vault.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mana-vault-cards.json",
+            "targeted-tap-state-cards.json",
+            "announced-x-source-sacrifice-cards.json",
+        ),
+        deck_name="Source tap status on draw",
+    )
 
     def vault(self, game, *, tapped=True, **other):
         source = self.add(game.engine, "Mana Vault", **other)
@@ -606,8 +591,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
         return cards
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -684,9 +668,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(603_450_120)
         source = self.vault(game, tapped=False)
         spell = self.add(game.engine, "Darksteel Ingot", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell)
         self.cast_for(game, "A", spell)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))
@@ -764,7 +746,7 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
                 mutated = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace(old, new)), **options)
                 self.assertFalse(any(TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY in node.capability_dependencies
                                      for face in mutated.faces for node in face.nodes))
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in data["capabilities"] if row["id"] == TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY)
         capability.update(status="blocked", blockers=["tapped draw status withdrawn"])
         withdrawn = CapabilityRegistry(data)
@@ -790,6 +772,115 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.test_original_vault_pending_draw_damage_rechecks_after_a_real_untap()
         omitted.assert_called_once()
+
+    def test_magus_and_eladamris_vineyard_first_main_mana_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        class NoRulings:
+            def rulings(self, card): return ()
+
+        vineyard_cards = [
+            {
+                "oracle_id": "fixture:magus-of-the-vineyard",
+                "name": "Magus of the Vineyard",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Creature — Human Wizard",
+                "oracle_text": "At the beginning of each player's first main phase, that player adds {G}{G}.",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": ["G"], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2007-05-04",
+            },
+            {
+                "oracle_id": "fixture:eladamris-vineyard",
+                "name": "Eladamri's Vineyard",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Enchantment",
+                "oracle_text": "At the beginning of each player's first main phase, that player adds {G}{G}.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": ["G"], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "1997-10-14",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "vineyards.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Vineyard witnesses", "cards": vineyard_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "vineyards.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                for name in ("Magus of the Vineyard", "Eladamri's Vineyard"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        program = _compile_best_available_card_program_from_ir(
+                            NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                            capability_registry=self.registry, capability_profile="commander_review",
+                        )
+                        bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                        self.assertEqual("capability_closed", bound["trust_basis"])
+                        trigger, = program.abilities
+                        self.assertEqual("step.begin", trigger.event)
+                        self.assertEqual({"op": "mana", "player": "$context.player", "color": "G", "amount": 2, "source": "$source"},
+                                         dict(trigger.effects[0]))
+                # Negative: opponent-only or postcombat main phase or wrong recipient fail closed.
+                base = db.lookup("Magus of the Vineyard", fuzzy=False)
+                for bad_text in (
+                    "At the beginning of each opponent's first main phase, that player adds {G}{G}.",
+                    "At the beginning of each player's second main phase, that player adds {G}{G}.",
+                    "At the beginning of each player's first main phase, you add {G}{G}.",
+                ):
+                    with self.subTest(bad_text=bad_text):
+                        self.assertNotEqual(
+                            "exact",
+                            compile_oracle_card(replace(base, oracle_text=bad_text),
+                                                capability_registry=self.registry,
+                                                capability_profile="commander_review").status,
+                        )
+                # Runtime: Magus on A's battlefield grants {G}{G} to active player A on A's first main and B on B's first main.
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Vineyard witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94827520)
+                    magus = self.add(s.engine, "Magus of the Vineyard", seat="A", ref="magus-a")
+                    self.assert_closed(s, magus)
+                    for uid in tuple(s.state.players["A"].zones["hand"])[6:]:
+                        s.engine.move_card(uid, "library", log=False)
+                    s.state.config.semantic_policy = "trusted_only"
+                    s.engine.pump()
+                    self.checkpoint(s)
+                    # Move to A's precombat main
+                    self.until(s, lambda g: g.state.active_player == "A" and g.state.phase == "precombat_main" and g.state.step == "main")
+                    a_before = s.state.players["A"].mana_pool.get("G", 0)
+                    b_before = s.state.players["B"].mana_pool.get("G", 0)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(a_before + 2, s.state.players["A"].mana_pool.get("G", 0))
+                    self.assertEqual(b_before, s.state.players["B"].mana_pool.get("G", 0))
+                    s = self.replay(s, load=True)
+                    # Move to B's precombat main
+                    self.until(s, lambda g: g.state.active_player == "B" and g.state.phase == "precombat_main" and g.state.step == "main")
+                    a_before_b = s.state.players["A"].mana_pool.get("G", 0)
+                    b_before_b = s.state.players["B"].mana_pool.get("G", 0)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(a_before_b, s.state.players["A"].mana_pool.get("G", 0))
+                    self.assertEqual(b_before_b + 2, s.state.players["B"].mana_pool.get("G", 0))
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
 
 
 if __name__=='__main__':unittest.main()

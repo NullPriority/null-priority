@@ -16,6 +16,89 @@ submission, seat-isolated play,
 read-only spectators, public history, and restart-safe game lifecycle. It does
 not contain a second timing, mana, combat, target, or card-rules engine.
 
+## Review committed results
+
+Use **Results** to review public rolls, flips, completed ballots and revealed
+numbers. A modified roll shows its natural face, signed adjustment, final
+result and any disclosed life payment. A flip can report only a win or loss.
+Open **Individual results** for batches or **Ballots by seat** for votes. Use the
+game log to page back through older activity. A required choice takes priority.
+Skip and replay affect only the local decoration. Reduced motion keeps the same
+text and controls for reviewing details. If a receipt lacks a natural face,
+only the reported result is known.
+
+When a designation or dungeon is active, open **Table status** to see the
+holder, current room, paths and completed journeys. This panel is read-only.
+Select a destination in the separate choice presented when you venture.
+
+Generic decisions use the smallest measured dock that fits the controls.
+Dense selections expand within the viewport. The fields scroll independently
+of confirmation. Large lists support local filtering and keyboard paging.
+Selecting a match updates the draft. Confirm explicitly to send it.
+Use the row selector to review a large assignment, distribution or set of
+copies. Changing pages preserves the original target positions and shared
+budget. A counter-removal offer shows the quantity available of each kind.
+When you control another seat, its choice starts with a fresh draft.
+
+The inspector shows relative order for face-down cards when comparable
+positions are available in the current zone. A deferred draw remains
+unidentified. Printed sides for merged components depend on the current
+authorized battlefield object. Unavailable slots remain unnamed.
+
+For development, start Vite with `npm run dev` in `web` and open
+`/tabletop-showcase` with both `showcase` and `lab` query parameters set to `1`. The interaction lab uses synthetic
+views and an in-memory submission adapter. Choose a fixture, viewport,
+perspective, motion preference and lifecycle to inspect a form or result.
+The production build omits this route.
+
+For a priced cast that fixes every mode, the form shows each mode once
+with its repeat count. Choose targets separately for each use, then confirm.
+Large mana pools and combat assignments keep edits when changing pages.
+In long orders, activate a row number and enter a new position. Enter moves
+the row and Escape cancels. The arrow buttons also work across pages.
+When an effect calls for a named card, type at least two characters for
+suggestions. Arrow keys and Enter select a name. Confirm separately.
+
+When a group enters the graveyard together and the game requests an order,
+arrange the cards from bottom to top. Each owner finishes privately before
+the batch appears. For random selection from an exile pile, choose the pile by
+its position and counts. The game chooses the card.
+
+For tokens entering combat, drag each card from the battlefield’s creature
+row to an eligible defender. Copies use the visible original’s artwork.
+The arrow shows your pending assignment. Escape cancels a drag. You can
+also use the keyboard to select a token and then a seat or permanent.
+Open **Defenders** beside the confirmation button for offscreen choices.
+Assignments stay local until you confirm. The original attackers keep
+their arrows.
+
+For Myriad, select the opposing seats that should receive copies. Confirm
+the number of copies or decline all. If the game then asks where the copies
+attack, each card offers only its own legal defenders. Myriad copies appear
+sideways because they enter tapped and attacking. Once they enter,
+the copies are creatures on the battlefield. Players can target them as
+usual when they have priority. The Myriad trigger exiles the copies when
+it resolves at end of combat.
+
+An optional search has two separate steps. Declining skips the search.
+Starting a search and choosing **Find no card** still completes the search
+and any required shuffle. Required searches only offer legal selections.
+When a public offer goes around the table, the next player can see previous
+public answers. The game applies the shared effect after the final answer.
+
+When a creature must fight, choose an eligible fighter on the battlefield,
+then its opponent. **Show choices** lets you review or edit pairs across
+pages. For a spell that keeps one permanent of each type, the table shows
+your earlier selections. The same permanent can fill another role if it
+appears again in the server’s offer. Choose battle protectors and opponents
+for transforming permanents by selecting their seats.
+
+When several hits compete for a prevention shield, assign the available
+points among the listed hits. Changing shields clears the old split.
+Only the final assignment goes to the game. A die that can roll again
+offers **Roll again** and **Stop**. Use **Older results** to revisit the
+first roll after continuing.
+
 ## Join and start a game
 
 A guest chooses a display name before hosting, joining, or watching. If Discord
@@ -156,7 +239,11 @@ can read both in the lobby. Use **Clear room rules** to reset them.
 
 Choose a saved deck or enter a public deck URL. Open **Paste a deck list**
 to enter a deck name, commander, and list. Public URLs can come from Moxfield,
-Archidekt, or TappedOut. If a provider blocks import, paste its text export.
+Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. Paste the deck page
+link, including the deck ID (`d`) for MTGTop8 events. MTGGoldfish imports
+use the Arena list for card counts and commander assignments. Printing
+details are added when the paper export has a unique matching row.
+If a provider blocks import, paste its text export.
 **Import and edit visually** opens the imported cards in the editor. Editing
 a saved or submitted deck opens the visual editor too. **Check and submit
 deck** stays above the room start controls while you work. The editor shows
@@ -216,15 +303,25 @@ On a narrow screen, use the workspace panel controls to switch between the
 three areas. Choose **Focus mode** to hide both rails while working. **Exit
 focus** restores their filters and selections.
 
-Import a public Moxfield, Archidekt, or TappedOut deck, or choose **Build from
+Import a public deck from any of the supported sites above, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
 multiple card images alongside their names. The selected card keeps its
 printing and editing controls in both views. Commander and Mainboard are
 selected on open. Toggle any of the section counts to show those sections
-together. Sort by name, mana value, card type, quantity, board, or first tag.
+together. The default order puts commanders first, then groups cards by type
+and sorts names alphanumerically within each group. PDF exports and manual
+print sheets use this default order, with tokens last, regardless of the
+selected display sort. Sort by name, mana value, card type, quantity, board,
+or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
+In Artwork, older List and Mystery Booster references can resolve by card,
+language and collector number when the catalog has one matching printing.
+If the selected image is unavailable, a labeled default image appears in
+the card grid. This preview leaves the saved printing and generation input
+unchanged. Choose **Printing** to select a different edition.
+
 Choose **Browse printings** for the current artwork, approved custom
 alternatives, official printings, and available foil finishes. Custom artwork
 appears first. The current card has a dedicated preview beside the choices.
@@ -327,8 +424,15 @@ and Commander deck checks currently run Commander. **Discover label** is an
 optional Curated list or Challenge list label with a creator note.
 **Export deck** offers decklist text and a portable file for the current public revision.
 
-New drafts start with **List in Public decks** checked in the editor. Clear it
-to save privately. You can update the setting and save at any time.
+New drafts start with public listing checked. The first save and any change
+to visibility ask you to choose **Save as public** or **Save as private**.
+Later edits keep your saved preference. Public listings let others discover
+the list, view its selected art and copy the deck.
+
+When importing a link or pasted list directly into a lobby, choose either
+save option or **Use without saving**. The last option keeps the submission
+available at that table without adding a deck to your library. Choosing an
+existing saved deck does not change its visibility.
 
 The **Deck primer** opens as a reader with a table of contents built from its
 headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
@@ -385,18 +489,33 @@ artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
 In **Alternate artwork**, the **Card workspace** shows the saved deck and its catalog-linked tokens on an adjustable card rail.
-Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
+Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and alphanumeric name. Use the board and type filters to narrow the list.
 Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
+Choose **Save template** to reuse the selected recipe across decks. Give it
+a name and choose an applied card or matching draft, or generate a new sample
+on a chosen card. **Use this sample** confirms the preview without changing
+your applied deck artwork. Review the recipe and visibility before saving.
+Public sharing starts checked and requires explicit confirmation. It shares
+your display name, preview and written recipe, even if the deck is private.
+
+In **Browse gallery**, choose **Curated**, **Community** or **My templates**.
+Search by creator, sample card or template name. **Use this template** loads
+the recipe into your current editor. From the standalone gallery, choose
+a saved deck first. Loading a recipe starts no render. You can make your own
+templates private or delete them without undoing other people's previous uses.
+
 Click a card image to choose the printing used as input for future renders.
 **Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
-A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
-The card toolbar places **Generate all**, **Apply all**, and **Apply all, overriding manual review** alongside the filters.
-**Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
-**Discard all drafts** clears finished, unapproved card drafts for the saved deck. It keeps applied artwork and lets active renders finish.
-Shared-print cards occupy one tile in the rail, including split cards. Applying a draft leaves earlier drafts in the artwork history without showing them as the active draft.
-For cards with multiple copies, choose an individual copy when approving a draft. Use the card's copy selector to view its distinct artwork. The private artwork archive includes the copy number.
+For one draft, review any text warning and click **Approve & apply**. You can keep the draft without approving it.
+**Approve all** lists the ready drafts in the current scope, including cards outside the viewport. Confirm **Approve and apply** to include text warnings and manual-review layouts in one private revision.
+**Discard all drafts** clears finished, unapproved drafts in scope. It keeps applied artwork and lets active renders finish.
+
+For duplicate cards, use **Split copies** to give each copy its own numbered tile. Existing numbered drafts and applied copies open separately.
+Choose **Printing** on a tile to change that copy’s input for future renders. **Use shared printing** restores the common input.
+If a copy has several drafts, choose the one to apply on that tile before approving the group. Each slot takes one draft. A shared-print card uses one tile per copy for both halves.
+The private artwork archive includes the copy number.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 Use **Generate again** on a draft or applied card to describe a correction.
@@ -1387,7 +1506,7 @@ accounts, password recovery, rate limiting, hosted operations, multi-process
 game ownership, general restricted-mana allocation, every future choice schema,
 and a complete accessibility audit are not implemented. Current rules and card
 support is bounded by generated [rules status](../RULES_COMPLETENESS_STATUS.md)
-and [compiler status](../COMPILER_COVERAGE_STATUS.md).
+and [compiler status](../development/ci-pipeline.md#generated-reports).
 
 Use [local operations](../operations/local-app.md) to run the application,
 [protocol reference](../reference/protocol.md) for client contracts, and

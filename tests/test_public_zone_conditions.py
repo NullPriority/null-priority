@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -9,16 +11,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.public_zone_conditions import public_zone_condition
 from quorune.public_zone_condition_model import public_zone_fact_value, public_zone_condition_capabilities, PUBLIC_ZONE_CONDITION_CAPABILITY as CAPABILITY
 from quorune.continuous_conditions import FixedPublicStateConditionSpec
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicZoneConditionModelTests(unittest.TestCase):
@@ -108,15 +108,9 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'public-zone-conditions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-zone-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public zone conditions', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 40)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public zone conditions', land_count=40)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def hand_size(self, s, seat, count):
         player = s.state.players[seat]
@@ -159,8 +153,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         back = self.add(s.engine, 'Pull from Eternity', zone='hand')
         back2 = self.add(s.engine, 'Pull from Eternity', zone='hand', ref='second-return-spell')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'W': 5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'W': 5})
         self.cast(s, source, payment={'C': 2, 'W': 1})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
@@ -191,15 +184,13 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         for seat in 'BCD':
             self.hand_size(s, seat, 1)
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'B': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'B': 4})
         self.cast(s, source, payment={'C': 2, 'B': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
         source = s.state.cards[source.object_id]
         source.acquired_control_turn_count = -1
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.attack(s, {source.ref: 'B'})
         for _ in range(40):
             decision = s.state.pending_decision
@@ -207,22 +198,19 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
                 break
             self.assertIsNotNone(decision)
             self.assertEqual('priority', decision.kind)
-            result = s.act(s.pending_principals()[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0], {'action_id': 'pass'})
         self.assertEqual('choice.apnap', s.state.pending_decision.kind)
         selected = s.state.cards[s.state.players['B'].zones['hand'][0]].ref
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:D', {'action_id': 'choose', 'cards': [selected]}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act('pilot:B', {'action_id': 'choose', 'cards': [selected]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': 'choose', 'cards': [selected]})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((5, 5), self.stats(s, source))
         self.advance(s, lambda current: current.state.phase == 'postcombat_main')
         self.assertEqual(38, s.state.players['B'].life)
-        self.prepare(s, mana={'B': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 2})
         self.cast(s, draw, ['B'], payment={'B': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
@@ -236,8 +224,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         hidden.face_down = True
         hidden.controller = 'A'
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.assertEqual((4, 4), self.stats(s, source))
         self.assertEqual((['B'], ['B']), (hidden.known_to, hidden.revealed_to))
         for principal in ('pilot:A', 'pilot:C', 'pilot:D', 'spectator'):
@@ -259,8 +246,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         token = next(c for c in s.state.cards.values() if c.ref == token_ref)
         s.engine.move_card(token.object_id, 'exile', reason='token is not a card')
         self.assertEqual((2, 2), self.stats(s, source))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_library_threshold_and_empty_hand_use_current_seats_without_private_identity(self):
@@ -288,8 +274,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         self.assertEqual((5, 5), self.stats(s, specter))
         self.hand_size(s, 'A', 1)
         self.assertEqual((2, 2), self.stats(s, specter))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_actual_source_ability_loss_and_bounce_recompute_zone_bonus(self):
@@ -299,8 +284,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         humble = self.add(s.engine, 'Humble', zone='hand')
         bounce = self.add(s.engine, 'Unsummon', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 1, 'U': 1})
         self.assertEqual((4, 4), self.stats(s, source))
         self.cast(s, humble, [source.ref], payment={'C': 1, 'W': 1})
         self.assertIsNone(self.resolve(s))
@@ -317,7 +301,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         value = deepcopy(raw)
         next(c for c in value['capabilities'] if c['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn public zone condition'])
@@ -349,8 +333,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         for seat in 'ABCD':
             self.library_size(s, seat, 21 if seat == 'B' else 26)
-        self.prepare(s, mana={'C': 5, 'U': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 5, 'U': 3})
         self.cast(s, source, payment={'C': 5, 'U': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((4, 8), self.stats(s, source))
@@ -374,8 +357,7 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         for seat, count in (("A", 9), ("B", 9), ("C", 2)):
             for object_id in tuple(session.state.players[seat].zones["library"][-count:]):
                 session.engine.move_card(object_id, "graveyard", log=False)
-        self.prepare(session, mana={"U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 4})
 
         self.assertEqual(1, self.stats(session, swimmer)[0])
         before = set(session.state.players["A"].zones["hand"])

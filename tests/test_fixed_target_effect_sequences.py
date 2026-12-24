@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -10,6 +12,7 @@ from unittest.mock import patch
 from common import DB_PATH, ROOT, change_permanent_counter, make_rules_fixture_session
 from common import add_fixture_permanent
 from common import load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
     FIXED_TARGET_CHARACTERISTIC_KEYWORDS,
@@ -61,6 +64,8 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -90,7 +95,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
 
     def record(self, text: str, *, type_line: str = "Instant") -> CardRecord:
-        return CardRecord(
+        return minimal_card_record(
             oracle_id="fixed-target-compiler-fixture",
             name="Fixture",
             mana_cost="{1}",
@@ -99,17 +104,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
             oracle_text=text,
             power="1" if "Creature" in type_line else None,
             toughness="1" if "Creature" in type_line else None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2000-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def compile(self, text: str, *, type_line: str = "Instant"):
@@ -405,7 +400,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
                     ),
                 )
 
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in raw["capabilities"]
@@ -780,7 +775,7 @@ class FixedTargetEffectSequenceCompilerTests(unittest.TestCase):
         )
 
     def test_target_threaded_sequence_dependencies_fail_closed(self):
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in raw["capabilities"]
@@ -977,10 +972,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -1048,26 +1040,14 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         *,
         key: str,
     ) -> SemanticProgram:
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id=f"fixture:{key}",
             name="Qualified Target Fixture",
             mana_cost="{1}",
             mana_value=1.0,
             type_line="Instant",
             oracle_text=text,
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2000-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         ir = compile_oracle_card(
             record,
@@ -1149,11 +1129,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(f"pilot:{seat}", full=True)),
             )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "qualified-target-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "qualified-target-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_qualified_target_revalidates_current_characteristics(self):
@@ -1259,18 +1235,16 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             self.assertIn(target_ref, action["target_schema"]["legal_refs"])
             self.assertIn(option, {row["id"] for row in action["cost_options"]})
             before = authoritative_state_hash(engine.state)
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A", {"action_id": action["id"], "targets": [source_ref], "cost_option": option},
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(engine.state))
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A", {
                     "action_id": action["id"], "targets": [target_ref],
                     "cost_option": option, "reserve": reserve,
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             self.pass_priority(session)
             self.assertEqual(destination, engine.state.cards[card.object_id].zone)
             current_target = engine.state.cards[target.object_id]
@@ -1278,11 +1252,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             self.assertTrue(granted.issubset(engine._combat_keywords(current_target)))
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "angelfire-ignition"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "angelfire-ignition")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expire_end_of_turn_continuous_effects(engine.state), 0)
         current_target = engine.state.cards[target.object_id]
@@ -1363,22 +1333,20 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
 
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [source.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [target.ref], "pay": "auto"},
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual(
             0,
             sum(engine.state.players["A"].mana_pool.values()),
@@ -1388,11 +1356,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(2, engine._numeric_stat(target.object_id, "toughness"))
         self.assertIn("vigilance", engine._combat_keywords(target))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "trusted-qualified-action"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "trusted-qualified-action")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expire_end_of_turn_continuous_effects(engine.state), 0)
         self.assertEqual(1, engine._numeric_stat(target.object_id, "power"))
@@ -1433,7 +1397,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         stale_engine._grant_priority("A")
         stale_engine.pump()
         stale_action = f"activate:{stale_source.ref}:ab1"
-        committed = stale.act(
+        committed = scenario.accepted_action(self, stale.act,
             "pilot:A",
             {
                 "action_id": stale_action,
@@ -1441,7 +1405,6 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(committed.ok, committed.summary)
         stale_target.annotations["copy_overrides"] = {
             "type_line": "Creature — Human"
         }
@@ -1466,14 +1429,13 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
                 session.engine.state,
             )._decision("pilot:A")
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Replacement sequence did not converge")
 
     def test_counter_replacement_suspends_and_resumes_remaining_sequence_exactly(
@@ -1537,11 +1499,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertEqual(2, len(engine.state.continuous_effects))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-sequence-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-sequence-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         change_permanent_counter(
             engine,
@@ -1603,11 +1561,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.choose_replacements(session)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "four-player-sequence-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "four-player-sequence-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_zone_object_keyword_survives_cleanup_and_source_departure_but_not_target_reentry(
@@ -1728,11 +1682,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertGreater(target.counters["+1/+1"], 1)
         self.assertIn("trample", engine._combat_keywords(target))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "zone-object-sequence-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "zone-object-sequence-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_zone_object_keyword_replacement_continuation_survives_restart(self):
@@ -1788,14 +1738,13 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
             for seat in ("B", "C", "D"):
                 self.assertIsNone(projector._decision(f"pilot:{seat}"))
             selection = packet["ctx"]["options"][0]["id"]
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selection},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             restarted_target = restarted.engine.state.cards[target.object_id]
             self.assertGreater(restarted_target.counters["+1/+1"], 1)
             self.assertIn(
@@ -1861,15 +1810,13 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         engine.move_card(target.object_id, "graveyard", reason="stale target left")
         engine.move_card(target.object_id, "battlefield", reason="stale target returned")
         self.assertNotEqual(original_logical_id, target.logical_object_id)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selection},
             },
         )
-
-        self.assertFalse(result.ok)
         current = engine.state.cards[target.object_id]
         self.assertEqual({}, current.counters)
         self.assertNotIn("flying", engine._combat_keywords(current))
@@ -1902,8 +1849,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
                 },
             ],
         )
-        first = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         with patch(
             "quorune.zone_object_keyword_grants."
             "create_resolution_continuous_effect",

@@ -5,6 +5,7 @@ from typing import Iterable
 import unittest
 
 from common import DB_PATH
+from common import minimal_card_record
 from quorune.card_programs import CardProgram, bind_card_program_runtime
 from quorune.card_programs.adapters import (
     compile_best_available_card_program,
@@ -209,12 +210,14 @@ _WITNESSES = {
         "{2}{W}",
         ("Enchant",),
     ),
+    # The ordinary single-type sacrifice is supported. This boundary requires
+    # a separate payment for each of two entry designations.
     "etchings-of-the-chosen": _Witness(
         "Generic Etchings Of The Chosen Compound Entry Boundary Fixture",
         "Enchantment",
         "As this enchantment enters, choose two creature types.\n"
-        "Creatures you control of the chosen type get +1/+1.\n"
-        "{1}, Sacrifice a creature of the chosen type: Target creature you "
+        "Creatures you control of either chosen type get +1/+1.\n"
+        "{1}, Sacrifice a creature of each of the chosen types: Target creature you "
         "control gains indestructible until end of turn. (Damage and effects "
         'that say "destroy" don\'t destroy it.)',
         "{1}{W}{B}",
@@ -1574,6 +1577,27 @@ _WITNESSES["zz-unresolved-graveyard-saga-sibling"] = _Witness(
     "III — Choose a card name.",
     "{3}{G}",
 )
+_WITNESSES["zz-tekuthal-replacement-sibling"] = _Witness(
+    "Generic Counter Indestructible Replacement Fixture",
+    "Creature — Horror",
+    "If you would draw a card, draw twice that many cards instead, then lose life equal to the number of cards drawn.\n"
+    "{2}: Put an indestructible counter on this creature.",
+    "{2}{U}",
+    power="2",
+    toughness="2",
+)
+_WITNESSES["zz-tapped-multiple-targets-sibling"] = _Witness(
+    "Generic Tapped Multiple Targets Fixture",
+    "Land",
+    "This land enters tapped.\n{T}: Add {G}.\n{2}{G}: Choose up to two target creatures you control and target player.",
+    "",
+)
+_WITNESSES["zz-tapped-random-outcome-sibling"] = _Witness(
+    "Generic Tapped Random Outcome Fixture",
+    "Artifact",
+    "This artifact enters tapped.\n{T}: Add {C}.\n{4}: Roll a d6 and choose a creature at random to gain flying until end of turn.",
+    "{2}",
+)
 
 _PAIR_WITNESS: dict[Pair, str] = {}
 
@@ -1644,7 +1668,7 @@ _bind(
     FIXED_CHARACTERISTIC_SET_AND_REGENERATION_PAIR,
 )
 _bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[3])
-_bind("tekuthal", *EFFECT_AND_REPLACEMENT_PAIRS[4:6])
+_bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[4:6])
 _bind("zabaz", *EFFECT_AND_REPLACEMENT_PAIRS[6:8])
 _bind("damage-result-and-coin-replacement", *EFFECT_AND_REPLACEMENT_PAIRS[8:12])
 _bind("decode-transmissions", *EFFECT_AND_REPLACEMENT_PAIRS[12:14])
@@ -1653,7 +1677,7 @@ _bind("mana-replacement-boundary", *EFFECT_AND_REPLACEMENT_PAIRS[16:18])
 _bind("rancid-earth", *EFFECT_AND_REPLACEMENT_PAIRS[18:20])
 _bind("cleansing-meditation", *EFFECT_AND_REPLACEMENT_PAIRS[20:22])
 _bind("legacy-weapon", *EFFECT_AND_REPLACEMENT_PAIRS[22:24])
-_bind("tekuthal", *EFFECT_AND_REPLACEMENT_PAIRS[24:26])
+_bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[24:26])
 _bind("oko-trickster", EFFECT_AND_REPLACEMENT_PAIRS[26])
 _bind("vile-requiem", EFFECT_AND_REPLACEMENT_PAIRS[27])
 _bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[28])
@@ -1678,8 +1702,8 @@ _bind("variable-divided-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[2], ZONE_AN
 _bind("variable-role-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[3])
 _bind("blink-draw-target-predicate", ZONE_AND_CHOICE_PAIRS[5])
 _bind("madblind-mountain", ZONE_AND_CHOICE_PAIRS[6])
-_bind("bretagard-stronghold", ZONE_AND_CHOICE_PAIRS[7])
-_bind("ebony-fly", ZONE_AND_CHOICE_PAIRS[8])
+_bind("zz-tapped-multiple-targets-sibling", ZONE_AND_CHOICE_PAIRS[7])
+_bind("zz-tapped-random-outcome-sibling", ZONE_AND_CHOICE_PAIRS[8])
 _bind("heartless-pillage", ZONE_AND_CHOICE_PAIRS[9])
 _bind("whirlwind-technique", ZONE_AND_CHOICE_PAIRS[10])
 _bind("madness-conditional-choice", MADNESS_AND_CHOICE_PAIRS[1])
@@ -1791,7 +1815,7 @@ if set(_PAIR_WITNESS) != {
 def _record(key: str) -> CardRecord:
     witness = _WITNESSES[key]
     ordinal = tuple(sorted(_WITNESSES)).index(key) + 1
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{ordinal:012d}",
         name=witness.name,
         mana_cost=witness.mana_cost,
@@ -1801,16 +1825,7 @@ def _record(key: str) -> CardRecord:
         power=witness.power,
         toughness=witness.toughness,
         loyalty=witness.loyalty,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=witness.keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 

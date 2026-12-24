@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.attachments import attach_objects
 from quorune.abilities import ActivatedAbility, CostChoice
 from quorune.ability_fragments import (
@@ -64,6 +65,7 @@ from quorune.semantic_runtime.ability_fragments import (
     fragments_from_descriptors,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
 
 
 def wrapped(fragment):
@@ -77,7 +79,7 @@ def card_record(
     oracle_text: str,
     keywords: tuple[str, ...],
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=oracle_id,
         name="Typed Static Keywords",
         mana_cost="{1}{W}",
@@ -86,17 +88,9 @@ def card_record(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("W",),
         color_identity=("W",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -1116,7 +1110,12 @@ class TypedProtectionTests(unittest.TestCase):
             )
         )
 
+        from types import SimpleNamespace
+
         class Host:
+            semantics = SimpleNamespace(programs_for_oracle=lambda _: ())
+            state = SimpleNamespace(cards={}, players={})
+
             @staticmethod
             def _type_parts(type_line: str):
                 return ({"creature"}, {"test"}, set())
@@ -1158,9 +1157,7 @@ class TypedProtectionEngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

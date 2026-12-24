@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR122/601.2f: intrinsic prices count each current player/permanent counter."""
 
@@ -11,12 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
 from quorune.counter_snapshot import COUNTER_TOTAL_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -24,6 +24,7 @@ from quorune.rules.self_cost_public_counters import CAPABILITY
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind, SelfCastReductionError
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AllCounterSelfCostTests(unittest.TestCase):
@@ -47,16 +48,9 @@ class AllCounterSelfCostTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'all-counter-self-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/all-counter-self-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('All current public counters',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='All current public counters')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_player_and_permanent_placements_reduce_price_and_source_enters_tapped(self):
         session = self.session(743100)
@@ -66,8 +60,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         growth = self.add(session.engine, 'Battlegrowth', zone='hand')
         body = self.add(session.engine, 'Generic Bound Body', seat='C')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'U': 2, 'G': 3, 'C': 12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'G': 3, 'C': 12})
         self.assertEqual({'GENERIC': 10, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', turtle)
         self.assertIsNone(self.resolve(session))
@@ -147,7 +140,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
                 bound = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile='commander_review')
                 self.assertFalse(bound['strict'])
                 self.assertIn('capability:undeclared_runtime_dependency:' + cap, bound['blockers'])
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(x for x in raw['capabilities'] if x['id'] == cap).update(status='blocked', blockers=['withdrawn public counter price'])
                 ir = compile_oracle_card(self.db.lookup('Lumbering Megasloth'),
                     capability_registry=CapabilityRegistry(raw), capability_profile='commander_review')
@@ -172,8 +165,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         session.state.players['B'].energy = 2
         session.state.players['C'].counters['experience'] = 2
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 2})
         self.assertEqual({'G': 2}, self.price(session, source))
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'pay': {}}).ok)
@@ -192,8 +184,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         foreign = self.add(session.engine, 'Generic Bound Body', seat='B')
         foreign.counters['charge'] = 3
         session.state.players['C'].energy = 2
-        self.prepare(session, mana={'U': 2, 'G': 2, 'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 2, 'G': 2, 'C': 8})
         self.assertEqual({'GENERIC': 5, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', bounce, [foreign.ref])
         self.assertIsNone(self.resolve(session))
@@ -213,8 +204,7 @@ class AllCounterSelfCostTests(unittest.TestCase):
         donor = self.add(session.engine, 'Wild Cantor')
         donor.counters['charge'] = 3
         session.state.players['B'].energy = 2
-        self.prepare(session, mana={'G': 1, 'C': 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1, 'C': 5})
         self.assertEqual({'GENERIC': 5, 'G': 2}, self.price(session, source))
         self.cast(session, 'A', source)
         self.assertEqual('graveyard', session.state.cards[donor.object_id].zone)

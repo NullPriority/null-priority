@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -11,6 +13,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_public_zone_quantities as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ("Realm Seekers", "Inferno Project", "Hulk, Strongest There Is", "Big Bertha", "Boss's Chauffeur")
 FIXED='counter.producer.fixed_self_entry'
@@ -45,11 +48,9 @@ class EntryValueConsumerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entry-values.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-value-consumer-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Closed entry counter values',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Closed entry counter values')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_originals_admit_with_independent_entry_and_nested_quantity_minima(self):
         from quorune.oracle_ir import compile_oracle_card
@@ -119,8 +120,7 @@ class EntryValueConsumerTests(unittest.TestCase):
                 for index in range(other_count):
                     self.add(session.engine, "Generic Bound Body", ref=f"other-creature-{index}")
                 self.assertTrue(self.binding(session, chauffeur)["strict_capability_ready"])
-                self.prepare(session, mana={"C": 4, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 4, "W": 2})
                 self.normal(session, chauffeur, {"C": 4, "W": 1})
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.settle(session))
@@ -204,7 +204,7 @@ class EntryValueConsumerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap,name in ((FIXED,'Hulk, Strongest There Is'),(DYNAMIC,'Inferno Project'),(SIZE,'Realm Seekers')):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn entry value producer'],dependency_fail_closed_status='not_run')
             registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

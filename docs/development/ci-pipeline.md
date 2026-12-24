@@ -629,45 +629,38 @@ fallback build and reuse path must load the exact extension and CLI from
 outside the checkout under isolated Python. Missing artifacts trigger a
 rebuild. Mismatched digests fail the job.
 
-Generate a source-only checkpoint on its reserved remote ref before
-updating the pull request branch. The generation dispatch binds owner
-planning to the full comparison with the planned PR base.
+Normal pushes and pull requests do not require pushing a separate
+`quorune-cloud-source/<sha>` branch. Pull requests trigger
+`.github/workflows/generated-artifacts.yml` automatically as a reusable
+workflow inside `.github/workflows/ci.yml`, and pushes to `main` verify
+tracked outputs on the pushed commit. Manual `workflow_dispatch` on a
+branch or commit SHA remains available for optional on-demand rebuilds:
 
 ```powershell
 $source = (git rev-parse HEAD).Trim()
 $base = (git rev-parse origin/main).Trim()
-$generationRef = "quorune-cloud-source/$source"
-$env:QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON = "seed exact-source cloud generation"
-try { git push origin "HEAD:refs/heads/$generationRef" }
-finally { Remove-Item Env:QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON }
-gh workflow run generated-artifacts.yml --ref $generationRef -f "ref=$source" -f "base=$base"
-gh run download <run-id> --name "cloud-generated-$source" --dir local/cloud-generated-download
-./.venv/Scripts/python.exe scripts/cloud_generated_artifacts.py install-bundle --bundle-dir local/cloud-generated-download --expected-commit $source
+gh workflow run generated-artifacts.yml -f "ref=$source" -f "base=$base"
+gh run download <run-id> --name "generated-reports-$source" --dir local/generated-reports-download
 ```
 
-The pre-push hook accepts checkpoint mode for one outgoing ref whose name
-and object ID both match the checked-out non-main commit. This leaves the
-pull request head available for protected certification after its outputs
-are installed. The source push requires a clean tracked worktree and runs
-the tracked-file safety check. CI runs the full pre-corpus gate before generation. Commit policies such as
-module classifications before dispatching generation.
+The `.githooks/pre-push` hook validates outgoing ref tips with
+`scripts/validate_push_refs.py` and runs `scripts/validate_repository.py --fast-push`
+(tracked secret, forbidden-file, and 10 MiB blob checks without scanning full
+Git history). It does not require a local finalization receipt or a
+source-readiness architecture rebuild. Full Git-history scanning and
+source-contract checks stay in CI.
 
-After verifying and committing the bundle, push to the PR branch with
-ordinary pre-push validation. That route compares the actual outgoing
-branch tip with the checked-out commit and runs the same architecture
-source-readiness check as PR / Plan. A failed local check prevents the
-stale head from reaching required CI.
-
-The installer accepts only the current `HEAD`, validates the bundle receipt,
-the canonical manifest output set, the source-tree fingerprint, and each file
-hash, then writes a local ordinary finalization receipt for the pre-push hook.
+If you explicitly install a downloaded bundle into a local checkout with
+`scripts/cloud_generated_artifacts.py install-bundle`, the installer
+accepts only the current `HEAD`, validates the bundle receipt, the
+canonical manifest output set, the source-tree fingerprint, and each file
+hash, and records the receipt under gitignored `local/cloud-receipts/`.
 Before copying an output, it compares the downloaded and working-tree files
-through Git's path-specific clean filters. Equivalent LF/CRLF representations
-therefore preserve the local checkout bytes and do not dirty a Windows index.
-Inspect and stage the generated changes with the authoritative source before
-the final commit. Exact-head PR CI remains mandatory. A cloud bundle is not
-permission to merge stale sources, defer generated changes to a later PR, or
-replace manual pinned-rules, protocol-binding, demo, or performance-baseline
+through Git's path-specific clean filters so equivalent LF/CRLF
+representations preserve local checkout bytes. Inspect and stage any
+tracked output changes with the authoritative source before committing.
+Exact-head PR CI remains mandatory, and a cloud bundle never replaces
+manual pinned-rules, protocol-binding, demo, or performance-baseline
 workflows.
 
 Write mode runs generators in topological order and repeats only changed
@@ -738,8 +731,8 @@ Query-characteristic probes also reject lines lacking their required `for each`,
 `as long as`, or `equal to` grammar marker before constructing source-specific
 regular expressions. The original named parser, unsupported grammar boundaries
 and whole-card binding still decide every retained candidate.
-The rules-scheduler owner also maintains
-`coverage/harvest-outcome-history.json`. Existing historical rows retain their
+The `harvest-outcome-history` owner maintains the tracked
+`coverage/harvest-outcome-history.json` ledger. Existing historical rows retain their
 immutable Git provenance, while new semantic transitions use base and head
 content-receipt fingerprints over the Commander CardProgram corpus, Oracle
 coverage, card-unlock frontier, interaction inventory, and architecture audit.
@@ -752,12 +745,28 @@ fingerprint. Transition receipts likewise compare a canonical frontier payload,
 so identical pinned content has one identity on Windows and Linux.
 The transition declaration carries the bundle, candidate, family, capability,
 generated-measurement, and compiler identities before corpus generation. Once
-the generated head receipts exist, the same feature fixed point appends the
-measured lower bound and actual outcome automatically. Base and head semantic
+the generated head reports are current, the history generator derives the
+measured lower bound and actual outcome from those reports. The history ledger
+is a tracked, manual, noncacheable owner. Materialize it explicitly with the
+worktree interpreter and `scripts/update_rules_scheduler.py --update-history`,
+review the ledger diff, and run the full `--check-history`. The ordinary scheduler
+`--write` reads the existing ledger and writes its queue; it does not refresh
+history. Generated CI checks the tracked history without rewriting it.
+
+An unchanged support outcome can still require this explicit refresh when the
+architecture audit or interaction assurance report changes. Retain the current
+unpublished transition identity when the history owner accepts that refresh;
+do not relabel the delivery or edit receipt fingerprints manually. Use reports
+for the final integrated source. An artifact from the prior head can explain a
+failure but cannot certify later source edits. `--check-history --tracked-only`
+is a pre-corpus source-identity check and does not replace the full assembled
+history comparison. Refresh downstream scheduler outputs after the ledger.
+
+Base and head semantic
 receipts plus the transition-measurement receipt are content identities with no
 feature-commit field. They survive squash, so review, merge, and the next
-selector pass require neither a merge-commit association nor a bookkeeping
-follow-up.
+selector pass require no merge-commit association. Required report and ledger
+refreshes still follow the owner policy.
 A compiler correction within the same unpublished delivery keeps its bundle,
 candidate, and measurement identities. Update the compiler and transition
 identities to describe the corrected source. The history owner authenticates
@@ -1478,6 +1487,12 @@ partition executes every discovered test module exactly once per platform.
 `windows-compat` remains the intentionally overlapping focused Windows suite
 for pull requests.
 
+The bundle job has a 120-minute ceiling including report preparation and
+sequential validation. It verifies the compact dependency producer receipt,
+output hashes and source fingerprint before testing the assembled report.
+Standalone runs still compute the report. Card-only support tests run in
+the functional matrix so they can proceed alongside artifact preparation.
+
 The launch order places generated validation first so its measured long
 sequential workload overlaps functional shards instead of starting in the last
 wave. The remaining launch order uses complete observed cross-platform job
@@ -1552,3 +1567,78 @@ graph and `scripts/verify_ci_needs.py`. If the quick gate selects an unexpected
 surface, add a deterministic classifier regression before changing the mapping.
 Never bypass a failing required check or represent unavailable CI metrics as
 observed values.
+
+## Generated reports
+
+The documentation map links to this section for reports delivered in CI.
+Only paths declared with artifact storage are exempt from direct index links.
+When present, their content and source fingerprints remain subject to validation.
+
+Derived analysis reports, status dashboards, coverage inventories, module
+classifications, and dependency queues are delivered as immutable GitHub Actions
+artifacts rather than committed on every pull request. The authoritative split
+between committed runtime/pinned/historical outputs (`storage: "tracked"`) and
+artifact-delivered outputs (`storage: "artifact"`) lives in
+`platform/generated-artifacts.json` (schema version 6).
+
+### Normal developer workflow
+
+1. Commit source, test, and documentation changes directly on your feature
+   branch and push normally. No separate generation branch, manual workflow
+   dispatch, local corpus census, or downloaded finalization receipt is required.
+2. The tracked `.githooks/pre-push` hook runs only fast ref validation and a
+   tracked-file safety scan (`scripts/validate_repository.py --fast-push`).
+3. Pull-request CI (`PR`) runs impact selection, builds the shared compact card
+   database once in `PR / Plan`, launches `PR / Generated and architecture`
+   immediately after `Plan` alongside tests, packages, browser checks, and
+   Windows compatibility within the shared 20-job concurrency envelope, and
+   publishes the immutable `generated-reports-<sha>` bundle plus status
+   summaries directly on the workflow run.
+4. `PR / Generated and architecture` verifies every tracked runtime/pinned
+   output stays byte-identical, generates and validates all artifact-delivered
+   reports into gitignored repository paths, runs architecture, documentation,
+   and source-contract checks, and stores operational owner receipts under
+   `local/cloud-receipts/` so they never contaminate semantic cache keys.
+
+### Tracked versus artifact-delivered outputs
+
+- **Tracked in Git** (`storage: "tracked"`): pinned Comprehensive Rules
+  snapshot indexes (`rules/*.json`, `coverage/rules-delta.*`), derived runtime
+  rules data (`rules/manifest.json`, `mechanics/registry.json`, conformance
+  artifacts), compiled dungeon room packs, `quorune/rules/capability-evidence.json`,
+  browser JSON-Schema TypeScript bindings, protocol smoke fixtures, deliberate
+  performance baselines, `coverage/harvest-outcome-history.json`, and
+  `coverage/program-baseline*.json`.
+- **Delivered as CI artifacts** (`storage: "artifact"`): architecture audit and
+  status mirrors, compact CI card dependency reports, compiler corpus coverage,
+  card-unlock frontier, work-selection cohort measurements, reusable-piece
+  matrices/indexes/deltas/composition views, platform readiness reports, rules
+  dependency queue views, CI escape report renderings, protocol inventory
+  reference views, and `platform/module-classifications.json`.
+
+### Inspecting or reconstructing reports locally
+
+All artifact-delivered outputs remain deterministically reconstructible from
+the versioned source tree and the pinned snapshot declared in
+`rules/manifest.json`, including for older revisions whose temporary Actions
+artifacts have expired:
+
+- Download the verified bundle from a workflow run with
+  `gh run download <id> --name generated-reports-<sha> --dir local/reports`.
+- Regenerate locally into the gitignored repository paths with
+  `scripts/finalize_generated.py --write` (and `--db <path>` for corpus-backed
+  owners). Run `scripts/finalize_generated.py --check --tracked-only` when
+  verifying only committed runtime/pinned outputs.
+- Build a pinned offline catalog for any revision with
+  `scripts/bootstrap_data.py --from-rules-manifest --rules-manifest rules/manifest.json`.
+
+### Concurrency accounting
+
+- `PR` derives matrix caps directly from the active workflow job graph inside
+  the 20-job public runner limit (reserving headroom for recovery).
+- `Nightly assurance` derives non-Python parallel job weights directly from
+  `.github/workflows/nightly.yml` and shares one pre-built compact card database
+  artifact across shards and analysis jobs.
+- `Main broad regression` derives fixed parallel weights directly from
+  `.github/workflows/main-broad.yml` and shares one pre-built compact card
+  database artifact on cache/receipt misses.

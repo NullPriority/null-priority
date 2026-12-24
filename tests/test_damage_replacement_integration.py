@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import random
@@ -19,7 +20,6 @@ from quorune.damage import (
     prepare_damage_batch,
 )
 from quorune.mana_mode_effects import apply_mana_mode_effects
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -48,6 +48,7 @@ from damage_replacement_support import (
     prevention_descriptor,
     quantity_descriptor,
 )
+from common import assert_saved_fixture_replay
 
 
 class RedOrArtifactBonusShapeTests(unittest.TestCase):
@@ -126,6 +127,7 @@ class RedOrArtifactBonusNativeTests(unittest.TestCase):
             ("Brass Sentry", "Artifact Creature — Scout", effect, [], {"power": "1", "toughness": "8"}),
             ("Ember Alloy", "Artifact Creature — Scout", effect, ["R"], {"power": "1", "toughness": "8"}),
             ("Pearl Sentry", "Creature — Scout", effect, ["W"], {"power": "1", "toughness": "8"}),
+            ("Azure Sentry", "Creature — Scout", effect, ["U"], {"power": "1", "toughness": "8"}),
         )
         raw.write_text(json.dumps({
             "schema_version": 1, "fixture_kind": "public_exact-list_card_data",
@@ -167,6 +169,7 @@ class RedOrArtifactBonusNativeTests(unittest.TestCase):
             ("Ember Alloy", "both", "A"), ("Pearl Sentry", "neither", "A"),
             ("Pearl Sentry", "own-recipient", "A"), ("Pearl Sentry", "other-recipient", "B"),
             ("Saffron Sentry", "foreign-red", "B"),
+            ("Azure Sentry", "blue", "A"),
         )
         for name, ref, seat in sources:
             row = self.db.lookup(name, fuzzy=False)
@@ -181,8 +184,7 @@ class RedOrArtifactBonusNativeTests(unittest.TestCase):
                                 initial_checkpoint=checkpoint_envelope(state))
 
     def _act(self, game, seat, **fields):
-        result = game.act(f"pilot:{seat}", fields)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", fields)
 
     def _pass_until(self, game, predicate):
         for _ in range(20):
@@ -198,12 +200,108 @@ class RedOrArtifactBonusNativeTests(unittest.TestCase):
             return 40 - game.state.players[target].life
         return game.state.cards[target + "-physical"].marked_damage
 
+    def _shield(self, recipient, *, created=1, durable=False):
+        from quorune.damage_modifier_state import (
+            DamageModifierDuration, DamagePreventionShield, DamageSubject, PreventionMode,
+        )
+
+        return DamagePreventionShield(
+            "waiting", "response", "B",
+            DamageSubject(recipient.ref, recipient.kind, recipient.controller,
+                          recipient.object_id, recipient.logical_object_id, recipient.owner),
+            PreventionMode.AMOUNT, 1,
+            DamageModifierDuration.UNTIL_USED if durable else DamageModifierDuration.UNTIL_END_OF_TURN,
+            created,
+        )
+
+    def _hit(self, host, target="B", amount=1):
+        from quorune.damage import damage_proposal
+
+        return damage_proposal(host, proposal_id="hit", actor="A", source_ref="blue",
+                               target=target, amount=amount, combat=False, reason="ability")
+
+    def test_waiting_shield_survives_unrelated_damage_and_expires_or_is_spent(self):
+        from quorune.damage import DamageError, commit_prepared_damage_batch, prepare_damage_batch, recipient_snapshot
+
+        host = self._game().engine
+        recipient = recipient_snapshot(host, "B", actor="A")
+        shields = host.state.damage_prevention_shields
+        shields.append(self._shield(recipient, created=0))
+        before = authoritative_state_hash(host.state)
+        with self.assertRaises(DamageError):
+            prepare_damage_batch(host, (self._hit(host),))
+        self.assertEqual(before, authoritative_state_hash(host.state))
+        shields[0] = self._shield(recipient, created=0, durable=True)
+        for target, dealt, remaining in (("A", 1, 1), ("B", 0, 0), ("B", 1, 0)):
+            prepared = prepare_damage_batch(host, (self._hit(host, target),))
+            self.assertEqual(dealt, commit_prepared_damage_batch(host, prepared).dealt_amount)
+            self.assertEqual(remaining, len(host.state.damage_prevention_shields))
+
+    def test_response_before_damage_and_rejection_of_late_modifier(self):
+        from quorune.damage import DamageError, commit_prepared_damage_batch, prepare_damage_batch
+
+        host = self._game().engine
+        hit = self._hit(host)
+        old = prepare_damage_batch(host, (hit,))
+        shield = self._shield(hit.recipient)
+        host.state.damage_prevention_shields.append(shield)
+        before = authoritative_state_hash(host.state)
+        with self.assertRaises(DamageError):
+            commit_prepared_damage_batch(host, old)
+        self.assertEqual(before, authoritative_state_hash(host.state))
+        fresh = prepare_damage_batch(host, (hit,))
+        self.assertEqual(0, commit_prepared_damage_batch(host, fresh).dealt_amount)
+        dealt = commit_prepared_damage_batch(host, prepare_damage_batch(host, (hit,)))
+        host.state.damage_prevention_shields.append(shield)
+        self.assertEqual(1, dealt.dealt_amount)
+        self.assertEqual(39, host.state.players["B"].life)
+
+    def test_excess_routes_before_prevention_and_counts_simultaneous_damage(self):
+        from dataclasses import replace
+        from quorune.damage import ExcessRoute, commit_prepared_damage_batch, prepare_damage_batch, recipient_snapshot
+
+        for other, expected in ((0, 3), (1, 4)):
+            host = self._game().engine
+            target = host.state.cards["other-recipient-physical"]
+            target.marked_damage = 6
+            hit = self._hit(host, target.ref, 5)
+            if not other:
+                host.state.damage_prevention_shields.append(self._shield(hit.recipient))
+            route = ExcessRoute("hit", recipient_snapshot(host, "B", actor="A"))
+            peer = replace(self._hit(host, target.ref, other), proposal_id="peer")
+            prepared = prepare_damage_batch(host, (hit, peer), excess_route=route)
+            result = commit_prepared_damage_batch(host, prepared, collect_excess=True)
+            self.assertEqual(40 - expected, host.state.players["B"].life)
+            self.assertEqual(7 + other, target.marked_damage)
+            self.assertEqual([0], [row.amount for row in result.excess])
+
+    def test_routing_seals_incarnation_and_uses_deathtouch(self):
+        from dataclasses import replace
+        from quorune.damage import DamageError, ExcessRoute, commit_prepared_damage_batch, prepare_damage_batch, recipient_snapshot
+
+        host = self._game().engine
+        hit = self._hit(host, "other-recipient", 5)
+        route = ExcessRoute("hit", recipient_snapshot(host, "B", actor="A"))
+        stale = replace(hit, recipient=replace(hit.recipient, logical_object_id="obsolete"))
+        before = authoritative_state_hash(host.state)
+        for batch in ((stale,), (hit, hit)):
+            with self.assertRaises(DamageError):
+                prepare_damage_batch(host, batch, excess_route=route)
+        self.assertEqual(before, authoritative_state_hash(host.state))
+        lethal = replace(hit, source=replace(hit.source, keywords=("deathtouch",)))
+        prepared = prepare_damage_batch(host, (lethal,), excess_route=route)
+        result = commit_prepared_damage_batch(host, prepared)
+        self.assertEqual(5, result.dealt_amount)
+        self.assertEqual(36, host.state.players["B"].life)
+        self.assertEqual(1, host.state.cards["other-recipient-physical"].marked_damage)
+
     def test_native_red_or_artifact_source_bonus_applies_once_and_replays(self):
         game = self._game()
         for seat, source, target, expected in (
             ("A", "red", "B", 2),
             ("A", "artifact", "B", 2),
             ("A", "both", "other-recipient", 2),
+            ("A", "blue", "B", 1),
             ("A", "neither", "B", 1),
             ("A", "red", "own-recipient", 1),
             ("B", "foreign-red", "A", 1),
@@ -413,14 +511,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             and action.get("ability") == ability.ability_id
         )
         stack_before_choice = tuple(item.ref for item in engine.state.stack)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": activate["id"],
                 "choices": {"mana_output": {"B": 1}},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertFalse(engine.state.cards[source.object_id].tapped)
         self.assertEqual(0, engine.state.players["B"].mana_pool["B"])
@@ -435,24 +532,19 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             StateProjector(self.db, engine.state)._decision("pilot:A")
         )
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.cards[source.object_id].tapped)
         self.assertEqual(1, engine.state.players["B"].mana_pool["B"])
         self.assertEqual(life_before_choice - 4, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mana-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mana-damage-replacement-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -514,24 +606,19 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(4, defender.marked_damage)
         self.assertIsNotNone(engine.state.pending_decision)
         self.assertEqual("priority", engine.state.pending_decision.kind)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "combat-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "combat-damage-replacement-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_permuted_combat_assignment_has_identical_replacement_replay(self):
@@ -595,11 +682,10 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                 (assignments, list(reversed(assignments)))
             ):
                 candidate = CommanderSession.load(self.db, base)
-                accepted = candidate.act(
+                accepted = scenario.accepted_action(self, candidate.act,
                     "pilot:A",
                     {"a": "dmg", "assignments": submitted},
                 )
-                self.assertTrue(accepted.ok, accepted.summary)
                 decision = candidate.state.pending_decision
                 self.assertIsNotNone(decision)
                 self.assertEqual("replacement.order", decision.kind)
@@ -620,14 +706,13 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
                     },
                     sort_keys=True,
                 )
-                chosen = candidate.act(
+                chosen = scenario.accepted_action(self, candidate.act,
                     "pilot:B",
                     {
                         "action_id": "choose",
                         "choices": {"replacement": selected},
                     },
                 )
-                self.assertTrue(chosen.ok, chosen.summary)
                 assigned_event = next(
                     value
                     for value in candidate.state.events
@@ -708,8 +793,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(
             "replacement.order", engine.state.pending_decision.kind
         )
@@ -719,22 +803,17 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             for option in projected["ctx"]["options"]
             if "fixed" in option["id"]
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(4, defender.marked_damage)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -753,6 +832,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
             name="Jaya, Venerated Firemage",
             ref="a-jaya",
         )
+        jaya.counters["loyalty"] = 5
         source = self.add_permanent(
             engine,
             seat="A",
@@ -797,8 +877,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projected = StateProjector(self.db, engine.state)._decision("pilot:B")
         additive = next(
@@ -808,22 +887,17 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         )
         hidden = StateProjector(self.db, engine.state)._decision("pilot:A")
         self.assertIsNone(hidden)
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": additive},
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual(life_before - 6, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additive-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additive-damage-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1023,8 +1097,7 @@ class NamedSourceDamageModifierNativeTests(InheritedNativeFixture, unittest.Test
             self.add(game.engine, 'Generic Bound Plains', ref=f'counter-damage-land-{i}')
         for card in (modifier, opposing_modifier, friendly, foreign, retreat):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         if movement != 'stays':
             self.cast(game, 'A', retreat, [modifier.ref])
             self.assertIsNone(self.resolve(game))

@@ -31,6 +31,9 @@ def bargain_private_search_template(text):
 
 
 def bargain_same_target_template(text, *, source_name, compile_component):
+    targeted = _bargain_additional_target(text, compile_component)
+    if targeted is not None:
+        return targeted
     if private_search := bargain_private_search_template(text):
         return private_search
     procedure = bargain_procedure_template(text, compile_component=compile_component)
@@ -73,3 +76,47 @@ def bargain_procedure_template(text, *, compile_component):
     except (ValueError, TypeError):return None
     return ('linked-bargain-procedure-replacement-v1', (wrapper,), None,
         tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, DECLARED_CAST_COST_MECHANIC, *normal[3], *alternative[3]))))
+
+
+def _bargain_additional_target(text, compile_component):
+    """One fixed creature modifier with zero or one preceding atomic sentence."""
+    from .bargain_nodes import bargain_target_binding
+    from ..bargain_model import FixedBargainSpec
+    from ..declared_cost_conditions import bargain_target_schema
+    from ..rules.declared_cost_condition_shapes import declared_cost_condition_capabilities
+
+    match = re.fullmatch(
+        r'(?:(?P<prefix>Draw a card\.|Target creature gets [+-][0-9]+/[+-][0-9]+ until end of turn\.) )?'
+        r'If this spell was bargained, (?P<another>another )?'
+        r'target creature (?P<body>gets [+-][0-9]+/[+-][0-9]+ until end of turn\.)',
+        text.strip(), re.I,
+    )
+    if match is None:
+        return None
+    prefix = compile_component(match['prefix']) if match['prefix'] else (None, (), None, ())
+    conditional = compile_component('Target creature ' + match['body'])
+    if (match['prefix'] and prefix[0] is None) or not conditional[0] or len(conditional[1]) != 1:
+        return None
+    child, = conditional[1]
+    if child.get('card') != '$target.0':
+        return None
+    try:
+        condition, binding = bargain_target_binding(
+            FixedBargainSpec(), conditional[2], prefix_schema=prefix[2], distinct=bool(match['another']))
+        # The ordinary schema is the decline. Payment adds a role via the cost option.
+        schema = bargain_target_schema(binding, False)
+        child = {**deepcopy(child), 'card': '$target.1' if schema else '$target.0'}
+        wrapper = {
+            'op': 'apply_if_public_condition', 'schema_version': 12, 'player': '$controller',
+            'condition': condition.to_dict(), 'cast_fact': '$context.declared_cast_costs',
+            'target_binding': binding, 'effects': [child], 'mechanic_ids': list(conditional[3]),
+            'otherwise_effects': [], 'otherwise_mechanic_ids': [], 'prefix_mechanic_ids': list(prefix[3]),
+        }
+        effects = (*deepcopy(prefix[1]), wrapper)
+        ids = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, DECLARED_CAST_COST_MECHANIC,
+                                   *prefix[3], *conditional[3])))
+        if not declared_cost_condition_capabilities(effects=effects, target_schema=schema, mechanic_ids=ids):
+            return None
+    except (TypeError, ValueError, KeyError):
+        return None
+    return 'linked-bargain-additional-target-v1', effects, schema, ids

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.compiler import cycling_nodes as cycling_nodes_module
 from quorune.cycling_abilities import (
@@ -38,10 +41,12 @@ from quorune.semantic_runtime.cycling_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def typecycling_record(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000229",
         name="Fixed Typecycling Fixture",
         mana_cost="{3}",
@@ -50,17 +55,8 @@ def typecycling_record(text: str) -> CardRecord:
         oracle_text=text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=("Typecycling", "Cycling"),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-08-24",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -122,9 +118,7 @@ class TypecyclingCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
 
     def compile(
         self,
@@ -268,9 +262,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.record = cls.db.lookup("Ash Barrens")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -351,8 +343,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
 
     def begin_search(self, session):
         source, action_id = self.install_source(session)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertTrue(session.engine.state.stack)
         self.resolve_until(
@@ -420,11 +411,10 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "search_card": chosen["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         selected = next(
             card for card in engine.state.cards.values() if card.ref == chosen["id"]
         )
@@ -435,11 +425,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             self.assertIn(chosen["name"], opposing)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "typecycling-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typecycling-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_unpayable_typecycling_is_not_offered_and_is_atomic(self):
@@ -452,9 +438,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         self.assertNotIn(action_id, {action["id"] for action in actions})
         before = authoritative_state_hash(engine.state)
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", source.zone)
 
@@ -508,9 +492,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         mana_before = sum(engine.state.players["A"].mana_pool.values())
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual("hand", source.zone)
         self.assertFalse(engine.state.stack)
@@ -530,10 +512,9 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             game_dir = Path(temporary) / "typecycling-replacement-replay"
             session.save(game_dir)
             restarted = CommanderSession.load(self.db, game_dir)
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A", {"a": "choose", "replacement": selected}
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual(
                 "exile", restarted.engine.state.cards[source.object_id].zone
             )
@@ -547,10 +528,9 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             )
             packet = restarted.packet("pilot:A", full=True)
             chosen = packet["decision"]["ctx"]["search_cards"][0]["id"]
-            result = restarted.act(
+            result = scenario.accepted_action(self, restarted.act,
                 "pilot:A", {"action_id": "choose", "search_card": chosen}
             )
-            self.assertTrue(result.ok, result.summary)
             expected_hash = authoritative_state_hash(restarted.engine.state)
             restarted.save(game_dir)
             replay = replay_record(game_dir, self.db, verify=True)
@@ -572,10 +552,13 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             for card in engine.state.cards.values()
             if card.owner == "A" and card.is_commander
         )
+        from quorune.designated_construction import IdentitySnapshot
+
         wizard = self.db.lookup("Azami, Lady of Scrolls")
         engine._remove_from_zone(commander)
         commander.oracle_id = wizard.oracle_id
         commander.printed_name = wizard.name
+        commander.initial_identity = IdentitySnapshot.capture(wizard)
         commander.controller = "A"
         commander.zone = "library"
         commander.zone_change_counter += 1
@@ -589,8 +572,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         engine._grant_priority("A")
         engine.pump()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.resolve_until(
             session,
@@ -609,12 +591,10 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "search_card": commander.ref},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual("library", commander.zone)
         projected = StateProjector(self.db, engine.state)._decision("pilot:A")
@@ -628,18 +608,13 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             for option in projected["ctx"]["options"]
             if not option.get("decline")
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": "choose", "replacement": selected}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("command", commander.zone)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "typecycling-search-replacement-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typecycling-search-replacement-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_typecycling_search_continuation_tampering_is_atomic(self):
@@ -672,10 +647,9 @@ class TypecyclingRuntimeTests(unittest.TestCase):
                 assert decision is not None
                 mutate(decision.continuation["selection"])
                 before = authoritative_state_hash(session.engine.state)
-                result = session.act(
+                result = scenario.rejected_action_without_message(self, session.act,
                     "pilot:A", {"action_id": "choose", "search_cards": []}
                 )
-                self.assertFalse(result.ok)
                 self.assertEqual(
                     before, authoritative_state_hash(session.engine.state)
                 )
@@ -698,10 +672,7 @@ class PairedTypecyclingRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Paired Typecycling',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',10)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session
@@ -722,8 +693,7 @@ class PairedTypecyclingRuntimeTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual("graveyard", source.zone)
         TypecyclingRuntimeTests.resolve_until(session, lambda:
             "search_cards" in ((session.packet("pilot:A", full=True).get("decision") or {}).get("ctx") or {}))

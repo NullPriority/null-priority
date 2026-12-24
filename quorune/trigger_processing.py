@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol, TYPE_CHECKING
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, TYPE_CHECKING
 
 from .ability_fragments import canonical_ability_fragments
 from .delayed_triggers import (
-    materialize_delayed_trigger, turn_creature_cast_draw_matches, turn_creature_cast_draw_occurrence_context,
+    delayed_stack_source, materialize_delayed_trigger, turn_creature_cast_draw_matches, turn_creature_cast_draw_occurrence_context,
 )
 from .turn_creature_cast_draw_model import TURN_CREATURE_CAST_DRAW_FIELD
 from .rules.next_creature_cast_entry import (
@@ -21,6 +22,7 @@ from .trigger_batches import (
     PendingTriggerBatch,
     PendingTriggerItem,
     TriggerBatchError,
+    trigger_target_selection_pending,
     begin_pending_trigger_placement,
     complete_pending_trigger_group,
     create_pending_trigger_batch,
@@ -30,6 +32,7 @@ from .trigger_batches import (
 
 
 if TYPE_CHECKING:
+    from .zone_trigger_processing import DepartureTriggerSnapshot
     from .trigger_discovery import TriggerDiscoveryHost
 
 
@@ -72,6 +75,224 @@ class TriggerProcessingHost(Protocol):
     def _log(self, *args: Any, **kwargs: Any) -> None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class DelayedTriggerOrigin:
+    """Source and controller at creation, independent of subsequent zone changes."""
+
+    kind: Literal["spell", "ability", "replacement", "permission"]
+    controller: str
+    object_id: str
+    logical_id: str
+    announced_x: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("spell", "ability", "replacement", "permission") or any(
+            type(value) is not str or not value.strip()
+            for value in (self.controller, self.object_id, self.logical_id)
+        ):
+            raise GameRuleError("Delayed trigger requires an exact creation source and controller")
+
+    @classmethod
+    def resolving(cls, item: StackItem, *, spell: CardInstance | None = None) -> DelayedTriggerOrigin:
+        if item.context.get("currently_resolving") is not True:
+            raise GameRuleError("Delayed trigger requires a resolving stack item")
+        if item.kind in ("spell", "spell_copy"):
+            if (spell is None or spell.object_id != item.card_object_id
+                    or (item.kind == "spell_copy") != spell.is_spell_copy
+                    or spell.zone != "stack" or spell.controller != item.controller):
+                raise GameRuleError("Delayed trigger requires the original resolving spell")
+            return cls("spell", item.controller, spell.object_id, spell.logical_object_id, item.x_value)
+        if item.kind not in ("activated_ability", "triggered_ability", "triggered_ability_copy") or spell is not None:
+            raise GameRuleError("Unsupported delayed trigger creator")
+        if item.kind == "triggered_ability_copy":
+            _require_copy_parent(item)
+        source = item.source_object_id
+        logical = item.context.get("source_logical_object_id")
+        if not source or not logical:
+            raise GameRuleError("Resolving ability lost its original source")
+        # Activation commit stores announced cost X separately from effect
+        # context. Triggered abilities may themselves have inherited X.
+        chosen = item.x_value if item.kind == "activated_ability" else None
+        return cls("ability", item.controller, source, logical, chosen)
+
+    def bind_draws(self, template: dict[str, Any]) -> None:
+        """Freeze only the closed draw-count expression, never arbitrary text."""
+        context = template.get("context", {})
+        effects = context.get("dynamic_effects")
+        if not isinstance(effects, (list, tuple)):
+            return
+        bound = list(effects)
+        for index, effect in enumerate(effects):
+            if not isinstance(effect, Mapping) or effect.get("op") != "draw" or effect.get("count") != "$x":
+                continue
+            if (set(effect) - {"op", "player", "count", "private"}
+                    or set(context) - {"dynamic_effects", "source_logical_object_id"}
+                    or self.kind not in ("ability", "spell") or type(self.announced_x) is not int
+                    or self.announced_x < 0):
+                raise GameRuleError("Delayed draw requires an unambiguous announced cost")
+            bound[index] = dict(effect, count=self.announced_x)
+            template["context"] = dict(context, dynamic_effects=bound)
+
+    @classmethod
+    def from_effect(cls, host: TriggerProcessingHost, effect: Mapping[str, Any]) -> DelayedTriggerOrigin | None:
+        return cls.resolve_parent(host, effect)[1]
+
+    @classmethod
+    def resolve_parent(cls, host: TriggerProcessingHost, effect: Mapping[str, Any], *,
+                       require_runtime: bool = False) -> tuple[StackItem | None, DelayedTriggerOrigin | None]:
+        """Program inspection and origin capture must use the very same stack entry."""
+        from .continuous_effect_state import ResolutionEffectSource
+
+        runtime = None
+        if require_runtime or "_runtime_source" in effect:
+            try:
+                runtime = ResolutionEffectSource.from_effect(effect)
+            except (ValueError, TypeError) as exc:
+                raise GameRuleError(str(exc)) from exc
+        stack = host.state.stack
+        candidates = [item for item in stack if item.context.get("currently_resolving") is True
+                      and (runtime is None or item.ref == runtime.stack_ref)]
+        if not candidates and runtime is None:
+            return None, None
+        if len(candidates) != 1 or sum(row.ref == candidates[0].ref for row in stack) != 1:
+            raise GameRuleError("Delayed trigger requires one matching resolving parent")
+        item = candidates[0]
+        if item.kind in ("spell", "spell_copy"):
+            spell = host.state.cards.get(item.card_object_id)
+            if _DEPARTED_SPELL in item.context:
+                try:
+                    pinned = ResolutionEffectSource.from_effect({"_runtime_source": item.context[_DEPARTED_SPELL]})
+                except (ValueError, TypeError) as exc:
+                    raise GameRuleError("Malformed departed spell identity") from exc
+                if (pinned.stack_ref != item.ref or pinned.object_id != item.card_object_id
+                        or pinned.logical_object_id != item.context.get("source_logical_object_id")
+                        or not pinned.card_ref or spell is not None and (
+                            spell.ref != pinned.card_ref or spell.logical_object_id == pinned.logical_object_id)):
+                    raise GameRuleError("Departed spell conflicts with its resolving parent")
+                origin = cls("spell", item.controller, pinned.object_id, pinned.logical_object_id, item.x_value)
+                card_ref = pinned.card_ref
+            else:
+                origin = cls.resolving(item, spell=spell)
+                card_ref = spell.ref
+            if runtime is not None and runtime.card_ref is not None and runtime.card_ref != card_ref:
+                raise GameRuleError("Delayed trigger conflicts with its resolving spell reference")
+        elif item.kind in ("activated_ability", "triggered_ability", "triggered_ability_copy"):
+            if item.kind == "triggered_ability_copy" or "copied_from_stack" in item.context:
+                _require_copy_parent(item)
+            if "delayed_trigger_ref" in item.context:
+                validate_delayed_receipt(host.state, item)
+            if not item.source_object_id or not item.context.get("source_logical_object_id"):
+                # semantic_source_context can fall back to a live incarnation.
+                # It cannot reconstruct missing historical source identity.
+                return item, None
+            origin = cls.resolving(item)
+        else:
+            return item, None
+        if runtime is not None and runtime.object_id is not None and (
+            runtime.object_id != origin.object_id or runtime.logical_object_id != origin.logical_id
+        ):
+            raise GameRuleError("Delayed trigger source conflicts with the resolving incarnation")
+        return item, origin
+
+    @classmethod
+    def static(
+        cls, source: CardInstance, *, kind: Literal["replacement", "permission"], committed: bool,
+    ) -> DelayedTriggerOrigin | None:
+        if kind not in ("replacement", "permission") or type(committed) is not bool:
+            raise GameRuleError("Invalid static delayed trigger creation")
+        if not committed:
+            return None
+        return cls(kind, source.controller, source.object_id, source.logical_object_id)
+
+
+@dataclass(frozen=True, slots=True)
+class DelayedEventWindow:
+    """Registration cut at event occurrence, before dispatch can create more delays."""
+
+    turn: int
+    trigger_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PriorEventWindow:
+    event: str
+    ordinary: DepartureTriggerSnapshot | None
+    delayed: DelayedEventWindow
+
+
+def capture_prior_observers(host, event: str):
+    """Seal eligible delays even when there is no ordinary subscription."""
+    from .zone_trigger_processing import capture_departure_trigger_sources
+
+    programs = getattr(getattr(host, "semantics", None), "programs_for_event", None)
+    delayed = any(row.active and row.event_kind == event
+                  for row in getattr(host.state, "delayed_triggers", ()))
+    window = TriggerProcessingOwner(host).delayed_event_window() if delayed else None
+    ordinary = None
+    if programs is not None and programs(event):
+        ordinary = capture_departure_trigger_sources(host, semantic_events=True, origin="battlefield")
+    return ordinary if window is None else PriorEventWindow(event, ordinary, window)
+
+
+def dispatch_prior_events(host, before, event, contexts, *, trigger_batch=None, choices=None):
+    """Use one registration cut and one simultaneous group per transition."""
+    from .trigger_discovery import dispatch_semantic_event
+
+    contexts = tuple(contexts)
+    if choices and (not isinstance(before, PriorEventWindow) or not contexts):
+        raise GameRuleError("Stale delayed event selection")
+    if before is None or not contexts:
+        return
+    delayed = isinstance(before, PriorEventWindow)
+    if delayed and before.event != event:
+        raise StateInvariantError("Prior observation belongs to another event")
+    ordinary = before.ordinary if delayed else before
+    pending = [] if delayed else trigger_batch
+    sealed = tuple(copy.deepcopy(dict(context)) for context in contexts) if delayed else ()
+    if delayed:
+        owner = TriggerProcessingOwner(host)
+        # Reject ambiguous groups before ordinary discovery spends limits or
+        # allocates references. The actual bind still validates the live rows.
+        if len(sealed) > 1 or choices is not None:
+            owner._plan_simultaneous_delays(event, sealed, window=before.delayed, choices=choices)
+    if ordinary is not None:
+        for context in contexts:
+            dispatch_semantic_event(
+                host, event, context, sources=ordinary.sources,
+                source_zones=ordinary.source_zones, source_characteristics=ordinary.source_characteristics,
+                trigger_batch=pending,
+            )
+    if delayed:
+        pending.extend(owner.bind_delayed_events(event, sealed, window=before.delayed, choices=choices))
+        if trigger_batch is not None:
+            trigger_batch.extend(pending)
+        elif pending:
+            enqueue_trigger_batch(host, pending)
+
+
+def dispatch_prior_event(host, before, event: str, context: Mapping[str, Any], *, trigger_batch=None):
+    dispatch_prior_events(host, before, event, (context,), trigger_batch=trigger_batch)
+
+
+def _validate_delay_template(template, logical_id, physical_id):
+    """Saved schedules have the same authority as new schedules, never live stack receipts."""
+    context = template.get("context", {}) if isinstance(template, Mapping) else None
+    if (not isinstance(context, Mapping)
+            or {"copied_from_stack", "delayed_trigger_ref", "pending_resolution_ordinal",
+                "currently_resolving", "targets_revalidated", _DEPARTED_SPELL} & context.keys()
+            or ("rebound_exile_identity" in context and (
+                not physical_id or type(logical_id) is not str or logical_id.rpartition("@")[0] != physical_id))
+            or (logical_id is not None and context.get("source_logical_object_id", logical_id)
+                != delayed_stack_source(template, logical_id))):
+        raise GameRuleError("Delayed template conflicts with its origin")
+
+
+def _validate_delay_clock(created, expires, current):
+    if (type(current) is not int or type(created) is not int or not 0 <= created <= current
+            or expires is not None and (type(expires) is not int or expires < created)):
+        raise GameRuleError("Invalid delayed registration clock")
+
+
 class TriggerProcessingOwner:
     """Authoritative owner for represented CR 603 trigger transitions."""
 
@@ -84,10 +305,46 @@ class TriggerProcessingOwner:
 
         return self.host.state
 
+    def schedule_from_origin(
+        self, origin: DelayedTriggerOrigin | None, **kwargs: Any,
+    ) -> DelayedTrigger | None:
+        """A declined replacement or skipped action has no creation point."""
+        if origin is None:
+            return None
+        return self.schedule_delayed_trigger(origin=origin, **kwargs)
+
+    def _active_delays(self):
+        """Validate the complete registration cut before ordinary discovery or retirement."""
+        active = []
+        ids, refs = set(), set()
+        for trigger in self.state.delayed_triggers:
+            if type(trigger.active) is not bool or type(trigger.once) is not bool:
+                raise GameRuleError("Invalid delayed trigger flags")
+            if (type(trigger.trigger_id) is not str or not trigger.trigger_id
+                    or type(trigger.ref) is not str or not trigger.ref
+                    or trigger.trigger_id in ids or trigger.ref in refs):
+                raise GameRuleError("Ambiguous delayed trigger identity")
+            ids.add(trigger.trigger_id)
+            refs.add(trigger.ref)
+            if trigger.active:
+                _validate_delay_clock(trigger.created_turn_sequence, trigger.expires_turn_sequence,
+                                      self.state.turn_sequence)
+                _validate_delay_template(trigger.stack_template, trigger.source_logical_object_id, trigger.source_object_id)
+                active.append(trigger)
+        return active
+
+    def delayed_event_window(self) -> DelayedEventWindow:
+        return DelayedEventWindow(
+            self.state.turn_sequence,
+            tuple(trigger.trigger_id for trigger in self._active_delays()),
+        )
+
     def schedule_delayed_trigger(
         self,
         *,
-        controller: str,
+        controller: str | None = None,
+        origin: DelayedTriggerOrigin | None = None,
+        resolving_spell: StackItem | None = None,
         label: str,
         event_kind: str,
         condition: Mapping[str, Any],
@@ -98,30 +355,50 @@ class TriggerProcessingOwner:
         once: bool = True,
         expires_turn_sequence: int | None = None,
     ) -> DelayedTrigger:
+        if resolving_spell is not None:
+            parent, captured = DelayedTriggerOrigin.resolve_parent(self.host, {})
+            if origin is not None or parent is not resolving_spell or captured is None or captured.kind != "spell":
+                raise GameRuleError("A delay requires its unique live resolving spell")
+            origin = captured
+        if origin is not None:
+            if (not isinstance(origin, DelayedTriggerOrigin)
+                    or controller is not None and controller != origin.controller
+                    or source_object_id is not None and source_object_id != origin.object_id
+                    or source_logical_object_id is not None and source_logical_object_id != origin.logical_id):
+                raise GameRuleError("Delayed source or controller conflicts with its creation event")
+            controller = origin.controller
+            source_object_id = origin.object_id
+            source_logical_object_id = origin.logical_id
+        if type(controller) is not str or not controller:
+            raise GameRuleError("Missing delayed trigger controller")
         if source_logical_object_id is not None and (
             type(source_logical_object_id) is not str or not source_logical_object_id
             or type(source_object_id) is not str or not source_object_id
         ):
             raise ValueError('Captured delayed source requires its exact physical and logical identity')
+        if type(once) is not bool:
+            raise GameRuleError("Invalid delayed trigger repetition flag")
+        _validate_delay_clock(self.state.turn_sequence, expires_turn_sequence, self.state.turn_sequence)
+        if source_logical_object_id is None and source_object_id is not None:
+            source = self.state.cards.get(source_object_id)
+            if source is not None:
+                source_logical_object_id = source.logical_object_id
+        _validate_delay_template(stack_template, source_logical_object_id, source_object_id)
+        template = copy.deepcopy(dict(stack_template))
+        if origin is not None:
+            origin.bind_draws(template)
+        frozen_condition = copy.deepcopy(dict(condition))
         ref = self.host._next_ref("DT")
-        source = (
-            self.state.cards.get(source_object_id)
-            if source_object_id is not None
-            else None
-        )
         trigger = DelayedTrigger(
             trigger_id=self.host._stable_runtime_id("delayed-trigger", ref),
             ref=ref,
             controller=controller,
             label=label,
             source_object_id=source_object_id,
-            source_logical_object_id=(
-                source_logical_object_id if source_logical_object_id is not None
-                else source.logical_object_id if source is not None else None
-            ),
+            source_logical_object_id=source_logical_object_id,
             event_kind=event_kind,
-            condition=dict(condition),
-            stack_template=dict(stack_template),
+            condition=frozen_condition,
+            stack_template=template,
             once=once,
             created_turn_sequence=self.state.turn_sequence,
             expires_turn_sequence=expires_turn_sequence,
@@ -131,7 +408,7 @@ class TriggerProcessingOwner:
         from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
         public_condition = ({WATCHED_COMBAT_DRAW_FIELD: 1} if WATCHED_COMBAT_DRAW_FIELD in condition
-                            else dict(condition))
+                            else copy.deepcopy(frozen_condition))
         self.host._log(
             controller,
             "trigger.delayed.created",
@@ -218,10 +495,20 @@ class TriggerProcessingOwner:
             if LIFE_GAIN_LOSS_FIELD in trigger.condition:
                 return life_gain_matches(trigger, context)
         if event_kind == "spell.cast":
-            from .event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import next_cast_copy_matches, same_turn_cast_keyword_matches
+            from .event_spell_copy_model import (
+                NEXT_CAST_COPY_FIELD,
+                SAME_TURN_CAST_COUNTER_FIELD,
+                SAME_TURN_CAST_KEYWORD_FIELD,
+            )
+            from .rules.event_spell_copy import (
+                next_cast_copy_matches,
+                same_turn_cast_counter_matches,
+                same_turn_cast_keyword_matches,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, next_cast_library_matches
 
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                return same_turn_cast_counter_matches(trigger, context)
             if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 return same_turn_cast_keyword_matches(trigger, context)
             if NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
@@ -230,6 +517,12 @@ class TriggerProcessingOwner:
                 return turn_creature_cast_draw_matches(trigger, context)
             if NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 return next_creature_cast_entry_matches(trigger, context)
+            from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, next_creature_cast_haste_matches
+            if BRYNHILDR_HASTE_FIELD in trigger.condition:
+                return next_creature_cast_haste_matches(trigger, context)
+            from .semantic_runtime.tokens_counters_09_runtime import NUKA_RAD_WATCH_FIELD, nuka_rad_watch_matches
+            if NUKA_RAD_WATCH_FIELD in trigger.condition:
+                return nuka_rad_watch_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
         for key, original_expected in trigger.condition.items():
             expected = original_expected
@@ -258,20 +551,121 @@ class TriggerProcessingOwner:
         self,
         event_kind: str,
         context: Mapping[str, Any],
+        *,
+        window: DelayedEventWindow | None = None,
     ) -> list[DelayedTrigger]:
-        matches = [
-            trigger
-        for trigger in self.state.delayed_triggers
-            if self.trigger_matches(trigger, event_kind, context)
+        return [
+            trigger for trigger, _ in self.match_simultaneous_delays(
+                event_kind, (context,), window=self.delayed_event_window() if window is None else window,
+            )
         ]
-        for trigger in matches:
-            if trigger.once:
-                trigger.active = False
+
+    def match_simultaneous_delays(
+        self,
+        event_kind: str,
+        contexts: Sequence[Mapping[str, Any]],
+        *,
+        window: DelayedEventWindow,
+        choices: Mapping[str, tuple[str, int]] | None = None,
+    ) -> list[tuple[DelayedTrigger, int]]:
+        matches, retiring = self._plan_simultaneous_delays(event_kind, contexts, window=window, choices=choices)
+        for trigger in retiring:
+            trigger.active = False
         return matches
+
+    def _plan_simultaneous_delays(
+        self,
+        event_kind: str,
+        contexts: Sequence[Mapping[str, Any]],
+        *,
+        window: DelayedEventWindow,
+        choices: Mapping[str, tuple[str, int]] | None = None,
+    ) -> tuple[list[tuple[DelayedTrigger, int]], list[DelayedTrigger]]:
+        """Plan only after each ambiguous one-shot has a legal controller selection.
+
+        Indices refer to authoritative occurrences, not card references or public labels.
+        No occurrence context is copied into a decision or the public log.
+        """
+        if (not isinstance(window, DelayedEventWindow) or type(window.turn) is not int
+                or type(window.trigger_ids) is not tuple
+                or any(type(key) is not str or not key.strip() for key in window.trigger_ids)
+                or window.turn != self.state.turn_sequence or not contexts):
+            raise GameRuleError("Missing or stale delayed event group")
+        eligible = set(window.trigger_ids)
+        if len(eligible) != len(window.trigger_ids):
+            raise GameRuleError("Ambiguous delayed event window")
+        if choices is not None and not isinstance(choices, Mapping):
+            raise GameRuleError("Invalid delayed event choices")
+        if (not isinstance(contexts, Sequence) or any(not isinstance(c, Mapping) for c in contexts)):
+            raise GameRuleError("Invalid delayed event occurrences")
+        selections = {} if choices is None else dict(choices)
+        matches = []
+        retiring = []
+        active = self._active_delays()
+        # Spent rows remain in registration order. A foreign ID or a
+        # reordered replay is not a snapshot of this event.
+        if tuple(row.trigger_id for row in self.state.delayed_triggers
+                 if row.trigger_id in eligible) != window.trigger_ids:
+            raise GameRuleError("Unknown or reordered delayed event window")
+        for trigger in active:
+            if trigger.trigger_id not in eligible or trigger.event_kind != event_kind:
+                continue
+            # Some predicates also retire a missed or expired clock. Probe on
+            # a detached row so a later rejected choice cannot consume it.
+            probe = copy.copy(trigger)
+            indices = []
+            for index, context in enumerate(contexts):
+                probe.active = True
+                if self.trigger_matches(probe, event_kind, context):
+                    indices.append(index)
+                elif not probe.active:
+                    retiring.append(trigger)
+            if not indices:
+                continue
+            if trigger.once:
+                if len(indices) > 1:
+                    selection = selections.pop(trigger.ref, None)
+                    if (not isinstance(selection, tuple) or len(selection) != 2
+                            or type(selection[0]) is not str or selection[0] != trigger.controller or type(selection[1]) is not int
+                            or selection[1] not in indices):
+                        raise GameRuleError("A simultaneous delayed event requires its controller's selection")
+                    indices = [selection[1]]
+                retiring.append(trigger)
+            matches.extend((trigger, index) for index in indices)
+        if selections:
+            raise GameRuleError("Stale delayed event selection")
+        return matches, retiring
+
+    def bind_delayed_events(
+        self, event_kind: str, contexts: Sequence[Mapping[str, Any]], *,
+        window: DelayedEventWindow, choices: Mapping[str, tuple[str, int]] | None = None,
+    ) -> list[StackItem]:
+        """Bind only the selected occurrences. Restore missed clocks and one-shots together."""
+        active = self._active_delays()
+        counters = getattr(self.state, "ref_counters", None)
+        previous = counters.get("S") if counters is not None else None
+        try:
+            matches = self.match_simultaneous_delays(event_kind, contexts, window=window, choices=choices)
+            return [
+                self.materialize_delayed_trigger(trigger, event_context=contexts[index])
+                for trigger, index in matches
+            ]
+        except Exception:
+            # Binding allocates stack references before running the occurrence
+            # binders. A rejected group must replay with identical stable IDs.
+            if counters is not None:
+                if previous is None:
+                    counters.pop("S", None)
+                else:
+                    counters["S"] = previous
+            for trigger in active:
+                trigger.active = True
+            raise
 
     def materialize_delayed_trigger(
         self, trigger: DelayedTrigger, *, event_context: Mapping[str, Any] | None = None,
     ) -> StackItem:
+        _validate_delay_template(trigger.stack_template, trigger.source_logical_object_id, trigger.source_object_id)
         ref = self.host._next_ref("S")
         item = materialize_delayed_trigger(
             trigger,
@@ -285,18 +679,28 @@ class TriggerProcessingOwner:
         if TURN_CREATURE_CAST_DRAW_FIELD in trigger.condition:
             item.context.update(turn_creature_cast_draw_occurrence_context(self.state, trigger, event_context))
         elif trigger.event_kind == "spell.cast":
-            from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
-            from .rules.event_spell_copy import bind_next_cast_copy_occurrence, bind_same_turn_cast_keyword_occurrence
+            from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
+            from .rules.event_spell_copy import (
+                bind_next_cast_copy_occurrence,
+                bind_same_turn_cast_counter_occurrence,
+                bind_same_turn_cast_keyword_occurrence,
+            )
             from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS, bind_next_cast_library_occurrence
 
             if event_context is None:
                 raise ValueError("Delayed cast result requires its committed spell occurrence")
-            if SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
+            if SAME_TURN_CAST_COUNTER_FIELD in trigger.condition:
+                binder = bind_same_turn_cast_counter_occurrence
+            elif SAME_TURN_CAST_KEYWORD_FIELD in trigger.condition:
                 binder = bind_same_turn_cast_keyword_occurrence
             elif NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
                 binder = bind_next_cast_library_occurrence
             elif NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 binder = bind_next_creature_cast_entry_occurrence
+            elif __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_FIELD")).BRYNHILDR_HASTE_FIELD in trigger.condition:
+                binder = __import__("quorune.rules.summon_brynhildr", fromlist=("bind_next_creature_cast_haste_occurrence")).bind_next_creature_cast_haste_occurrence
+            elif __import__("quorune.semantic_runtime.tokens_counters_09_runtime", fromlist=("NUKA_RAD_WATCH_FIELD")).NUKA_RAD_WATCH_FIELD in trigger.condition:
+                binder = __import__("quorune.semantic_runtime.tokens_counters_09_runtime", fromlist=("bind_nuka_rad_watch_occurrence")).bind_nuka_rad_watch_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
@@ -319,6 +723,13 @@ class TriggerProcessingOwner:
             from .rules.received_damage_watch import bind_watched_damage_occurrence
 
             bind_watched_damage_occurrence(self.host, trigger, item, event_context)
+        from .rules.combat_damage_controller_reflection import (
+            FIELD as REFLECTION_FIELD,
+            bind_reflection_occurrence,
+        )
+
+        if REFLECTION_FIELD in trigger.condition:
+            bind_reflection_occurrence(self.host, trigger, item, event_context)
         return item
 
     def issue_trigger_order(
@@ -381,15 +792,43 @@ class TriggerProcessingOwner:
                 continue
             if permanent.controller == targeted_item.controller:
                 continue
+            from .rules.kw2_ward_grants import ward_abilities_suppressed
+
+            if ward_abilities_suppressed(self.host, permanent):
+                continue
+            effective_data = self.host._effective_card_data(permanent)
             fragments = canonical_ability_fragments(
-                self.host._effective_card_data(permanent).get(
-                    "ability_fragments", ()
-                )
+                effective_data.get("ability_fragments", ())
             )
+            raw_power = effective_data.get("power")
+            source_power: int | None = None
+            if type(raw_power) is int:
+                source_power = raw_power
+            elif isinstance(raw_power, str) and raw_power.lstrip("-").isdigit():
+                source_power = int(raw_power)
             for ward_spec in fragments:
                 if not isinstance(ward_spec, WardSpec):
                     continue
                 ref = self.host._next_ref("S")
+                context: dict[str, Any] = {
+                    "event": "object.became_target",
+                    "source_logical_object_id": (
+                        permanent.logical_object_id
+                    ),
+                    "source_zone": "battlefield",
+                    "target_stack": targeted_item.ref,
+                    "payer": targeted_item.controller,
+                    "cost": (
+                        {"GENERIC": ward_spec.generic_cost}
+                        if ward_spec.generic_cost is not None
+                        and not ward_spec.discard_cards
+                        else {}
+                    ),
+                    "targeted_permanent": permanent.ref,
+                    "ward_spec": ward_spec.to_dict(),
+                }
+                if ward_spec.source_power_life and source_power is not None:
+                    context["source_power"] = source_power
                 occurrences.append(
                     StackItem(
                         stack_id=self.host._stable_runtime_id("stack", ref),
@@ -402,22 +841,7 @@ class TriggerProcessingOwner:
                         source_object_id=permanent.object_id,
                         semantic_key="builtin:ward",
                         visibility=list(self.host.seats),
-                        context={
-                            "event": "object.became_target",
-                            "source_logical_object_id": (
-                                permanent.logical_object_id
-                            ),
-                            "source_zone": "battlefield",
-                            "target_stack": targeted_item.ref,
-                            "payer": targeted_item.controller,
-                            "cost": (
-                                {"GENERIC": ward_spec.generic_cost}
-                                if ward_spec.generic_cost is not None
-                                else {}
-                            ),
-                            "targeted_permanent": permanent.ref,
-                            "ward_spec": ward_spec.to_dict(),
-                        },
+                        context=context,
                     )
                 )
         enqueue_trigger_batch(self.host, occurrences)
@@ -501,8 +925,8 @@ def _shared_evoke_trigger_item(
 ) -> StackItem | None:
     """Materialize Evoke's universal sacrifice trigger from its cast marker."""
 
-    from .evoke import is_evoked_annotation
-    from .keyword_abilities import normalized_characteristic_keywords
+    from .evoke import evoke_ability_applies_on_entry, is_evoked_annotation
+    from .model import evoke_resolution_fields
 
     if (
         event != "permanent.enter"
@@ -512,7 +936,7 @@ def _shared_evoke_trigger_item(
     ):
         return None
     evoked = source.annotations.pop("evoked", None)
-    if isinstance(evoked, Mapping) and "evoke" not in normalized_characteristic_keywords(characteristics):
+    if not evoke_ability_applies_on_entry(evoked, characteristics):
         return None
     ref = host._next_ref("S")
     return StackItem(
@@ -529,7 +953,9 @@ def _shared_evoke_trigger_item(
             "event_context": copy.deepcopy(dict(context)),
             "source_logical_object_id": source.logical_object_id,
             "evoke": True,
-            **({"evoke_source_identity_version": 2} if isinstance(evoked, Mapping) else {}),
+            **({"evoke_source_identity_version": evoke_resolution_fields(host.state).get(
+                "evoke_resolution_version", 2
+            )} if isinstance(evoked, Mapping) else {}),
         },
     )
 
@@ -613,6 +1039,9 @@ def collect_trigger_items(
 ) -> list[StackItem]:
     """Discover represented abilities into one ordinary occurrence type."""
 
+    owner = TriggerProcessingOwner(host)
+    window = owner.delayed_event_window()
+    occurrence = copy.deepcopy(dict(context)) if window.trigger_ids else context
     triggered = list(held_triggers)
     host._dispatch_semantic_event(
         event_kind,
@@ -623,11 +1052,7 @@ def collect_trigger_items(
     if host._semantic_pause_annotation() is not None:
         return triggered
     triggered.extend(_intrinsic_trigger_items(host, event_kind, context))
-    owner = TriggerProcessingOwner(host)
-    triggered.extend(
-        owner.materialize_delayed_trigger(trigger, event_context=context)
-        for trigger in owner.matching_delayed_triggers(event_kind, context)
-    )
+    triggered.extend(owner.bind_delayed_events(event_kind, (occurrence,), window=window))
     return triggered
 
 
@@ -635,8 +1060,8 @@ def _watched_combat_draw_triggers(host, events):
     from .continuous_effect_model import ContinuousObjectIdentity
     from .goad_instruction import WATCHED_COMBAT_DRAW_FIELD
 
-    clocks = tuple(trigger for trigger in host.state.delayed_triggers
-                   if trigger.active and WATCHED_COMBAT_DRAW_FIELD in trigger.condition)
+    clocks = tuple(trigger for trigger in TriggerProcessingOwner(host)._active_delays()
+                   if WATCHED_COMBAT_DRAW_FIELD in trigger.condition)
     if not clocks:
         return ()
     hits = tuple((event.source_object_id, event.source_logical_object_id) for event in events
@@ -645,6 +1070,7 @@ def _watched_combat_draw_triggers(host, events):
         return ()
     owner = TriggerProcessingOwner(host)
     result = []
+    expired = []
     for trigger in clocks:
         scope = trigger.condition[WATCHED_COMBAT_DRAW_FIELD]
         if (trigger.event_kind != "damage.dealt" or trigger.once is not False
@@ -666,16 +1092,23 @@ def _watched_combat_draw_triggers(host, events):
         player = host.state.players.get(trigger.controller)
         if (player is None or trigger.controller not in host.active_seats
                 or player.turns_begun >= scope["expires_at_turns_begun"]):
-            trigger.active = False
+            expired.append(trigger)
             continue
         result.extend(owner.materialize_delayed_trigger(trigger) for hit in hits if hit in watched_ids)
+    for trigger in expired:
+        trigger.active = False
     return tuple(result)
 
 
 def additional_damage_batch_triggers(host, events):
     from .initiative_runtime import initiative_combat_triggers
+    from .semantic_runtime.combat_triggers_14_runtime import collect_breeches_damage_batch_triggers
 
-    return (*initiative_combat_triggers(host, events), *_watched_combat_draw_triggers(host, events))
+    return (
+        *initiative_combat_triggers(host, events),
+        *_watched_combat_draw_triggers(host, events),
+        *collect_breeches_damage_batch_triggers(host, events),
+    )
 
 
 def collect_received_damage_watch_items(host, context):
@@ -685,7 +1118,7 @@ def collect_received_damage_watch_items(host, context):
     owner = TriggerProcessingOwner(host)
     return [
         owner.materialize_delayed_trigger(trigger, event_context=context)
-        for trigger in host.state.delayed_triggers
+        for trigger in owner._active_delays()
         if RECEIVED_DAMAGE_WATCH_FIELD in trigger.stack_template
         and owner.trigger_matches(trigger, RECEIVED_DAMAGE_EVENT, context)
     ]
@@ -700,12 +1133,15 @@ def replace_pending_trigger_batch(host, index: int, batch: PendingTriggerBatch) 
 
 
 def pin_same_turn_cast_keyword_source_departures(host, departures):
-    from .event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
+    from .event_spell_copy_model import SAME_TURN_CAST_COUNTER_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
     from .target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, capture_targeting_source
 
     updates = []
     for trigger in host.state.delayed_triggers:
-        if not trigger.active or SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition:
+        if not trigger.active or (
+            SAME_TURN_CAST_KEYWORD_FIELD not in trigger.condition
+            and SAME_TURN_CAST_COUNTER_FIELD not in trigger.condition
+        ):
             continue
         source = departures.get((trigger.source_object_id, trigger.source_logical_object_id))
         if source is None:
@@ -723,6 +1159,26 @@ def pin_same_turn_cast_keyword_source_departures(host, departures):
         trigger.stack_template = template
 
 
+def _cast_spell_x_trigger_context(host, program, event, context):
+    if event != "spell.cast":
+        return {}
+    from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
+
+    if not any(
+        spec.origin is ScalarAmountOrigin.CAST_SPELL_X_VALUE
+        for spec in scalar_amount_specs(program.effects)
+    ):
+        return {}
+    if context.get("has_x_cost") is not True:
+        raise ValueError("Cast-X scalar requires a spell with {X} in its mana cost")
+    spell = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
+    if spell is None or spell.kind != "spell":
+        raise ValueError("Cast-X scalar lost its committed triggering spell")
+    from .rules.casting_additional_costs import announced_cost_x
+
+    return {"committed_cast_spell_x_value": announced_cost_x(spell.x_value)}
+
+
 def trigger_occurrence_observations(host, program, event, context):
     from .token_copy_references import triggered_copy_reference_context
     from .target_controller_information import occurrence_controller_context
@@ -734,6 +1190,7 @@ def trigger_occurrence_observations(host, program, event, context):
     from .rules.entry_control_exchange import entry_exchange_trigger_context
     from .rules.discarded_card_exile import discarded_card_exile_trigger_context
     from .saga_lifecycle import final_saga_life_drain_context
+    from .rules.optional_counter_capability_shapes import death_object_power_counter_trigger_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
     from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
     from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
@@ -751,9 +1208,11 @@ def trigger_occurrence_observations(host, program, event, context):
             **entry_exchange_trigger_context(program, event, context),
             **discarded_card_exile_trigger_context(program, event),
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
+            **death_object_power_counter_trigger_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
             **combat_damage_metric_context(program, event, context),
+            **_cast_spell_x_trigger_context(host, program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -832,6 +1291,24 @@ def pin_upkeep_hand_at_departure(host, departing: Sequence[str]) -> None:
 
 
 
+_DEPARTED_SPELL = "delayed_resolving_spell_departure"
+
+
+def pin_resolving_spell_departure(host: TriggerProcessingHost, card: CardInstance) -> None:
+    """CR 603.7d. An instruction can move its own spell before scheduling a delay."""
+    from .continuous_effect_state import ResolutionEffectSource
+
+    for item in host.state.stack:
+        if (item.card_object_id != card.object_id or item.kind not in ("spell", "spell_copy")
+                or item.context.get("currently_resolving") is not True or _DEPARTED_SPELL in item.context):
+            continue
+        origin = DelayedTriggerOrigin.resolving(item, spell=card)
+        if item.context.get("source_logical_object_id", origin.logical_id) != origin.logical_id:
+            raise GameRuleError("Resolving spell changed identity before departure")
+        receipt = ResolutionEffectSource(item.ref, origin.object_id, origin.logical_id, card.ref)
+        item.context.update({_DEPARTED_SPELL: receipt.to_dict(), "source_logical_object_id": origin.logical_id})
+
+
 def pin_zone_departure_trigger_facts(host, cards: Sequence[CardInstance], *, error_type=StateInvariantError):
     """Retain the observed public trigger facts before their subjects leave."""
     from .rules.increment_condition import pin_paid_cast_power_source_departures
@@ -902,6 +1379,21 @@ def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
     pin_damage_metric_departures(host, departing)
 
 
+def _pin_trigger_binding(item: StackItem) -> None:
+    """Recover the triggering recipient from sealed facts, never today's host card."""
+    from .target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, _ability_source_identity
+
+    if (TARGETING_SOURCE_CONTEXT not in item.context
+            or "delayed_trigger_ref" in item.context or "copied_from_stack" in item.context):
+        return
+    try:
+        binding = TargetingSourceBinding.from_dict(item.context[TARGETING_SOURCE_CONTEXT])
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError("Invalid trigger source receipt") from exc
+    identity = _ability_source_identity(item, binding)
+    item.context["source_logical_object_id"] = identity.logical_object_id
+
+
 def enqueue_trigger_batch(
     host: TriggerProcessingHost,
     items: Sequence[StackItem],
@@ -911,7 +1403,10 @@ def enqueue_trigger_batch(
     if not items:
         return
     from .target_source import ensure_trigger_targeting_source
-    for item in items:ensure_trigger_targeting_source(host,item)
+    for item in items:
+        ensure_trigger_targeting_source(host, item)
+        if item.kind == "triggered_ability" and item.controller in host.active_seats:
+            _pin_trigger_binding(item)
     pending_items = [
         PendingTriggerItem.from_dict(item.to_dict())
         for item in items
@@ -948,25 +1443,104 @@ def enqueue_trigger_batch(
     host.state.pending_trigger_batches.append(batch)
 
 
+def _require_copy_parent(item: StackItem) -> None:
+    parent = item.context.get("copied_from_stack")
+    if type(parent) is not str or not parent.strip() or parent == item.ref:
+        raise GameRuleError("An ability copy requires its original stack reference")
+
+
+def validate_delayed_receipt(state: Any, item: StackItem) -> None:
+    """Check the original occurrence against retained rows, including spent one-shots."""
+    if "delayed_trigger_ref" not in item.context:
+        return
+    ref = item.context["delayed_trigger_ref"]
+    rows = [row for row in state.delayed_triggers if row.ref == ref]
+    if type(ref) is not str or not ref.strip() or len(rows) != 1:
+        raise GameRuleError("Missing or ambiguous delayed trigger receipt")
+    row = rows[0]
+    _validate_delay_template(row.stack_template, row.source_logical_object_id, row.source_object_id)
+    # Engine copies keep the original kind. Only the copy's controller may
+    # differ from the creation row. Neither the parent nor the source needs
+    # to remain live. Pending placements cannot supply this marker.
+    copied = "copied_from_stack" in item.context
+    if copied:
+        _require_copy_parent(item)
+    expected_key = row.stack_template.get("semantic_key")
+    if expected_key is None and row.event_kind == "spell.cast":
+        from .event_spell_copy_model import (
+            NEXT_CAST_COMMANDER_COPY_CONTEXT, NEXT_CAST_COPY_FIELD, next_cast_copy_trigger_spec,
+        )
+        from .semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_KEY
+
+        if set(row.condition) == {NEXT_CAST_COPY_FIELD}:
+            try:
+                spec = next_cast_copy_trigger_spec(row)
+            except (TypeError, ValueError):
+                spec = None
+            if (spec is not None and spec.uses_commander_count
+                    and item.context.get(NEXT_CAST_COMMANDER_COPY_CONTEXT) == 1):
+                expected_key = COMMANDER_CAST_COPY_KEY
+    if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.kind == "triggered_ability_copy" and not copied
+            or type(item.controller) is not str or not item.controller.strip()
+            or not copied and item.controller != row.controller
+            or item.semantic_key != expected_key
+            or item.source_object_id != row.source_object_id
+            or item.context.get("source_logical_object_id") != delayed_stack_source(
+                row.stack_template, row.source_logical_object_id)
+            or item.context.get("rebound_exile_identity") != row.stack_template.get("context", {}).get("rebound_exile_identity")
+            or item.context.get("event") != row.event_kind):
+        raise GameRuleError("Delayed trigger conflicts with its creation receipt")
+
+
 def place_trigger_items(
     host: TriggerProcessingHost,
     values: Sequence[PendingTriggerItem | Mapping[str, Any]],
 ) -> None:
     """Append validated ordinary triggered abilities to the public stack."""
 
+    # Decode the complete ordered group before publishing any member.
+    items = []
+    refs = set()
     for value in values:
         payload = (
             value.to_dict()
             if isinstance(value, PendingTriggerItem)
             else copy.deepcopy(dict(value))
         )
+        trigger_target_selection_pending(payload.get("context", {}), targets=payload.get("targets", ()),
+                                         error_type=GameRuleError)
         item = StackItem.from_dict(payload)
+        if item.kind != "triggered_ability" or item.ref in refs or item.card_object_id is not None:
+            raise GameRuleError("Invalid or repeated trigger in placement group")
+        if "delayed_trigger_ref" in item.context and "copied_from_stack" in item.context:
+            raise GameRuleError("A waiting delayed trigger cannot be a stack copy")
+        refs.add(item.ref)
+        # CR 800.4d also applies to legacy ordering and direct placement.
+        player = getattr(host.state, "players", {}).get(item.controller)
+        if player is not None and getattr(player, "in_game", None) is False:
+            continue
+        validate_delayed_receipt(host.state, item)
+        _pin_trigger_binding(item)
+        # Reflexive and dynamic targets may have no registered program.
+        # Route their unchosen schemas through the same live placement pass
+        # even if an older serialized batch omitted the pending flag.
+        if ("target_schema_override" in item.context and not item.targets
+                and item.context.get("targets_chosen_at_creation") is not True):
+            item.context["trigger_target_selection_pending"] = True
+        items.append(item)
+    from .rules.general_actions import committed_trigger_modes
+    for item in items:
         host.state.stack.append(item)
         source = (
             host.state.cards.get(item.source_object_id)
             if item.source_object_id
             else None
         )
+        # Never attribute a departed source to the card's new incarnation.
+        identity = item.context.get("source_logical_object_id")
+        if source is not None and identity is not None and source.logical_object_id != identity:
+            source = None
         host._log(
             item.controller,
             "stack.trigger",
@@ -977,6 +1551,7 @@ def place_trigger_items(
                 "semantic_program": item.semantic_key,
                 "event": item.context.get("event"),
                 "trigger": item.context.get("delayed_trigger_ref"),
+                **committed_trigger_modes(item),
             },
             importance=2,
             changed_objects=(
@@ -1132,8 +1707,8 @@ def complete_trigger_order(
         ),
         None,
     )
-    if batch_index is None:
-        raise GameRuleError("Trigger batch is no longer pending")
+    if batch_index != 0:
+        raise GameRuleError("Trigger batch is no longer first in placement order")
     batch = host.state.pending_trigger_batches[batch_index]
     if (
         not batch.groups
@@ -1159,6 +1734,27 @@ def complete_trigger_order(
     host._grant_priority(host.state.active_player)
 
 
+def _historical_delay_group(host, ids, controller):
+    """One-shot registrations may already be inactive. Never rebind to a live source."""
+    records = {}
+    aliases = {}
+    for trigger in host.state.delayed_triggers:
+        key = trigger.trigger_id
+        if key not in ids:
+            continue
+        if key in records or type(trigger.ref) is not str or not trigger.ref.strip():
+            raise GameRuleError("Ambiguous historical delayed trigger")
+        if trigger.controller != controller:
+            raise GameRuleError("Only the trigger controller may order this group")
+        records[key] = trigger
+        for name in (key, trigger.ref):
+            if aliases.setdefault(name, key) != key:
+                raise GameRuleError("Ambiguous historical delayed trigger reference")
+    if len(records) != len(ids):
+        raise GameRuleError("Historical delayed trigger is no longer available")
+    return records, aliases
+
+
 def _complete_legacy_delayed_trigger_order(
     host: TriggerProcessingHost,
     *,
@@ -1180,23 +1776,15 @@ def _complete_legacy_delayed_trigger_order(
     ids = list(raw_ids)
     if (
         not ids
-        or len(set(ids)) != len(ids)
         or any(type(value) is not str or not value for value in ids)
+        or len(set(ids)) != len(ids)
+        or isinstance(values, (str, bytes))
+        or not isinstance(values, Sequence)
+        or any(type(value) is not str for value in values)
     ):
-        raise GameRuleError(
-            "Historical delayed-trigger continuation is malformed"
-        )
-    available = {
-        trigger.trigger_id: trigger
-        for trigger in host.state.delayed_triggers
-        if trigger.trigger_id in ids
-    }
-    if any(trigger.controller != controller for trigger in available.values()):
-        raise GameRuleError("Only the trigger controller may order this group")
-    by_ref = {
-        trigger.ref: trigger_id for trigger_id, trigger in available.items()
-    }
-    resolved = [by_ref.get(str(value), str(value)) for value in values]
+        raise GameRuleError("Historical delayed-trigger continuation is malformed")
+    available, aliases = _historical_delay_group(host, ids, controller)
+    resolved = [aliases.get(value, value) for value in values]
     if sorted(resolved) != sorted(ids) or len(available) != len(ids):
         raise GameRuleError(
             "Trigger order must contain every listed trigger exactly once"
@@ -1248,17 +1836,7 @@ def _validate_legacy_delayed_trigger_groups(
             or seen.intersection(ids)
         ):
             raise GameRuleError("Historical delayed-trigger group is malformed")
-        triggers = {
-            trigger.trigger_id: trigger
-            for trigger in host.state.delayed_triggers
-            if trigger.trigger_id in ids
-        }
-        if len(triggers) != len(ids) or any(
-            trigger.controller != controller for trigger in triggers.values()
-        ):
-            raise GameRuleError(
-                "Historical delayed trigger is no longer available"
-            )
+        _historical_delay_group(host, ids, controller)
         seen.update(ids)
 
 
@@ -1271,14 +1849,8 @@ def _resume_legacy_delayed_trigger_groups(
         raw_group = remaining.pop(0)
         controller = raw_group["controller"]
         ids = raw_group["trigger_ids"]
-        triggers = [
-            next(
-                trigger
-                for trigger in host.state.delayed_triggers
-                if trigger.trigger_id == trigger_id
-            )
-            for trigger_id in ids
-        ]
+        records, _ = _historical_delay_group(host, ids, controller)
+        triggers = [records[key] for key in ids]
         if len(triggers) > 1:
             TriggerProcessingOwner(host).issue_trigger_order(
                 controller,
@@ -1329,18 +1901,43 @@ def collect_watched_combat_draw_triggers(host, context, trigger_batch):
     marked = {**context, WATCHED_COMBAT_DRAW_FIELD: 1}
     trigger_batch.extend(
         owner.materialize_delayed_trigger(trigger, event_context=context)
-        for trigger in host.state.delayed_triggers
+        for trigger in owner._active_delays()
         if WATCHED_COMBAT_DRAW_FIELD in trigger.condition and owner.trigger_matches(trigger, "damage.dealt", marked)
     )
 
 
-def expire_watched_combat_draw_triggers(host: TriggerProcessingHost) -> None:
+def _delay_expired(expires_turn_sequence: int | None, turn_sequence: int, *, include_current_turn: bool) -> bool:
+    if expires_turn_sequence is None:
+        return False
+    return expires_turn_sequence <= turn_sequence if include_current_turn else expires_turn_sequence < turn_sequence
+
+
+def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
+    from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and WATCHED_COMBAT_DRAW_FIELD in trigger.condition
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+        if (trigger.active
+                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
+
+
+def collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch):
+    from .rules.combat_damage_controller_reflection import (
+        FIELD as REFLECTION_FIELD,
+        reflection_occurrence,
+    )
+
+    owner = TriggerProcessingOwner(host)
+    for trigger in owner._active_delays():
+        if REFLECTION_FIELD not in trigger.condition:
+            continue
+        if trigger.expires_turn_sequence is not None and trigger.expires_turn_sequence < host.state.turn_sequence:
+            continue
+        if reflection_occurrence(host, context, trigger.controller, version=trigger.condition[REFLECTION_FIELD]) is not None:
+            trigger_batch.append(owner.materialize_delayed_trigger(trigger, event_context=context))
 
 
 def collect_controlled_combat_token_triggers(host, events, trigger_batch):
@@ -1349,11 +1946,11 @@ def collect_controlled_combat_token_triggers(host, events, trigger_batch):
 
     collect_controlled_combat_monarch_triggers(host, events, trigger_batch)
 
-    watches = tuple(trigger for trigger in host.state.delayed_triggers
-                    if trigger.active and COMBAT_TOKEN_FIELD in trigger.condition)
+    owner = TriggerProcessingOwner(host)
+    watches = tuple(trigger for trigger in owner._active_delays()
+                    if COMBAT_TOKEN_FIELD in trigger.condition)
     if not watches:
         return
-    owner = TriggerProcessingOwner(host)
     for event in events:
         if (not event.was_dealt or not event.combat or event.target_kind != "player"
                 or "creature" not in event.source_types or event.source_controller not in host.active_seats):
@@ -1366,17 +1963,18 @@ def collect_controlled_combat_token_triggers(host, events, trigger_batch):
         )
 
 
-def expire_controlled_combat_token_triggers(host: TriggerProcessingHost) -> None:
+def expire_controlled_combat_token_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD
     from .rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active and {COMBAT_TOKEN_FIELD, CONTROLLED_COMBAT_MONARCH_FIELD}.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
-def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
+def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .event_spell_copy_model import NEXT_CAST_COPY_FIELD
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
     from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD
@@ -1385,20 +1983,24 @@ def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
               NEXT_CREATURE_CAST_ENTRY, LIFE_GAIN_LOSS_FIELD}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and fields.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
 expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 
 
-def expire_target_death_return_triggers(host: TriggerProcessingHost) -> None:
+def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
+    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT
 
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT}
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and trigger.event_kind in {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT}
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+        if (trigger.active and trigger.event_kind in events
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
@@ -1446,6 +2048,7 @@ __all__ = [
     "complete_trigger_order",
     "complete_trigger_order_decision",
     "enqueue_trigger_batch",
+    "validate_delayed_receipt",
     "matching_delayed_triggers",
     "place_trigger_items",
     "schedule_delayed_trigger",

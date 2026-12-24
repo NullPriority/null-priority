@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-17-ride-the-avalanche",
+      "card_name": "Ride the Avalanche",
+      "face_name": "Ride the Avalanche",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The next spell you cast this turn can be cast as though it had flash. When you next cast a spell this turn, put X +1/+1 counters on up to one target creature, where X is the mana value of that spell."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-17-ride-the-avalanche-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_17_ride_the_avalanche",
+              "p2_b4_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-17",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-603-7a",
+            "cr-702-8"
+          ],
+          "capability_deps": [
+            "spell.ride_the_avalanche.next_spell_flash_and_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RideTheAvalancheChoiceHandler, RideTheAvalancheTriggerChoiceHandler, RideTheAvalancheIntent, and RideTheAvalancheTriggerIntent: records a CR 400.7 rider on PlayerState.stats granting flash permission for the next spell the controller casts this turn and creating a delayed triggered ability on cast that chooses up to one target creature and puts X +1/+1 counters on it where X is that spell's mana value."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-17-song-of-inspiration",
+      "card_name": "Song of Inspiration",
+      "face_name": "Song of Inspiration",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose up to two target permanent cards in your graveyard. Roll a d20 and add the total mana value of those cards.\n1—14 | Return those cards to your hand.\n15+ | Return those cards to your hand. You gain life equal to their total mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-17-song-of-inspiration-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_17_song_of_inspiration",
+              "p2_b4_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-17",
+            "cr-110-4a",
+            "cr-608-2b",
+            "cr-706-1",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "spell.song_of_inspiration.roll_d20_return_permanents_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SongOfInspirationChoiceHandler and SongOfInspirationIntent: chooses up to two target permanent cards in the controller's graveyard, rolls a deterministic d20 and adds the total mana value of the still-legal targets, returns those cards to hand, and on a total result of 15 or more gains life equal to their total mana value."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 """Pinned CR101.2/107.6/122.1d/502.3: giver-owned untap prohibitions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -21,6 +22,7 @@ from quorune.record import authoritative_state_hash,checkpoint_state
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.untap_restraint_model import AttachedUntapRestraintSpec,UNTAP_RESTRAINT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 ABSOLUTE="Enchanted creature loses all abilities and can't become untapped."
@@ -94,7 +96,7 @@ class AttachedUntapRestraintCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner in (CAPABILITY,'continuous.characteristics.fixed_public_setting','untap.step.static_participation','variant.monarch.designate'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['untap rule owner withdrawn'])
@@ -129,8 +131,7 @@ class AttachedUntapRestraintNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Attached untap',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def twiddle(self,session,spell,target):
         self.cast(session,'B',spell,[target.ref])

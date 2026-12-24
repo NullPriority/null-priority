@@ -1,36 +1,27 @@
 """Native optional paid power and positive artifact-count activation for Technomancer."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.power_sacrifice_model import ENTRY_SACRIFICE_POWER_TREASURE_CAPABILITY, ENTRY_SACRIFICE_POWER_TREASURE_FIELD
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_artifact_sacrifice_return import ARTIFACT_SACRIFICE_X_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "technomancer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "technomancer-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Paid power and artifact costs", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='technomancer.sqlite3',
+        sources=('bound-effect-program-cards.json', 'technomancer-cards.json'),
+        deck_name='Paid power and artifact costs',
+    )
 
     def test_technomancer_requires_both_closed_original_abilities(self):
         card = self.db.lookup("Ruthless Technomancer", fuzzy=False)
@@ -53,7 +44,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
         registry_path = ROOT / "quorune/rules/capability-registry.json"
         for dependency in (ENTRY_SACRIFICE_POWER_TREASURE_CAPABILITY, ARTIFACT_SACRIFICE_X_CAPABILITY,
                            "zone.reanimate.fixed_target", "token.creation.fixed_definition"):
-            data = json.loads(registry_path.read_text(encoding="utf-8"))
+            data = read_capability_registry_document(registry_path)
             entry = next(entry for entry in data["capabilities"] if entry["id"] == dependency)
             entry.update(status="blocked", blockers=["Focused Technomancer dependency mutation"])
             registry = CapabilityRegistry(data)
@@ -69,8 +60,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        receipt = game.act("pilot:" + seat, command)
-        self.assertFalse(receipt.ok, receipt.summary)
+        receipt = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _treasures(self, game):
@@ -85,9 +75,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(engine, "Grizzly Bears", seat="D", ref="FOREIGN-BEARS")
         growth = self.add(engine, "Giant Growth", zone="hand", ref="CHANGE-POWER")
         self.add(engine, "Dauthi Voidwalker", seat="B", ref="REPLACEMENT")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 4, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"B": 4, "G": 1})
         self.cast_for(game, "A", source, reserve={"G": 1})
         self.resolve_top(game)
         self.cast_for(game, "A", growth, [spider.ref])
@@ -98,15 +86,13 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
             self._reject(game, "A", {"action_id": "choose", "cards": [ref]})
         self._reject(game, "B", {"action_id": "choose", "cards": [spider.ref]})
         declined = self.replay(game, load=True)
-        passed = declined.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertIsNone(self.resolve(declined))
         self.assertFalse(self._treasures(declined))
         self.assertEqual("battlefield", declined.state.cards[spider.object_id].zone)
         self.replay(declined, load=True)
 
-        paid = game.act("pilot:A", {"action_id": "choose", "cards": [spider.ref]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [spider.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[spider.object_id].zone)
         treasure = self._treasures(game)
@@ -126,10 +112,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
         enemy_grave = self.add(engine, "Giant Spider", seat="C", zone="graveyard", ref="FOREIGN-GRAVE")
         removal = self.add(engine, "Purify the Grave", seat="B", zone="hand", ref="TARGET-REMOVAL")
         game.state.players["B"].mana_pool["W"] = 1
-        self.assert_closed(game, source)
-        self.assert_closed(game, coating)
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, coating, mana={"B": 3})
         change = self._action(game, "A", coating, "activate")
         cast = game.act("pilot:A", {"action_id": change["id"], "targets": [source.ref], "pay": "auto"})
         self.assertTrue(cast.ok, cast.summary)
@@ -153,8 +136,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
             {"targets": [own_artifact.ref]},
         ):
             self._reject(game, "A", {**command, **overrides})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(2, game.state.stack[-1].x_value)
         for card in (source, own_artifact):
             self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
@@ -181,13 +163,11 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
         payment = [self.add(engine, "Memnite", ref=f"COUNT-ARTIFACT-{index}") for index in range(2)]
         self.add(engine, "Dauthi Voidwalker", seat="B", ref="WALKER-B")
         self.add(engine, "Dauthi Voidwalker", seat="C", ref="WALKER-C")
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 3})
         action = self._action(game, "A", source, "activate")
-        played = game.act("pilot:A", {"action_id": action["id"], "x": 2,
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "x": 2,
                                     "targets": [spider.ref], "cost_cards": [card.ref for card in payment],
                                     "pay": "auto"})
-        self.assertTrue(played.ok, played.summary)
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         game = self.replay(game, load=True)
         for _ in range(4):

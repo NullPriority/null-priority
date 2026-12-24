@@ -1,4 +1,6 @@
 """CR 120.2b/608.2b: optional recipients do not make their source optional."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -20,6 +22,7 @@ from quorune.rules.creature_power_damage_capability_shapes import fixed_creature
 from quorune.rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
 from quorune.creature_power_damage_model import CREATURE_POWER_DAMAGE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PowerDamageRecipientCompilerTests(unittest.TestCase):
@@ -78,7 +81,7 @@ class PowerDamageRecipientCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Power damage withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -295,10 +298,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
             (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
         database = folder / "untap-tap-damage-grant.sqlite3"
         build_fixture_database([folder / name for name in fixtures], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary tap damage", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                           DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Temporary tap damage", land_count=32)
 
     def scene(self, seed, *, stunned=False):
         game = self.session(seed)
@@ -313,16 +313,14 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
         return game, spell, source, target
 
     def prepare_spell(self, game, spell, source):
-        self.prepare(game, mana={"G": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "R": 1})
         self.cast_for(game, "A", spell, [source.ref])
 
     def tap_mana(self, game, source):
         self.priority(game, "B")
         offers = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in offers if row["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def granted(self, game, source):
@@ -342,8 +340,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("recipient", 0, 1), (group["id"], group["min"], group["max"]))
         self.assertTrue(set(refs) <= set(group["legal_refs"]))
         selections = [{"group": "recipient", "ref": ref} for ref in refs]
-        result = game.act("pilot:B", {"action_id": "choose", "targets": selections})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": selections})
 
     def test_untap_and_keyword_order_keep_the_closed_optional_granted_child(self):
         from quorune.rules.untap_tap_damage_grant import (

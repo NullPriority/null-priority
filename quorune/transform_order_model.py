@@ -30,7 +30,16 @@ class TransformTimestampRequest:
             subjects=tuple(FrozenMap(value) for value in self.subjects)
             cards=tuple(CardInstance.from_dict(thaw_value(value)) for value in subjects)
         except (TypeError,ValueError,KeyError) as error:raise TransformTimestampModelError('Transform timestamp subject data is malformed') from error
-        if (any(card.zone!='battlefield' or FrozenMap(card.to_dict())!=raw for card,raw in zip(cards,subjects))
+        if (any(
+                card.zone!='battlefield'
+                or card.face_down
+                or card.phased_out
+                or type(card.controller) is not str
+                or not card.controller
+                or type(card.transform_count) is not int
+                or card.transform_count<0
+                or FrozenMap(card.to_dict())!=raw
+                for card,raw in zip(cards,subjects))
                 or len({card.object_id for card in cards})!=len(cards)
                 or len({card.ref for card in cards})!=len(cards)):
             raise TransformTimestampModelError('Transform timestamp subjects must be canonical current permanents')
@@ -41,8 +50,12 @@ class TransformTimestampRequest:
                 if actor in seen:raise TransformTimestampModelError('Transform timestamp controller groups must be contiguous')
                 seen.append(actor)
         counts=FrozenMap(self.expected_counts)
-        if (set(counts)-{card.object_id for card in cards}
-                or any(type(value) is not int or value<0 for value in counts.values())):
+        if self.day_night_instruction:
+            if counts:
+                raise TransformTimestampModelError('Day/night transform instructions cannot bind count snapshots')
+        elif (set(counts)!={card.object_id for card in cards}
+                or any(type(value) is not int or value<0 for value in counts.values())
+                or any(counts[card.object_id]!=card.transform_count for card in cards)):
             raise TransformTimestampModelError('Transform timestamp count snapshots are malformed')
         object.__setattr__(self,'subjects',subjects);object.__setattr__(self,'expected_counts',counts)
         choices = tuple(self.opponent_choices)

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -7,7 +9,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.compiler.direct_target import (
     DirectPermanentTargetSpec,
@@ -31,6 +35,8 @@ from quorune.target_history import (
     TargetDamageHistorySpec,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 HISTORY_CAPABILITY = "target.permanent.damage_history_predicate"
@@ -44,7 +50,7 @@ REGISTRY_PATH = (
 
 def current_capabilities() -> CapabilityRegistry:
     registry = CapabilityRegistry(
-        json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -56,7 +62,7 @@ def record(
     suffix: int,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Damage History Target {suffix}",
         mana_cost="{1}{B}",
@@ -65,17 +71,8 @@ def record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -148,7 +145,7 @@ class FixedDamageHistoryTargetCompilerTests(unittest.TestCase):
         ):
             self.assertNotEqual("exact", self.compile(fixture).status)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in value["capabilities"]
@@ -194,9 +191,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 3):
         session = make_session(
@@ -208,14 +203,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def creatures(self, engine, *, owner: str, count: int):
         result = []
@@ -426,11 +414,10 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
             session.commands.clear()
             session.decisions.clear()
             for seat in engine.seats:
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",
                     {"action_id": "pass"},
                 )
-                self.assertTrue(result.ok, result.summary)
 
         session, target, item = stage(162_105)
         engine = session.engine
@@ -446,11 +433,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
         )
         self.assertIn(drawn_id, engine.state.players["A"].zones["hand"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-history-draw"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-history-draw")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         opposing_packet = json.dumps(session.packet("pilot:B", full=True))
         self.assertNotIn(drawn.object_id, opposing_packet)
@@ -536,8 +519,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
         group = self.group("target creature that was dealt damage this turn")
         schema = direct_permanent_target_spec(

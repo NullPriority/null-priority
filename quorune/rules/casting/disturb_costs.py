@@ -66,7 +66,20 @@ def disturb_back_cast_permission(host, seat, card, face_name=None):
     return spec is not None and (face_name or card.active_face) == spec.back_face
 
 
+def current_exile_view_allowed(host, seat, card):
+    if card.zone != "exile":
+        return True
+    from ...zone_object_state import face_down_exile_viewers
+
+    physical = host.state.cards.get(card.object_id)
+    if physical is None or physical.zone != "exile" or physical.logical_object_id != card.logical_object_id:
+        return False
+    return not physical.face_down or seat in face_down_exile_viewers(host.state, physical)
+
+
 def cast_view_zone_permission(host, seat, card):
+    if not current_exile_view_allowed(host, seat, card):
+        return False
     from ...preparation import preparation_cast_permission
     from ...adventure import adventure_cast_permission
     return preparation_cast_permission(host,seat,card) or host._compiled_zone_cast_permission(seat, card) or disturb_back_cast_permission(host, seat, card) or adventure_cast_permission(host,seat,card)

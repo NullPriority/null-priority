@@ -91,6 +91,11 @@ def controlled_subtype_combat_damage_condition(subtype):
     ]}
 
 
+def opposing_subtype_combat_condition(subtype):
+    base = controlled_subtype_combat_damage_condition(subtype)
+    return {"all": [*base["all"], {"field": "target_is_opponent", "op": "eq", "value": True}]}
+
+
 def _condition_subtype(condition, *, combat=False):
     condition = thaw_value(condition)
     try:
@@ -98,6 +103,8 @@ def _condition_subtype(condition, *, combat=False):
     except (TypeError, ValueError, KeyError, IndexError) as exc:
         raise ValueError("Grouped damage requires its exact controller and subtype") from exc
     expected = controlled_subtype_combat_damage_condition if combat else controlled_subtype_damage_condition
+    if combat and condition == opposing_subtype_combat_condition(subtype):
+        expected = opposing_subtype_combat_condition
     if (type(subtype) is not str or canonical_creature_subtype(subtype) != subtype
             or condition != expected(subtype)):
         raise ValueError("Grouped damage requires its exact controller and subtype")
@@ -205,6 +212,11 @@ def controlled_subtype_damage_runtime_dependencies(program):
 
 
 def damaged_player_destroy_program_dependencies(program):
+    from .p2_b39 import DRAGON_MODES_CAPABILITY, dragon_mode_dependencies, uses_dragon_combat_modes
+
+    if (DRAGON_MODES_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or uses_dragon_combat_modes(getattr(program, "target_schema", None))):
+        return dragon_mode_dependencies(program)
     if (DAMAGED_PLAYER_DESTROY_CAPABILITY not in getattr(program, "capability_dependencies", ())
             and DAMAGED_PLAYER_DESTROY_MECHANIC not in program.coverage
             and not (program.event == COMBAT_EVENT and program.target_schema is not None)):
@@ -294,31 +306,43 @@ def _committed_combat_damage_to_players(events, active_seats):
     )
 
 
+def _specified_damage(hits):
+    from ..damage_results import damage_dealt_by_sources
+
+    # Historical projection-only callers supply no source identity field.
+    # A present but empty identity, or a mixed occurrence, is never a projection.
+    if all(not hasattr(hit, "source_logical_object_id") for hit in hits):
+        return sum(hit.dealt_amount for hit in hits)
+    return damage_dealt_by_sources(
+        hits, source_logical_object_ids=tuple(hit.source_logical_object_id for hit in hits),
+    )
+
+
 def controlled_subtype_combat_occurrences(events, *, event_id, active_seats, wanted_subtypes):
-    amounts = {}
+    groups = {}
     for event in _committed_combat_damage_to_players(events, active_seats):
         for subtype in wanted_subtypes.intersection(event.source_subtypes):
             key = (event.source_controller, subtype, event.target)
-            amounts[key] = amounts.get(key, 0) + event.dealt_amount
+            groups.setdefault(key, []).append(event)
     return tuple(
         {"event_id": f"{event_id}:subtype-combat:{controller}:{subtype}:{defender}",
          "source_controller": controller, "source_subtypes": [subtype], "combat": True,
-         "target_kind": "player", "target": defender, "amount": amount}
-        for (controller, subtype, defender), amount in sorted(amounts.items())
+         "target_kind": "player", "target": defender, "amount": _specified_damage(hits)}
+        for (controller, subtype, defender), hits in sorted(groups.items())
     )
 
 
 def controlled_trample_combat_occurrences(events, *, event_id, active_seats, keyword="trample"):
-    amounts = {}
+    groups = {}
     for event in _committed_combat_damage_to_players(events, active_seats):
         if "creature" in event.source_types and keyword in event.source_keywords:
             key = (event.source_controller, event.target)
-            amounts[key] = amounts.get(key, 0) + event.dealt_amount
+            groups.setdefault(key, []).append(event)
     return tuple(
         {"event_id": f"{event_id}:{keyword}-combat:{controller}:{player}",
          "source_controller": controller, "combat": True, "target_kind": "player",
-         "target": player, "player": player, "amount": amount}
-        for (controller, player), amount in sorted(amounts.items())
+         "target": player, "player": player, "amount": _specified_damage(hits)}
+        for (controller, player), hits in sorted(groups.items())
     )
 
 
@@ -332,6 +356,110 @@ def dispatch_controlled_subtype_damage_batches(host, result, *, sources, source_
             host._dispatch_semantic_event(
                 event, context, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
             )
+    _dispatch_opponent_combat_subtype_batches(
+        host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
+    )
+    _dispatch_base_power_zero_combat_batches(
+        host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
+    )
+
+
+OPPONENT_COMBAT_SUBTYPE_EVENT = "damage.dealt.opponent_combat_by_subtype"
+BASE_POWER_ZERO_COMBAT_EVENT = "damage.dealt.controlled_base_power_zero_combat_player"
+
+
+def _dispatch_opponent_combat_subtype_batches(host, result, registry, *, sources, source_zones, trigger_batch):
+    programs = tuple(
+        program for program in registry.programs_for_event(OPPONENT_COMBAT_SUBTYPE_EVENT)
+        if host.semantic_program_is_current_trusted(program)
+    )
+    if not programs:
+        return
+    from ..team import TeamLedger
+
+    active_seats = frozenset(host.active_seats)
+    teams = TeamLedger.read(host.state)
+    subtypes_wanted = set()
+    for program in programs:
+        cond = thaw_value(program.event_condition)
+        if not isinstance(cond, Mapping) or "all" not in cond:
+            continue
+        for term in cond["all"]:
+            if isinstance(term, Mapping) and term.get("field") == "source_subtypes":
+                vals = term.get("value")
+                if isinstance(vals, list) and len(vals) == 1 and isinstance(vals[0], str):
+                    subtypes_wanted.add(vals[0])
+    if not subtypes_wanted:
+        return
+    observer_controllers = sorted({
+        src.controller for src in sources
+        if src.controller in active_seats and any(
+            host.semantic_program_is_current_trusted(p)
+            for p in registry.programs_for_oracle(src.oracle_id)
+            if p.event == OPPONENT_COMBAT_SUBTYPE_EVENT
+        )
+    })
+    for subtype in sorted(subtypes_wanted):
+        hits = [
+            ev for ev in result.events
+            if ev.combat and ev.was_dealt and ev.target_kind == "player"
+            and ev.target in active_seats and subtype in ev.source_subtypes
+        ]
+        if not hits:
+            continue
+        for ctrl in observer_controllers:
+            damaged = sorted({ev.target for ev in hits if teams.are_opponents(ctrl, ev.target)})
+            if damaged:
+                host._dispatch_semantic_event(
+                    OPPONENT_COMBAT_SUBTYPE_EVENT,
+                    {
+                        "event_id": f"{result.event_batch_id}:opp-combat:{subtype}:{ctrl}",
+                        "source_controller": ctrl,
+                        "source_subtypes": [subtype],
+                        "combat": True,
+                        "damaged_opponents": damaged,
+                    },
+                    sources=sources,
+                    source_zones=source_zones,
+                    trigger_batch=trigger_batch,
+                )
+
+
+def _dispatch_base_power_zero_combat_batches(host, result, registry, *, sources, source_zones, trigger_batch):
+    programs = tuple(
+        program for program in registry.programs_for_event(BASE_POWER_ZERO_COMBAT_EVENT)
+        if host.semantic_program_is_current_trusted(program)
+    )
+    if not programs:
+        return
+    active_seats = frozenset(host.active_seats)
+    groups = {}
+    for ev in _committed_combat_damage_to_players(result.events, active_seats):
+        if "creature" not in ev.source_types:
+            continue
+        card = host.state.cards.get(ev.source_object_id)
+        if card is None or card.logical_object_id != ev.source_logical_object_id or card.zone != "battlefield":
+            continue
+        base_power = host._effective_card_data(card, include_base_power=True).get("base_power")
+        if type(base_power) is not int or base_power != 0:
+            continue
+        groups.setdefault((ev.source_controller, ev.target), []).append(ev)
+    for (controller, player), hits in sorted(groups.items()):
+        host._dispatch_semantic_event(
+            BASE_POWER_ZERO_COMBAT_EVENT,
+            {
+                "event_id": f"{result.event_batch_id}:base-power-0-combat:{controller}:{player}",
+                "source_controller": controller,
+                "combat": True,
+                "target_kind": "player",
+                "target": player,
+                "player": player,
+                "amount": _specified_damage(hits),
+            },
+            sources=sources,
+            source_zones=source_zones,
+            trigger_batch=trigger_batch,
+        )
 
 
 def _current_grouped_damage_contexts(host, result, registry, event):
@@ -354,6 +482,7 @@ def _current_grouped_damage_contexts(host, result, registry, event):
             result.events, event_id=result.event_batch_id, active_seats=frozenset(host.active_seats),
             keyword="flying" if event == FLYING_EVENT else "trample",
         )
+    programs = tuple(programs)
     wanted = frozenset(
         _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT) for program in programs
     )
@@ -362,7 +491,20 @@ def _current_grouped_damage_contexts(host, result, registry, event):
     options = {"event_id": result.event_batch_id, "active_seats": frozenset(host.active_seats),
                "wanted_subtypes": wanted}
     if event == COMBAT_EVENT:
-        return controlled_subtype_combat_occurrences(result.events, **options)
+        contexts = controlled_subtype_combat_occurrences(result.events, **options)
+        opposing = {
+            subtype for program in programs
+            if thaw_value(program.event_condition) == opposing_subtype_combat_condition(
+                subtype := _condition_subtype(program.event_condition, combat=True))
+        }
+        if opposing:
+            from ..team import TeamLedger
+
+            teams = TeamLedger.read(host.state)
+            for context in contexts:
+                if context["source_subtypes"][0] in opposing:
+                    context["target_is_opponent"] = teams.are_opponents(context["source_controller"], context["target"])
+        return contexts
     return tuple(occurrence.semantic_context() for occurrence in controlled_subtype_damage_occurrences(
         result.events, **options,
     ))

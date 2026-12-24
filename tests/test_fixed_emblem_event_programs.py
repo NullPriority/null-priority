@@ -1,4 +1,5 @@
 """Pinned CR114/603/608: complete command-zone emblem event programs."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -17,6 +18,7 @@ from quorune.rules.emblem_cast_target_control import CAPABILITY as CAST_CONTROL_
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT/'tests/fixtures/fixed-emblem-event-cards.json'
 NAMES = ['Vraska, Golgari Queen', 'Sorin, Solemn Visitor', 'Jace, Unraveler of Secrets', 'Ral, Izzet Viceroy']
@@ -83,8 +85,7 @@ class FixedEmblemEventCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'emblem-events.sqlite3'
         build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_originals_have_normal_complete_binding_and_command_only_children(self):
         from quorune.semantics import SemanticRegistry
@@ -113,7 +114,7 @@ class FixedEmblemEventCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         for capability, blocked, retained in [('stack.counter.cast_event_spell','Jace, Unraveler of Secrets','Vraska, Golgari Queen'),
                 ('game.loss.effect','Vraska, Golgari Queen','Jace, Unraveler of Secrets')]:
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==capability).update(status='blocked',blockers=['owner withdrawn'])
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
                 declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

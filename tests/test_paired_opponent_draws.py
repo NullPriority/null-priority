@@ -1,16 +1,12 @@
 """Paired draws retain APNAP ordering, one target, and private card identities."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class PairedOpponentDrawRuntimeTests(unittest.TestCase):
@@ -27,25 +23,13 @@ class PairedOpponentDrawRuntimeTests(unittest.TestCase):
     settle = native.AbilitySourceCounterRuntimeTests.settle
     replay = native.AbilitySourceCounterRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paired-draws.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paired-opponent-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paired draws", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='paired-draws.sqlite3',
+        sources=('bound-effect-program-cards.json', 'paired-opponent-draw-cards.json'),
+        deck_name='Paired draws',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_draws_order_privacy_and_sole_opponent_target_revalidation(self):
         for index, (name, active, count, target_leaves) in enumerate((
@@ -60,8 +44,7 @@ class PairedOpponentDrawRuntimeTests(unittest.TestCase):
                     flash = self.add(session.engine, "Vedalken Orrery")
                     self.assertTrue(self.binding(session, flash)["strict_capability_ready"])
                 self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-                self.prepare(session, active=active, mana={"C": 2, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, active=active, mana={"C": 2, "W": 2})
                 row = next(row for row in self.actions(session) if row.get("card") == source.ref)
                 if name == "Secret Rendezvous":
                     self.reject(session, {"action_id": row["id"], "targets": ["A"], "pay": "auto"})
@@ -75,8 +58,7 @@ class PairedOpponentDrawRuntimeTests(unittest.TestCase):
                     session = self.replay(session, load=True)
                     command = {"action_id": "choose", "targets": ["C"]}
                     self.reject(session, command, seat="D")
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 else:
                     session = self.replay(session, load=True)
                 hands = {seat: set(player.zones["hand"]) for seat, player in session.state.players.items()}

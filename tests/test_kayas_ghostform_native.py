@@ -1,5 +1,7 @@
 """The original Aura through native attachment, actual zone changes, and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,12 +9,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.replacement.operations import SetField
 from quorune.replacement_effects import ReplacementClass, ReplacementEffect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import zone_replacements
 from scripts.build_test_database import build_fixture_database
 
@@ -27,14 +26,7 @@ class KayasGhostformNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = Path(cls.temporary.name) / "kayas-ghostform.sqlite3"
         fixture = ROOT / "tests" / "fixtures" / "kayas-ghostform-native-cards.json"
         build_fixture_database(fixture, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Ghostform witness",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+        native_fixture.finish_native_database(cls, database, deck_name='Ghostform witness')
 
     def ready(self, game, *cards, mana=None, opposing_mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -42,8 +34,7 @@ class KayasGhostformNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         if opposing_mana:
             game.state.players["B"].mana_pool.update(opposing_mana)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -201,12 +192,10 @@ class KayasGhostformNativeTests(InheritedNativeFixture, unittest.TestCase):
                 arrival = actual.logical_object_id
                 self.assertEqual("exile", actual.zone)
                 before = authoritative_state_hash(game.state)
-                wrong = game.act("pilot:B", {"action_id": choice})
-                self.assertFalse(wrong.ok, wrong.summary)
+                wrong = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": choice})
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                accepted = game.act("pilot:A", {"action_id": choice})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": choice})
                 self.trigger(game, aura)
                 self.resolve_top(game)
                 result = self.current(game, commander)

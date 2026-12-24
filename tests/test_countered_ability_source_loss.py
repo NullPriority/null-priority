@@ -1,5 +1,6 @@
 """An actual optional ability counter can suppress its surviving original source."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -26,16 +28,11 @@ from test_controller_creature_keyword_absence import register_card
 class CounteredAbilitySourceLossTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "countered-ability-source-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/countered-ability-source-loss-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Countered ability source loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="countered-ability-source-loss.sqlite3",
+        sources=("countered-ability-source-loss-cards.json",),
+        deck_name="Countered ability source loss",
+    )
 
     def test_complete_original_keeps_flash_and_exact_optional_ability_source_loss(self):
         admitted, semantics = register_card(self.db, self.registry, "Tishana's Tidebinder")
@@ -130,8 +127,7 @@ class CounteredAbilitySourceLossTests(InheritedNativeFixture, unittest.TestCase)
         self.cast_for(game, "B", untap, [creature.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        chosen = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self.current(game, creature).tapped)
         self.assertEqual([], self.activation(game, creature))
@@ -323,8 +319,7 @@ class TypedMixedCounterTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(stack, offered["target_schema"]["legal_refs"])
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(baseline, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(40, game.state.players["B"].life)

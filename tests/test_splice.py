@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -22,6 +24,7 @@ from quorune.rules.splice import SPLICE_CAPABILITY, SpliceSpec
 from quorune.rules.tap_additional_cost import COLOR_TAP_ADDITIONAL_COST_CAPABILITY, COLOR_TAP_SCHEMA_VERSION, FixedTapAdditionalCost
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 ORIGINALS = (
@@ -57,7 +60,7 @@ class SpliceCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == capability)
         owner.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -140,16 +143,11 @@ class SpliceRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/composed-spell-text-cards.json", ROOT / "tests/fixtures/splice-cards.json",
             ROOT / "tests/fixtures/fixed-nonrepeating-modal-cards.json",
+            ROOT / "tests/fixtures/opponent-spell-or-permanent-return-cards.json",
             ROOT / "tests/fixtures/assist-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Splice witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Splice witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def start_splice(self, session, card, *, modes=()):
         ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -167,8 +165,209 @@ class SpliceRuntimeTests(unittest.TestCase):
     def add_splice(self, session, card):
         action_id = f"add:{card.ref}"
         self.assertIn(action_id, self.splice_actions(session))
-        result = session.act("pilot:A", {"action_id": action_id})
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
+
+    def test_splice_filters_zone_ownership_and_host_quality(self):
+        session = self.session(7024715)
+        engine = session.engine
+        host = self.add(engine, "Unsummon", zone="hand")
+        valid = self.add(engine, "Splicer's Skill", zone="hand", ref="valid-skill")
+        arcane_only = self.add(engine, "Glacial Ray", zone="hand")
+        away = self.add(engine, "Splicer's Skill", zone="graveyard", ref="away-skill")
+        foreign = self.add(engine, "Splicer's Skill", zone="hand", seat="C", ref="foreign-skill")
+        knight = self.add(engine, "Silver Knight", seat="B")
+        self.fund(session, {"U": 1, "W": 1, "C": 2, "R": 1})
+        self.start_splice(session, host)
+        adds = {key for key in self.splice_actions(session) if key.startswith("add:")}
+        self.assertEqual({f"add:{valid.ref}"}, adds)
+        for invalid in (host, arcane_only, away, foreign):
+            self.reject(session, action_id=f"add:{invalid.ref}")
+        self.add_splice(session, valid)
+        self.reject(session, action_id=f"add:{valid.ref}")
+        self.reject(session, action_id="cast", targets=[], pay="auto")
+        for seat in "BCD":
+            self.assertNotIn(valid.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+        self.assertFalse(any(event.code == "card.reveal" for event in session.state.events
+            if valid.object_id in event.changed_objects))
+        result = session.act("pilot:A", {"action_id": "cast", "targets": [knight.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
+        # A white sorcery adds an instruction to the blue instant. Neither its
+        # card type nor its mana cost, color or name is inherited.
+        current = session.state.cards[host.object_id]
+        data = session.engine._effective_card_data(current)
+        self.assertEqual(("Unsummon", "Instant", "{U}", {"U"}),
+            (data["name"], data["type_line"], data["mana_cost"], set(data["colors"])))
+        self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("hand", session.state.cards[knight.object_id].zone)
+        self.assertEqual("hand", session.state.cards[valid.object_id].zone)
+        token, = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(("A", "Phyrexian Golem Token"), (token.controller, token.printed_name))
+        self.replay(session, load=True)
+
+    def test_splice_preflights_the_last_identity_before_revealing_the_first(self):
+        from types import SimpleNamespace
+
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.casting.model import CastProposalError
+        from quorune.rules.casting.splice_costs import announce_splice_sources, splice_source_identity
+        from quorune.rules.splice import SPLICE_SELECTION
+
+        session = self.session(7024716)
+        host = self.add(session.engine, "Reach Through Mists", zone="hand")
+        first = self.add(session.engine, "Glacial Ray", zone="hand")
+        last = self.add(session.engine, "Everdream", zone="hand")
+        self.fund(session, {"U": 2, "R": 1, "C": 3})
+        one, two = (splice_source_identity(card, "A") for card in (first, last))
+        proposal = SimpleNamespace(seat="A")
+        for bad in (one, splice_source_identity(host, "A"), {**two, "name": "Wrong hand card"},
+                {**two, "logical_object_id": "prior-incarnation"}, {**two, "player": "B"}):
+            with self.subTest(identity=bad):
+                before = authoritative_state_hash(session.state)
+                with self.assertRaises(CastProposalError) as error:
+                    announce_splice_sources(session.engine, proposal, host, {SPLICE_SELECTION: [one, bad]})
+                self.assertEqual("stale_splice_source", error.exception.reason)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+        last.object_kind = "card_copy"
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(CastProposalError):
+            announce_splice_sources(session.engine, proposal, host, {SPLICE_SELECTION: [one, two]})
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual(["A"], first.known_to)
+
+    def test_splice_two_rays_use_the_host_incarnation_in_declared_order(self):
+        session = self.session(7024717)
+        host = self.add(session.engine, "Reach Through Mists", zone="hand")
+        first = self.add(session.engine, "Glacial Ray", zone="hand", ref="first-ray")
+        second = self.add(session.engine, "Glacial Ray", zone="hand", ref="second-ray")
+        private = self.add(session.engine, "Dampen Thought", zone="hand", ref="private-mill")
+        self.assertTrue(self.db.lookup("Glacial Ray", fuzzy=False).oracle_text.startswith(
+            "Glacial Ray deals 2 damage to any target."))
+        self.fund(session, {"U": 1, "R": 2, "C": 2})
+        self.start_splice(session, host)
+        self.add_splice(session, second)
+        self.add_splice(session, first)
+        self.reject(session, action_id="cast", targets=["C"], pay="auto")
+        for viewer in "BCD":
+            packet = json.dumps(session.packet("pilot:" + viewer, full=True))
+            for card in (first, second, private):
+                self.assertNotIn(card.ref, packet)
+        before = len(session.state.events)
+        result = session.act("pilot:A", {"action_id": "cast", "targets": ["C", "B"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+        reveals = [event for event in session.state.events[before:] if event.code == "card.reveal"]
+        self.assertEqual([[second.object_id], [first.object_id]], [list(e.changed_objects) for e in reveals])
+        for viewer in "ABCD":
+            packet = json.dumps(session.packet("pilot:" + viewer, full=True))
+            for card in (first, second):
+                self.assertIn(card.ref, packet)
+            if viewer != "A":
+                self.assertNotIn(private.ref, packet)
+        session = self.replay(session, load=True)
+        spell, = session.state.stack
+        self.assertEqual(host.object_id, spell.card_object_id)
+        current = session.state.cards[host.object_id]
+        incarnation = current.logical_object_id
+        data = session.engine._effective_card_data(current)
+        self.assertEqual("Reach Through Mists", current.printed_name)
+        self.assertEqual("{U}", data["mana_cost"])
+        self.assertEqual({"U"}, set(data["colors"]))
+        self.assertEqual("Instant — Arcane", data["type_line"])
+        self.assertEqual(["draw", "damage", "damage"],
+            [effect["op"] for effect in spell.context["cast_option_effects"]])
+        self.assertIsNone(self.resolve(session))
+        damage = [event for event in session.state.turn_history.events if event.kind == "player_damaged"]
+        self.assertEqual([(incarnation, "C", 2), (incarnation, "B", 2)],
+            [(event.object_incarnation, event.target, event.amount) for event in damage])
+        for card in (first, second):
+            retained = session.state.cards[card.object_id]
+            self.assertEqual("hand", retained.zone)
+            self.assertNotEqual(incarnation, retained.logical_object_id)
+        self.assertEqual("graveyard", session.state.cards[host.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_splice_lost_host_target_uses_the_whole_spells_target_set(self):
+        for surviving in (True, False):
+            with self.subTest(surviving=surviving):
+                session = self.session(7024718)
+                host = self.add(session.engine, "Consuming Vortex", zone="hand")
+                ray = self.add(session.engine, "Glacial Ray", zone="hand")
+                dream = self.add(session.engine, "Everdream", zone="hand")
+                knight = self.add(session.engine, "Silver Knight", seat="B")
+                response = self.add(session.engine, "Unsummon", seat="B", zone="hand")
+                session.state.players["B"].mana_pool["U"] = 1
+                self.fund(session, {"U": 2, "R": 1, "C": 4})
+                self.start_splice(session, host)
+                self.add_splice(session, ray)
+                self.add_splice(session, dream)
+                added_target = "C" if surviving else knight.ref
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast",
+                    "targets": [knight.ref, added_target], "pay": "auto"})
+                spell, = session.state.stack
+                self.assertEqual([knight.ref, added_target], list(spell.targets))
+                self.cast(session, "B", response, [knight.ref])
+                session = self.replay(session, load=True)
+                life = session.state.players["C"].life
+                hand = len(session.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("hand", session.state.cards[knight.object_id].zone)
+                self.assertEqual("graveyard", session.state.cards[host.object_id].zone)
+                self.assertEqual(life - (2 if surviving else 0), session.state.players["C"].life)
+                # Everdream is untargeted. It runs only when at least one target is still legal.
+                self.assertEqual(hand + (1 if surviving else 0), len(session.state.players["A"].zones["hand"]))
+                for source in (ray, dream):
+                    self.assertEqual("hand", session.state.cards[source.object_id].zone)
+                self.assertFalse(session.state.stack)
+                self.replay(session, load=True)
+
+    def test_splice_stack_exit_by_resolution_counter_or_return_does_not_change_recast(self):
+        from quorune.rules.casting.spell_text import CAST_TEXT_FRAMES
+
+        for answer, destination in ((None, "graveyard"), ("Counterspell", "graveyard"),
+                ("Unsubstantiate", "hand")):
+            with self.subTest(answer=answer):
+                session = self.session(7024719)
+                host = self.add(session.engine, "Reach Through Mists", zone="hand")
+                ray = self.add(session.engine, "Glacial Ray", zone="hand")
+                if answer:
+                    response = self.add(session.engine, answer, seat="B", zone="hand")
+                    session.state.players["B"].mana_pool["U"] = 2
+                self.fund(session, {"U": 2, "R": 1, "C": 1})
+                life = session.state.players["C"].life
+                self.start_splice(session, host)
+                self.add_splice(session, ray)
+                result = session.act("pilot:A", {"action_id": "cast", "targets": ["C"], "pay": "auto", "reserve": {"U": 1}})
+                self.assertTrue(result.ok, result.summary)
+                spell, = session.state.stack
+                incarnation = session.state.cards[host.object_id].logical_object_id
+                self.assertEqual(2, len(spell.context[CAST_TEXT_FRAMES]))
+                if answer:
+                    self.cast(session, "B", response, [spell.ref])
+                self.assertIsNone(self.resolve(session))
+                session = self.replay(session, load=True)
+                departed = session.state.cards[host.object_id]
+                self.assertEqual(destination, departed.zone)
+                self.assertNotEqual(incarnation, departed.logical_object_id)
+                self.assertEqual("hand", session.state.cards[ray.object_id].zone)
+                expected = life if answer else life - 2
+                self.assertEqual(expected, session.state.players["C"].life)
+                if destination == "graveyard":
+                    # Isolate the fixture return in a new checkpoint. The bounce
+                    # branch instead replays the entire uninterrupted sequence.
+                    session.engine.move_card(host.object_id, "hand", log=False)
+                    self.fund(session, {"U": 1})
+                self.cast(session, "A", host)
+                recast, = session.state.stack
+                self.assertNotIn(CAST_TEXT_FRAMES, recast.context)
+                self.assertFalse(recast.targets)
+                self.assertEqual(host.object_id, recast.card_object_id)
+                hand = len(session.state.players["A"].zones["hand"])
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
+                self.assertEqual(expected, session.state.players["C"].life)
+                self.assertEqual("graveyard", session.state.cards[host.object_id].zone)
+                self.replay(session, load=True)
 
     def test_original_splice_bodies_and_prices_bind_strictly(self):
         for name in ORIGINALS:
@@ -190,8 +389,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.fund(session, {"U": 2, "R": 1, "C": 3})
         self.reject(session, action_id=f"cast:{source.ref}", splice_sources=[ray.ref], pay="auto")
         self.start_splice(session, source)
-        cancelled = session.act("pilot:A", {"action_id": "cancel"})
-        self.assertTrue(cancelled.ok, cancelled.summary)
+        cancelled = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cancel"})
         self.assertEqual("priority", session.state.pending_decision.kind)
         self.start_splice(session, source)
         self.add_splice(session, dream)
@@ -277,8 +475,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.storm", decision.kind)
-        result = session.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
         self.assertEqual(library - 3, len(session.state.players["B"].zones["library"]))
@@ -380,8 +577,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.assertEqual((6, 2), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
         command = {"action_id": cast["id"], "targets": [target.ref], "pay": "auto", "assist_helper": "B"}
         self.reject(session, "D", **command)
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("cast.assist", session.state.pending_decision.kind)
         self.assertEqual(["B"], session.state.pending_decision.actors)
         expected = [{"id": spliced.ref, "name": spliced.printed_name}]
@@ -401,8 +597,7 @@ class SpliceRuntimeTests(unittest.TestCase):
         self.reject(session, "B", action_id="assist:contribute", assist_amount=6)
         accepted = session.act("pilot:B", {"action_id": "assist:contribute", "assist_amount": 5})
         self.assertTrue(accepted.ok, accepted.summary)
-        accepted = session.act("pilot:A", {"action_id": "assist:pay"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "assist:pay"})
         self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
         self.assertEqual(0, sum(session.state.players["B"].mana_pool.values()))
         self.assertEqual("hand", session.state.cards[spliced.object_id].zone)

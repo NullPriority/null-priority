@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,7 +11,9 @@ import tempfile
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -55,6 +60,8 @@ from quorune.semantic_runtime.query_effect_amounts import resolve_public_query_a
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -71,7 +78,7 @@ def query_amount_record(
     name: str = "Generic Query Amount",
     type_line: str = "Sorcery",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
@@ -80,17 +87,6 @@ def query_amount_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -218,7 +214,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(trusted,capability_registry=self.capabilities,
             profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=copy.deepcopy(raw)
         next(row for row in changed['capabilities'] if row['id']=='quantity_expression.public_player_count').update(status='blocked',blockers=['public roster producer withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -257,7 +253,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             text+' Then create copies of those tokens.',
         ):
             self.assertTrue(self.compile(query_amount_record(altered,suffix=363130008)).residuals,altered)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('state_query.devotion.current',PUBLIC_QUERY_AMOUNT_CAPABILITY,'token.creation.fixed_definition'):
             changed=copy.deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['counted token dependency withdrawal'])
@@ -291,9 +287,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, record: CardRecord):
         return compile_card_program(
@@ -742,9 +736,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4, assets=None):
         database, mishra, zimone = (self.db, self.mishra, self.zimone) if assets is None else assets
@@ -757,14 +749,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def program(
         self,
@@ -1389,8 +1374,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.assertFalse(engine.state.stack)
         self.assertEqual(
             life_before + expected_gain,
@@ -1472,10 +1456,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -1487,14 +1468,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def add_permanent(
         self,
@@ -1602,18 +1576,17 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
             )
 
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [opponent.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
 
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
@@ -1621,17 +1594,12 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.resolve_priority(session)
         self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
         self.assertEqual(3, engine._numeric_stat(target.object_id, "toughness"))
         self.assertIn("vigilance", engine._combat_keywords(target))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-scaled-action"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-scaled-action")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expire_end_of_turn_continuous_effects(engine.state), 0)
         self.assertEqual(1, engine._numeric_stat(target.object_id, "power"))
@@ -1661,10 +1629,7 @@ class PublicCollectionQuantityActionTests(unittest.TestCase):
         cls.deck = DeckDefinition("Generic collection", [DeckEntry("Generic Blink Commander", 1, "commander"),
             DeckEntry("Generic Blink Plains", 15)], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session):
         register_generated_programs(
@@ -1709,8 +1674,7 @@ class PublicCollectionQuantityActionTests(unittest.TestCase):
         action = next(value for value in decision["ctx"]["legal"]["actions"]
                       if value.get("source") == activation.ref and value["id"].startswith("activate:"))
         before = len(session.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.finish(session)
         self.assertEqual(before + 3, len(session.state.players["A"].zones["hand"]))
         self.replay(session)
@@ -1766,26 +1730,17 @@ class PublicCollectionQuantityActionTests(unittest.TestCase):
 
 
 class OptionalPublicCountTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-public-count.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json",
-                "life-gain-prohibition-cards.json",
-                "public-query-action-cards.json",
-                "shared-creature-type-cards.json",
-            )],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Optional public counts",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 14)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='optional-public-count.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'life-gain-prohibition-cards.json',
+            'public-query-action-cards.json',
+            'shared-creature-type-cards.json',
+        ),
+        deck_name='Optional public counts',
+        land_count=14,
+    )
 
     def choose_optional_result(self, session, choice):
         decision = self.resolve(session)
@@ -1795,8 +1750,7 @@ class OptionalPublicCountTriggerNativeTests(InheritedNativeFixture, unittest.Tes
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_original_optional_damage_reads_live_count_and_keeps_departed_source(self):
         session = self.session(172_003_010)
@@ -1839,9 +1793,7 @@ class OptionalPublicCountTriggerNativeTests(InheritedNativeFixture, unittest.Tes
                 source = self.add(session.engine, "Gempalm Polluter", zone="hand")
                 if not apply_zero:
                     self.add(session.engine, "Walking Corpse", seat="C")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"B": 2})
                 starting_life = session.state.players["B"].life
                 before_draws = len(session.state.players["A"].draw_history)
                 offers = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -1885,11 +1837,7 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "prefixed-token-count.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Prefixed token count", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, db, deck_name='Prefixed token count', land='Generic Bound Plains')
 
     @staticmethod
     def treasures(game):
@@ -1897,9 +1845,7 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
                      if card.is_token and card.zone == "battlefield" and card.printed_name == "Treasure Token")
 
     def begin(self, game, source):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 6, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "R": 1})
         self.cast_for(game, "A", source)
         self.assertEqual([], game.state.stack[-1].targets)
 
@@ -1931,8 +1877,7 @@ class PrefixedCountTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
                    and any(item.source_object_id == source.object_id for item in current.state.stack))
         trigger, = game.state.stack
         self.assertEqual(["pilot:A"], game.pending_principals())
-        passed = game.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "pass"})
         self.assertEqual(["pilot:B"], game.pending_principals())
         self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
         self.cast_for(game, "B", response, [zombies[0].ref])
@@ -2167,8 +2112,7 @@ class ControllerEndStepCastCountTokenTests(unittest.TestCase):
                         response = self.add(game.engine, echo.name, zone="hand", ref="ridge-response")
                         for ref in ("ridge-land-one", "ridge-land-two"):
                             self.add(game.engine, self.db.land.name, ref=ref)
-                    self.prepare(game)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game)
                     life = {seat: player.life for seat, player in game.state.players.items()}
                     if with_casts:
                         self.cast_for(game, "A", opening)
@@ -2215,3 +2159,46 @@ class FewerCreaturesTests(unittest.TestCase):
                                          suffix=1238110 + suffix, type_line='Creature — Elf Druid')
             ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
             self.assertEqual(suffix == 0, ir.status == 'exact', ir.material_residuals)
+
+    def test_pronoun_for_each_damage_compiles_lotleth_giant_and_soulhunter_rakshasa_closed(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        registry = load_default_capability_registry()
+        class NoRulings:
+            def rulings(self, card): return ()
+        cases = (
+            (
+                "Lotleth Giant",
+                "Undergrowth — When this creature enters, it deals 1 damage to target opponent "
+                "for each creature card in your graveyard.",
+                "Creature — Zombie Giant",
+            ),
+            (
+                "Soulhunter Rakshasa",
+                "When this creature enters, if you cast it from your hand, "
+                "it deals 1 damage to target opponent for each Swamp you control.",
+                "Creature — Cat Demon",
+            ),
+        )
+        for index, (name, text, type_line) in enumerate(cases):
+            with self.subTest(name=name):
+                record = replace(
+                    query_amount_record(text, suffix=1238200 + index, type_line=type_line),
+                    name=name,
+                )
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                node, = (a for a in program.abilities if a.event == "permanent.enter.self")
+                self.assertEqual("damage", node.effects[0]["op"])
+                self.assertEqual("$source", node.effects[0]["source"])
+                self.assertEqual("$target.0", node.effects[0]["target"])
+                self.assertEqual("public_query_effect_amount", node.effects[0]["amount"]["kind"])

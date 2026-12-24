@@ -1,5 +1,7 @@
 """Independent CR 107.3a/k and 602.2b: each activation chooses and pays its own X."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -22,6 +24,7 @@ from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalog
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedActivationXCompilerTests(unittest.TestCase):
@@ -81,7 +84,7 @@ class AnnouncedActivationXCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_withdrawn_activation_x_authority_keeps_complete_body_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==ANNOUNCED_ACTIVATION_X_CAPABILITY).update(status='blocked',blockers=['withdrawn ordinary activation X'])
         ir=compile_oracle_card(record('{X}, {T}: You gain X life.','Artifact'),
             capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
@@ -113,12 +116,9 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-X.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/announced-x-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Activation X',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Activation X', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def action(self,session,source):
         return next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
@@ -216,8 +216,7 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         hand=set(session.state.players['A'].zones['hand'])
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         action=self.action(session,source)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'x':2,'pay':'auto'})
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         current=set(session.state.players['A'].zones['hand'])
         self.assertEqual(len(hand)+2,len(current))
@@ -314,15 +313,13 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
                 other = self.add(game.engine, "Grizzly Bears", seat="B", ref="OTHER")
                 attach_objects(game.state.cards, source, bearer, source_timestamp=source.zone_timestamp,
                                players=game.state.players)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3})
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                 command = {"action_id": self.action(game, source)["id"], "pay": "auto", "x": x}
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {**command, "x": 4}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(2 + x, game.engine._numeric_stat(bearer.object_id, "power"))
@@ -373,6 +370,15 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
             result=session.act('pilot:A',{'action_id':action['id'],'x':x,'pay':'auto'});self.assertTrue(result.ok,result.summary)
             session.engine.pump()
         self.assertEqual([1,3],[item.x_value for item in session.state.stack])
+        from quorune.rules.stack_controller_payment_cost import referenced_cost_x
+        first, second = session.state.stack
+        for entry, expected in ((second, 3), (first, 1)):
+            self.assertEqual(expected, referenced_cost_x(
+                session.engine, ref=entry.ref, stack_id=entry.stack_id))
+        before = authoritative_state_hash(session.state)
+        with self.assertRaises(ValueError):
+            referenced_cost_x(session.engine, ref=first.ref, stack_id=second.stack_id)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(1,session.state.players['A'].mana_pool['C'])
         self.assertEqual(0,session.state.players['A'].mana_pool['G'])
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -396,6 +402,51 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual(42,session.state.players['A'].life)
         self.private_replay(session,private)
+
+    def test_activation_proposal_consumes_only_the_schedulers_target(self):
+        """Exercise proposal plumbing with a synthetic delegation and real target validation."""
+        from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
+        from quorune.rules.activation.proposal import build_activation_proposal
+        from quorune.rules.casting.proposal import AnnouncementRole
+        from quorune.rules.action_proposals import thaw_json
+
+        session = self.session(71201235)
+        engine = session.engine
+        source = self.add(engine, 'Drana, Kalastria Bloodchief')
+        target = self.add(engine, 'Grizzly Bears', seat='B')
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'B': 2})
+        ability = next(row for row in engine._activated_abilities(source) if row.chooses_activation_x)
+        payload = {'source': source.ref, 'ability': ability.ability_id, 'x': 2, 'pay': 'auto'}
+        request = ActivationProposalRequest.from_submission('A', payload)
+        state = authoritative_state_hash(session.state)
+        initial = AnnouncementRole.begin(request, source, 'txn:7', ('B', 'C', 'D'), (('targets', True),))
+        nominated = initial.answer('A', initial.cursor, engine.active_seats, 'opponent', 'C')
+        completed = nominated.answer('C', nominated.cursor, engine.active_seats, 'targets', [target.ref])
+        with patch.object(engine, 'pending_announcement', create=True, return_value=(completed, 'txn:7')):
+            forged = ActivationProposalRequest.from_submission('A', {**payload, 'targets': [source.ref]})
+            with self.assertRaises(ActivationProposalError) as rejected:
+                build_activation_proposal(engine, forged, record_optimization=False)
+            self.assertEqual(rejected.exception.reason, 'invalid_announcement')
+            proposal = build_activation_proposal(engine, request, record_optimization=False)
+        self.assertEqual(proposal.targets, (target.ref,))
+        self.assertEqual(proposal.seat, 'A')
+        self.assertEqual(thaw_json(proposal.details)['announced_x'], 2)
+        self.assertEqual(state, authoritative_state_hash(session.state))
+
+    def test_three_is_charged_twice_but_resolves_once(self):
+        session = self.session(71201234)
+        source = self.add(session.engine, 'Generic Double X Life')
+        private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
+        scenario.prepare_checkpoint(self, session, mana={'C': 6})
+        action = self.action(session, source)
+        accepted = session.act('pilot:A', {'action_id': action['id'], 'x': 3, 'pay': 'auto'})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(0, session.state.players['A'].mana_pool['C'])
+        self.assertEqual([3], [item.x_value for item in session.state.stack])
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(43, session.state.players['A'].life)
+        self.private_replay(session, private)
 
     def test_activation_x_payment_and_retention_omissions_are_killed(self):
         method='test_original_armor_prices_chosen_x_then_keeps_it_after_source_destruction'
@@ -491,16 +542,9 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/announced-x-activation-cards.json",
             ROOT / "tests/fixtures/qualified-library-search-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hybrid activation witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Hybrid activation witnesses", land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def world(self, seed, mana, *, ready=True, offer_fodder=True, main_phase=True):
         session = self.session(seed)
@@ -534,8 +578,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
 
     def reject(self, session, principal, response):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + principal, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + principal, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays(self):
@@ -560,8 +603,7 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
                     {"cost_cards": [source.ref]}, {"cost_cards": [enemy.ref]}, {"cost_cards": [artifact.ref]},
                 ):
                     self.reject(session, "A", {**command, **invalid})
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertTrue(session.state.cards[source.object_id].tapped)
                 self.assertEqual("graveyard", session.state.cards[fodder.object_id].zone)
                 self.assertEqual(2, session.engine._numeric_stat(source.object_id, "power"))

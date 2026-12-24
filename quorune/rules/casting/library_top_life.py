@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ...value_codec import record_to_dict as _value_record_to_dict
 
 """Price one selected library spell face under a live battlefield permission."""
 
@@ -32,12 +33,7 @@ class LibraryTopLifePrice:
             raise ValueError("A library-top life price must be a nonnegative whole amount")
 
     def to_dict(self) -> dict[str, str | int]:
-        return {
-            "source_ref": self.source_ref,
-            "source_logical_object_id": self.source_logical_object_id,
-            "source_program": self.source_program,
-            "life": self.life,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: object) -> LibraryTopLifePrice:
@@ -61,10 +57,21 @@ class LibraryTopLifePrice:
         }
 
 
-def library_top_life_cost_options(host, seat, card, response, *, face_down: bool) -> tuple[dict[str, Any], ...]:
-    if face_down or card.zone != "library":
+def zone_life_cost_options(
+    host,
+    seat,
+    card,
+    response,
+    *,
+    face_down: bool,
+    zone: str,
+    permissions_fn,
+    field: str,
+    label_zone: str,
+) -> tuple[dict[str, Any], ...]:
+    if face_down or card.zone != zone:
         return ()
-    sources = controller_life_priced_library_top_permissions(host, seat, card)
+    sources = permissions_fn(host, seat, card)
     if not sources:
         return ()
     record = host.card_record(card)
@@ -82,18 +89,61 @@ def library_top_life_cost_options(host, seat, card, response, *, face_down: bool
     if not value.is_integer():
         return ()
     return tuple(
-        LibraryTopLifePrice(permission.source_ref, permission.source_logical_object_id,
-                            permission.source_semantic_key, int(value)).cost_option(printed_x=printed_x)
+        LibraryTopLifePrice(
+            permission.source_ref,
+            permission.source_logical_object_id,
+            permission.source_semantic_key,
+            int(value),
+        ).cost_option(printed_x=printed_x, field=field, zone=label_zone)
         for permission in sources
     )
 
 
-def validate_library_top_life_price(host, seat, card, option, response, *, face_down: bool):
-    price = LibraryTopLifePrice.from_dict(option.get(LIBRARY_TOP_LIFE_PRICE_FIELD))
-    choices = library_top_life_cost_options(host, seat, card, response, face_down=face_down)
-    if not any(candidate[LIBRARY_TOP_LIFE_PRICE_FIELD] == price.to_dict() for candidate in choices):
-        raise ValueError("The quoted library-top life price is no longer available")
+def validate_zone_life_price(
+    host,
+    seat,
+    card,
+    option,
+    response,
+    *,
+    face_down: bool,
+    field: str,
+    choices_fn,
+    error_message: str,
+) -> LibraryTopLifePrice:
+    price = LibraryTopLifePrice.from_dict(option.get(field))
+    choices = choices_fn(host, seat, card, response, face_down=face_down)
+    if not any(candidate[field] == price.to_dict() for candidate in choices):
+        raise ValueError(error_message)
     return price
+
+
+def library_top_life_cost_options(host, seat, card, response, *, face_down: bool) -> tuple[dict[str, Any], ...]:
+    return zone_life_cost_options(
+        host,
+        seat,
+        card,
+        response,
+        face_down=face_down,
+        zone="library",
+        permissions_fn=controller_life_priced_library_top_permissions,
+        field=LIBRARY_TOP_LIFE_PRICE_FIELD,
+        label_zone="the library",
+    )
+
+
+def validate_library_top_life_price(host, seat, card, option, response, *, face_down: bool):
+    return validate_zone_life_price(
+        host,
+        seat,
+        card,
+        option,
+        response,
+        face_down=face_down,
+        field=LIBRARY_TOP_LIFE_PRICE_FIELD,
+        choices_fn=library_top_life_cost_options,
+        error_message="The quoted library-top life price is no longer available",
+    )
 
 
 def mana_value_life_price_field(option: Mapping[str, Any]) -> str | None:

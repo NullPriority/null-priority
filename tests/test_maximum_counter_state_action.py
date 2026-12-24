@@ -1,13 +1,14 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import (
     AbilityFragmentError,
     CounterMaximumSpec,
@@ -38,6 +39,8 @@ from quorune.state_based_actions import (
     PermanentSnapshot,
     evaluate_permanent_state_based_actions,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +51,7 @@ def maximum_record(
         "Rasputin can't have more than seven dream counters on it."
     ),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000704005",
         name="Rasputin Dreamweaver",
         mana_cost="{4}{W}{U}",
@@ -57,17 +60,9 @@ def maximum_record(
         oracle_text=oracle_text,
         power="4",
         toughness="1",
-        loyalty=None,
-        defense=None,
         colors=("U", "W"),
         color_identity=("U", "W"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1994-06-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -81,9 +76,7 @@ class CounterMaximumModelAndCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_model_compiler_and_source_reference_are_closed(self):
         spec = CounterMaximumSpec("Dream", 7)
@@ -177,10 +170,7 @@ class CounterMaximumModelAndCompilerTests(unittest.TestCase):
                 self.assertTrue(compiled.material_residuals)
 
     def test_blocked_removal_dependency_prevents_trusted_program(self):
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             row
             for row in registry_value["capabilities"]
@@ -223,9 +213,7 @@ class CounterMaximumRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -395,11 +383,7 @@ class CounterMaximumRuntimeTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-maximum-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-maximum-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiler_and_snapshot_consumer_mutations_are_killed(self):

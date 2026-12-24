@@ -1,4 +1,6 @@
 """CR121.3/508.5: the sealed defender chooses its own private optional draw."""
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -35,6 +37,7 @@ from quorune.rules.event_optional_draw_shapes import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.optional_draw import OptionalDrawHandler
 import test_optional_draw_choices as old
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/event-player-optional-draw-cards.json'
 CANDIDATES = ('Sibilant Spirit', 'Harbor Guardian')
@@ -171,7 +174,7 @@ class EventOptionalDrawCompilerTests(unittest.TestCase):
         self.assertEqual(text[node.span.start:node.span.end], node.text)
         for missing in (CAPABILITY, 'resolution.event_player.fixed_result', 'zone.draw.library_to_hand',
                         'trigger.event.normalized_self_attack'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['event draw authority withdrawn'])
             registry = CapabilityRegistry(raw)
             registry.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -220,18 +223,13 @@ class EventOptionalDrawRuntimeTests(combat.InheritedNativeFixture, unittest.Test
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'event-draw-native.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Defender optional draws', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='event-draw-native.sqlite3',
+        sources=('bound-effect-program-cards.json', 'event-player-optional-draw-cards.json'),
+        deck_name='Defender optional draws',
+    )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_tempt_with_vengeance_seals_announced_quantity_and_distinct_public_opponent_choices(self):
         from quorune.engine import TURN_STEPS

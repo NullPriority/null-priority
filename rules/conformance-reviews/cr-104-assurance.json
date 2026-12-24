@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Game outcomes and simultaneous losses",
+  "cases": [
+    {
+      "rule_id": "104.2",
+      "rule_text_sha256": "6f85669474df3cf7a8940e026f00912ff67ab11417a2e5df563575bde26395d7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_outcomes.OutcomeCategoryTests.test_win_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The introductory win category lists no operative condition. Its pinned span and complete child set are checked independently of child behavior."
+      ]
+    },
+    {
+      "rule_id": "104.4",
+      "rule_text_sha256": "8d68057858a034c63bd10e649c7950cff3c1d91075a24d18d60bcbcef182ac5a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_outcomes.OutcomeCategoryTests.test_draw_category"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The introductory draw category lists no operative condition. Its pinned span and complete child set are checked independently of child behavior."
+      ]
+    },
+    {
+      "rule_id": "104.2a",
+      "rule_text_sha256": "22309ff7e5b8baf479c517a8f3369980f9cb15ca81ff5d9aa69eb164fb820a09",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.state_based_execution.commit_game_win"
+      ],
+      "executable_test_ids": [
+        "tests.test_victory_boundaries.VictoryBoundaryTests.test_concession_leaves_three_then_last_opponent_departure_ends_game",
+        "tests.test_victory_boundaries.VictoryBoundaryTests.test_no_survivor_never_awards_transient_victory",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_protected_life_and_poison_losses_do_not_stop_concession_or_last_player_victory"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The sole survivor wins immediately even with its own Abyssal Persecutor. Neither two survivors nor zero qualify."
+      ]
+    },
+    {
+      "rule_id": "104.2b",
+      "rule_text_sha256": "a565eb24cdc4a379a9b482cf1457fd52998016ee213003ffd92e74d53d3225fd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.player_outcome_intent",
+        "quorune.state_based_execution.commit_game_win"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_outcomes.OutcomeIntentTests.test_lose_then_attempt_win_for_departed_and_live_players",
+        "tests.test_match_outcome_rules.MatchOutcomeRulesTests.test_an_upkeep_win_honors_the_prohibition_and_rechecks_its_intervening_life"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A resolving win instruction selects the live beneficiary. Current prohibitions and failed intervening conditions prevent the win."
+      ]
+    },
+    {
+      "rule_id": "104.3e",
+      "rule_text_sha256": "c472530dfc5c90bab05d63e470bf6a93bfa9629e607cd3e3dd653533876741f2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.player_outcome_intent",
+        "quorune.engine.CommanderEngine._eliminate_players"
+      ],
+      "executable_test_ids": [
+        "tests.test_assurance_outcomes.OutcomeIntentTests.test_lose_then_attempt_win_for_departed_and_live_players",
+        "tests.test_match_outcome_rules.TargetPlayerGameLossTests.test_actual_door_checks_current_loss_prohibition_and_terminal_outcome",
+        "tests.test_match_outcome_rules.TargetPlayerGameLossTests.test_actual_door_paid_activation_settles_one_seat_and_revalidates_departed_target"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Door to Nothingness eliminates its legal target unless protected. Surviving opponents determine whether play continues."
+      ]
+    },
+    {
+      "rule_id": "104.4a",
+      "rule_text_sha256": "1d3766ff3fda80b7016540d9f37bbbb3cba7be3d1aaea3fa5c3c08682ecdfade",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._eliminate_players",
+        "quorune.state_based_execution.commit_game_draw"
+      ],
+      "executable_test_ids": [
+        "tests.test_victory_boundaries.VictoryBoundaryTests.test_no_survivor_never_awards_transient_victory",
+        "tests.test_victory_boundaries.VictoryBoundaryTests.test_concession_leaves_three_then_last_opponent_departure_ends_game",
+        "tests.test_assurance_outcomes.OutcomeIntentTests.test_only_remaining_players_lose_together"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Simultaneous loss of every remaining player produces one draw even after an earlier departure. Sequential losses leaving one survivor instead award victory."
+      ]
+    }
+  ]
+}

@@ -7,13 +7,11 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.controlled_return import CONTROLLED_RETURN_FIELD, ControlledReturn
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _scope(effect, actor):
@@ -38,24 +36,25 @@ def prepare_controlled_return(effect, context):
     scope = _scope(effect, context.actor)
     candidates = _candidates(context.query, scope)
     if not candidates:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="no eligible permanent to return"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="no eligible permanent to return",
         )
     maximum = min(scope.maximum, len(candidates))
     minimum = min(scope.minimum, maximum)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose the permanents to return to their owners' hands.",
-            choice=ObjectChoice(
-                field_name="objects", legal_refs=tuple(ref for ref, _ in candidates),
-                zones=("battlefield",), minimum=minimum, maximum=maximum,
-                optional=minimum == 0, visibility="public",
-                controller_relation="any" if scope.schema_version == 3 else "actor",
-                owner_relation="actor" if scope.schema_version == 3 else "any",
-            ),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
+    return requested_preparation(
+        prompt="Choose the permanents to return to their owners' hands.",
+        choice=ObjectChoice(
+            field_name="objects",
+            legal_refs=tuple(ref for ref, _ in candidates),
+            zones=("battlefield",),
+            minimum=minimum,
+            maximum=maximum,
+            optional=minimum == 0,
+            controller_relation="any" if scope.schema_version == 3 else "actor",
+            owner_relation="actor" if scope.schema_version == 3 else "any",
         ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
         continuation_effect=FrozenMap({
             **dict(effect), "_choice_actor": context.actor, "_stack_label": context.stack_label,
             "_return_candidates": candidates,
@@ -98,8 +97,8 @@ def complete_controlled_return(continuation, response, query):
             actor=actor, object_refs=tuple(selected), expected_zones=("battlefield",),
             destination="hand", reason=effect["_stack_label"], owned_only=True,
         )
-        return SemanticChoiceCompletion(
-            intents=(intent,),
+        return intent_completion(
+            intent=intent,
             prepend_effects=(FrozenMap({"op": "draw", "player": actor, "count": 1, "private": True}),),
         )
-    return SemanticChoiceCompletion(intents=(controlled_return_intent(actor, tuple(selected), effect["_stack_label"]),))
+    return intent_completion(intent=controlled_return_intent(actor, tuple(selected), effect["_stack_label"]))

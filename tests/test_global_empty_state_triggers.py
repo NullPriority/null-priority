@@ -1,4 +1,5 @@
 """CR603.8: versioned global state subscriptions and own-cast payment."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import unittest
@@ -10,6 +11,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from inherited_composition_fixture import InheritedNativeFixture
 import test_target_recipient_results as recipients
 from quorune.cast_source_sacrifice_payment import CastSourceSacrificePaymentSpec,cast_source_sacrifice_spec,cast_source_sacrifice_runtime_dependencies
+from native_database_fixture import native_database_teardown
 
 class GlobalEmptyStateModelTests(unittest.TestCase):
     def test_global_codec_two_preserves_legacy_one_and_its_rejection_boundary(self):
@@ -21,6 +23,28 @@ class GlobalEmptyStateModelTests(unittest.TestCase):
         old=_state_condition('you control no creatures','Boundary')
         self.assertEqual(1,PublicStateTriggerSpec(old).to_dict()['schema_version'])
         with self.assertRaises(ValueError):PublicStateTriggerSpec(old,schema_version=2)
+
+    def test_no_other_controlled_condition_sets_exclude_source_for_lone_revenant_and_dust_stalker(self):
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import FixedPublicStateConditionKind
+
+        lone = fixed_public_state_condition('you control no other creatures', source_name='Lone Revenant')
+        self.assertIsNotNone(lone)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, lone.kind)
+        self.assertEqual(0, lone.amount)
+        self.assertTrue(lone.quantity.exclude_source)
+        self.assertEqual(('creature',), lone.quantity.query.types_all)
+
+        stalker = fixed_public_state_condition('you control no other colorless creatures', source_name='Dust Stalker')
+        self.assertIsNotNone(stalker)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST, stalker.kind)
+        self.assertEqual(0, stalker.amount)
+        self.assertTrue(stalker.quantity.exclude_source)
+        self.assertTrue(stalker.quantity.query.colorless)
+
+        plain = fixed_public_state_condition('you control no creatures', source_name='Lone Revenant')
+        self.assertIsNotNone(plain)
+        self.assertFalse(plain.quantity.exclude_source)
 
     def test_global_query_rejects_changed_zone_owner_count_and_source_exclusion(self):
         condition=_state_condition('there are no lands on the battlefield','Boundary')
@@ -85,8 +109,7 @@ class GlobalEmptyStateCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'global-empty-state-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/global-empty-state-trigger-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_original_closes_all_three_material_abilities_with_data_derived_minima(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs
@@ -114,7 +137,7 @@ class GlobalEmptyStateCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('choice.payment.cast_source_sacrifice','trigger.state.fixed_public_condition'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['global state/cast-payment owner withdrawn'])

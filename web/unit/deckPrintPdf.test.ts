@@ -40,3 +40,22 @@ test("duplex export keeps a partial sheet paired and only embeds repeated art on
   assert.equal(simplex.getPageCount(), 2);
   assert.equal(simplex.catalog.getViewerPreferences()?.getDuplex(), Duplex.Simplex);
 });
+
+test("PDF order leads with every commander and keeps original artwork indices", async () => {
+  const { orderedDeckRows, sortDeckRows } = await import("../src/deckReviewLayout.ts");
+  const entries = [
+    ["Mountain", "mainboard", "Basic Land", 0], ["Relic 10", "mainboard", "Artifact", 1],
+    ["Relic 2", "mainboard", "Artifact", 5], ["Goblin", "tokens", "Token Creature", 0],
+    ["Zeta", "commander", "Legendary Creature", 1], ["Alpha", "commander", "Legendary Creature", 4],
+    ["Relic 2", "mainboard", "Artifact", 5], ["Ornithopter", "mainboard", "Artifact Creature", 0],
+  ] as const;
+  const cards = entries.map(([name, board], i) => ({ name, board, tags: [], quantity: i ? 1 : 12 }));
+  const details = Object.fromEntries(entries.map(([name, , type_line, mana_value]) =>
+    [name, { type_line, mana_value, cid: name, mana_cost: "" }]));
+  const printed = orderedDeckRows(cards, details);
+  assert.deepEqual(printed.map(row => row.index), [5, 4, 7, 2, 6, 1, 0, 3]);
+  const displayed = sortDeckRows(cards.map((value, index) => ({ value, index })), "type", details, [], () => undefined);
+  assert.deepEqual(printed, displayed);
+  assert.equal(cards[0].name, "Mountain");
+  assert.equal(printed.flatMap(({ value }) => Array(value.quantity).fill(value.name)).length, 19);
+});

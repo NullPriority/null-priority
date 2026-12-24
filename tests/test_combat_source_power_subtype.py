@@ -1,4 +1,5 @@
 """Combat source-power and individual own-turn subtype death witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -6,12 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT = ("At the beginning of combat on your turn, put a number of +1/+1 counters equal to Jenova's power "
         "on up to one other target creature. That creature becomes a Mutant in addition to its other types.\n"
@@ -38,9 +36,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf-8')
         database = folder/'combat-subtype-power.sqlite3'
         build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database); cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Combat and death power',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Combat and death power')
 
     def test_original_source_has_two_independent_owned_events(self):
         source=self.db.lookup('Jenova, Ancient Calamity',fuzzy=False)
@@ -61,8 +57,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         removal=self.add(game.engine,'Power Draw Removal',seat='B',zone='hand')
         self.assert_closed(game,source); self.assert_closed(game,removal)
         self.add(game.engine, 'Ordinary Probe Swamp', seat='B')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game,lambda s:s.state.step=='beginning_combat' and s.state.pending_decision is not None
                    and s.state.pending_decision.kind=='semantic.target')
         schema=game.packet('pilot:A',full=True)['decision']['ctx']['target_schema']
@@ -82,8 +77,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
                 source=self.add(game.engine,'Jenova, Ancient Calamity')
                 victim=self.add(game.engine,'Four Power Mutant')
                 removal=self.add(game.engine,'Power Draw Removal',zone='hand')
-                self.assert_closed(game,source); self.assert_closed(game,removal)
-                self.prepare(game,active=active,mana={'B':1}); self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, removal, active=active, mana={'B':1})
                 before=len(game.state.players['A'].zones['hand'])
                 self.cast(game,'A',removal,[victim.ref])
                 self.assertIsNone(self.resolve(game))

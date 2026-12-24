@@ -115,8 +115,15 @@ def _resolve_public_incarnation(host,value):
     if (not isinstance(value,Mapping) or set(value)!={'reference','logical_object_id'}
             or any(type(value[k]) is not str or not value[k] for k in value)):
         raise ValueError('Counter event recipient snapshot is missing or malformed')
-    card=next((card for card in host.state.cards.values() if card.ref==value['reference']),None)
-    return card.ref if card is not None and card.zone=='battlefield' and not card.phased_out and card.logical_object_id==value['logical_object_id'] else None
+    # A downstream action consumes the reference alone. Never let iteration
+    # order choose between two incarnations bearing that same reference.
+    matches = (card for card in host.state.cards.values() if card.ref == value['reference'])
+    card = next(matches, None)
+    if next(matches, None) is not None:
+        raise ValueError('Ambiguous public event object reference')
+    if card is None or card.zone != 'battlefield' or card.phased_out:
+        return None
+    return card.ref if card.logical_object_id == value['logical_object_id'] else None
 
 
 def resolve_event_counter_recipient(host,item):

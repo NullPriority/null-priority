@@ -1,26 +1,24 @@
 """CR 700.2, 115.7a, 509.1b: one chosen mode owns its targets and result."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import PropertyMock, patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.temporary_declaration_templates import GroupTemporaryDeclarationRestrictionTemplate
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
 from quorune.stack_target_change_model import SingleStackTargetChangeSpec
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -100,25 +98,19 @@ class UntimelyMalfunctionCompilerTests(unittest.TestCase):
 
 
 class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "untimely-malfunction.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "untimely-malfunction-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "activation-result-views-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "cast-creature-targets.json",
-            fixtures / "designation-prevention-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Untimely Malfunction", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="untimely-malfunction.sqlite3",
+        sources=(
+            "untimely-malfunction-cards.json",
+            "bound-effect-program-cards.json",
+            "activation-result-views-cards.json",
+            "ability-source-counter-cards.json",
+            "cast-creature-targets.json",
+            "designation-prevention-cards.json",
+        ),
+        deck_name="Untimely Malfunction",
+        land="Generic Bound Plains",
+    )
 
     def add_malfunction(self, game, seat="A"):
         source = self.add(game.engine, NAME, seat=seat, zone="hand")
@@ -140,8 +132,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def commit_mode(self, game, actor, source, mode, targets, invalid=()):
@@ -150,8 +141,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "D", command)
         for changes in invalid:
             self.reject(game, actor, {**command, **changes})
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         item = self.stack_item(game, source)
         self.assertEqual(([mode], list(targets)), (item.modes, item.targets))
         selected, = item.context["target_groups"].values()
@@ -163,8 +153,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add_malfunction(game)
         artifact = self.add(game.engine, "Sol Ring", seat="B")
         creature = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
 
         schema = self.offer(game, "A", source)["target_schema"]
         self.assertEqual(["mode_1", "mode_3"], schema["legal_modes"])
@@ -188,8 +177,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         coast = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="malfunction-private")
         self.add_lands(game, "B", "Island", "Island")
         self.add_lands(game, "C", "Mountain", "Forest")
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", shock, ["D"])
         original = self.stack_item(game, shock).ref
         self.cast(game, "B", counter, [original])
@@ -216,8 +204,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "C", {**command, "targets": [subject]})
 
         game = self.replay(game, load=True)
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         item = self.stack_item(game, counter)
         self.assertEqual(("B", [resolving]), (item.controller, item.targets))
         self.reject(game, "C", command)
@@ -233,14 +220,12 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         bears = self.add(game.engine, "Grizzly Bears", seat="B")
         source = self.add_malfunction(game, "C")
         self.add_lands(game, "C", "Mountain", "Forest")
-        self.prepare(game, mana={"C": 1, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1, "W": 1})
         action = self.offer(game, "A", bond)
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": action["id"], "targets": [bears.ref, bears.ref],
             "pay": "manual", "payment": {"C": 1, "G": 1, "W": 1},
         })
-        self.assertTrue(result.ok, result.summary)
         double = self.stack_item(game, bond).ref
         self.assertEqual([bears.ref, bears.ref], self.stack_item(game, bond).targets)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -252,8 +237,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([subject], groups["legal_refs"])
         self.commit_mode(game, "C", source, "mode_2", [subject], ({"targets": [double]},))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:C", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["B"]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual((39, 40), (game.state.players["B"].life, game.state.players["D"].life))
         self.assertEqual(2, game.state.cards[bears.object_id].counters["+1/+1"])
@@ -270,8 +254,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Sol Ring", seat="B")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add_lands(game, "B", "Island")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         group, = self.offer(game, "A", source)["target_schema"]["mode_schemas"]["mode_3"]["groups"]
         self.assertEqual((1, 2), (group["min"], group["max"]))
         self.assertEqual({card.ref for card in (attacker, allowed, left, survivor)}, set(group["legal_refs"]))
@@ -299,8 +282,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="malfunction-blocker")
         self.add_lands(game, "A", "Mountain", "Forest")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         result = game.act("pilot:B", {"action_id": "block", "blocks": {blocker.ref: attacker.ref}})
@@ -319,8 +301,7 @@ class UntimelyMalfunctionNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add_malfunction(game)
         first = self.add(game.engine, "Grizzly Bears", seat="B", ref="malfunction-first-blocker")
         second = self.add(game.engine, "Grizzly Bears", seat="C", ref="malfunction-second-blocker")
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "R": 1})
         self.commit_mode(game, "A", source, "mode_3", [first.ref, second.ref])
         self.assertIsNone(self.resolve(game))
         rule, = game.state.continuous_effects

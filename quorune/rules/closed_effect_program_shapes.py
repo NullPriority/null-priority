@@ -71,6 +71,57 @@ def _linked_exile_then_life_dependencies(effects, target_schema, mechanics):
     return _linked_exile_suffix_dependencies(effects, target_schema, mechanics, suffix_operation="life")
 
 
+LINKED_EXILE_ENERGY_CAPABILITY = "resolution.effect_program.linked_exile_energy"
+
+
+def _linked_exile_then_energy_dependencies(effects, target_schema, mechanics):
+    if (
+        len(effects) != 3
+        or not all(isinstance(effect, Mapping) for effect in effects)
+        or not isinstance(target_schema, Mapping)
+    ):
+        return ()
+    exile, restore, gain = effects
+    binding_id = exile.get("binding_id")
+    if (
+        exile.get("op") != LINKED_EXILE_RETURN_OPERATION
+        or restore.get("op") != LINKED_EXILE_RETURN_OPERATION
+        or exile.get("phase") != "exile"
+        or restore.get("phase") != "return"
+        or exile.get("cards") != "$targets"
+        or not isinstance(binding_id, str)
+        or not binding_id
+        or restore.get("binding_id") != binding_id
+        or thaw_value(exile.get("spec")) != thaw_value(restore.get("spec"))
+        or set(gain) != {"op", "subjects", "counter", "amount", "source"}
+        or gain.get("op") != "place_player_counters"
+        or gain.get("subjects") != "controller"
+        or gain.get("counter") != "energy"
+        or type(gain.get("amount")) is not int
+        or gain["amount"] <= 0
+        or gain.get("source") != "$source"
+    ):
+        return ()
+    from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    linked = linked_exile_return_node_capabilities(
+        effects=effects[:2], target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    suffix = closed_effect_component_capabilities(effects[2:], target_schema=None, mechanics=mechanics)
+    if not linked or not suffix:
+        return ()
+    predicate_schema = {**thaw_value(target_schema), "count": 1}
+    predicate_schema.pop("up_to", None)
+    return (
+        *linked,
+        *suffix,
+        LINKED_EXILE_ENERGY_CAPABILITY,
+        "target.revalidate_resolution",
+        *direct_target_predicate_capabilities(predicate_schema),
+    )
+
+
 def _linked_exile_suffix_dependencies(effects, target_schema, mechanics, *, suffix_operation="create_token"):
     if (len(effects) != 3 or not isinstance(effects[0], Mapping) or not isinstance(effects[2], Mapping)
             or effects[0].get("op") != LINKED_EXILE_RETURN_OPERATION or effects[2].get("op") != suffix_operation):
@@ -136,8 +187,11 @@ def closed_effect_program_node_capabilities(
 
     component_mechanics = mechanics - {CLOSED_EFFECT_PROGRAM_MECHANIC}
     dependencies = {CLOSED_EFFECT_PROGRAM_CAPABILITY}
-    linked_suffix = (_linked_exile_then_life_dependencies(effects, target_schema, component_mechanics)
-                     or _linked_exile_suffix_dependencies(effects, target_schema, component_mechanics))
+    linked_suffix = (
+        _linked_exile_then_life_dependencies(effects, target_schema, component_mechanics)
+        or _linked_exile_then_energy_dependencies(effects, target_schema, component_mechanics)
+        or _linked_exile_suffix_dependencies(effects, target_schema, component_mechanics)
+    )
     if linked_suffix:
         return tuple(sorted(dependencies.union(linked_suffix)))
     if target_effects:

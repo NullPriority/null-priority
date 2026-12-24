@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
 from common import keep_all, load_assets, make_session
 from quorune.model import StackItem
 from quorune.rules.activation import activation_condition_status
+from native_database_fixture import native_database_teardown
 
 
 class ExactDeckInteractionFamilyTests(unittest.TestCase):
@@ -13,9 +15,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -70,7 +70,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             packet["decision"]["ctx"]["target_schema"]["legal_refs"]
         )
         self.assertEqual({"A", "B"}, candidates)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -79,7 +79,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Exile A's graveyard with Bojuka Bog.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("exile", opposing_card.zone)
         self.assertEqual("graveyard", own_card.zone)
@@ -113,7 +112,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             packet["decision"]["ctx"]["target_schema"]["legal_refs"]
         )
         self.assertIn(target.ref, candidates)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -122,7 +121,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Reanimate the six-mana artifact creature.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("battlefield", target.zone)
         self.assertEqual("B", target.controller)
@@ -154,7 +152,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             for action in packet["decision"]["legal_actions"]
             if action.get("source") == safekeeper.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": action["id"],
@@ -164,7 +162,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Sacrifice the land to protect Deathrite Shaman.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", land.zone)
         self.resolve_top(engine)
         self.assertIn(
@@ -200,7 +197,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             if action.get("source") == top.ref
             and action.get("ability") == "ab1"
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": look_action["id"],
@@ -208,7 +205,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Inspect and reorder the top three cards.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         choice = session.packet("pilot:A", full=True)
         self.assertEqual("semantic.choice", choice["decision"]["kind"])
@@ -219,7 +215,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
         opposing = json.dumps(session.packet("pilot:B", full=True))
         self.assertTrue(all(ref not in opposing for ref in options))
         selected = list(reversed(options))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -228,7 +224,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Put the selected card on top and preserve the rest.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             selected[0],
             engine.state.cards[
@@ -247,7 +242,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
             if action.get("source") == top.ref
             and action.get("ability") == "ab2"
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": draw_action["id"],
@@ -255,7 +250,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                 "reason": "Draw the arranged card and put Top on the library.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertIn(
             next(
@@ -456,7 +450,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                         ["W", "U", "B", "R", "G"],
                         packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"],
                     )
-                    result = session.act(
+                    result = scenario.accepted_action(self, session.act,
                         "pilot:B",
                         {
                             "action_id": "choose",
@@ -465,7 +459,6 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
                             "reason": "Choose green from Deathrite Shaman.",
                         },
                     )
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual(
                         1, engine.state.players["B"].mana_pool["G"]
                     )

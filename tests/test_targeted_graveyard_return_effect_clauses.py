@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, without_direct_resolution_compiler
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 import test_fixed_conspire as conspire_tests
 from quorune.carddb import CardDatabase, CardRecord
@@ -41,6 +44,7 @@ from quorune.rules.graveyard_card_targets import (
 from quorune.semantics import SemanticRegistry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 def card_record(
@@ -49,7 +53,7 @@ def card_record(
     type_line: str = "Instant",
     name: str = "Graveyard Return Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000000231",
         name=name,
         mana_cost="{1}{G}",
@@ -58,17 +62,8 @@ def card_record(
         oracle_text=oracle_text,
         power="1" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -670,7 +665,7 @@ class PublicGraveyardReturnCompilerTests(unittest.TestCase):
         for capability in (PUBLIC_GRAVEYARD_RETURN_CAPABILITY, "card.return.own_graveyard_to_owner_hand",
                            "variant.commander.zone_return"):
             with self.subTest(capability=capability):
-                raw = json.loads(registry_path.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(registry_path)
                 entry = next(row for row in raw["capabilities"] if row["id"] == capability)
                 entry.update(status="blocked", blockers=["Withdrawn for the return scope witness"])
                 registry = CapabilityRegistry(raw)
@@ -701,11 +696,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "targeted-graveyard-return-cards.json", "fixed-conspire-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public graveyard return witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public graveyard return witness")
 
     def _opposing_return_offer(self, session, source):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -722,9 +713,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 targets = [self.add(engine, "Generic Bound Body", seat="B", zone="graveyard", ref=f"return-body-{i}")
                            for i in range(count)]
                 result_target = self.add(engine, "Generic Bound Body", zone=target_zone, ref="return-result")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 if name == "Spurnmage Advocate":
                     self.attack(session, [(result_target, "B")])
                     self.priority(session, "A")
@@ -774,8 +763,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(session.act("pilot:A", {**command, "targets": bad}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 groups = {"clause_0": [card.ref for card in targets], "clause_1": [artifact.ref]}
-                result = session.act("pilot:A", {**command, "targets": groups})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": groups})
                 for spell, target in zip(exile, targets):
                     self.cast(session, "B", spell, [target.ref])
                 session = self.replay(session, load=True)
@@ -804,8 +792,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 offer = self._opposing_return_offer(session, source)
                 command = {"action_id": offer["id"], "pay": "auto",
                     "targets": {"clause_0": [returned.ref], "clause_1": [recipient.ref]}}
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 if stale:
                     self.cast(session, "B", murder, [recipient.ref])
                 waiting = self.resolve(session)
@@ -840,9 +827,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
                 copied = self.add(engine, copy_name, seat="C", zone="graveyard", ref="return-copy")
                 wrong = self.add(engine, "Forest", seat="B", zone="graveyard")
                 private = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-return-control")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 1, color: 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, color: 1})
 
                 offered = self.action(session, "A", spell)
                 action_id, option = self.conspire_option(session, spell)
@@ -905,20 +890,115 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
         engine = session.engine
         charm = self.add(engine, "Naya Charm", zone="hand")
         target = self.add(engine, "Generic Bound Growth", seat="C", zone="graveyard")
-        self.assert_closed(session, charm)
-        self.prepare(session, mana={"R": 1, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, charm, mana={"R": 1, "G": 1, "W": 1})
         offered = self.action(session, "A", charm)
         self.assertIn("mode_2", offered["target_schema"]["legal_modes"])
         self.assertNotIn("mode_1", offered["target_schema"]["legal_modes"])
         self.reject(session, offered["id"], modes=["mode_2"], targets=["C"], pay="auto")
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": offered["id"], "modes": ["mode_2"], "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         self.assertIn(target.object_id, session.state.players["C"].zones["hand"])
         self.replay(session, load=True)
+
+    def test_hana_kami_and_the_unspeakable_arcane_return_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+
+        cards = [
+            {
+                "oracle_id": "fixture:hana-kami",
+                "name": "Hana Kami",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Creature — Spirit",
+                "oracle_text": "{1}{G}, Sacrifice this creature: Return target Arcane card from your graveyard to your hand.",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+            {
+                "oracle_id": "fixture:the-unspeakable",
+                "name": "The Unspeakable",
+                "mana_cost": "{6}{U}{U}{U}", "cmc": 9.0,
+                "type_line": "Legendary Creature — Spirit",
+                "oracle_text": (
+                    "Flying, trample\n"
+                    "Whenever The Unspeakable deals combat damage to a player, "
+                    "you may return target Arcane card from your graveyard to your hand."
+                ),
+                "power": "6", "toughness": "7", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Trample"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+            {
+                "oracle_id": "fixture:test-arcane-spell",
+                "name": "Test Arcane Spell",
+                "mana_cost": "{U}", "cmc": 1.0,
+                "type_line": "Instant — Arcane",
+                "oracle_text": "Draw a card.",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2004-10-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "hana_kami.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Hana Kami witness", "cards": cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "hana_kami.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                for name in ("Hana Kami", "The Unspeakable"):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                # Negative: non-Arcane made-up subtype fails closed.
+                bad = replace(
+                    db.lookup("Hana Kami", fuzzy=False),
+                    oracle_text="{G}, Sacrifice this creature: Return target FooBarArcane card from your graveyard to your hand.",
+                )
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status,
+                )
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Hana Kami witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    s = self.session(94828030)
+                    kami = self.add(s.engine, "Hana Kami", seat="A", ref="kami-a")
+                    arcane = self.add(s.engine, "Test Arcane Spell", seat="A", zone="graveyard", ref="arc-a")
+                    non_arcane = self.add(s.engine, "Generic Bound Growth", seat="A", zone="graveyard", ref="nonarc-a")
+                    scenario.prepare_checkpoint(self, s, kami, mana={"C": 1, "G": 1})
+                    actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    act = next(r for r in actions if r["id"].startswith(f"activate:{kami.ref}:"))
+                    legal = act["target_schema"]["legal_refs"]
+                    self.assertIn(arcane.ref, legal)
+                    self.assertNotIn(non_arcane.ref, legal)
+                    self.reject(s, act["id"], targets=[non_arcane.ref], pay="auto")
+                    res = s.act("pilot:A", {"action_id": act["id"], "targets": [arcane.ref], "pay": "auto"})
+                    self.assertTrue(res.ok, res.summary)
+                    s = self.replay(s, load=True)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("graveyard", s.state.cards[kami.object_id].zone)
+                    self.assertEqual("hand", s.state.cards[arcane.object_id].zone)
+                    self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
 
 
 if __name__ == "__main__":

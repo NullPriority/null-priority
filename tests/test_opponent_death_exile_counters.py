@@ -1,41 +1,31 @@
 """Committed opponent deaths exile the victim without conditioning subtype counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.event_card_return import OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class OpponentDeathExileCountersTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-death-exile-counters.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "opponent-death-exile-counter-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opposing death and counters", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="opponent-death-exile-counters.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-death-exile-counter-cards.json",
+        ),
+        deck_name="Opposing death and counters",
+    )
 
     def test_patron_exiles_the_original_death_and_still_counters_after_a_token_dies(self):
         game = self.session(60368060)
@@ -76,7 +66,7 @@ class OpponentDeathExileCountersTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_patron_death_exile_dependencies_fail_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == OPPONENT_DEATH_EXILE_COUNTER_CAPABILITY)
         for capability in (owner["id"], *owner["dependencies"]):
             with self.subTest(capability=capability):

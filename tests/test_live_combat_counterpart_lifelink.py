@@ -1,20 +1,16 @@
 """Live block counterparts use ordinary lifelink while the source remains in combat."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,19 +21,14 @@ HANDLER = "continuous.ability.combat-counterpart-lifelink.v1"
 
 
 class LiveCombatCounterpartLifelinkTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "live-combat-counterpart-lifelink.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/live-combat-counterpart-lifelink-cards.json",
-            ROOT / "tests/fixtures/combat-defending-player-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current reciprocal combat relation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="live-combat-counterpart-lifelink.sqlite3",
+        sources=(
+            "live-combat-counterpart-lifelink-cards.json",
+            "combat-defending-player-cards.json",
+        ),
+        deck_name="Current reciprocal combat relation",
+    )
 
     def program(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -89,8 +80,7 @@ class LiveCombatCounterpartLifelinkTests(InheritedNativeFixture, unittest.TestCa
         private = self.add(engine, "Counterspell", seat="D", zone="hand", ref="alms-private-d")
         for card in (beast, other, support):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active=active, mana={"C": 2, "W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active=active, mana={"C": 2, "W": 1, "B": 1})
         self.cast_for(game, "A", beast)
         self.resolve_top(game)
         return game, beast, other, unrelated, response, private
@@ -180,6 +170,6 @@ class LiveCombatCounterpartLifelinkTests(InheritedNativeFixture, unittest.TestCa
         self.replay(game, load=True)
 
     def test_actual_blocker_witness_kills_dropping_the_current_pair(self):
-        with patch("quorune.combat.current_block_counterpart_ids", return_value=()):
+        with patch("quorune.card_programs.runtime.current_block_counterpart_ids", return_value=()):
             with self.assertRaisesRegex(AssertionError, "A live blocker receives lifelink"):
                 self.test_actual_blocker_gets_lifelink_for_its_ability_and_simultaneous_combat_damage()

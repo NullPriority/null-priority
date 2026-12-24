@@ -1,21 +1,17 @@
 """Native combat timing and private hand casting for Gandalf, Party Guest."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY, LEGENDARY_WIZARD_HAND_CAST_CAPABILITY
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_bounded_hand_casts as hand_cast
 from test_controller_creature_keyword_absence import register_card
 
@@ -27,26 +23,18 @@ PROFILE = "commander_review"
 class GandalfPartyGuestNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "gandalf-party-guest.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "gandalf-party-guest-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "conditional-free-cast-cards.json",
-            fixtures / "next-spell-cost-reduction-cards.json",
-            fixtures / "same-turn-graveyard-return-sets-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Gandalf hand casting",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="gandalf-party-guest.sqlite3",
+        sources=(
+            "gandalf-party-guest-cards.json",
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "conditional-free-cast-cards.json",
+            "next-spell-cost-reduction-cards.json",
+            "same-turn-graveyard-return-sets-cards.json",
+        ),
+        deck_name="Gandalf hand casting",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -55,17 +43,14 @@ class GandalfPartyGuestNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def starting_combat(self, game, seat):

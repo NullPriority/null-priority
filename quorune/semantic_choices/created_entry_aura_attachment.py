@@ -17,15 +17,13 @@ from .created_token_counters import (
     _object_identity,
 )
 from .model import (
-    AutoContinue,
     IntentResultObjects,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _FIELDS = {"op", "player", "ability_controller", "source", "source_identity", "cards"}
@@ -82,15 +80,12 @@ class CreatedEntryAuraAttachmentHandler:
             "source_identity": _object_identity(aura),
             "cards": [],
         }) if aura is not None else None
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            preparation_intents=(_create_token_intent(effect["token"], actor, context.stack_label),),
-            auto_continue=AutoContinue(
-                reason="Use the committed token creation results.",
-                prepend_effects=(followup,) if followup is not None else (),
-                objects_from_result=IntentResultObjects(0, 0) if followup is not None else None,
-            ),
+            intent=_create_token_intent(effect["token"], actor, context.stack_label),
+            reason="Use the committed token creation results.",
+            prepend_effects=(followup,) if followup is not None else (),
+            objects_from_result=IntentResultObjects(0, 0) if followup is not None else None,
         )
 
     def prepare(self, effect, context):
@@ -105,9 +100,9 @@ class CreatedEntryAuraAttachmentHandler:
         aura = _live_aura(effect, context.query)
         offered = _attachment_offer(effect, context.query, token_result=True) if aura is not None else ()
         if not offered:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No created token can legally receive the Aura."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No created token can legally receive the Aura.",
             )
         if self.operation == OFFER_ENTRY_AURA_ATTACHMENT:
             if effect["player"] != effect["ability_controller"]:
@@ -126,11 +121,10 @@ class CreatedEntryAuraAttachmentHandler:
             choice = ObjectChoice("objects", tuple(row["ref"] for row in offered), ("battlefield",))
         else:
             raise SemanticChoiceError("The Aura controller chooses among multiple recipients")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt, choice=choice,
-                public_context=FrozenMap({"stack": context.stack_ref, "source": aura.ref}),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap({"stack": context.stack_ref, "source": aura.ref}),
             continuation_effect=FrozenMap({**effect, "_offered": offered}),
         )
 

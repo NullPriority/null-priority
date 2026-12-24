@@ -1,4 +1,5 @@
 """CR122.1h is a counter rule over the original permanent incarnation."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from types import SimpleNamespace
 from quorune.model import CardInstance
@@ -16,7 +17,8 @@ class FinalityCounterOwnerTests(unittest.TestCase):
 
     def effects(self,card,*,unearth_version=1):
         host=SimpleNamespace(active_seats=tuple('ABCD'),card_record=lambda source:None,
-            state=SimpleNamespace(continuous_effects=(),unearth_leave_replacement_version=unearth_version),
+            state=SimpleNamespace(players={},cards={card.object_id:card},
+                continuous_effects=(),unearth_leave_replacement_version=unearth_version),
             semantics=SimpleNamespace(runtime_handler_programs_for_oracle=lambda *args,**kwargs:()))
         return collect_zone_change_replacement_effects(host,sources=(card,))
 
@@ -126,7 +128,7 @@ class FinalityCounterCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_granted_skulk import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='counter.rule.finality').update(status='blocked',blockers=['Finality authority withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

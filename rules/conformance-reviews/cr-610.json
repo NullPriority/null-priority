@@ -1,0 +1,393 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 610 \u2014 One-Shot Effects",
+  "cases": [
+    {
+      "rule_id": "610.1",
+      "rule_text_sha256": "fd4251a459063fac84f2d1fcf7b50cc02c93fd0f89a5694379c466cbbe1f8937",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_610",
+        "tests.test_rules_corpus.RulesCorpusTests.test_parse_indexes_ids_hashes_sections_glossary_and_mechanics"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional rule describing one-shot effects and listing examples."
+      ]
+    },
+    {
+      "rule_id": "610.2",
+      "rule_text_sha256": "04aa272e07f00def49d2def9613823a3572f8517a7db26e2e65fc22378c7e180",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_610",
+        "tests.test_rules_corpus.RulesCorpusTests.test_parse_indexes_ids_hashes_sections_glossary_and_mechanics"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definitional cross-reference to CR 603.7 for one-shot effects that create delayed triggered abilities."
+      ]
+    },
+    {
+      "rule_id": "610.3",
+      "rule_text_sha256": "6af63721edc94a22324f50282f8b8d9637d7e78efc712206fff6f09e5758a8a0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conditional_exile"
+      ],
+      "executable_test_ids": [
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_exiles_returns_under_owner_and_replays_actual_actions",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_priest_departure_reentry_does_not_reattach_old_instruction",
+        "tests.test_conditional_exile.ConditionalExileModelTests.test_return_requires_the_actual_exile_incarnation_and_excludes_tokens_and_copies"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Conditional 'until' exile binds the exact source and exiled incarnations and returns objects via a second one-shot effect when the source leaves (19/19 tests passing)."
+      ]
+    },
+    {
+      "rule_id": "610.3a",
+      "rule_text_sha256": "524e01a24e45b60e893ab76d44993a172da2d29c6a3e82c1ee96d6944983d969",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conditional_exile"
+      ],
+      "executable_test_ids": [
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_source_leaves_before_resolution_exiles_nothing",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_lasso_revalidates_departed_target_without_creating_a_hold"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "If the 'until' event already occurred before a resolving spell or activated ability creates the initial exile, the object does not move."
+      ]
+    },
+    {
+      "rule_id": "610.3b",
+      "rule_text_sha256": "3f51cd02c0ec3d9cfc07f94da4783d72296c2a5acda36557a19af7ad62ff5ee4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conditional_exile"
+      ],
+      "executable_test_ids": [
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_source_leaves_before_resolution_exiles_nothing",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banisher_priest_return_survives_actual_ability_removal_response"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Triggered conditional exile validates source presence at resolution and preserves the return one-shot even if abilities are later removed from the source."
+      ]
+    },
+    {
+      "rule_id": "610.3c",
+      "rule_text_sha256": "7ff0f638887eae7e474cfda3cba1c7faaf4c0b22823b13f934a1843e02415f57",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conditional_exile"
+      ],
+      "executable_test_ids": [
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_original_banishing_light_exiles_returns_under_owner_and_replays_actual_actions",
+        "tests.test_conditional_exile.ConditionalExileModelTests.test_simultaneous_departures_collect_one_return_set_with_owner_control_data"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Objects returned by conditional exile reenter the battlefield under their owner's control with exact replay."
+      ]
+    },
+    {
+      "rule_id": "610.3d",
+      "rule_text_sha256": "0be18b375c946388b3b1b2939f5340a347287517ce7966e9e1ae7502269a8e88",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.conditional_exile"
+      ],
+      "executable_test_ids": [
+        "tests.test_conditional_exile.ConditionalExileModelTests.test_simultaneous_departures_collect_one_return_set_with_owner_control_data",
+        "tests.test_conditional_exile.ConditionalExileOriginalActionTests.test_two_original_banishing_sources_keep_distinct_holds_and_return_only_departed_source"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Simultaneous source departures collect one simultaneous return batch while distinct holds remain isolated."
+      ]
+    },
+    {
+      "rule_id": "610.4",
+      "rule_text_sha256": "8ea5935e36644bb9bbe7a4cbc2e88acd4d4cae2e9bce7a1ed62cf7e680997eba",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents",
+        "quorune.phasing.return_held_phasing_after_departures",
+        "quorune.phasing_model.PhasingRecord",
+        "quorune.rules.battlefield_phase_hold.battlefield_phase_hold_ticket"
+      ],
+      "executable_test_ids": [
+        "tests.test_battlefield_departure_phase_hold.BattlefieldDeparturePhaseHoldTests.test_actual_untap_skips_hold_then_source_departure_phases_in_tapped_with_king_replay",
+        "tests.test_counted_creature_phase_hold.CountedCreaturePhaseHoldTests.test_actual_new_creature_tokens_supply_independent_phase_count_and_keep_tap_state"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w2 (CR 610.4): battlefield_departure_hold tracks one-shot phase-out-until-source-departure end-to-end (Oubliette, Out of Time) with replay, preserving object identity, counters, and indirect attachments (live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "610.4a",
+      "rule_text_sha256": "dd3f80d4752918bf4e9eedd5e857ca1722c4a625debcb2c23faef65f7f14802d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.plan_untap_phasing",
+        "quorune.phasing.phase_in_permanents",
+        "quorune.phasing._commit_phasing"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_610_4a_early_phase_in_cancels_pending_departure_hold",
+        "tests.test_battlefield_departure_phase_hold.BattlefieldDeparturePhaseHoldTests.test_actual_untap_skips_hold_then_source_departure_phases_in_tapped_with_king_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w2 (CR 610.4a): untap-step phasing skips held permanents, and independent early phase-in returns the host and indirect attachments without linked tap and clears phasing_record so later source departure does not trigger a second phase-in even after re-phasing out normally (live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "610.4b",
+      "rule_text_sha256": "4bf354d0c19d9a1670d28d13e055e3757522a7451fb7305c9a79626a06e4b47f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing_model.activated_battlefield_phase_out_effect",
+        "quorune.phasing_model.validate_activated_battlefield_phase_out",
+        "quorune.rules.battlefield_phase_hold.activated_battlefield_phase_hold_capabilities",
+        "quorune.rules.battlefield_phase_hold.activated_battlefield_phase_hold_runtime_dependencies",
+        "quorune.rules.battlefield_phase_hold.admitted_phase_hold_source",
+        "quorune.rules.battlefield_phase_hold.battlefield_phase_hold_ticket",
+        "quorune.phasing.apply_phase_out_effect",
+        "quorune.rules.occurrence_object_results.phase_out_runtime_dependencies",
+        "quorune.compiler.resolution_effect_templates._fixed_phase_out_template",
+        "quorune.compiler.activated_mana_nodes._activated_effect_dependency_gate"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_activated_phase_hold_positive_and_untapped_return_with_replay",
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_pre_resolution_departure_cancels_phase_out_after_untap",
+        "tests.test_rules_b8w3_cr601_611.RulesB8W3Tests.test_b8w3_610_4b_activated_phase_hold_rejects_forged_shapes_and_wrong_stack_kind"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w3 (CR 610.4b): extended battlefield_phase_hold to admit activated_ability sources (The Moment compiles exact and capability_closed). Pre-resolution departure of the source cancels phase-out after the preceding untap one-shot effect while preserving logical identity and attachments; normal resolution holds the creature with linked_phase_in_tapped=False and returns it untapped on source departure with full replay (live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "610.4c",
+      "rule_text_sha256": "05930726a7c8278f5dd4d201a201690c0c27945d9e5d111b40be651aa243c97e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.phase_out_permanents",
+        "quorune.rules.battlefield_phase_hold.battlefield_phase_hold_ticket"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_610_4c_pre_resolution_departure_cancels_phase_out",
+        "tests.test_battlefield_departure_phase_hold.BattlefieldDeparturePhaseHoldTests.test_actual_source_departure_before_trigger_leaves_original_target_unchanged",
+        "tests.test_counted_creature_phase_hold.CountedCreaturePhaseHoldTests.test_actual_departed_source_still_untaps_without_phasing_and_empty_group_has_no_counters"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w2 (CR 610.4c): when the hold source leaves before a triggered ability resolves, neither target nor creature set phases out, leaving logical identity and attachments unchanged (live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "610.4d",
+      "rule_text_sha256": "021f5a7e1dca282bfe5af6ffe5a490130a7688fc380a5edead3b331be4d780b2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.phasing.return_held_phasing_after_departures",
+        "quorune.phasing._return_phase_groups"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_610_4d_simultaneous_departure_batches_mixed_tapped_recipes",
+        "tests.test_counted_creature_phase_hold.CountedCreaturePhaseHoldTests.test_actual_vanishing_sacrifices_original_source_and_king_observes_untapped_return"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8-w2 (CR 610.4d): return_held_phasing_after_departures batches all held roots for a departure event into a single simultaneous _commit_phasing call and log event while preserving per-root linked_phase_in_tapped recipes and leaving unrelated holds phased out (live GREEN)."
+      ]
+    },
+    {
+      "rule_id": "610.5",
+      "rule_text_sha256": "2a42a519256723fc55f999cfae8913c814708e97396b2ba4ee3ba34ea47e973e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.CastTimingPermission"
+      ],
+      "executable_test_ids": [
+        "tests.test_first_exile_cascade.FirstExileCascadeTests.test_first_paid_exile_spell_keeps_its_ordinal_while_the_second_resolves_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8 Wave 2 (CR 610.5): cast-time granted ability (first-spell cascade) attaches as the spell is cast and replays consistently (live GREEN)."
+      ]
+    }
+  ]
+}

@@ -1,20 +1,17 @@
 """Cast-X creature return and token creation through trusted Commander actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_granted_skulk import record
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Stolen by the Fae"
@@ -66,23 +63,15 @@ class StolenByTheFaeCompilerTests(unittest.TestCase):
 
 
 class StolenByTheFaeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "stolen-by-the-fae.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "announced-mana-value-target-cards.json",
-            fixtures / "stolen-by-the-fae-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Creature return witness", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="stolen-by-the-fae.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "announced-mana-value-target-cards.json",
+            "stolen-by-the-fae-cards.json",
+        ),
+        deck_name="Creature return witness",
+    )
 
     def start(self, seed):
         session = self.session(seed)
@@ -110,8 +99,7 @@ class StolenByTheFaeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:A", {**request, **changed}).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act("pilot:A", request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", request)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertIn(target.object_id, session.state.players["B"].zones["hand"])
@@ -132,15 +120,13 @@ class StolenByTheFaeNativeTests(InheritedNativeFixture, unittest.TestCase):
         response = self.add(session.engine, "Unsummon", seat="B", zone="hand")
         session.state.players["B"].mana_pool["U"] = 1
         self.checkpoint(session)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "cast:" + spell.ref, "targets": [target.ref], "x": 2, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.priority(session, "B")
-        result = session.act("pilot:B", {
+        result = scenario.accepted_action(self, session.act, "pilot:B", {
             "action_id": "cast:" + response.ref, "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
         self.assertIn(spell.object_id, session.state.players["A"].zones["graveyard"])

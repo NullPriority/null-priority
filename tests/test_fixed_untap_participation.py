@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -25,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAP='untap.step.static_participation'
@@ -73,7 +76,7 @@ class FixedUntapParticipationCompilerTests(unittest.TestCase):
 
     def test_each_declared_untap_dependency_blocks_complete_admission(self):
         for missing in (CAP,'permanent.untap.effect','state_query.permanent.public_state_predicate'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['Untap dependency witness'])
             with self.subTest(missing=missing):
                 self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Enchantment'),
@@ -139,7 +142,7 @@ class FixedUntapParticipationCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.conditional_untap_templates.conditional_untap_step_handler",
                    return_value=None), self.assertRaises(AssertionError):
             witness()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CONDITIONAL_UNTAP_CAPABILITY).update(
             status="blocked", blockers=["Conditional untap withdrawal witness"],
         )
@@ -164,13 +167,9 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
         path=Path(cls.temp.name)/'fixed-untap-participation.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-untap-participation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Fixed untap participation',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed untap participation')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def end_step(self,session,active='A'):
         e=session.engine
@@ -184,8 +183,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
     def next_turn(self,session,active='A'):
         seats='ABCD';start=seats.index(active)
         for seat in seats[start:]+seats[:start]:
-            result=session.act('pilot:'+seat,{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:'+seat,{'action_id':'pass'})
 
     def effect(self,session,card,layer,sublayer,*operations):
         create_resolution_continuous_effect_components(session.engine,
@@ -391,8 +389,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
         refs=[row['id'] for row in packet['ctx']['triggers']]
         self.assertEqual(2,len(refs))
         self.reject(session,'order','B',triggers=refs)
-        result=session.act('pilot:A',{'action_id':'order','triggers':refs})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'order','triggers':refs})
         self.assertEqual(2,len(session.state.stack))
         self.assertEqual({'A'},{item.controller for item in session.state.stack})
         self.assertEqual({source.ref, observer.ref}, {item.context.get("card") for item in session.state.stack})
@@ -414,8 +411,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
                 removal = self.add(session.engine, "Murder", zone="hand")
                 for card in (source, removal):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 3, "U": 1, "B": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 1, "B": 2})
                 self.cast(session, source)
                 reflection, = (card for card in session.state.cards.values()
                                if card.is_token and card.controller == "A" and card.zone == "battlefield")
@@ -459,8 +455,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
                 self.add(session.engine, "Island", seat="B")
                 for card in (aura, twiddle):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 1, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 1, "U": 1})
                 self.cast(session, aura, (body.ref,))
                 self.assertEqual(body.object_id, session.state.cards[aura.object_id].attached_to)
                 self.assertTrue(session.state.cards[body.object_id].tapped)
@@ -471,10 +466,9 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
                 self.assertEqual(("B", "upkeep"), (session.state.active_player, session.state.step))
                 self.assertEqual(friendly_snow, session.state.cards[body.object_id].tapped)
                 if friendly_snow:
-                    cast = session.act("pilot:B", {
+                    cast = scenario.accepted_action(self, session.act, "pilot:B", {
                         "action_id": f"cast:{twiddle.ref}", "targets": [body.ref], "pay": "auto",
                     })
-                    self.assertTrue(cast.ok, cast.summary)
                     self.assertEqual("semantic.choice", self.resolve(session).kind)
                     accepted = session.act("pilot:B", {"action_id": "choose", "choice": "untap"})
                     self.assertTrue(accepted.ok, accepted.summary)
@@ -487,9 +481,7 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
                 session = self.session(50232112 + holder_is_monarch)
                 aura = self.add(session.engine, "Fall from Favor", zone="hand")
                 body = self.add(session.engine, "Grizzly Bears", seat="B")
-                self.assert_closed(session, aura)
-                self.prepare(session, mana={"C": 2, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura, mana={"C": 2, "U": 1})
                 self.cast(session, aura, (body.ref,))
                 self.assertEqual("A", session.state.monarch)
                 self.assertTrue(session.state.cards[body.object_id].tapped)
@@ -575,8 +567,7 @@ class OriginalFirstTapUntapTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [choice for choice in actions if choice["id"].startswith(f"activate:{worker.ref}:")]
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
 
     def _observe_exact_turn(self, *, first_while_absent):
         from quorune.rules.first_tap_untap import HISTORY
@@ -589,8 +580,7 @@ class OriginalFirstTapUntapTests(InheritedNativeFixture, unittest.TestCase):
         worker.acquired_control_turn_count = -1
         for row in (provider, worker, manual):
             self.assert_closed(game, row)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._tap(game, worker)
         self.assertEqual(0 if first_while_absent else 1, self.trigger_count(game, provider))
         if first_while_absent:

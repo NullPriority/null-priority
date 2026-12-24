@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
-from ...abilities import ActivatedAbility
+from ...abilities import ActivatedAbility, activation_origin_allowed
+from ...cast_timing import ActionWindow
 from ...life_state import available_life_for_payment
 from .pricing import payable_activation_mana_options
 from .x_costs import activation_requirements
 from ...crew import CrewAbilityError, activation_power_tap_cost, available_crew_power
 from ...haste import summoning_sickness_prohibits_tap_or_untap_cost
-from ...mana_restrictions import ability_mana_spend_context
+from ...mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..chosen_color_draw_price import draw_spend_context
 from ...station import (
@@ -70,8 +74,18 @@ def activation_availability(
 
     player = host.state.players[seat]
     zone = card.zone
-    if zone not in ability.zones:
+    if not activation_origin_allowed(ability, zone):
         return "unavailable", "wrong_zone"
+    from ...activation_usage import ActivationLimit, ActivationUsageError, exhaust_begun_this_turn
+    if ability.activation_limit is ActivationLimit.EXHAUST_ONCE:
+        try:
+            # A previous start affects conditional permissions, not other exhaust abilities.
+            exhaust_begun_this_turn(player, host.state.turn_sequence)
+        except ActivationUsageError:
+            return "unresolved", "malformed_exhaust_history"
+    from ..activation_costs import valid_craft_route
+    if not valid_craft_route(ability, card):
+        return "unresolved", "invalid_craft_route"
     if not ability.compiled_cost:
         return "unresolved", "unresolved_cost_semantics"
     from ...semantic_runtime.static_cast_rules import split_second_is_active
@@ -99,18 +113,32 @@ def activation_availability(
     if (ability.sorcery_speed and not _main_phase_timing(host, seat)
             and not equip_instant_timing(host, seat, card, ability)):
         return "unavailable", "sorcery_timing"
+    ability = priced_ability or ability
     loyalty_status = _loyalty_availability(host, seat, card, ability)
     if loyalty_status is not None:
         return loyalty_status
-    ability = priced_ability or ability
     source_status = _source_cost_availability(host, seat, card, ability)
     if source_status is not None:
         return source_status
     life_payment = current_commander_identity_life(host, seat, ability)
     if life_payment is None:
         return "unavailable", "commander_identity_life_unavailable"
+    if life_payment and not ability.mana_ability:
+        from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+        if cast_activate_life_payment_prohibited(host, seat):
+            return "unpayable", "life_payment_prohibited"
     if life_payment and available_life_for_payment(host, seat) < life_payment:
         return "unpayable", "insufficient_life"
+    if ability.ticket_payment:
+        from ...counter_state import CounterStateError, player_counter_snapshot
+
+        try:
+            tickets = player_counter_snapshot(player).get("ticket", 0)
+        except CounterStateError:
+            return "unresolved", "invalid_player_counters"
+        if tickets < ability.ticket_payment:
+            return "unpayable", "insufficient_tickets"
     if ability.energy_payment and player.energy < ability.energy_payment:
         return "unpayable", "insufficient_energy"
     if ability.exile_library_top:
@@ -125,7 +153,7 @@ def activation_availability(
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import source_counter_placement_is_payable
 
-        if not source_counter_placement_is_payable(host, seat, card):
+        if not source_counter_placement_is_payable(host, seat, card, cost=ability.source_counter_placement_cost):
             return "unpayable", "source_counter_placement_prohibited"
     if ability.source_counter_removal_cost is not None:
         cost = ability.source_counter_removal_cost
@@ -189,10 +217,20 @@ def _activation_mana_availability(host, seat, card, ability):
         spend_context = draw_spend_context(host, card, ability, ability_mana_spend_context(
             str(host._effective_card_data(card).get("type_line") or ""), source_zone=card.zone,
             activation_id=ability.ability_id, payer=seat,
+            source_colors=ability_source_colors_if_relevant(host, seat, card),
+            has_x=ability_has_x_if_relevant(host, seat, ability),
+            has_c=ability_has_c_if_relevant(host, seat, ability),
         ))
         from ..class_level_restricted_mana import class_level_context
         spend_context=class_level_context(host,card,ability,spend_context)
-        if sum(requirements.values()) and not host._cost_is_affordable(
+        from ..casting.optional_life_costs import black_life_activation_options, payable_black_life_activation_options
+        if black_life_activation_options(host, seat, requirements):
+            if not payable_black_life_activation_options(
+                host, seat, card, ability, requirements,
+                exclude_sources=excluded, spend_context=spend_context,
+            ):
+                return "unpayable", "insufficient_mana"
+        elif sum(requirements.values()) and not host._cost_is_affordable(
             seat,
             requirements,
             exclude_sources=excluded,
@@ -203,15 +241,9 @@ def _activation_mana_availability(host, seat, card, ability):
 
 
 def _main_phase_timing(host: ActivationAvailabilityHost, seat: str) -> bool:
-    return bool(
-        seat == host.state.active_player
-        and not host.state.stack
-        and (host.state.phase, host.state.step)
-        in {
-            ("precombat_main", "main"),
-            ("postcombat_main", "main"),
-        }
-    )
+    # Availability is also used for prospective costs. The activation proposal
+    # checks priority separately. Preserve the scheduler's main-step guard.
+    return ActionWindow.capture(host.state, seat).empty_own_main and host.state.step == "main"
 
 
 def loyalty_usage_block(host: ActivationAvailabilityHost, seat: str, card: Any) -> tuple[str, str] | None:
@@ -239,7 +271,10 @@ def _loyalty_availability(
 ) -> tuple[str, str] | None:
     if ability.loyalty_delta is None:
         return None
-    if host._loyalty_cost_modifier_present():
+    from .cost_modifiers import loyalty_quote
+    try:
+        delta = loyalty_quote(host, seat, card, ability).delta
+    except ValueError:
         return "unresolved", "unresolved_loyalty_cost_modification"
     if not _main_phase_timing(host, seat):
         from ...semantic_runtime.action_permissions import source_has_instant_loyalty_permission
@@ -248,19 +283,35 @@ def _loyalty_availability(
             return "unavailable", "loyalty_timing"
     if usage := loyalty_usage_block(host, seat, card):
         return usage
-    if ability.loyalty_delta > 0:
+    # X may cancel a positive modifier. Check placement for the
+    # actual announcement in pricing, not just for X=0 in an offer.
+    if delta > 0 and not getattr(ability, "loyalty_x", False):
         from ...semantic_runtime.counter_permissions import allows_counter_placement_on_card
-        if not allows_counter_placement_on_card(host, card, 'loyalty', ability.loyalty_delta):
+        if not allows_counter_placement_on_card(host, card, 'loyalty', delta):
             return "unpayable", "counter_placement_prohibited"
-    if (
-        ability.loyalty_delta < 0
-        and int(card.counters.get("loyalty", 0)) < -ability.loyalty_delta
-    ):
-        return "unpayable", "insufficient_loyalty"
+    if delta < 0:
+        available = card.counters.get("loyalty", 0)
+        if type(available) is not int or available < 0:
+            return "unresolved", "invalid_loyalty_counters"
+        remaining = available + delta
+        if remaining < 0:
+            return "unpayable", "insufficient_loyalty"
+        # CR 606.6. A counter spent on the loyalty symbol cannot also
+        # pay another component of the same activation.
+        cost = ability.source_counter_removal_cost
+        if cost is not None:
+            if cost.schema_version == 2:
+                from .source_counter_choices import source_counter_payment_choices
+                choices = source_counter_payment_choices(card, cost)
+                if not any(dict(choice.removals).get("loyalty", 0) <= remaining
+                           for choice in choices):
+                    return "unpayable", "insufficient_source_counters"
+            elif cost.counter_name == "loyalty" and remaining < cost.amount:
+                return "unpayable", "insufficient_loyalty"
     return None
 
 
-def _source_cost_availability(
+def source_symbol_availability(
     host: ActivationAvailabilityHost,
     seat: str,
     card: Any,
@@ -273,15 +324,17 @@ def _source_cost_availability(
         from .selected_untap_payment import source_tap_can_follow_untap
         if card.tapped and not source_tap_can_follow_untap(host, seat, card, ability):
             return "unavailable", "source_tapped"
-    if ability.untap_source and (
-        zone != "battlefield"
-        or not card.tapped
-        or int(card.counters.get("stun", 0)) > 0
-    ):
-        return "unavailable", "untap_cost_unavailable"
     if ability.untap_source:
+        from ...tap_state import STUN_COUNTER_NAME
         from ..untap_permissions import untap_is_permitted
-        if not untap_is_permitted(host,card):return 'unavailable','untap_cost_prohibited'
+
+        if zone != "battlefield" or not card.tapped:
+            return "unavailable", "untap_cost_unavailable"
+        if not untap_is_permitted(host, card):
+            return "unavailable", "untap_cost_prohibited"
+        stun = card.counters.get(STUN_COUNTER_NAME, 0)
+        if type(stun) is not int or stun < 0:
+            return "unavailable", "untap_cost_unavailable"
     if (
         (ability.tap_source or ability.untap_source)
         and zone == "battlefield"
@@ -292,6 +345,19 @@ def _source_cost_availability(
         )
     ):
         return "unavailable", "summoning_sickness"
+    return None
+
+
+def _source_cost_availability(
+    host: ActivationAvailabilityHost,
+    seat: str,
+    card: Any,
+    ability: ActivatedAbility,
+) -> tuple[str, str] | None:
+    blocked = source_symbol_availability(host, seat, card, ability)
+    if blocked:
+        return blocked
+    zone = card.zone
     if ability.discard_source and zone != "hand":
         return "unavailable", "discard_source_wrong_zone"
     if ability.sacrifice_source:

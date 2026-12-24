@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.4/608.2i: sealed look-back facts, not current object counts."""
 
@@ -26,6 +28,7 @@ from quorune.zone_trigger_processing import record_zone_change_history
 from quorune.zone_trigger_events import ZoneChangeOccurrence
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.turn_history import roll_turn_history
+from native_database_fixture import native_database_teardown
 
 
 def record(text: str) -> CardRecord:
@@ -71,7 +74,7 @@ class PublicHistoryConditionCompilerTests(unittest.TestCase):
                 'Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.'),
                 capability_registry=registry).status)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.condition.fixed_public_state').update(
             status='blocked', blockers=['source condition authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record(
@@ -157,7 +160,7 @@ class PublicHistoryConditionRuntimeContractTests(unittest.TestCase):
             TurnHistoryEvent("player_gained_life", target="A", amount=1),
             TurnHistoryEvent("player_lost_life", target="B", amount=1),
         ])
-        state = SimpleNamespace(turn_history=history, turn_sequence=4,
+        state = SimpleNamespace(turn_history=history, turn_sequence=4, turn_order=list("ABCD"),
                                 players={seat:SimpleNamespace(in_game=True) for seat in "ABCD"})
         resolver = _FixedPublicStateSnapshotResolver(state, None, None)
         source = SimpleNamespace(controller="A")
@@ -256,21 +259,13 @@ class SourceNumericConditionTrustedActionTests(unittest.TestCase):
     start_source_combat = _Combat.start_source_combat
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-numeric.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/public-history-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Numeric condition', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='source-numeric.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-history-condition-cards.json'),
+        deck_name='Numeric condition',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_trusted_source_numeric_condition_rechecks_after_real_growth_and_blink(self):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -380,9 +375,7 @@ class PublicHistoryTrustedActionTests(unittest.TestCase):
             DeckEntry("Generic History Commander",1,"commander"),
             DeckEntry("Generic History Forest",15)], ["Generic History Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         session=CommanderSession.create(self.db,{seat:deepcopy(self.deck) for seat in "ABCD"},

@@ -1,4 +1,5 @@
 """CR 608.2c/h, 701.13a and 712.8a for quantities from actual public exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -7,8 +8,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -17,6 +16,7 @@ from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicExileFollowupCompilerTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class PublicExileFollowupCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PUBLIC_EXILE_RESULT_CAPABILITY)
         capability.update(status="blocked", blockers=["Committed public exile quantity withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -115,17 +115,9 @@ class PublicExileFollowupNativeTests(unittest.TestCase):
             "static-characteristic-setting-cards", "public-exile-followup-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed public exile", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Committed public exile")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _tokens(self, session, name):
         return [

@@ -13,6 +13,7 @@ from quorune.semantics import SemanticRegistry
 
 
 _REASON_LABELS = {
+    "program_lowering": "An ability is recognized but cannot yet execute",
     "cast_cost": "Casting cost needs additional rules support",
     "activated_ability": "Activated ability needs additional rules support",
     "triggered_ability": "Triggered ability needs additional rules support",

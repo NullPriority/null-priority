@@ -2,9 +2,11 @@ from __future__ import annotations
 
 """Shared cost affordability and actual payment through canonical mana owners."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 from . import mana
 from .errors import GameRuleError
 from .mana import ManaPlanError, auto_plan_payment, mana_modes_preserving_source
@@ -146,6 +148,23 @@ def sacrificing_mana_source_ids(host, seat, refs, *, spend_context, exclude_sour
     }
 
 
+def _order_unified_mana_sources(host, sources):
+    """Prefer non-creature lands over other sources and creatures on solver ties."""
+    def _source_rank(src):
+        card = host.state.cards.get(src.object_id)
+        if card is None:
+            return 1
+        data = host._effective_card_data(card)
+        card_types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+        if "creature" in card_types:
+            return 2
+        if "land" in card_types:
+            return 0
+        return 1
+
+    return sorted(sources, key=_source_rank)
+
+
 def _payment_mana_sources(discovered, exclude_sources, preserve_source_id):
     sources = []
     for source in discovered:
@@ -185,6 +204,59 @@ def _plan_funding(host, seat, sources, spend_context, *, life_budget=None):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _CostRequest:
+    host: Any
+    payer: str
+    identity: str | None
+    steps: tuple[Mapping[str, Any], ...]
+
+
+_cost_request: ContextVar[_CostRequest | None] = ContextVar("cost_mana_request", default=None)
+
+
+@contextmanager
+def _requested_cost_plan(host, payer, identity, steps):
+    from .replacement.immutable import FrozenMap
+
+    token = _cost_request.set(_CostRequest(host, payer, identity, tuple(FrozenMap(row) for row in steps)))
+    try:
+        yield
+    finally:
+        _cost_request.reset(token)
+
+
+def consume_cost_request(host, actor, payment_id, activations):
+    """An engine cost may fund its exact plan once. Direct plans require priority."""
+    from .replacement.immutable import FrozenMap, immutable_fingerprint
+
+    if not activations:
+        return
+    require_active_mana_payer(host, actor)
+    pending = getattr(host.state, "pending_decision", None)
+    if pending is not None and pending.kind == "replacement.order":
+        raise GameRuleError("Mana activation cannot interrupt a replacement decision")
+    if pending is not None and pending.kind == "semantic.choice":
+        from .semantic_choices.mana_contribution_draw import MANA_PENDING
+
+        if MANA_PENDING in pending.continuation.get("effect", {}):
+            raise GameRuleError("Mana activation cannot interrupt a suspended contribution")
+    request = _cost_request.get()
+    if request is None:
+        if payment_id is not None:
+            raise GameRuleError("Mana plan has no matching payment request")
+        if pending is not None and pending.kind != "priority":
+            raise GameRuleError("Mana activation cannot interrupt a pending decision")
+        host._check_priority(actor)
+        return
+    if (request.host is not host or actor != request.payer or payment_id != request.identity
+            or len(activations) != len(request.steps)
+            or any(immutable_fingerprint(FrozenMap(row)) != immutable_fingerprint(expected)
+                   for row, expected in zip(activations, request.steps, strict=True))):
+        raise GameRuleError("Mana plan does not match the requested cost")
+    _cost_request.set(None)
+
+
 def _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id, *,
                               exclude_sources=None, hand_mana_requested=True):
     if activations and (exclude_sources or not hand_mana_requested):
@@ -197,26 +269,68 @@ def _activate_payment_sources(host, seat, activations, response, spend_context, 
             raise GameRuleError("A reserved hand card cannot be spent as a mana source")
     selections=response.get('_mana_replacement_selections')
     protection = {"preserve_source_id": preserve_source_id} if preserve_source_id is not None else {}
-    host._activate_mana_plan(
-        seat,activations,spend_context=spend_context,
-        payment_id=str(response.get('_mana_payment_id') or '') or None,
-        replacement_selections_by_event=selections if isinstance(selections,Mapping) else None,
-        **protection,
-    )
+    identity = response.get("_mana_payment_id")
+    if identity is not None and (type(identity) is not str or not identity or identity.strip() != identity):
+        raise GameRuleError("Invalid mana payment identity")
+    if activations and not hand_mana_requested:
+        # Zero demand grants no new opportunity during resolution.
+        host._check_priority(seat)
+    with _requested_cost_plan(host, seat, identity, activations):
+        host._activate_mana_plan(
+            seat, activations, spend_context=spend_context, payment_id=identity,
+            replacement_selections_by_event=selections if isinstance(selections, Mapping) else None,
+            **protection,
+        )
+
+
+def require_active_mana_payer(host, seat: str) -> None:
+    """Use the current roster even when a suspended action retained priority."""
+    active = getattr(getattr(host, "state", None), "active_seats", None)
+    if active is not None and seat not in (active() if callable(active) else active):
+        raise GameRuleError("Mana payer is no longer active")
+
+
+def _commit_funded_payment(
+    host, seat, combined, spend_context, *, snow_payment, activations,
+    before_spend: Callable[[], None] | None, pool_allocation: ManaPoolAllocation | None = None,
+) -> ManaCostPayment:
+    """Finish a validated allocation inside the caller's atomic payment action."""
+    require_active_mana_payer(host, seat)
+    if before_spend is not None:
+        before_spend()
+        require_active_mana_payer(host, seat)
+    exact = {"pool_allocation": pool_allocation} if pool_allocation is not None else {}
+    paid = host._apply_mana_spend(seat, combined, spend_context, snow_payment=snow_payment, **exact)
+    return ManaCostPayment(paid, deepcopy(activations))
+
+
+def _require_exact_total(bundle, requirements, snow_required=0):
+    if sum(bundle.values()) != sum(requirements.values()) + snow_required:
+        raise GameRuleError("Select exactly the mana needed to pay the cost")
 
 
 def _pay_from_selected_pool(
     host, seat, requirements, response, *, spend_context, snow_required, preserve_source_id, exclude_sources,
+    before_spend: Callable[[], None] | None,
 ) -> ManaCostPayment:
     if any(key in response for key in ("payment", "snow_payment", "reserve")):
         raise GameRuleError("An exact mana pool payment replaces the color payment and reserve fields")
+    selected = response[MANA_POOL_PAYMENT_FIELD]
+    # Actual pool keys become available after activation. Quantities can
+    # already be checked against the locked total, including snow.
+    if (not isinstance(selected, Mapping)
+            or any(type(key) is not str or not key or type(n) is not int or n <= 0
+                   for key, n in selected.items())):
+        raise GameRuleError("Pool payment requires positive quantities for current mana entries")
+    selected = dict(selected)
+    _require_exact_total(selected, requirements, snow_required)
     activations = [dict(item) for item in response.get("mana") or []]
     _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id,
                               exclude_sources=exclude_sources,
                               hand_mana_requested=bool(any(requirements.values()) or snow_required))
     player = host.state.players[seat]
     try:
-        allocation = decode_pool_payment(response[MANA_POOL_PAYMENT_FIELD], player)
+        allocation = decode_pool_payment(selected, player)
         allocation.require_available(player, host._mana_restriction_allows, spend_context)
         total, snow = allocation.bundles()
         plan = auto_plan_payment(
@@ -226,12 +340,35 @@ def _pay_from_selected_pool(
         combined = {color: plan.payment.get(color, 0) + plan.snow_payment.get(color, 0) for color in "WUBRGC"}
         if combined != total:
             raise GameRuleError("Select exactly the mana needed to pay the cost")
-        paid = host._apply_mana_spend(
-            seat, combined, spend_context, snow_payment=plan.snow_payment, pool_allocation=allocation,
+        return _commit_funded_payment(
+            host, seat, combined, spend_context, snow_payment=plan.snow_payment, activations=activations,
+            before_spend=before_spend, pool_allocation=allocation,
         )
     except (ValueError, ManaPlanError) as exc:
         raise GameRuleError(str(exc)) from exc
-    return ManaCostPayment(paid, activations)
+
+
+def mana_payment_mode(response: Mapping[str, Any]) -> str:
+    """A submitted action acknowledges even a zero cost unless it explicitly refuses."""
+    mode = response.get("pay", "auto")
+    if type(mode) is not str or mode not in ("auto", "manual"):
+        raise GameRuleError("Choose automatic or manual mana payment")
+    if type(response.get("allow_mana_abilities", True)) is not bool:
+        raise GameRuleError("Mana ability consent must be boolean")
+    if type(response.get("allow_conditional_mana", False)) is not bool:
+        raise GameRuleError("Conditional mana consent must be boolean")
+    return mode
+
+
+def _declared_bundle(response, field):
+    """Check the declaration before opening a mana activation window."""
+    raw = response.get(field)
+    if raw is not None and not isinstance(raw, Mapping):
+        raise GameRuleError(f"Expected a mana bundle for {field}")
+    try:
+        return normalize_mana_bundle(raw)
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
 
 
 def pay_for_cost(
@@ -239,57 +376,95 @@ def pay_for_cost(
     exclude_sources: set[str] | None=None, spend_context: str | None=None, snow_required: int=0,
     preserve_source_id: str | None = None,
     unavailable_for_reply: frozenset[str] = frozenset(),
+    before_spend: Callable[[], None] | None = None,
 ) -> ManaCostPayment:
     from .artifact_hand_mana_model import ARTIFACT_HAND_MANA_STEP
     from .rules.hand_artifact_mana import artifact_hand_mana_payment_steps, validate_artifact_payment_sources
 
-    submitted = response.get("mana") or ()
+    if not mana.valid_payment_requirements(requirements, snow_required):
+        raise GameRuleError("Mana requirements must be resolved nonnegative integers")
+    # Lock the same resolved vector for planning and final debit. Source
+    # activations can change the price of subsequent actions.
+    requirements = dict(requirements)
+    require_active_mana_payer(host, seat)
+    pay_mode = mana_payment_mode(response)
+    submitted = response.get("mana")
+    if submitted is None:
+        submitted = ()
+    if not isinstance(submitted, (list, tuple)) or any(not isinstance(step, Mapping) for step in submitted):
+        raise GameRuleError("Mana activations must be an array of steps")
     fields = artifact_hand_mana_payment_steps(response)
-    has_artifact_steps = isinstance(submitted, (list, tuple)) and any(
-        isinstance(row, Mapping) and ARTIFACT_HAND_MANA_STEP in row for row in submitted
-    )
+    # Declining optional mana abilities does not decline the payment itself.
+    # Validate once before either exact allocation or ordinary funding.
+    allow_sources = response.get("allow_mana_abilities", True)
+    if not allow_sources and (submitted or fields):
+        raise GameRuleError("Cannot activate mana sources after declining mana abilities")
+    if submitted and (pay_mode == "manual" or MANA_POOL_PAYMENT_FIELD in response):
+        from .mana_activation import validate_mana_plan_steps
+
+        validate_mana_plan_steps(submitted)
+    has_artifact_steps = any(ARTIFACT_HAND_MANA_STEP in row for row in submitted)
     if fields:
-        if submitted or response.get("pay", "auto") != "auto" or MANA_POOL_PAYMENT_FIELD in response:
+        if submitted or pay_mode != "auto" or MANA_POOL_PAYMENT_FIELD in response:
             raise GameRuleError("Use one declaration for artifact mana payment")
         response = {**response, "mana": fields}
     if fields or has_artifact_steps:
         validate_artifact_payment_sources(host, seat, response["mana"], exclude_sources)
     if MANA_POOL_PAYMENT_FIELD in response:
         return _pay_from_selected_pool(host, seat, requirements, response, spend_context=spend_context,
-            snow_required=snow_required, preserve_source_id=preserve_source_id, exclude_sources=exclude_sources)
+            snow_required=snow_required, preserve_source_id=preserve_source_id, exclude_sources=exclude_sources,
+            before_spend=before_spend)
     spending_policy = current_mana_spending_policy(host, seat, spend_context)
     activations: list[dict[str, Any]] = []
     payment_window = {"exclude_sources": exclude_sources,
                       "hand_mana_requested": bool(any(requirements.values()) or snow_required)}
-    pay_mode = response.get('pay', 'auto')
     if pay_mode == 'auto':
+        reserve = _declared_bundle(response, "reserve")
         if fields or has_artifact_steps:
             activations = [dict(row) for row in response["mana"]]
             if any(ARTIFACT_HAND_MANA_STEP not in row for row in activations):
                 raise GameRuleError("Automatic payment accepts explicit artifact selections and plans the remaining mana")
             _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id,
                                       **payment_window)
-        reserve = normalize_mana_bundle(response.get("reserve"))
         pool = host._spendable_mana_pool(seat, spend_context)
         preference_version = getattr(host.state, "mana_auto_payment_preference_version", None)
+        use_unified = bool(
+            allow_sources
+            and preference_version is not None
+            and preference_version >= MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+            and "reserve" not in response
+            and not activations
+            and not (preserve_source_id or response.get("_mana_replacement_selections"))
+        )
+        followups = ()
+        if use_unified:
+            from .mana_restrictions import is_spell_mana_spend_context
+
+            if is_spell_mana_spend_context(spend_context):
+                from .mana_followup import build_solver_followups
+
+                followups = build_solver_followups(host, seat, exclude_sources or (), unavailable_for_reply)
         options = {
-            "allow_conditional": bool(response.get("allow_conditional_mana", False)) and not host.state.config.strict_mana,
+            "allow_conditional": response.get("allow_conditional_mana", False) and not host.state.config.strict_mana,
             "reserve": reserve,
             "starting_pool": pool,
             "snow_required": snow_required,
             "starting_snow_pool": host._snow_mana_pool(seat, spend_context),
             "spending_policy": spending_policy,
-            "prefer_lower_life_cost": preference_version in (1, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+            "prefer_lower_life_cost": preference_version in (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+            **({"use_unified_solver": True, "followups": followups} if use_unified else {}),
         }
-        demand = sum(int(requirements.get(color, 0)) for color in ("GENERIC", *"WUBRGC"))
+        demand = sum(requirements.values())
         plan = None
-        if type(snow_required) is int and sum(pool.values()) >= demand + snow_required + sum(reserve.values()):
+        if not allow_sources or (
+            type(snow_required) is int and sum(pool.values()) >= demand + snow_required + sum(reserve.values())
+        ):
             try:
-                # The planner ranks the zero-activation payment first whenever
-                # the existing pool satisfies the same restrictions and reserve.
                 plan = auto_plan_payment(requirements, (), **options)
             except ManaPlanError:
-                pass
+                # Only consenting players may fall back to source discovery.
+                if not allow_sources:
+                    raise
         def discover():
             return _payment_mana_sources(
                 host.available_mana_sources(seat, spend_context=spend_context), exclude_sources, preserve_source_id,
@@ -297,10 +472,11 @@ def pay_for_cost(
 
         sources = discover() if plan is None else None
         if plan is None:
+            planned_sources = _order_unified_mana_sources(host, sources) if use_unified else sources
             plan = auto_plan_payment(
-                requirements, sources, funding=_plan_funding(host, seat, sources, spend_context), **options,
+                requirements, planned_sources, funding=_plan_funding(host, seat, planned_sources, spend_context), **options,
             )
-        if (preference_version == MANA_AUTO_PAYMENT_PREFERENCE_VERSION and demand and "reserve" not in response
+        if (allow_sources and preference_version == 2 and demand and "reserve" not in response
                 and not activations and not (preserve_source_id or response.get("_mana_replacement_selections"))):
             from .mana_followup import preserve_response_mana
             from .mana_restrictions import is_spell_mana_spend_context
@@ -314,18 +490,22 @@ def pay_for_cost(
                         **{**options, "reserve": reserve},
                     ),
                 )
-        _activate_payment_sources(host, seat, plan.activations, response, spend_context, preserve_source_id)
+        _activate_payment_sources(host, seat, plan.activations, response, spend_context, preserve_source_id,
+                                  **payment_window)
         activations.extend(plan.activations)
         payment = plan.payment
         snow_payment = plan.snow_payment
     else:
-        activations = [dict(item) for item in response.get('mana') or []]
-        _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id,
-                                  **payment_window)
-        payment = normalize_mana_bundle(response.get('payment'))
-        snow_payment = normalize_mana_bundle(response.get('snow_payment'))
+        payment = _declared_bundle(response, "payment")
+        snow_payment = _declared_bundle(response, "snow_payment")
     if sum(snow_payment.values()) != snow_required:
         raise GameRuleError(f'Mana payment requires exactly {snow_required} snow mana')
+    if pay_mode == "manual":
+        if submitted:
+            _require_exact_total(payment, requirements)
+        activations = [dict(item) for item in submitted]
+        _activate_payment_sources(host, seat, activations, response, spend_context, preserve_source_id,
+                                  **payment_window)
     snow_pool = host._snow_mana_pool(seat, spend_context)
     if any((snow_payment[color] > snow_pool[color] for color in 'WUBRGC')):
         raise GameRuleError('Declared snow mana is not available')
@@ -342,8 +522,10 @@ def pay_for_cost(
     combined = normalize_mana_bundle(spent)
     for color in 'WUBRGC':
         combined[color] += snow_payment[color]
-    paid = host._apply_mana_spend(seat, combined, spend_context, snow_payment=snow_payment)
-    return ManaCostPayment(paid, activations)
+    return _commit_funded_payment(
+        host, seat, combined, spend_context, snow_payment=snow_payment, activations=activations,
+        before_spend=before_spend,
+    )
 
 def _affordability_mana_sources(host, seat, sources, *, public_hand_mana_bound):
     def selectable(mode):
@@ -405,7 +587,7 @@ def cost_affordability_quote(host, seat, *, spend_context):
     def prepared_quote(demand, pool, excluded):
         nonlocal unit_sources, fixed_sources
         native = mana._quorune_rules_native
-        if native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS:
+        if native.MANA_SEARCH_COLORS != mana.MANA_COLORS:
             return None
         if unit_sources is _UNPREPARED_MANA_QUOTE:
             unit_sources = _prepare_unit_quote(sources())
@@ -432,8 +614,13 @@ def cost_affordability_quote(host, seat, *, spend_context):
 
     def batch_for_plain_costs(demands):
         nonlocal unit_sources
+        demands = tuple(demands)
+        # A malformed demand cannot be quoted as a free X variant. Defer
+        # to the scalar path before source discovery or native conversion.
+        if not all(mana.valid_payment_requirements(demand, 0) for demand in demands):
+            return None
         native = mana._quorune_rules_native
-        if (native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS
+        if (native.MANA_SEARCH_COLORS != mana.MANA_COLORS
                 or current_mana_spending_policy(host, seat, spend_context) is not None):
             return None
         pool = host._spendable_mana_pool(seat, spend_context)
@@ -444,7 +631,7 @@ def cost_affordability_quote(host, seat, *, spend_context):
             return None
         if unit_sources is _UNPREPARED_MANA_QUOTE:
             unit_sources = _prepare_unit_quote(sources())
-        return None if unit_sources is None else unit_sources.payable_batch(tuple(demands), pool)
+        return None if unit_sources is None else unit_sources.payable_batch(demands, pool)
 
     can_pay.batch_for_plain_costs = batch_for_plain_costs
     return can_pay
@@ -500,10 +687,12 @@ def _cost_is_affordable(
     snow_required=0, preserve_source_id=None, public_hand_mana_bound=False,
     prepared_quote=None, life_budget=None,
 ):
+    if not mana.valid_payment_requirements(requirements, snow_required):
+        return False
     if life_budget is not None and (type(life_budget) is not int or life_budget < 0):
         return False
     spending_policy = current_mana_spending_policy(host, seat, spend_context)
-    demand = {key: int(requirements.get(key, 0)) for key in ("GENERIC", "W", "U", "B", "R", "G", "C")}
+    demand = {key: requirements.get(key, 0) for key in ("GENERIC", *mana.MANA_COLORS)}
     pool = host._spendable_mana_pool(seat, spend_context)
     snow_pool = host._snow_mana_pool(seat, spend_context)
     if (

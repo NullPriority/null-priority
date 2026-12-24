@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.37e: a fixed nonmana turn-up price is a special action."""
 
@@ -10,8 +12,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.nonmana_morph_model import FixedNonmanaMorphSpec, FixedMorphObjectCost, MorphObjectCostKind
@@ -23,6 +23,7 @@ from quorune.card_programs import bind_card_program_runtime
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/nonmana-morph-cards.json'
@@ -75,7 +76,7 @@ class FixedNonmanaMorphModelTests(unittest.TestCase):
                 'Morph—Discard two cards.', 'Morph—Sacrifice another creature.',
                 'Morph—Pay 5 life and discard a card.', 'Morph—Pay 5 life.\nRewrite history.'):
             self.assertNotEqual('exact', compile(text).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='casting.morph.fixed_nonmana').update(
             status='blocked', blockers=['Independent nonmana owner removal'])
         self.assertNotEqual('exact', compile('Morph—Pay 5 life.', CapabilityRegistry(raw)).status)
@@ -98,15 +99,9 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'nonmana-morph.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Nonmana Morph witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Nonmana Morph witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = 'trusted_only'
@@ -116,9 +111,7 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         return session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
 
     def cast_face_down(self, session, source):
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C':3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C':3})
         result = session.act('pilot:A', {'action_id':'cast-morph:' + source.ref, 'pay':'auto'})
         self.assertTrue(result.ok, result.summary)
         self.resolve(session)
@@ -130,9 +123,7 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, 'Zombie Cutthroat', zone='hand', ref='nonmana-morph-zombie')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='nonmana-morph-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 3})
         result = session.act('pilot:A', {'action_id': 'cast-morph:' + source.ref, 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         for viewer in 'BCD':
@@ -149,8 +140,7 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual(0, sum(offered['requirements'].values()))
         self.reject(session, action_id, 'B')
         life_before = session.state.players['A'].life
-        result = session.act('pilot:A', {'action_id': action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action_id})
         current = session.state.cards[source.object_id]
         self.assertFalse(current.face_down)
         self.assertEqual(incarnation, current.logical_object_id)
@@ -363,8 +353,7 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         create_resolution_continuous_effect(session.engine,
             source=ResolutionEffectSource(stack_ref='fixture:nonmana-current-type'), targets=(current,),
             layer=Layer.TYPE, sublayer='4', operations=(ContinuousOperation('add_types', ['Bird'], field='subtypes'),))
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assertIn(action, [r['id'] for r in self.offers(session)])
         result = session.act('pilot:A', {'action_id':action, 'return_cards':[current.ref]})
         self.assertTrue(result.ok, result.summary)
@@ -402,8 +391,7 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         action = self.cast_face_down(session, source)
         for card in lands:
             mana = next(row for row in self.offers(session) if row.get('action')=='activate' and row.get('source')==card.ref)
-            result = session.act('pilot:A', {'action_id':mana['id']})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':mana['id']})
         self.assertEqual(2, session.state.players['A'].mana_pool['U'])
         result = session.act('pilot:A', {'action_id':action, 'return_cards':[card.ref for card in lands]})
         self.assertTrue(result.ok, result.summary)

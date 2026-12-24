@@ -1,5 +1,7 @@
 """My Precious pays one ordinary Equip action with both mana and life."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -42,11 +41,7 @@ class MyPreciousTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "my-precious.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PRECIOUS, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='My Precious', land='Generic Bound Plains')
 
     def test_precious_pays_both_costs_and_the_equipped_creature_cannot_be_blocked(self):
         game = self.session(8673473)
@@ -55,9 +50,7 @@ class MyPreciousTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears", ref="precious-ordinary-attacker")
         blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="precious-opponent-creature")
         recipient.acquired_control_turn_count = other.acquired_control_turn_count = -1
-        self.assert_closed(game, equipment)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, equipment, mana={"C": 2})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith("activate:" + equipment.ref + ":"))
@@ -66,8 +59,7 @@ class MyPreciousTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "targets": [blocker.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         life = game.state.players["A"].life
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((0, life - 2), (game.state.players["A"].mana_pool.get("C", 0), game.state.players["A"].life))
         game = self.replay(game, load=True)
         self.settle(game)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Closed typed descriptors for represented cumulative-upkeep costs."""
 
@@ -85,10 +86,7 @@ class FixedManaCumulativeUpkeepSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "cost_text": self.cost_text,
-            "mana_cost": thaw_value(self.mana_cost),
-        }
+        return _value_record_to_dict(self, __class__, convert={'mana_cost': 'thaw'})
 
     @classmethod
     def from_dict(
@@ -148,10 +146,7 @@ class FixedLifeCumulativeUpkeepSpec:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "cost_text": self.cost_text,
-            "life_per_counter": self.life_per_counter,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(

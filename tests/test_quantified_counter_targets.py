@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -16,6 +18,7 @@ from quorune.compiler.quantified_counter_targets import quantified_counter_targe
 from scripts.build_test_database import build_fixture_database
 import test_any_number_targets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=("Nature's Panoply",'Solidarity of Heroes','Vineshaper Mystic','Sweet-Gum Recluse')
 
@@ -43,11 +46,9 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
             ROOT / "tests/fixtures/quantified-counter-target-cards.json",
             ROOT / "tests/fixtures/counter-qualified-zone-cards.json",
         ], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Counter sets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter sets')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_counter_templates_keep_predicates_quantities_and_fail_closed_boundaries(self):
         text='Choose any number of target creatures. Double the number of +1/+1 counters on each of them.'
@@ -155,8 +156,7 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
                 private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
                 binding = self.binding(game, source)
                 self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 self.cast(game, "A", source)
                 self.assertEqual("semantic.target", self.resolve(game).kind)
                 for invalid in ([source.ref], [own[0].ref] * 2, [body.ref for body in own]):
@@ -167,8 +167,7 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
                 command = {"action_id": "choose", "targets": targets}
                 self.reject(game, command, "pilot:B")
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 for card in (source, *own, foreign):
                     counters = game.state.cards[card.object_id].counters
@@ -277,7 +276,7 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn quantified counters'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -294,5 +293,5 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
         from quorune import counter_placement_targets
         actual=counter_placement_targets.resolve_counter_placement_targets
         method='test_original_solidarity_snapshots_each_current_named_count_and_skips_zero'
-        with patch('quorune.semantic_choices.intent_host.resolve_counter_placement_targets',side_effect=lambda *args,**kwargs:actual(*args,**{**kwargs,'amount':1})):
+        with patch('quorune.semantic_choices.counter_intent_host.resolve_counter_placement_targets',side_effect=lambda *args,**kwargs:actual(*args,**{**kwargs,'amount':1})):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()

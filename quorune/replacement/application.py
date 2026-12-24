@@ -51,9 +51,11 @@ from .operations import (
     CreateNestedEvent,
     DiscardInsteadOfDraw,
     EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
     WIN_INSTEAD_OF_EMPTY_DRAW,
     WinInsteadOfEmptyDraw,
     ExileTopForTurnPlayInsteadOfDraw,
+    LinkedExileDrawInsteadOfDraw,
     DredgeDraw,
     GrantAffectedObjectKeyword,
     MultiplyAmount,
@@ -61,8 +63,10 @@ from .operations import (
     MultiplyTokenCreation,
     ReplaceCreatureTokenDefinition,
     ReplacePredefinedArtifactTokenSet,
+    COMBAT_DAMAGE_COUNTERS_MILL_APPLIED,
     PreventAmount,
     PreventDraw,
+    ReplaceCombatDamageWithCountersMill,
     ReplaceDrawWithScheduledResult,
     ReplaceDrawWithLibraryChoice,
     PreventUsingShield,
@@ -74,6 +78,10 @@ from .operations import (
 
 
 from ..rad_counter_model import ENTRY_RAD_CHOICE_FIELD, ENTRY_RAD_CHOICE_HANDLER
+from ..rules.effect_discard_library_top import EFFECT_DISCARD_LIBRARY_TOP_FIELD
+from ..rules.entry_basic_land_sacrifice import ENTRY_LAND_SACRIFICE_FIELD
+from ..rules.turn_controlled_graveyard_exile_return import COSMIC_INTERVENTION_RETURN_FIELD
+from ..self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
 
 
 _LIFE_LOSS_DIRECTION = "loss"
@@ -81,7 +89,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -176,6 +184,34 @@ def _nested_event_from_mapping(
         raise ReplacementEffectError(
             "Nested replacement event payload must be an object"
         )
+    # Operations describe proposed children, never replay receipts. Restore
+    # belongs to ReplaceableEvent.from_dict, not the proposal path.
+    if string_sequence(value.get("applied_effects", ()), field_name="nested applied_effects") or (
+        {"replacement_choosers", "prevention_applied", ENTRY_COPY_HISTORY_FIELD}.intersection(payload)
+    ):
+        raise ReplacementEffectError("A nested proposal cannot supply replacement history")
+    if {EXILE_LINK_FIELD, ZONE_LIFE_FIELD, PRIOR_CONTROL_FIELD}.intersection(payload):
+        raise ReplacementEffectError("A nested proposal cannot supply an exile link")
+    from .composition_scope import RESULT_FIELD
+
+    if value.get("kind") == "zone.change" and {
+        RESULT_FIELD, "entry_copy", "entry_copy_source", "entry_copy_form",
+        "entry_linked_loyalty_emblem",
+        "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction",
+        "entry_linked_card_type", "zone_replacement_token_trigger",
+        "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number",
+        "entry_chosen_creature_type", "entry_chosen_basic_land_type",
+        "entry_chosen_opponent", ENTRY_RAD_CHOICE_FIELD, DAY_ENTRY_FIELD,
+    }.intersection(payload):
+        raise ReplacementEffectError("A nested move cannot preselect a replacement outcome")
+    # A new instruction created by a replacement is itself an effect (CR 614.16).
+    # The parent may be a cost and must retain its own provenance.
+    if value.get("kind") in ("token.create", "counter.place"):
+        payload = {**payload, "effect_generated": True}
+    if value.get("kind") == "token.create":
+        for token in mapping_sequence(payload.get("tokens", ()), field_name="nested tokens"):
+            if "replacement_component" in token:
+                raise ReplacementEffectError("Nested token cannot supply replacement history")
     entry_scope_value = value.get("entry_scope")
     if entry_scope_value is not None and not isinstance(
         entry_scope_value, Mapping
@@ -183,21 +219,28 @@ def _nested_event_from_mapping(
         raise ReplacementEffectError(
             "Nested entry_scope must be an object or null"
         )
+    scope = EntryReplacementScope.from_dict(entry_scope_value) if entry_scope_value is not None else None
+    if parent.entry_scope is not None:
+        if scope is not None and scope != parent.entry_scope:
+            raise ReplacementEffectError("A nested replacement cannot change its entry scope")
+        scope = parent.entry_scope
+    # The simultaneous snapshot owns library membership. A nested instruction
+    # cannot evade the exclusion by omitting or changing its origin.
+    if (scope is not None and value.get("kind") == "zone.change"
+            and affected_object is not None and affected_object.object_id in scope.entering_from_library):
+        raise ReplacementEffectError("A nested library move cannot consume an entering card")
+    if scope is not None and value.get("kind") == "zone.change":
+        if affected_object is None:
+            raise ReplacementEffectError("A scoped nested zone change requires an affected object")
+        if not scope.eligible_zone_choices((affected_object.object_id,)):
+            raise ReplacementEffectError("A nested move cannot consume an entering or reserved card")
     event = ReplaceableEvent(
         event_id=str(value.get("event_id") or f"{parent.event_id}/{suffix}"),
         kind=str(value.get("kind") or ""),
         affected_player=affected_player,
         affected_object=affected_object,
         payload=payload,
-        applied_effects=string_sequence(
-            value.get("applied_effects", ()),
-            field_name="nested applied_effects",
-        ),
-        entry_scope=(
-            EntryReplacementScope.from_dict(entry_scope_value)
-            if isinstance(entry_scope_value, Mapping)
-            else None
-        ),
+        entry_scope=scope,
     )
     children = tuple(
         _nested_event_from_mapping(event, child, suffix=str(index))
@@ -208,18 +251,9 @@ def _nested_event_from_mapping(
             )
         )
     )
-    if not children:
-        return event
-    return ReplaceableEvent(
-        event_id=event.event_id,
-        kind=event.kind,
-        affected_player=event.affected_player,
-        affected_object=event.affected_object,
-        payload=event.payload,
-        applied_effects=event.applied_effects,
-        children=children,
-        entry_scope=event.entry_scope,
-    )
+    from dataclasses import replace
+
+    return replace(event, children=children) if children else event
 
 
 def _apply_result_life_floor(
@@ -328,6 +362,7 @@ def _create_result_draw_instruction(
         ReplaceableEvent(
             event_id=f"{event.event_id}/result-draw:{len(children)}",
             kind="draw.result_instruction",
+            entry_scope=event.entry_scope,
             affected_player=recipient,
             payload={
                 "player": recipient,
@@ -388,6 +423,7 @@ def _create_affected_object_counter_event(
         ReplaceableEvent(
             event_id=event_id,
             kind="counter.place",
+            entry_scope=event.entry_scope,
             affected_player=None,
             affected_object=AffectedObject(
                 object_id=event.affected_object.object_id,
@@ -741,6 +777,17 @@ def _apply_draw_operation(event, payload, children, operation, *, effect_id) -> 
             raise ReplacementEffectError("Exile play requires one unresolved draw")
         payload.update(is_draw=False, result_kind=EXILE_TURN_PLAY_DRAW_RESULT)
         return
+    if isinstance(operation, LinkedExileDrawInsteadOfDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("Linked draw exile requires one unresolved draw")
+        payload.update(
+            is_draw=False,
+            result_kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            linked_exile_source_object_id=operation.source_object_id,
+            linked_exile_source_logical_object_id=operation.source_logical_object_id,
+            linked_exile_ability_pair=operation.ability_pair,
+        )
+        return
     if isinstance(operation, ReplaceDrawWithScheduledResult):
         if event.kind != "draw" or payload.get("is_draw") is not True:
             raise ReplacementEffectError("A scheduled result requires an unresolved draw")
@@ -825,11 +872,27 @@ def _validate_set_field(event, payload, operation, effect_id):
             validate_replacement_token_application(event, payload, operation.value, effect_id)
         except (KeyError, TypeError, ValueError) as exc:
             raise ReplacementEffectError(str(exc)) from exc
-    if operation.field == "direction" and (
-        operation.value != _LIFE_LOSS_DIRECTION or payload.get("direction") != "gain"
-        or type(payload.get("amount")) is not int or payload["amount"] <= 0
-    ):
-        raise ReplacementEffectError("Life direction replacement can convert only positive gain to equal loss")
+    if operation.field == "direction":
+        from ..rad_counter_model import RADIATION_CAUSE
+
+        gain_to_loss = (
+            operation.value == _LIFE_LOSS_DIRECTION
+            and payload.get("direction") == "gain"
+        )
+        radiation_loss_to_gain = (
+            operation.value == "gain"
+            and payload.get("direction") == "loss"
+            and payload.get("cause") == RADIATION_CAUSE
+        )
+        if (
+            (not gain_to_loss and not radiation_loss_to_gain)
+            or type(payload.get("amount")) is not int
+            or payload["amount"] <= 0
+        ):
+            raise ReplacementEffectError(
+                "Life direction replacement can convert only positive gain to equal loss"
+                " or positive radiation loss to equal gain"
+            )
     if event.kind == TURN_BOUNDARY_SKIP_EVENT and operation.value is not True:
         raise ReplacementEffectError("A skipped boundary cannot be restored by a skip replacement")
     if operation.field == DAY_ENTRY_FIELD and (
@@ -884,11 +947,10 @@ def _apply_token_definition_operation(event, payload, operation, entry_scope):
             apply_selected_token_definition(event, payload, operation)
         except (TypeError, ValueError, KeyError) as exc:
             raise ReplacementEffectError(str(exc)) from exc
-        return entry_scope
-    if isinstance(operation, ReplaceCreatureTokenDefinition):
+    elif isinstance(operation, ReplaceCreatureTokenDefinition):
         _apply_creature_token_definition(event, payload, operation)
-        return
-    _apply_predefined_artifact_token_set(event, payload, operation)
+    else:
+        _apply_predefined_artifact_token_set(event, payload, operation)
     return entry_scope
 
 
@@ -911,6 +973,9 @@ def _apply_operation(
             try:payload_commander_components(payload)
             except ValueError as exc:raise ReplacementEffectError(str(exc)) from exc
             payload[EPOCH_FIELD]=payload.get(EPOCH_FIELD,0)+1
+        if operation.field == "destination" and operation.value != "exile":
+            # CR 614.14: a later move back to exile is a different cause.
+            payload.pop(EXILE_LINK_FIELD, None)
         if operation.field == ENTRY_RAD_CHOICE_FIELD:
             _validate_optional_entry_rad_choice(payload, operation.value, effect_id)
         if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction"}:
@@ -922,9 +987,17 @@ def _apply_operation(
                         else EntryDesignationKind.JESKAI_TEMUR_FACTION)
                 faction = validate_designation(kind, operation.value)
                 component = f"{ENTRY_DESIGNATION_HANDLER_ID}:{payload['object_ref']}:"
+                form = payload.get("entry_copy_form")
+                suffix = f":{faction}"
+                if form is not None:
+                    donor = payload.get("entry_copy_source")
+                    if type(donor) is not str or donor in ("", "declined") or type(form) is not str or not form:
+                        raise ValueError("A copied faction requires its donor and selected form")
+                    component = f"copied-entry:{donor}:{component}"
+                    suffix += f":{form}"
                 if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
-                        or payload.get(operation.field) is not None
-                        or not effect_id.startswith(component) or not effect_id.endswith(f":{faction}")):
+                        or payload.get(operation.field) is not None or len(effect_id) <= len(component) + len(suffix)
+                        or not effect_id.startswith(component) or not effect_id.endswith(suffix)):
                     raise ValueError("The faction choice requires its original entering object")
             except (KeyError, ValueError) as exc:
                 raise ReplacementEffectError(str(exc)) from exc
@@ -952,6 +1025,11 @@ def _apply_operation(
                     raise ValueError("The selection requires its original entering subject and permitted player")
             except (KeyError, ValueError) as exc:
                 raise ReplacementEffectError(str(exc)) from exc
+        # Declining a further copy preserves the already selected form and
+        # its donor. The journal still records the declined occurrence.
+        if (operation.field == "entry_copy_source" and operation.value == "declined"
+                and payload.get("entry_copy_form") is not None):
+            return entry_scope
         payload[operation.field] = thaw_value(operation.value)
         if operation.field == "destination":
             _retarget_zone_counter_children(event, payload, children)
@@ -986,6 +1064,36 @@ def _apply_operation(
         payload["amount"] = available - prevented
         payload["prevented"] = int(payload.get("prevented", 0)) + prevented
         return entry_scope
+    if isinstance(operation, ReplaceCombatDamageWithCountersMill):
+        if event.kind != "damage":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement can apply only to a damage event"
+            )
+        if payload.get("combat") is not True or payload.get("target_kind") != "player":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires combat damage to a player"
+            )
+        if payload.get("source") != operation.source_ref:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires its bound source"
+            )
+        available = payload.get("amount")
+        if type(available) is not int or available <= 0:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires positive damage"
+            )
+        damaged_player = payload.get("target")
+        if type(damaged_player) is not str or not damaged_player:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires the damaged player"
+            )
+        # Non-prevention replacement (CR 614.1a): applies even when damage
+        # can't be prevented (CR 120.7, 615.12) and never increments prevented.
+        receipts = dict(payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED) or {})
+        receipts[effect_id] = available
+        payload[COMBAT_DAMAGE_COUNTERS_MILL_APPLIED] = receipts
+        payload["amount"] = 0
+        return entry_scope
     if isinstance(operation, PreventUsingShield):
         raise ReplacementEffectError(
             "Durable shield prevention requires a replacement batch boundary"
@@ -997,15 +1105,6 @@ def _apply_operation(
     if isinstance(operation, (AppendValues, UnionValues)):
         _apply_sequence_operation(event, payload, operation)
         return entry_scope
-    if isinstance(operation, CreateNestedEvent):
-        children.append(
-            _nested_event_from_mapping(
-                event,
-                thaw_value(operation.event),
-                suffix=str(len(children)),
-            )
-        )
-        return entry_scope
     if isinstance(operation, CreateCountedEntryCounters):
         apply_counted_entry_counters(event, payload, children, entry_scope, operation, effect_id=effect_id)
         return entry_scope
@@ -1014,14 +1113,22 @@ def _apply_operation(
         from .entry_counter_application import apply_entry_counter_operation
         apply_entry_counter_operation(event,payload,children,operation,effect_id=effect_id)
         return entry_scope
-    if isinstance(operation, CreateAdditionalToken):
-        _apply_additional_token(event, payload, operation)
+    if isinstance(operation, (
+        CreateAdditionalToken, MultiplyTokenCreation, ChooseReplacementTokenDefinition,
+        ReplaceCreatureTokenDefinition, ReplacePredefinedArtifactTokenSet,
+    )):
+        before = len(payload.get("tokens", ())) if isinstance(payload.get("tokens"), (list, tuple)) else 0
+        if isinstance(operation, CreateAdditionalToken):
+            _apply_additional_token(event, payload, operation)
+        elif isinstance(operation, MultiplyTokenCreation):
+            _apply_token_multiplier(event, payload, operation)
+        else:
+            entry_scope = _apply_token_definition_operation(event, payload, operation, entry_scope)
+        # CR 614.16. A replacement adding members now contributes to this
+        # creation event. Never rewrite the immutable proposal or legacy shapes.
+        if payload.get("effect_generated") is False and len(payload["tokens"]) > before:
+            payload["effect_generated"] = True
         return entry_scope
-    if isinstance(operation, MultiplyTokenCreation):
-        _apply_token_multiplier(event, payload, operation)
-        return entry_scope
-    if isinstance(operation, (ChooseReplacementTokenDefinition, ReplaceCreatureTokenDefinition, ReplacePredefinedArtifactTokenSet)):
-        return _apply_token_definition_operation(event, payload, operation, entry_scope)
     if isinstance(operation, ReserveZoneChange):
         if event.kind != "zone.change" or entry_scope is None:
             raise ReplacementEffectError(
@@ -1040,7 +1147,7 @@ def _apply_operation(
         return entry_scope
     if isinstance(operation, (ReplaceDrawWithScheduledResult, PreventDraw, DiscardInsteadOfDraw,
                               ReplaceDrawWithLibraryChoice, CreateResultDraws,
-                              ExileTopForTurnPlayInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
+                              ExileTopForTurnPlayInsteadOfDraw, LinkedExileDrawInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
         _apply_draw_operation(event, payload, children, operation, effect_id=effect_id)
         return entry_scope
     raise ReplacementEffectError("Unknown typed replacement operation")
@@ -1086,6 +1193,21 @@ def _apply_zone_outcome_operation(event, payload, children, operations, operatio
         apply_transferred_entry_counters(event, payload, children, operation, effect_id=effect_id)
         return True
     return False
+
+
+def _nested_move_subjects(children):
+    for child in children:
+        if child.kind == "zone.change" and child.affected_object is not None:
+            yield child.affected_object.object_id
+        yield from _nested_move_subjects(child.children)
+
+
+def validate_nested_move_uniqueness(children):
+    # A later replacement of a descendant may add a move that was absent
+    # when the sibling proposals were first validated.
+    moves = tuple(_nested_move_subjects(children))
+    if len(set(moves)) != len(moves):
+        raise ReplacementEffectError("Nested moves cannot reuse a zone-change subject")
 
 
 def _apply_effect_operations(
@@ -1165,6 +1287,13 @@ def _apply_effect_operations(
                     payload["amount"] > operation.maximum_damage and not same_damage_recipient(event, operation)
                 ):
                     raise ReplacementEffectError("Finite redirection requires its bounded damage branch")
+            from .damage_redirection import redirect_in_range
+
+            if not redirect_in_range(payload, operation):
+                # The modified instruction fails. It isn't prevention and
+                # does not restore damage to the original recipient.
+                payload["amount"] = 0
+                continue
             payload.update(
                 {
                     "target": operation.target,
@@ -1199,6 +1328,30 @@ def _apply_effect_operations(
                     owner=operation.target_owner,
                     controller=operation.target_controller,
                 )
+            continue
+        if isinstance(operation, CreateNestedEvent):
+            # Inherit the subject at this instruction, even if an earlier
+            # redirection changed it. The original chooser owns the journal.
+            from dataclasses import replace
+
+            parent = replace(event, affected_player=affected_player, affected_object=affected_object, entry_scope=entry_scope)
+            child = _nested_event_from_mapping(
+                parent, thaw_value(operation.event), suffix=str(len(children)),
+            )
+            from .damage_redirection import bind_nested_damage
+
+            child = bind_nested_damage(parent, child, effect)
+            if child is None:
+                # CR 801.13. Skip only the impossible instruction.
+                continue
+            if entry_scope is not None:
+                # Check the whole new subtree against earlier siblings. Preserve
+                # the original scope for replay and the actual selection owner.
+                moves = tuple(_nested_move_subjects((child,)))
+                if moves:
+                    entry_scope.reserve_zone_changes(moves)
+                    validate_nested_move_uniqueness((*children, child))
+            children.append(child)
             continue
         prevented_before = int(payload.get("prevented", 0))
         entry_scope = _apply_operation(
@@ -1264,6 +1417,11 @@ def apply_replacement(
     all_effects = canonical_effects(effects)
     by_id = {effect.effect_id: effect for effect in all_effects}
     selection = canonical_replacement_selection(choice, selected_effect_id)
+    if replacement_choice(choice.event, all_effects) != choice:
+        raise ReplacementEffectError("Replacement selection is stale or unavailable")
+    selected = by_id.get(selection.removeprefix("decline:"))
+    if selected is None:
+        raise ReplacementEffectError("Replacement selection is stale or unavailable")
     if selection.startswith("decline:"):
         if objects or card_name is not None:
             raise ReplacementEffectError("Declining a replacement cannot choose objects or a card name")
@@ -1272,7 +1430,7 @@ def apply_replacement(
             raise ReplacementEffectError(
                 "Selected replacement cannot currently be declined"
             )
-        effect = by_id[declined]
+        effect = selected
         if effect.decline_operations:
             return _apply_effect_operations(
                 choice.event,
@@ -1286,7 +1444,7 @@ def apply_replacement(
         raise ReplacementEffectError(
             "Selected replacement is not currently applicable"
         )
-    effect = by_id[selection]
+    effect = selected
     if entry_card_name_operation(effect) is not None:
         if objects is not None or choice.event.payload.get("destination") != "battlefield":
             raise ReplacementEffectError("A card-name choice requires the original battlefield entry")

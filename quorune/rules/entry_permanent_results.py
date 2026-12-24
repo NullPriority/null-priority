@@ -14,6 +14,7 @@ ENTRY_PERMANENT_RESULT_CAPABILITY = "resolution.event_object.fixed_entry_permane
 ENTRY_PERMANENT_RESULT_MECHANIC = "fixed-entry-permanent-result"
 ENTRY_ANIMATION_OPERATION = "add_types_until_end_of_turn"
 TAPPED_ENTRY_UNTAP_OPERATION = "untap"
+ENTRY_DESTROY_OPERATION = "destroy"
 TAPPED_ENTRY_UNTAP_CAPABILITY = "trigger.event.tapped_entry_untap"
 TAPPED_ENTRY_VARIANT = "controlled_permanent_entered_tapped"
 TAPPED_ENTRY_FIELD = "entered_tapped"
@@ -251,7 +252,7 @@ def entry_permanent_result_effect(operation):
     effect = {"op": operation, "card": EVENT_ENTRY_OBJECT}
     if operation == ENTRY_ANIMATION_OPERATION:
         return {**effect, "types": ["Artifact", "Creature"]}
-    if operation in {SADDLE_OPERATION, TAPPED_ENTRY_UNTAP_OPERATION}:
+    if operation in {SADDLE_OPERATION, TAPPED_ENTRY_UNTAP_OPERATION, ENTRY_DESTROY_OPERATION}:
         return effect
     raise ValueError("Unknown entry permanent result")
 
@@ -259,6 +260,15 @@ def entry_permanent_result_effect(operation):
 def entry_permanent_result_binding(event, condition, operation):
     if event == "permanent.enter.self":
         return operation == ENTRY_ANIMATION_OPERATION and condition is None
+    if operation == ENTRY_DESTROY_OPERATION:
+        facts = thaw_value(condition)
+        return (
+            event == "creature.enter"
+            and isinstance(facts, Mapping)
+            and facts == {"field": "token", "op": "in", "value": [False, True]}
+            and isinstance(facts.get("value"), list)
+            and all(type(item) is bool for item in facts["value"])
+        )
     if event != "permanent.enter":
         return False
     if operation == TAPPED_ENTRY_UNTAP_OPERATION:
@@ -275,13 +285,18 @@ def entry_permanent_result_capabilities(*, effects, target_schema, mechanic_ids)
     if ENTRY_PERMANENT_RESULT_MECHANIC not in mechanic_ids or target_schema is not None or len(effects) != 1:
         return ()
     operation = effects[0].get("op")
-    if operation not in {ENTRY_ANIMATION_OPERATION, SADDLE_OPERATION, TAPPED_ENTRY_UNTAP_OPERATION}:
+    if operation not in {
+        ENTRY_ANIMATION_OPERATION, SADDLE_OPERATION, TAPPED_ENTRY_UNTAP_OPERATION, ENTRY_DESTROY_OPERATION,
+    }:
         return ()
     if thaw_value(effects[0]) != entry_permanent_result_effect(operation):
         return ()
     if operation == TAPPED_ENTRY_UNTAP_OPERATION:
         return (ENTRY_PERMANENT_RESULT_CAPABILITY, TAPPED_ENTRY_UNTAP_CAPABILITY,
                 "permanent.untap.effect", "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+    if operation == ENTRY_DESTROY_OPERATION:
+        return (ENTRY_PERMANENT_RESULT_CAPABILITY, "permanent.destroy.effect",
+                "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap")
     effect_capability = (
         SADDLE_CAPABILITY if operation == SADDLE_OPERATION
         else "continuous.resolution.fixed_characteristics_until_end_of_turn"
@@ -317,3 +332,7 @@ def tapped_entry_untap_runtime_dependencies(program):
 
 def entry_animation_runtime_dependencies(program):
     return entry_permanent_result_runtime_dependencies(program, ENTRY_ANIMATION_OPERATION)
+
+
+def entry_destroy_runtime_dependencies(program):
+    return entry_permanent_result_runtime_dependencies(program, ENTRY_DESTROY_OPERATION)

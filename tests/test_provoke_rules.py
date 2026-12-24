@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 702.39/509.1c: one optional, targeted, combat-bound block requirement."""
 
 from pathlib import Path
@@ -16,6 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_paid_color_entry as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ProvokeTests(unittest.TestCase):
@@ -37,11 +39,9 @@ class ProvokeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'provoke.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/provoke-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Provoke combat',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Provoke combat')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attack(self,session,attacks):
         self.advance(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')
@@ -101,16 +101,14 @@ class ProvokeTests(unittest.TestCase):
                 self.add(session.engine, 'Wind Drake', seat='B', ref='class-untargeted-blocker')
                 report = self.binding(session, source)
                 self.assertTrue(report['strict_capability_ready'], report['blockers'])
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.attack(session, {attacker.ref: 'B'})
 
                 if level == 3:
                     self.assertEqual('semantic.target', session.state.pending_decision.kind)
                     chosen = {'self': attacker.ref, 'tapped': blocker.ref, 'ready': blocker.ref}.get(choice)
                     command = {'action_id': 'choose', 'targets': [chosen] if chosen else []}
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     self.assertIsNone(self.resolve(session))
                 self.assertEqual(choice == 'tapped', session.state.cards[blocker.object_id].tapped)
                 if choice in {'tapped', 'ready'}:
@@ -180,9 +178,8 @@ class ProvokeTests(unittest.TestCase):
         self.block(session,{target.ref:[attacker.ref]})
         if name=='Brontotherium':
             self.advance(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.damage')
-            result=session.act('pilot:A',{'action_id':'assign_damage','assignments':[
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'assign_damage','assignments':[
                 {'source':attacker.ref,'target':target.ref,'amount':2},{'source':attacker.ref,'target':'B','amount':3}]})
-            self.assertTrue(result.ok,result.summary)
         self.advance(session,lambda s:s.state.phase=='postcombat_main')
         source=session.state.cards[attacker.object_id];blocker=session.state.cards[target.object_id]
         if name=='Deftblade Elite':
@@ -329,7 +326,8 @@ class ProvokeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
@@ -337,7 +335,7 @@ class ProvokeTests(unittest.TestCase):
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Goblin Grappler'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         caps=('trigger.keyword.provoke.fixed','combat.block.requirement_this_combat','effect.choice.optional_fixed','permanent.untap.effect','target.revalidate_resolution')
         for cap in caps:
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Provoke authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Provoke authority'])
             ir=compile_oracle_card(self.db.lookup('Goblin Grappler'),capability_registry=verified(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

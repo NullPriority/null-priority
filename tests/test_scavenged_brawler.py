@@ -1,33 +1,23 @@
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.graveyard_counter_batch import CAPABILITY
 from quorune.semantic_runtime.intents import PlaceCounterBatchIntent
-from scripts.build_test_database import build_fixture_database
 
 
 class ScavengedBrawlerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scavenged-brawler.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "scavenged-brawler-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Scavenged Brawler", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="scavenged-brawler.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "scavenged-brawler-cards.json",
+        ),
+        deck_name="Scavenged Brawler",
+    )
 
     def test_brawler_pays_from_graveyard_and_places_all_five_counter_kinds(self):
         for scales in (False, True):
@@ -37,9 +27,7 @@ class ScavengedBrawlerTests(InheritedNativeFixture, unittest.TestCase):
                 creature = self.add(game.engine, "Grizzly Bears", seat="B")
                 if scales:
                     self.add(game.engine, "Hardened Scales", seat="B")
-                self.assert_closed(game, brawler)
-                self.prepare(game, mana={"C": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, brawler, mana={"C": 5})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = (row for row in actions if row["id"].startswith("activate:" + brawler.ref + ":"))

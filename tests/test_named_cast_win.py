@@ -1,26 +1,21 @@
 """Exercise game-long named cast admission, hidden placement, and actual match win."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.named_cast_win import NAMED_CAST_WIN_CAPABILITY, NAMED_CAST_WIN_FIELD
 from quorune.spell_cast_name_model import (
     CAST_NAME_RECEIPT_FIELD, SPELL_CAST_NAME_HISTORY_CAPABILITY, SpellCastNameHistory,
 )
 from quorune.spell_resolution_name_codec import read_resolution_name_ledger, validate_spell_name_provenance
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,22 +24,15 @@ PROFILE = "commander_review"
 
 
 class NamedCastWinTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "named-cast-win.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "attachment-source-return-cards.json",
-            fixtures / "independent-target-clause-cards.json",
-            fixtures / "named-cast-win-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Named cast win and library", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="named-cast-win.sqlite3",
+        sources=(
+            "attachment-source-return-cards.json",
+            "independent-target-clause-cards.json",
+            "named-cast-win-cards.json",
+        ),
+        deck_name="Named cast win and library",
+    )
 
     def test_exact_source_rejects_foreign_history_targeting_and_missing_authority(self):
         record = self.db.lookup(APPROACH, fuzzy=False)
@@ -119,9 +107,7 @@ class NamedCastWinTests(InheritedNativeFixture, unittest.TestCase):
                 self.arrange_library(game, remaining - 1)
                 hidden = self.add(game.engine, "Regrowth", zone="library", ref="approach-hidden-library-witness")
                 original = tuple(game.state.players["A"].zones["library"])
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 6, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "W": 1})
                 self.cast_for(game, "A", source)
                 self.assertEqual(1, self.count(game))
                 game = self.replay(game, load=True)
@@ -153,8 +139,7 @@ class NamedCastWinTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         starting_hand = game.state.players["A"].zones["hand"]
         game.engine.move_card(starting_hand[0], "outside", reason="Prepared hand size", log=False)
-        self.prepare(game, mana={"C": 7, "W": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "W": 1, "G": 1})
         start_turn = game.state.turn_sequence
         self.cast_for(game, "A", source, reserve={"C": 1, "G": 1})
         item = game.state.stack[-1]
@@ -189,8 +174,7 @@ class NamedCastWinTests(InheritedNativeFixture, unittest.TestCase):
         original = tuple(game.state.players["A"].zones["library"])
         for card in (source, echo):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "W": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 1, "R": 2})
         self.cast_for(game, "A", source, reserve={"R": 2})
         self.cast_for(game, "A", echo, [game.state.stack[-1].ref])
         self.resolve_top(game)
@@ -214,8 +198,7 @@ class NamedCastWinTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, sight):
             self.assert_closed(game, card)
         self.arrange_library(game, 0)
-        self.prepare(game, mana={"C": 12, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 12, "W": 2})
         self.cast_for(game, "A", source, reserve={"C": 6, "W": 1})
         self.resolve_top(game)
         self.assert_library_order(game, source, ())

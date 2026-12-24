@@ -21,3 +21,36 @@ def static_lines_without_keyword_owners(lines,*,record,trusted_programs):
                     and program.provenance.get('source_span',{}).get('line') in matches for program in trusted_programs):continue
         result.append(line)
     return result
+
+
+def bound_mixed_keyword_lines(face, keywords, bound_clauses):
+    """Reassemble split keyword lines only from distinct, strictly bound clauses."""
+    from .repeated_keyword_event_nodes import mixed_numeric_keyword_parts
+
+    offset = 0
+    for number, raw in enumerate(face.oracle_text.splitlines(keepends=True), 1):
+        line = raw.strip()
+        start = offset + len(raw) - len(raw.lstrip())
+        offset += len(raw)
+        nodes = [node for node in face.nodes if node.span.line == number]
+        if not any(":sibling:" in node.node_id for node in nodes):
+            continue
+        parsed = mixed_numeric_keyword_parts(line, keywords)
+        if parsed is None or len(parsed[0]) != len(nodes):
+            continue
+        keys = set()
+        for node, (text, left, right, event) in zip(nodes, parsed[0], strict=True):
+            key = bound_clauses.get(node.node_id)
+            if (not key or key in keys or not node.exact or not node.lowerable or node.residual_ids
+                    or node.text != text or (node.span.start, node.span.end) != (start + left, start + right)):
+                break
+            if event is None:
+                if (":sibling:" not in node.node_id or node.kind != "keyword_ability"
+                        or node.template_id != "printed-keyword-list-v1"):
+                    break
+            elif (":numeric-instance:" not in node.node_id or node.kind != "triggered_ability"
+                  or event.keyword not in node.mechanics):
+                break
+            keys.add(key)
+        else:
+            yield line

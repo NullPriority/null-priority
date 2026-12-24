@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Collection, Mapping, NamedTuple, Protocol, Sequence
 
 from ..qualified_library_search_model import announces_revealed_top_search
 from ..characteristic_read_frames import characteristic_read_method
@@ -14,6 +14,7 @@ from ..object_predicate import ObjectQuerySpec
 from ..object_query import object_query_result
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..replacement_effects import ReplacementChoiceRequired
+from ..zone_transition_model import HIDDEN_ZONES
 from ..zone_transitions import ZoneTransitionOwner
 from ..named_search_model import (
     LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION,
@@ -145,6 +146,112 @@ class HiddenSearchHost(Protocol):
     ) -> tuple[set[str], set[str], set[str]]: ...
     def move_card(self, object_id: str, destination: str, **kwargs: Any) -> Any: ...
     def shuffle_library(self, seat: str, *, reason: str) -> None: ...
+
+
+class _SearchBounds(NamedTuple):
+    zones: tuple[str, ...]
+    minimum: int
+    maximum: int
+    may_fail: bool
+
+
+def _search_zones(raw: Any) -> tuple[str, ...]:
+    if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
+        return tuple(str(zone) for zone in raw)
+    return (str(raw),)
+
+
+class SearchWindow(NamedTuple):
+    """Private inspection, independent of eligibility to find (CR 701.23a)."""
+
+    cards: tuple[tuple[str, str, str, str], ...]
+
+    @classmethod
+    def capture(cls, host, seat, owner):
+        ids = library_search_object_ids(host, owner, "library", searching_player=seat)
+        return cls(tuple(
+            (card.object_id, card.logical_object_id, card.ref, card.printed_name)
+            for card in (host.state.cards[oid] for oid in ids)
+        ))
+
+    def rows(self):
+        return [{"id": ref, "name": name} for _, _, ref, name in self.cards]
+
+    def snapshot(self):
+        return [list(row) for row in self.cards]
+
+    def identities(self):
+        from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+        return [LibrarySelectionObjectIdentity(oid, logical, ref).to_dict()
+                for oid, logical, ref, _ in self.cards]
+
+    @staticmethod
+    def remaining_refs(host, seat, rows):
+        from ..rules.library_selection import LibrarySelectionObjectIdentity
+
+        if not isinstance(rows, (list, tuple)):
+            raise GameRuleError("The private search inspection lost its identity list")
+        try:
+            identities = tuple(LibrarySelectionObjectIdentity.from_dict(row) for row in rows)
+        except ValueError as exc:
+            raise GameRuleError("The private search inspection lost an identity") from exc
+        if any(len({getattr(identity, key) for identity in identities}) != len(identities)
+               for key in ("object_id", "logical_object_id", "ref")):
+            raise GameRuleError("The private search inspection duplicated an identity")
+        return frozenset(identity.ref for identity in identities
+                         if (card := host.state.cards.get(identity.object_id)) is not None
+                         and card.zone == "library" and card.owner == seat and card.ref == identity.ref
+                         and card.logical_object_id == identity.logical_object_id)
+
+
+_REPEAT_WINDOW = "repeat_plains_inspection"
+
+
+def _repeat_inspection(host, item, seat, effect, remaining):
+    if _REPEAT_WINDOW not in item.context:
+        # A legacy checkpoint may resume the second slot without the group.
+        # Only a committed first search can queue this terminal shuffle.
+        from ..library_order_model import fixed_shuffle_effect
+        from ..library_search_model import REPEAT_PLAINS_SEARCH_SLOT
+
+        committed = (effect[REPEAT_PLAINS_SEARCH_SLOT] == 2 and bool(remaining)
+                     and remaining[-1] == fixed_shuffle_effect(item.controller))
+        if committed and library_search_constraint(host, seat).top_count is not None:
+            # The old window may already be depleted. Recapturing the top N
+            # would let a second slot inspect a previously invisible card.
+            raise GameRuleError("Restricted repeated search lost its original inspection")
+        item.context[_REPEAT_WINDOW] = {
+            "identities": SearchWindow.capture(host, seat, seat).identities(),
+            "committed": committed,
+        }
+    return _repeat_group(item, seat)
+
+
+def _repeat_group(item, seat):
+    group = item.context[_REPEAT_WINDOW]
+    if (item.controller != seat or not isinstance(group, Mapping)
+            or set(group) != {"identities", "committed"} or type(group["committed"]) is not bool):
+        raise GameRuleError("The repeated library inspection changed its searcher or commitment")
+    return group
+
+
+def _repeat_rows(host, seat, effect, rows):
+    """An earlier find cannot open a new slot in a restricted inspection."""
+    from ..library_search_model import is_repeat_plains_search
+
+    if not is_repeat_plains_search(effect) or not host.state.stack:
+        return rows
+    item = host.state.stack[-1]
+    if _REPEAT_WINDOW not in item.context:
+        return rows
+    group = _repeat_group(item, seat)
+    remaining = SearchWindow.remaining_refs(host, seat, group["identities"])
+    # Before the first committed find, even nonmatches are part of the
+    # inspection. A truncated or extended checkpoint cannot redefine it.
+    if not group["committed"] and group["identities"] != SearchWindow.capture(host, seat, seat).identities():
+        raise GameRuleError("The original repeated library inspection changed")
+    return [row for row in rows if row["id"] in remaining]
 
 
 class HiddenSearchOwnerMixin:
@@ -540,12 +647,7 @@ class HiddenSearchOwnerMixin:
             self._validate_counted_search_effect(effect)
             return creature_subset_search_options(self, seat, effect[CREATURE_SUBSET_MANA_VALUE_FIELD])
         raw_zone = effect.get("zone") or "library"
-        zones = (
-            [str(value) for value in raw_zone]
-            if isinstance(raw_zone, Sequence)
-            and not isinstance(raw_zone, (str, bytes))
-            else [str(raw_zone)]
-        )
+        zones = list(_search_zones(raw_zone))
         if any(
             zone not in {"library", "graveyard", "hand", "exile"}
             for zone in zones
@@ -568,7 +670,7 @@ class HiddenSearchOwnerMixin:
         ]
         from .fixed_opponent_land_search import filter_coordinated_search_rows
 
-        return filter_coordinated_search_rows(self, seat, effect, options)
+        return filter_coordinated_search_rows(self, seat, effect, _repeat_rows(self, seat, effect, options))
 
     _search_is_restrictive = staticmethod(semantic_search_selector_is_restrictive)
 
@@ -665,34 +767,46 @@ class HiddenSearchOwnerMixin:
                     note=note,instruction_pointer=instruction_pointer,seat=seat)
                 return
             effect={**effect,'zone':others}
+        if is_repeat_plains_search(effect):
+            _repeat_inspection(self, item, seat, effect, remaining)
         self._issue_semantic_search(item=item, effect=effect, remaining=remaining, destination=destination,
                                     note=note, instruction_pointer=instruction_pointer, seat=seat)
 
-    def _issue_semantic_search(self, *, item, effect, remaining, destination, note, instruction_pointer,
-                               seat, extra_continuation=None):
-        options = self._semantic_search_options(seat, effect)
-        count = dict(effect.get("count") or {})
+    def _semantic_search_bounds(
+        self, seat: str, effect: Mapping[str, Any], options: Collection[Any],
+    ) -> _SearchBounds:
+        """CR 701.23b,d. Recompute from the live options at both decision boundaries."""
+        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
+
+        count = effect.get("count") or {}
         minimum = max(0, int(count.get("minimum", 1)))
         maximum = _semantic_search_maximum(effect, minimum, len(options))
+        zones = _search_zones(effect.get("zone") or "library")
+        selector = dict(effect.get("selector") or {})
+        # A revealed hand remains hidden (CR 400.2). Closed mixed-zone
+        # forms still compute their mandatory public finds below.
+        hidden_search = "library" in zones or (bool(zones) and HIDDEN_ZONES.issuperset(zones))
+        may_fail = bool(effect.get("optional", False)) or (
+            hidden_search and self._search_is_restrictive(selector)
+        )
+        required = 0 if may_fail else min(minimum, len(options))
+        public_minimum = semantic_search_public_minimum(self, seat, effect, options)
+        if public_minimum is None and has_public_zone_search_minimum(effect):
+            # The continuation adds completion data outside the closed descriptor.
+            descriptor = {key: value for key, value in effect.items() if key != _SEARCH_COMPLETION_FIELD}
+            public_minimum = named_zone_search_minimum(self, seat, descriptor, options)
+        if public_minimum is not None:
+            required, may_fail = public_minimum, public_minimum == 0
+        return _SearchBounds(zones, required, maximum, may_fail)
+
+    def _issue_semantic_search(self, *, item, effect, remaining, destination, note, instruction_pointer,
+                               seat, extra_continuation=None, round_window=None):
+        options = round_window.rows() if round_window is not None else self._semantic_search_options(seat, effect)
+        bounds = self._semantic_search_bounds(seat, effect, options)
+        search_zones = list(bounds.zones)
+        minimum_choice, maximum, rules_may_fail = bounds.minimum, bounds.maximum, bounds.may_fail
         selector = dict(effect.get("selector") or {})
         raw_search_zone = effect.get("zone") or "library"
-        search_zones = (
-            [str(value) for value in raw_search_zone]
-            if isinstance(raw_search_zone, Sequence)
-            and not isinstance(raw_search_zone, (str, bytes))
-            else [str(raw_search_zone)]
-        )
-        rules_may_fail = bool(effect.get("optional", False)) or (
-            "library" in search_zones
-            and self._search_is_restrictive(selector)
-        )
-        minimum_choice = 0 if rules_may_fail else min(minimum, len(options))
-        if (public_minimum := semantic_search_public_minimum(self, seat, effect, options)) is not None:
-            minimum_choice, rules_may_fail = public_minimum, public_minimum == 0
-        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
-        if public_minimum is None and has_public_zone_search_minimum(effect):
-            minimum_choice = named_zone_search_minimum(self, seat, effect, options)
-            rules_may_fail = minimum_choice == 0
         choice_schema = semantic_search_choice_schema(
             self, seat=seat,
             effect=effect,
@@ -705,7 +819,14 @@ class HiddenSearchOwnerMixin:
         selection = self._search_selection_continuation(actor=seat, item=item,
             effect=effect, remaining=remaining, destination=destination, note=note,
             frame=frame, legal_refs=tuple(option['id'] for option in options))
-        private_view = self._semantic_search_private_view(item, seat, effect, search_zones)
+        private_view = ({"search_window": round_window.rows()} if round_window is not None
+                        else self._semantic_search_private_view(item, seat, effect, search_zones))
+        from .fixed_opponent_land_search import opponent_inspection_payload
+
+        extra_continuation = {
+            **(extra_continuation or {}),
+            **opponent_inspection_payload(self, item, seat, effect),
+        }
         decision = self.permissions.issue(
             kind="semantic.search",
             role="pilot",
@@ -768,6 +889,8 @@ class HiddenSearchOwnerMixin:
             private_view = {}
         from .fixed_opponent_land_search import coordinated_search_private_view
 
+        if "search_window" in private_view:
+            private_view["search_window"] = _repeat_rows(self, seat, effect, private_view["search_window"])
         return coordinated_search_private_view(self, item, seat, effect, private_view)
 
     def _semantic_search_frame(self, item, seat, instruction_pointer):
@@ -788,12 +911,9 @@ class HiddenSearchOwnerMixin:
             },
         )
 
-    def _bounded_library_search_view(self,seat,library_player=None):
-        constraint=library_search_constraint(self,seat)
-        if constraint.prohibited or constraint.top_count is None:return {}
+    def _bounded_library_search_view(self, seat, library_player=None):
         owner = seat if library_player is None else library_player
-        return {'search_window':[{'id':self.state.cards[oid].ref,'name':self.state.cards[oid].printed_name}
-            for oid in library_search_object_ids(self,owner,'library',searching_player=seat)]}
+        return {"search_window": SearchWindow.capture(self, seat, owner).rows()}
 
     def _finish_prohibited_library_search(self,*,item,effect,remaining,destination,note,instruction_pointer,seat):
         self._log(seat,'library.search.prohibited',f'{seat} could not search their library.',{'source':item.ref},importance=1)
@@ -875,6 +995,15 @@ class HiddenSearchOwnerMixin:
             option["id"]
             for option in self._semantic_search_options(seat, effect)
         }
+        # Legal finds omit nonmatches. Compare the complete issued inspection
+        # as well, including on the second slot after a successful first find.
+        from ..library_search_model import is_repeat_plains_search
+
+        if is_repeat_plains_search(effect) and _REPEAT_WINDOW in item.context:
+            offered = decision.payload_by_actor[seat].get("search_window")
+            current = self._semantic_search_private_view(item, seat, effect, ("library",))
+            if offered != current.get("search_window"):
+                raise GameRuleError("Repeated search no longer matches its offered inspection")
         issued_options = {
             str(value) for value in continuation.get("legal_refs", ())
         }
@@ -923,28 +1052,10 @@ class HiddenSearchOwnerMixin:
             raise GameRuleError(
                 "Selected search result is no longer a legal candidate"
             )
-        count = dict(effect.get("count") or {})
-        minimum = max(0, int(count.get("minimum", 1)))
-        maximum = _semantic_search_maximum(effect, minimum, len(options))
+        bounds = self._semantic_search_bounds(seat, effect, options)
+        required, maximum = bounds.minimum, bounds.maximum
+        search_zones = list(bounds.zones)
         selector = dict(effect.get("selector") or {})
-        raw_search_zone = effect.get("zone") or "library"
-        search_zones = (
-            [str(value) for value in raw_search_zone]
-            if isinstance(raw_search_zone, Sequence)
-            and not isinstance(raw_search_zone, (str, bytes))
-            else [str(raw_search_zone)]
-        )
-        rules_may_fail = bool(effect.get("optional", False)) or (
-            "library" in search_zones
-            and self._search_is_restrictive(selector)
-        )
-        required = 0 if rules_may_fail else min(minimum, len(options))
-        if (public_minimum := semantic_search_public_minimum(self, seat, effect, options)) is not None:
-            required = public_minimum
-        from ..rules.named_searches import has_public_zone_search_minimum, named_zone_search_minimum
-        if public_minimum is None and has_public_zone_search_minimum(effect):
-            required = named_zone_search_minimum(self, seat,
-                {key:value for key,value in effect.items() if key != _SEARCH_COMPLETION_FIELD}, options)
         if not required <= len(values) <= maximum:
             raise GameRuleError(f"Search requires between {required} and {maximum} selection(s)")
         if (total_constraint := selector.get("mana_value_total")) is not None:
@@ -1034,8 +1145,19 @@ class HiddenSearchOwnerMixin:
                 if destination != "library" or position != expected_position or len(selected_cards) > 1:
                     raise GameRuleError("Counted search shuffle/placement changed")
                 object_ids = tuple(card.object_id for card in selected_cards)
-                owner.reveal_library_search_results(seat, object_ids, public=reveal)
+                owner.reveal_library_search_results(
+                    seat, object_ids, public=reveal, announce_public_results=reveal,
+                )
                 owner.shuffle_library(seat, reason=f"{item.label} resolved", excluded_object_ids=object_ids)
+                if depth is None:
+                    if object_ids:
+                        from ..rules.library_partition import commit_ordered_library_partition
+
+                        commit_ordered_library_partition(
+                            self.state.players[seat].zones["library"],
+                            top_top_first=object_ids,
+                        )
+                    return selected_cards
             elif len(selected_cards) > 1 and (destination == "hand"
                     or is_subtype_graveyard_search(effect) or is_ordered_creature_graveyard_search(effect)):
                 return move_counted_public_search_batch(
@@ -1112,6 +1234,15 @@ class HiddenSearchOwnerMixin:
 
         if context.effect.get(SEARCH_ROLE) == "controller":
             return coordinated_controller_search_scope(self, context)
+
+        from ..library_search_model import is_repeat_plains_search
+
+        if is_repeat_plains_search(context.effect):
+            from .fixed_opponent_land_search import grouped_search_scope
+
+            group = _repeat_inspection(self, context.item, context.seat, context.effect,
+                                       context.continuation.get("remaining", ()))
+            return grouped_search_scope(self, context.seat, group, "committed")
 
         owner = None
         if "library" in zones:

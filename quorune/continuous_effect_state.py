@@ -1,5 +1,14 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
+
+from contextvars import ContextVar
 from .damage_death_exile_model import ResolvedDamageDeathExile
+from .replacement_shield_model import (
+    ResolvedNextSourceDamageReflect,
+    ResolvedNoncastCreatureEntryExile,
+    ResolvedTurnControlledGraveyardExileReturn,
+    ResolvedUnblockedAttackerRedirect,
+)
 from .linked_departure_exile_model import ResolvedLinkedDepartureExile
 from .life_gain_permission import ResolvedLifeGainProhibition
 from .damage_prevention_permission import ResolvedDamagePreventionProhibition
@@ -150,12 +159,7 @@ class ResolutionEffectSource:
                 )
 
     def to_dict(self) -> dict[str, str | None]:
-        return {
-            "stack_ref": self.stack_ref,
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "card_ref": self.card_ref,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_effect(
@@ -253,7 +257,11 @@ def commit_continuous_effect(
          ResolvedActivationProhibition, ResolvedNextDrawReplacement, ResolvedTurnMatchOutcomeProtection,
          ResolvedAllPlayerTurnRule, ResolvedTurnLandManaTrigger, ResolvedSacrificeProhibition, ResolvedNoMaximumHandSize,
          ResolvedNextTurnSorceryTiming, ResolvedNextTurnAttackRestriction, ResolvedTargetCombatDamageMultiplier,
-         ResolvedCounterBoundAttackRestriction, ResolvedChosenAttackTurn, ResolvedDirectionalAttackRestriction),
+         ResolvedCounterBoundAttackRestriction, ResolvedChosenAttackTurn, ResolvedDirectionalAttackRestriction,
+         ResolvedNoncastCreatureEntryExile,
+         ResolvedTurnControlledGraveyardExileReturn,
+         ResolvedNextSourceDamageReflect,
+         ResolvedUnblockedAttackerRedirect),
     ):
         raise ContinuousEffectStateError(
             "Continuous-effect commits require a typed effect"
@@ -345,6 +353,8 @@ def matching_battlefield_objects(
             host.state.players[seat].zones["battlefield"]
         ):
             card = host.state.cards[object_id]
+            if card.phased_out and not predicate.include_phased_out:
+                continue
             effective = host._effective_card_data(card)
             types, subtypes, supertypes = host._type_parts(
                 str(effective.get("type_line") or "")
@@ -441,33 +451,33 @@ def apply_fixed_resolution_characteristics(
                 affected = (host._resolve_object(actor,selection,zones={'battlefield'}),)
             except GameRuleError:
                 return []
+            if affected[0].phased_out:
+                return []
         if isinstance(spec, IndefiniteTargetArtifactAnimationSpec):
             artifact, = affected
-            if artifact.phased_out or "creature" in host._effective_type_parts(artifact)[0]:
+            if "creature" in host._effective_type_parts(artifact)[0]:
                 return []
         version = effect.get("schema_version")
         if version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
             target, = affected
-            if target.phased_out or not {"artifact", "creature"}.intersection(host._effective_type_parts(target)[0]):
+            if not {"artifact", "creature"}.intersection(host._effective_type_parts(target)[0]):
                 return []
-        if version == LOYALTY_TARGET_LAND_ANIMATION_VERSION and affected[0].phased_out:
-            return []
         if isinstance(spec, ColoredLandAnimationSpec):
             land, = affected
             types, subtypes, supertypes = host._effective_type_parts(land)
-            if (land.phased_out or "land" not in types
+            if ("land" not in types
                     or (spec.form == "blue_snow_land" and "snow" not in supertypes)
                     or (spec.form == "black_green_forest" and "forest" not in subtypes)):
                 return []
         if (isinstance(spec, (IndefiniteTargetLandAnimationSpec, CountedTargetLandAnimationSpec, GrantedLandAnimation))
                 and version != LOYALTY_TARGET_LAND_ANIMATION_VERSION):
             land=affected[0]
-            if (land.phased_out or land.controller!=actor
+            if (land.controller!=actor
                     or 'land' not in host._type_parts(str(host._effective_card_data(land).get('type_line') or ''))[0]):
                 raise GameRuleError('Indefinite target land animation requires a current controlled land')
         if effect.get("schema_version") == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
             land, = affected
-            if land.phased_out or land.controller != actor or "land" not in host._effective_type_parts(land)[0]:
+            if land.controller != actor or "land" not in host._effective_type_parts(land)[0]:
                 return []
         source = resolution_effect_source(host, effect, fallback_card=affected[0] if affected else None)
         timing = ((spec.duration, None, None) if isinstance(
@@ -480,7 +490,7 @@ def apply_fixed_resolution_characteristics(
             validate_granted_match_protection(host, spec, source, affected[0], actor)
         if isinstance(spec, FixedTargetLandTypeSpec):
             land, = affected
-            if land.phased_out or "land" not in host._effective_type_parts(land)[0]:
+            if "land" not in host._effective_type_parts(land)[0]:
                 return []
             if spec.controller_relation == "you" and land.controller != actor:
                 return []
@@ -514,9 +524,9 @@ def apply_fixed_resolution_characteristics(
             amount = (public_mana_value(host._effective_card_data(affected[0], maximum_layer=Layer.COPY))
                       if spec.quantity == RECIPIENT_MANA_VALUE else spec.quantity)
             if spec.quantity == "greatest_owned_commander_mana_value":
-                amount = max((public_mana_value(host._effective_card_data(card, maximum_layer=Layer.COPY))
-                              for card in host.state.cards.values()
-                              if card.is_commander and card.owner == actor), default=0)
+                from .dynamic_characteristics import greatest_owned_commander_mana_value
+
+                amount = greatest_owned_commander_mana_value(host, actor)
             spec = spec.materialize(amount)
         if isinstance(spec, CountedTargetLandAnimationSpec):
             from .live_battlefield_quantities import current_live_battlefield_count
@@ -530,6 +540,7 @@ def apply_fixed_resolution_characteristics(
             components = (replace(type_change, applies=CREATURE_SUBTYPE_BATTLEFIELD_QUERY), ability_grant)
         create_resolution_continuous_effect_components(
             host, source=source, targets=affected, components=components, duration=duration,
+            recipient_query=selection if isinstance(selection, ObjectQuerySpec) else None,
             expires_on_next_turn_of=expiry_player, duration_history=history,
         )
     except (TypeError, ValueError, KeyError) as exc:
@@ -576,6 +587,7 @@ def apply_power_toughness_switch(host, effect, *, actor, reason):
             return []
         create_resolution_continuous_effect_components(
             host, source=resolution_effect_source(host, effect, fallback_card=cards[0]), targets=cards,
+            recipient_query=selection if isinstance(selection, ObjectQuerySpec) else None,
             components=(ResolutionContinuousComponent(Layer.POWER_TOUGHNESS, "7d",
                 (ContinuousOperation("switch_power_toughness"),)),),
         )
@@ -596,7 +608,11 @@ def apply_target_characteristics(host,effect,*,actor,reason):
     refs=instruction['cards']
     if not isinstance(refs,(list,tuple)) or any(type(r) is not str or not r for r in refs) or len(set(refs))!=len(refs) or len(refs)>instruction['maximum_targets']:
         raise GameRuleError('Target characteristic references are malformed')
-    cards=tuple(host._resolve_object(actor,ref,zones={'battlefield'}) for ref in refs)
+    selected = {ref: host._resolve_object(actor, ref, zones={"battlefield"}) for ref in refs}
+    refs = tuple(ref for ref, card in selected.items() if not card.phased_out)
+    if selected and not refs:
+        return ()
+    cards = tuple(selected[ref] for ref in refs)
     try:
         source = resolution_effect_source(host, effect, fallback_card=cards[0] if cards else None)
         timing = _characteristic_effect_timing(host, effect, actor=actor, source=source)
@@ -627,6 +643,8 @@ def apply_fixed_target_color(host, effect, *, actor, reason):
     item = next((candidate for candidate in host.state.stack if candidate.ref == reference), None)
     if item is None:
         card = host._resolve_object(actor, reference, zones={"battlefield"})
+        if card.phased_out:
+            return None
     else:
         card = host.state.cards.get(item.card_object_id or "")
         if item.kind not in {"spell", "spell_copy"} or card is None or card.zone != "stack":
@@ -643,6 +661,60 @@ def apply_fixed_target_color(host, effect, *, actor, reason):
     return applied
 
 
+@dataclass(frozen=True, slots=True)
+class _RecipientSnapshot:
+    cards: tuple[Any, ...]
+    identities: tuple[ContinuousObjectIdentity, ...]
+
+
+def _snapshot_recipients(
+    host: ContinuousEffectStateHost, targets: Sequence[Any], query: ObjectQuerySpec | None,
+) -> _RecipientSnapshot:
+    """Lock only present incarnations, including explicit CR 702.26e references.
+
+    A directly supplied target may be a snapshot from before phasing or a
+    zone change. Resolve its current incarnation before reading visibility
+    or calculating keyword exclusions. A selection query is never a live
+    condition on the resulting continuous effect.
+    """
+    if query is not None and not isinstance(query, ObjectQuerySpec):
+        raise ContinuousEffectStateError("Recipient selection requires an object query")
+    explicit = None
+    if query is not None and query.include_phased_out:
+        explicit = set(_locked_recipients(matching_battlefield_objects(host, query)))
+    recipients = []
+    identities = []
+    for identity in _locked_recipients(targets):
+        current = host.state.cards.get(identity.object_id)
+        if current is None or current.logical_object_id != identity.logical_object_id:
+            continue
+        if explicit is not None:
+            if identity not in explicit:
+                continue
+        elif current.phased_out:
+            continue
+        recipients.append(current)
+        identities.append(identity)
+    return _RecipientSnapshot(tuple(recipients), tuple(identities))
+
+
+def _locked_recipients(targets: Sequence[Any]) -> tuple[ContinuousObjectIdentity, ...]:
+    return tuple(
+        ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        for card in targets
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LiveDeclarationComponent:
+    restriction: DeclarationRestrictionTemplate
+    query: ObjectQuerySpec
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.restriction, DeclarationRestrictionTemplate) or not isinstance(self.query, ObjectQuerySpec):
+            raise ContinuousEffectStateError("A live restriction requires a typed declaration and query")
+
+
 def create_resolution_continuous_effect(
     host: ContinuousEffectStateHost,
     *,
@@ -657,6 +729,7 @@ def create_resolution_continuous_effect(
     expires_on_next_turn_of: str | None = None,
     zones: tuple[str, ...] = ("battlefield",),
     required_types: tuple[str, ...] = (),
+    recipient_query: ObjectQuerySpec | None = None,
 ) -> ContinuousEffect | None:
     """Commit one immutable effect whose current affected set is locked."""
 
@@ -664,21 +737,19 @@ def create_resolution_continuous_effect(
     journal = host.state.continuous_effects
     if journal is None:
         return None
-    identities = tuple(
-        ContinuousObjectIdentity(
-            object_id=card.object_id,
-            logical_object_id=card.logical_object_id,
-        )
-        for card in targets
-    )
+    snapshot = _snapshot_recipients(host, targets, recipient_query)
+    targets, identities = snapshot.cards, snapshot.identities
     if not identities:
         return None
-    effect = ContinuousEffect(
-        effect_id=host._next_ref("CE"),
+    clock = getattr(host.state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ContinuousEffectStateError("Continuous-effect timestamp clock is invalid")
+    prototype = ContinuousEffect(
+        effect_id="resolution-effect:pending",
         source_id=source.object_id or source.stack_ref,
         layer=layer,
         sublayer=sublayer,
-        timestamp=host._next_zone_timestamp(),
+        timestamp=clock + 1,
         operations=tuple(operations),
         origin=ContinuousEffectOrigin.RESOLUTION,
         duration=duration,
@@ -686,8 +757,43 @@ def create_resolution_continuous_effect(
         locked_objects=identities,
         expires_on_next_turn_of=expires_on_next_turn_of,
     )
-    effect, = prepare_resolution_keyword_exclusions(host, targets, (effect,))
+    prepared, = prepare_resolution_keyword_exclusions(host, targets, (prototype,))
+    effect_id = host._next_ref("CE")
+    if any(existing.effect_id == effect_id for existing in journal):
+        raise ContinuousEffectStateError("Continuous-effect identity is already committed")
+    timestamp = host._next_zone_timestamp()
+    effect = replace(prepared, effect_id=effect_id, timestamp=timestamp)
     return commit_continuous_effect(host.state, effect)
+
+
+_ENTRY_TIMESTAMPS = ContextVar("entry_component_timestamps", default=None)
+
+
+def commit_entry_components(host, additions, reserved):
+    """Limit reserved timestamps to the synchronous native entry grouping call."""
+    from .entry_results import commit_entry_characteristic_additions
+
+    if not reserved:
+        commit_entry_characteristic_additions(host, additions)
+        return
+    token = _ENTRY_TIMESTAMPS.set((host, reserved))
+    try:
+        commit_entry_characteristic_additions(host, additions)
+        if reserved:
+            raise ContinuousEffectStateError("Reserved entry effects lost their intended recipients")
+    finally:
+        _ENTRY_TIMESTAMPS.reset(token)
+
+
+def _component_timestamp(host, source, targets, duration):
+    active = _ENTRY_TIMESTAMPS.get()
+    if active is None or active[0] is not host or duration is not ContinuousEffectDuration.ZONE_OBJECT:
+        return host._next_zone_timestamp()
+    key = (source, frozenset((card.object_id, card.zone_change_counter) for card in targets))
+    stamp = active[1].pop(key, None)
+    if stamp is None:
+        raise ContinuousEffectStateError("Entry source or recipient incarnation changed during commitment")
+    return stamp
 
 
 def create_resolution_continuous_effect_components(
@@ -701,8 +807,10 @@ def create_resolution_continuous_effect_components(
     ),
     expires_on_next_turn_of: str | None = None,
     duration_history: SourceContinuitySnapshot | None = None,
-) -> tuple[ContinuousEffect, ...]:
-    """Atomically commit one multi-layer effect with one shared timestamp."""
+    live_declaration: LiveDeclarationComponent | None = None,
+    recipient_query: ObjectQuerySpec | None = None,
+) -> tuple[ContinuousEffect | ResolutionDeclarationRuleEffect, ...]:
+    """Commit independently scoped CR 611.2c parts at one timestamp."""
 
     duration = _resolution_duration(host.state, duration, expires_on_next_turn_of)
     if not isinstance(source, ResolutionEffectSource):
@@ -723,16 +831,22 @@ def create_resolution_continuous_effect_components(
         )
     if duration is not ContinuousEffectDuration.ZONE_OBJECT and any(value.applies is not None for value in values):
         raise ContinuousEffectStateError("Scoped resolution components require a locked battlefield incarnation")
-    identities = tuple(
-        ContinuousObjectIdentity(
-            object_id=card.object_id,
-            logical_object_id=card.logical_object_id,
-        )
-        for card in targets
-    )
-    if not identities:
-        return ()
+    snapshot = _snapshot_recipients(host, targets, recipient_query)
+    targets, identities = snapshot.cards, snapshot.identities
     source_id = source.object_id or source.stack_ref
+    declaration = None
+    if live_declaration is not None:
+        if (not isinstance(live_declaration, LiveDeclarationComponent)
+                or duration_history is not None
+                or duration not in (ContinuousEffectDuration.UNTIL_END_OF_TURN, ContinuousEffectDuration.UNTIL_NEXT_TURN)):
+            raise ContinuousEffectStateError("Mixed declarations require a shared turn boundary")
+        declaration = ResolutionDeclarationRuleEffect(
+            effect_id="resolution-component:live", source_id=source_id, timestamp=0,
+            restriction=live_declaration.restriction, live_query=live_declaration.query,
+            locked_objects=(), duration=duration, expires_on_next_turn_of=expires_on_next_turn_of,
+        )
+    elif not identities:
+        return ()
     duration_source = (
         ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         if duration_history is not None or duration is ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT
@@ -754,31 +868,49 @@ def create_resolution_continuous_effect_components(
             duration_source=duration_source,
             duration_history=duration_history,
         )
-        for index, component in enumerate(values, start=1)
+        for index, component in enumerate(values, start=1) if identities
     )
     journal = host.state.continuous_effects
     if journal is None:
         raise ContinuousEffectStateError(
             "Continuous-effect state is unavailable"
         )
-    timestamp = host._next_zone_timestamp()
+    clock = getattr(host.state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ContinuousEffectStateError("Continuous-effect timestamp clock is invalid")
+    active = _ENTRY_TIMESTAMPS.get()
+    if active is not None and active[0] is host and duration is ContinuousEffectDuration.ZONE_OBJECT:
+        key = (source, frozenset((card.object_id, card.zone_change_counter) for card in targets))
+        preview_stamp = active[1].get(key)
+        if preview_stamp is None:
+            raise ContinuousEffectStateError("Entry source or recipient incarnation changed during commitment")
+    else:
+        preview_stamp = clock + 1
+    preview_effects = tuple(
+        replace(prototype, timestamp=preview_stamp)
+        for prototype in prototypes
+    )
+    prepared = prepare_resolution_keyword_exclusions(host, targets, preview_effects)
     base_ref = host._next_ref("CE")
     effects = tuple(
         replace(
             prototype,
             effect_id=f"{base_ref}:{index}",
-            timestamp=timestamp,
         )
-        for index, prototype in enumerate(prototypes, start=1)
+        for index, prototype in enumerate(prepared, start=1)
     )
-    effect_ids = {effect.effect_id for effect in effects}
+    live = () if declaration is None else (
+        replace(declaration, effect_id=f"{base_ref}:live"),
+    )
+    effect_ids = {effect.effect_id for effect in (*effects, *live)}
     if any(current.effect_id in effect_ids for current in journal):
         raise ContinuousEffectStateError(
             "Continuous-effect identity is already committed"
         )
-    effects = prepare_resolution_keyword_exclusions(host, targets, effects)
-    journal.extend(effects)
-    return effects
+    timestamp = _component_timestamp(host, source, targets, duration)
+    committed = tuple(replace(effect, timestamp=timestamp) for effect in (*effects, *live))
+    journal.extend(committed)
+    return committed
 
 
 def create_resolution_declaration_rule_effect(
@@ -802,13 +934,7 @@ def create_resolution_declaration_rule_effect(
     journal = host.state.continuous_effects
     if journal is None:
         return None
-    identities = tuple(
-        ContinuousObjectIdentity(
-            object_id=card.object_id,
-            logical_object_id=card.logical_object_id,
-        )
-        for card in targets
-    )
+    identities = _locked_recipients(targets)
     if not identities and live_query is None:
         return None
     effect = ResolutionDeclarationRuleEffect(
@@ -832,7 +958,7 @@ def create_resolution_declaration_rule_effect(
 
 
 def _native_locked_effects(journal, identity, *, copy_only=False):
-    if _quorune_rules_native is None or type(journal) not in (list, tuple):
+    if type(journal) not in (list, tuple):
         return None
     cache = getattr(_locked_effect_reads, "cache", None)
     if cache is None or not same_ordered_objects(journal, cache[0]):
@@ -906,6 +1032,320 @@ def active_resolution_effects(
 
 _PAID_HASTE_ZONES = ("battlefield", "stack")
 _PAID_HASTE_OPERATIONS = (ContinuousOperation("add_ability", "Haste"),)
+PENDING_NEXT_SPELL_EFFECTS_WINDOW = "pending_next_spell_effects"
+PENDING_NEXT_SPELL_EFFECT_KIND = "pending_next_spell_characteristic"
+_PENDING_NEXT_SPELL_DURATIONS = frozenset({
+    ContinuousEffectDuration.UNTIL_END_OF_TURN,
+    ContinuousEffectDuration.UNTIL_NEXT_TURN,
+    ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN,
+    ContinuousEffectDuration.ZONE_OBJECT,
+})
+
+
+@dataclass(frozen=True, slots=True)
+class PendingNextSpellEffect:
+    """Typed CR 611.2f pending continuous modification for a player's next matching spell."""
+
+    effect_id: str
+    source_id: str
+    timestamp: int
+    controller: str
+    spell_query: ObjectQuerySpec
+    components: tuple[ResolutionContinuousComponent, ...]
+    duration: ContinuousEffectDuration = ContinuousEffectDuration.UNTIL_END_OF_TURN
+    created_turn_sequence: int = 0
+    consume_on_match: bool = True
+    carry_to_permanent: bool = True
+    expires_on_next_turn_of: str | None = None
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if any(type(v) is not str or not v for v in (self.effect_id, self.source_id, self.controller)):
+            raise ContinuousEffectStateError("Pending next-spell effects require nonempty string identities")
+        if type(self.timestamp) is not int or self.timestamp < 0:
+            raise ContinuousEffectStateError("Pending next-spell timestamp must be a nonnegative integer")
+        if type(self.created_turn_sequence) is not int or self.created_turn_sequence < 0:
+            raise ContinuousEffectStateError("Pending next-spell turn sequence must be a nonnegative integer")
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise ContinuousEffectStateError("Unsupported pending next-spell schema version")
+        if not isinstance(self.spell_query, ObjectQuerySpec):
+            raise ContinuousEffectStateError("Pending next-spell effect requires an ObjectQuerySpec")
+        try:
+            components = tuple(self.components)
+            duration = ContinuousEffectDuration(self.duration)
+        except (TypeError, ValueError) as exc:
+            raise ContinuousEffectStateError("Pending next-spell effect requires typed components and duration") from exc
+        if not components or any(not isinstance(c, ResolutionContinuousComponent) for c in components):
+            raise ContinuousEffectStateError("Pending next-spell effect requires nonempty ResolutionContinuousComponents")
+        if len({(c.layer, c.sublayer) for c in components}) != len(components):
+            raise ContinuousEffectStateError("Pending next-spell components require unique layer positions")
+        if duration not in _PENDING_NEXT_SPELL_DURATIONS:
+            raise ContinuousEffectStateError(f"Unsupported pending next-spell duration: {duration.value}")
+        if type(self.consume_on_match) is not bool or type(self.carry_to_permanent) is not bool:
+            raise ContinuousEffectStateError("Pending next-spell flags must be booleans")
+        if self.expires_on_next_turn_of is not None and (
+            type(self.expires_on_next_turn_of) is not str or not self.expires_on_next_turn_of
+        ):
+            raise ContinuousEffectStateError("Pending next-spell expiry player must be a nonempty string or null")
+        if duration in {ContinuousEffectDuration.UNTIL_NEXT_TURN, ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN}:
+            if self.expires_on_next_turn_of is None:
+                raise ContinuousEffectStateError("Next-turn pending spell effect requires expires_on_next_turn_of")
+        elif self.expires_on_next_turn_of is not None:
+            raise ContinuousEffectStateError("Only next-turn pending spell effects may set expires_on_next_turn_of")
+        object.__setattr__(self, "components", components)
+        object.__setattr__(self, "duration", duration)
+
+    def is_active_at(self, turn_sequence: int) -> bool:
+        if type(turn_sequence) is not int or turn_sequence < self.created_turn_sequence:
+            return False
+        if self.duration is ContinuousEffectDuration.UNTIL_END_OF_TURN:
+            return self.created_turn_sequence == turn_sequence
+        return True
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "effect_kind": PENDING_NEXT_SPELL_EFFECT_KIND,
+            "schema_version": self.schema_version,
+            "effect_id": self.effect_id,
+            "source_id": self.source_id,
+            "timestamp": self.timestamp,
+            "controller": self.controller,
+            "spell_query": self.spell_query.to_dict(),
+            "components": [
+                {
+                    "layer": int(c.layer),
+                    "sublayer": c.sublayer,
+                    "operations": [op.to_dict() for op in c.operations],
+                    **({"applies": c.applies.to_dict()} if c.applies is not None else {}),
+                }
+                for c in self.components
+            ],
+            "duration": self.duration.value,
+            "created_turn_sequence": self.created_turn_sequence,
+            "consume_on_match": self.consume_on_match,
+            "carry_to_permanent": self.carry_to_permanent,
+            "expires_on_next_turn_of": self.expires_on_next_turn_of,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> "PendingNextSpellEffect":
+        expected = {
+            "effect_kind", "schema_version", "effect_id", "source_id", "timestamp", "controller",
+            "spell_query", "components", "duration", "created_turn_sequence",
+            "consume_on_match", "carry_to_permanent", "expires_on_next_turn_of",
+        }
+        if not isinstance(raw, Mapping) or set(raw) != expected or raw["effect_kind"] != PENDING_NEXT_SPELL_EFFECT_KIND:
+            raise ContinuousEffectStateError("Pending next-spell effect record is malformed")
+        raw_components = raw["components"]
+        if not isinstance(raw_components, (list, tuple)) or not raw_components:
+            raise ContinuousEffectStateError("Pending next-spell components must be a nonempty sequence")
+        components = []
+        for entry in raw_components:
+            if not isinstance(entry, Mapping) or not {"layer", "sublayer", "operations"} <= set(entry):
+                raise ContinuousEffectStateError("Pending next-spell component is malformed")
+            if set(entry) - {"layer", "sublayer", "operations", "applies"}:
+                raise ContinuousEffectStateError("Pending next-spell component has unexpected fields")
+            raw_ops = entry["operations"]
+            if not isinstance(raw_ops, (list, tuple)) or not raw_ops:
+                raise ContinuousEffectStateError("Pending next-spell operations must be nonempty")
+            try:
+                ops = tuple(ContinuousOperation.from_dict(op) for op in raw_ops)
+                applies = ObjectQuerySpec.from_dict(entry["applies"]) if "applies" in entry else None
+                components.append(ResolutionContinuousComponent(Layer(entry["layer"]), entry["sublayer"], ops, applies=applies))
+            except (TypeError, ValueError, KeyError) as exc:
+                raise ContinuousEffectStateError("Pending next-spell component is invalid") from exc
+        try:
+            query = ObjectQuerySpec.from_dict(raw["spell_query"])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise ContinuousEffectStateError("Pending next-spell query is invalid") from exc
+        return cls(
+            effect_id=raw["effect_id"],
+            source_id=raw["source_id"],
+            timestamp=raw["timestamp"],
+            controller=raw["controller"],
+            spell_query=query,
+            components=tuple(components),
+            duration=raw["duration"],
+            created_turn_sequence=raw["created_turn_sequence"],
+            consume_on_match=raw["consume_on_match"],
+            carry_to_permanent=raw["carry_to_permanent"],
+            expires_on_next_turn_of=raw["expires_on_next_turn_of"],
+            schema_version=raw["schema_version"],
+        )
+
+
+def _read_pending_next_spell_entries(stats: Mapping[str, Any]) -> tuple[PendingNextSpellEffect, ...]:
+    if PENDING_NEXT_SPELL_EFFECTS_WINDOW not in stats:
+        return ()
+    raw = stats[PENDING_NEXT_SPELL_EFFECTS_WINDOW]
+    if not isinstance(raw, (list, tuple)):
+        raise ContinuousEffectStateError("Pending next-spell window is malformed")
+    entries = tuple(PendingNextSpellEffect.from_dict(entry) for entry in raw)
+    if len({e.effect_id for e in entries}) != len(entries):
+        raise ContinuousEffectStateError("Pending next-spell window contains duplicate effect IDs")
+    return entries
+
+
+def _write_pending_next_spell_entries(stats: dict[str, Any], entries: Sequence[PendingNextSpellEffect]) -> None:
+    if entries:
+        stats[PENDING_NEXT_SPELL_EFFECTS_WINDOW] = [entry.to_dict() for entry in entries]
+    else:
+        stats.pop(PENDING_NEXT_SPELL_EFFECTS_WINDOW, None)
+
+
+def register_pending_next_spell_effect(
+    host: ContinuousEffectStateHost,
+    effect: PendingNextSpellEffect,
+) -> PendingNextSpellEffect:
+    """Register one typed CR 611.2f pending modification on its controller."""
+    if not isinstance(effect, PendingNextSpellEffect):
+        raise ContinuousEffectStateError("Pending next-spell registration requires PendingNextSpellEffect")
+    if effect.controller not in host.state.players or not host.state.players[effect.controller].in_game:
+        raise ContinuousEffectStateError("Pending next-spell effect requires a live controller")
+    _require_expiry_player(host.state, effect.expires_on_next_turn_of)
+    stats = host.state.players[effect.controller].stats
+    existing = _read_pending_next_spell_entries(stats)
+    if any(current.effect_id == effect.effect_id for current in existing):
+        raise ContinuousEffectStateError("Pending next-spell effect identity is already registered")
+    _write_pending_next_spell_entries(stats, (*existing, effect))
+    return effect
+
+
+def pending_next_spell_effects(state: Any, seat: str) -> tuple[PendingNextSpellEffect, ...]:
+    """Return active CR 611.2f pending effects for ``seat`` at the current turn."""
+    player = state.players.get(seat)
+    if player is None:
+        return ()
+    entries = _read_pending_next_spell_entries(player.stats)
+    turn_sequence = state.turn_sequence
+    return tuple(entry for entry in entries if entry.is_active_at(turn_sequence))
+
+
+def reserve_pending_next_spell_effects(
+    host: ContinuousEffectStateHost,
+    seat: str,
+    card: Any,
+    *,
+    type_line: str | None = None,
+) -> tuple[PendingNextSpellEffect, ...]:
+    """Match active CR 611.2f effects against a spell being put on the stack (CR 601.2a)."""
+    active = pending_next_spell_effects(host.state, seat)
+    if not active:
+        return ()
+    data = dict(host._effective_card_data(card))
+    if type_line is not None:
+        data["type_line"] = type_line
+    row = object_query_result(
+        card,
+        data,
+        type_parts=host._type_parts(str(data.get("type_line") or "")),
+        known_to_actor=True,
+        attached_to_ref=None,
+    )
+    return tuple(
+        sorted(
+            (effect for effect in active if object_matches_query(row, effect.spell_query)),
+            key=lambda effect: (effect.timestamp, effect.effect_id),
+        )
+    )
+
+
+def consume_pending_next_spell_effects(
+    state: Any,
+    seat: str,
+    effect_ids: Sequence[str],
+) -> int:
+    """Consume an exact validated subset of pending CR 611.2f effect IDs."""
+    if (
+        not isinstance(effect_ids, (tuple, list))
+        or any(type(v) is not str or not v for v in effect_ids)
+        or len(effect_ids) != len(set(effect_ids))
+    ):
+        raise ContinuousEffectStateError("Consumed pending spell IDs must be unique nonempty strings")
+    if not effect_ids:
+        return 0
+    stats = state.players[seat].stats
+    existing = _read_pending_next_spell_entries(stats)
+    available = {entry.effect_id for entry in existing}
+    if not set(effect_ids) <= available:
+        raise ContinuousEffectStateError("A reserved pending next-spell effect changed before cast completion")
+    retained = tuple(entry for entry in existing if entry.effect_id not in effect_ids)
+    _write_pending_next_spell_entries(stats, retained)
+    return len(effect_ids)
+
+
+def attach_pending_next_spell_effects(
+    host: ContinuousEffectStateHost,
+    seat: str,
+    card: Any,
+    reserved: Sequence[PendingNextSpellEffect],
+    *,
+    consume: bool = True,
+) -> tuple[ContinuousEffect, ...]:
+    """Attach reserved CR 611.2f modifications to a spell incarnation on the stack."""
+    if not reserved:
+        return ()
+    if card.zone != "stack":
+        raise ContinuousEffectStateError("Pending next-spell effects attach only when the spell is on the stack")
+    journal = host.state.continuous_effects
+    if journal is None:
+        raise ContinuousEffectStateError("Continuous-effect state is unavailable for pending next-spell effects")
+    identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+    committed: list[ContinuousEffect] = []
+    for pending in sorted(reserved, key=lambda effect: (effect.timestamp, effect.effect_id)):
+        zones = ("battlefield", "stack") if pending.carry_to_permanent else ("stack",)
+        timestamp = host._next_zone_timestamp()
+        for index, component in enumerate(pending.components, start=1):
+            effect_id = f"{host._next_ref('CE')}:{pending.effect_id}:{index}"
+            effect = ContinuousEffect(
+                effect_id=effect_id,
+                source_id=pending.source_id,
+                layer=component.layer,
+                sublayer=component.sublayer,
+                timestamp=timestamp,
+                operations=component.operations,
+                origin=ContinuousEffectOrigin.RESOLUTION,
+                duration=pending.duration,
+                applies=ObjectQuerySpec(zones=zones),
+                locked_objects=(identity,),
+                expires_on_next_turn_of=pending.expires_on_next_turn_of,
+            )
+            commit_continuous_effect(host.state, effect)
+            committed.append(effect)
+    if consume:
+        to_consume = tuple(pending.effect_id for pending in reserved if pending.consume_on_match)
+        consume_pending_next_spell_effects(host.state, seat, to_consume)
+    return tuple(committed)
+
+
+def expire_pending_next_spell_effects(
+    state: Any,
+    *,
+    player: str | None = None,
+    departed_turn: bool = False,
+) -> int:
+    """Prune expired CR 611.2f pending effects from player stats."""
+    expired = 0
+    for seat_state in state.players.values():
+        stats = seat_state.stats
+        if PENDING_NEXT_SPELL_EFFECTS_WINDOW not in stats:
+            continue
+        entries = _read_pending_next_spell_entries(stats)
+        if player is None:
+            retained = tuple(
+                entry for entry in entries
+                if entry.duration is not ContinuousEffectDuration.UNTIL_END_OF_TURN
+            )
+        else:
+            retained = tuple(
+                entry for entry in entries
+                if entry.expires_on_next_turn_of != player
+                or (not departed_turn and entry.duration is ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN)
+            )
+        if len(retained) != len(entries):
+            expired += len(entries) - len(retained)
+            _write_pending_next_spell_entries(stats, retained)
+    return expired
 
 
 def commit_paid_mana_haste(host, item, card):
@@ -943,12 +1383,38 @@ def fixed_target_color_effects(state: Any, card: Any) -> tuple[ContinuousEffect,
     return tuple(effect for effect in active_resolution_effects(state, card) if is_fixed_target_color_effect(effect))
 
 
+def _is_stack_resolution_characteristic_effect(effect: ContinuousJournalEffect) -> bool:
+    return (
+        isinstance(effect, ContinuousEffect)
+        and effect.origin is ContinuousEffectOrigin.RESOLUTION
+        and effect.layer in {Layer.TYPE, Layer.ABILITY}
+        and (
+            not effect.applies.zones
+            or "battlefield" in effect.applies.zones
+        )
+        and any(
+            op.op in {"add_types", "set_types", "remove_types", "remove_all_abilities"}
+            for op in effect.operations
+        )
+    )
+
+
+def _is_explicit_stack_resolution_effect(effect: ContinuousJournalEffect) -> bool:
+    return (
+        isinstance(effect, ContinuousEffect)
+        and effect.origin is ContinuousEffectOrigin.RESOLUTION
+        and "stack" in effect.applies.zones
+    )
+
+
 def stack_resolution_effects(state: Any, card: Any) -> tuple[ContinuousEffect, ...]:
     from .rules.exile_spell_copy_grant import exile_spell_copy_grant_effect
 
     return tuple(effect for effect in active_resolution_effects(state, card)
                  if is_fixed_target_color_effect(effect) or _is_paid_mana_haste_effect(effect)
-                 or exile_spell_copy_grant_effect(effect))
+                 or exile_spell_copy_grant_effect(effect)
+                 or _is_explicit_stack_resolution_effect(effect)
+                 or _is_stack_resolution_characteristic_effect(effect))
 
 
 def active_resolution_declaration_rule_effects(
@@ -956,27 +1422,32 @@ def active_resolution_declaration_rule_effects(
     card: Any,
     *,
     query_row: ObjectQueryResult | None = None,
+    entries: Any = None,
 ) -> tuple[ResolutionDeclarationRuleEffect, ...]:
     """Return rules matching this incarnation or its current public query row."""
     from .control_effects import controlled_declaration_source_is_current
 
     journal = state.continuous_effects
-    if not journal:
+    if not journal and entries is None:
         return ()
     identity = ContinuousObjectIdentity(
         object_id=card.object_id,
         logical_object_id=card.logical_object_id,
     )
+    if entries is None:
+        from .maximum_hand_size import collect_game_rule_effects
+        entries = collect_game_rule_effects(journal)
+
     return tuple(
-        effect
-        for effect in journal
-        if isinstance(effect, ResolutionDeclarationRuleEffect)
-        and controlled_declaration_source_is_current(state, effect.controlled_source)
+        entry.spec
+        for entry in entries
+        if entry.kind == "resolution_declaration_rule"
+        and controlled_declaration_source_is_current(state, entry.spec.controlled_source)
         and (
-            identity in effect.locked_objects
-            or effect.live_query is not None
+            identity in entry.spec.locked_objects
+            or entry.spec.live_query is not None
             and query_row is not None
-            and object_matches_query(query_row, effect.live_query)
+            and object_matches_query(query_row, entry.spec.live_query)
         )
     )
 
@@ -996,10 +1467,14 @@ def expire_zone_departure_effects(state: Any, card: Any) -> None:
         or isinstance(effect, ContinuousEffect)
         and effect.duration is ContinuousEffectDuration.UNTIL_SOURCE_BATTLEFIELD_EXIT
         and (effect.duration_source == identity or identity in effect.locked_objects)
+        or isinstance(effect, ContinuousEffect)
+        and effect.duration is ContinuousEffectDuration.ZONE_OBJECT
+        and effect.locked_objects == (identity,)
         or (
             is_fixed_target_color_effect(effect)
             or _is_paid_mana_haste_effect(effect)
             or exile_spell_copy_grant_effect(effect)
+            or _is_explicit_stack_resolution_effect(effect)
             or isinstance(effect, ContinuousEffect)
             and effect.duration is ContinuousEffectDuration.UNTIL_RECIPIENT_CONTROLLER_UNTAP
         ) and identity in effect.locked_objects
@@ -1018,6 +1493,8 @@ def expire_counter_bound_attack_restrictions(state: Any, card: Any, counter_name
     )]
     if len(retained) != len(journal):
         state.continuous_effects = retained
+    from .semantic_runtime.combat_triggers_02_runtime import expire_immortal_obligation_on_counter_loss
+    expire_immortal_obligation_on_counter_loss(state, card, counter_name)
 
 
 def expire_end_of_turn_continuous_effects(state: Any) -> int:
@@ -1034,14 +1511,21 @@ def expire_end_of_turn_continuous_effects(state: Any) -> int:
     ]
     expired = len(journal) - len(retained)
     journal[:] = retained
+    expired += expire_pending_next_spell_effects(state)
     return expired
 
 
 def next_turn_expiry_players(state: Any) -> frozenset[str]:
-    return frozenset(
+    players = {
         player for effect in state.continuous_effects or ()
         if (player := getattr(effect, "expires_on_next_turn_of", None)) is not None
-    )
+    }
+    for seat_state in state.players.values():
+        if PENDING_NEXT_SPELL_EFFECTS_WINDOW in seat_state.stats:
+            for entry in _read_pending_next_spell_entries(seat_state.stats):
+                if entry.expires_on_next_turn_of is not None:
+                    players.add(entry.expires_on_next_turn_of)
+    return frozenset(players)
 
 
 def expire_next_turn_continuous_effects(state: Any, player: str, *, departed_turn: bool = False) -> None:
@@ -1055,6 +1539,7 @@ def expire_next_turn_continuous_effects(state: Any, player: str, *, departed_tur
         ]
         if len(retained) != len(journal):
             journal[:] = retained
+    expire_pending_next_spell_effects(state, player=player, departed_turn=departed_turn)
 
 
 def expire_recipient_controller_untap_effects(state: Any, player: str) -> None:
@@ -1109,15 +1594,25 @@ def expire_control_change_continuous_effects(state: Any, card: Any) -> int:
 
 __all__ = [
     "ContinuousEffectStateError",
+    "PENDING_NEXT_SPELL_EFFECTS_WINDOW",
+    "PENDING_NEXT_SPELL_EFFECT_KIND",
+    "PendingNextSpellEffect",
     "ResolutionEffectSource",
+    "LiveDeclarationComponent",
     "ResolutionContinuousComponent",
     "active_resolution_declaration_rule_effects",
     "active_resolution_effects",
+    "attach_pending_next_spell_effects",
+    "consume_pending_next_spell_effects",
     "create_resolution_declaration_rule_effect",
     "create_resolution_continuous_effect",
     "create_resolution_continuous_effect_components",
     "expire_control_change_continuous_effects",
     "expire_end_of_turn_continuous_effects",
+    "expire_pending_next_spell_effects",
     "matching_battlefield_objects",
+    "pending_next_spell_effects",
+    "register_pending_next_spell_effect",
+    "reserve_pending_next_spell_effects",
     "resolution_effect_source",
 ]

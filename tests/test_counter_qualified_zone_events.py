@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR122.2/603.6/603.10/700.4 named-counter occurrence contract.
 
@@ -22,7 +24,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
@@ -36,6 +37,7 @@ from scripts.work_selection_cohort_measurements import _bound_effect_program_mea
 import test_bound_effect_programs as bound_witnesses
 from test_qualified_zone_event_queries import query_record
 from test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
@@ -56,7 +58,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
         self.assertTrue(_matches_probe(probe, text, card_record=records[0]))
         self.assertFalse(_matches_probe('qualified-zone-event-query-existing-owner-v1', text, card_record=records[0]))
         self.assertFalse(_matches_probe(probe, 'Whenever a creature you control dies, draw a card.', card_record=records[0]))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row = next(r for r in raw['capabilities'] if r['id'] == COUNTER_CAPABILITY)
         row.update(status='blocked', blockers=['Constructed pre-expansion counter-fact boundary'])
         before_registry = CapabilityRegistry(raw)
@@ -143,7 +145,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(record,
                     capability_registry=registry, capability_profile='commander_review').status)
         text = 'Whenever a creature you control with a +1/+1 counter on it dies, draw a card.'
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (COUNTER_CAPABILITY, 'trigger.event.qualified_zone_change', 'trigger.event.normalized_zone_change'):
             mutated = deepcopy(raw)
             row = next(r for r in mutated['capabilities'] if r['id'] == dependency)
@@ -178,16 +180,9 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name)/'counter-zone.sqlite3'
         build_fixture_database(FIXTURES, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counter zone witness', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter zone witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
     add = bound_witnesses.BoundEffectProgramRuntimeTests.add
@@ -215,8 +210,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         wipe = self.add(engine, 'Day of Judgment', zone='hand')
         action = self.ready(session, wipe, {'W': 2, 'C': 2})
         self.checkpoint(session)
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[observer.object_id].zone)
         self.assertEqual({}, session.state.cards[opponent_creature.object_id].counters)
@@ -281,8 +275,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
                     self.assertFalse(session.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     session = self.replay(session, load=True)
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))
                     self.assertEqual({"-1/-1": 1}, session.state.cards[target.object_id].counters)
                 else:
@@ -335,8 +328,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         action = self.ready(session, wipe, {'W':2,'C':2})
         hand = {seat:len(engine.state.players[seat].zones['hand']) for seat in 'AC'}
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         for _ in range(12):
             if not any(item.kind == 'spell' for item in engine.state.stack):
                 break
@@ -373,8 +365,7 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         action = self.ready(session, body, {'W':1})
         hand = len(engine.state.players['A'].zones['hand'])
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         self.resolve(session)
         self.assertEqual('battlefield', body.zone)
         self.assertEqual({'+1/+1':2}, body.counters)

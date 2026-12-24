@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Any, Mapping, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
+from .rad_counter_model import RADIATION_CAUSE
+
+if TYPE_CHECKING:
+    from .rad_counters import RadiationOrigin
 from .life_gain_permission import ALLOW_ALL_LIFE_GAIN, LifeGainPermissionSnapshot
 
 from .life_state import (
@@ -127,6 +131,7 @@ class PreparedLifeChangeBatch:
     pending: ReplacementBatchChoice | None = None
     consumed_selections: int = 0
     gain_permissions: LifeGainPermissionSnapshot = ALLOW_ALL_LIFE_GAIN
+    radiation_origin: RadiationOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,16 +344,26 @@ def _permission_events(events, permissions):
         raise LifeChangeError('Life changes require a typed gain-permission snapshot')
     allowed, suppressed = [], []
     for event in events:
-        direction = event.payload.get("direction")
-        player = event.affected_player
-        denied = (direction == "gain" and not permissions.allows_gain(player)) or (
-            direction == "loss" and not permissions.allows_loss(player)
-        )
-        if denied:
+        request = _record(event)
+        if request.amount != request.requested_amount or not request.amount:
+            raise LifeChangeError("Expected an unmodified nonzero life request")
+        if not permissions.allows_delta(event.affected_player, request.delta):
             suppressed.append(replace(event, payload={**event.payload, "amount": 0}))
         else:
             allowed.append(event)
     return tuple(allowed), tuple(suppressed)
+
+
+def _validate_origin(host, events, origin) -> None:
+    if origin is None:
+        if any(event.payload.get("cause") == RADIATION_CAUSE for event in events):
+            raise LifeChangeError("Radiation requires the inherent ability")
+        return
+    from .rad_counters import RadiationOrigin
+
+    if type(origin) is not RadiationOrigin:
+        raise LifeChangeError("Invalid radiation origin")
+    origin.validate(host, events)
 
 
 def prepare_life_change_batch(
@@ -360,14 +375,18 @@ def prepare_life_change_batch(
     require_all_selections: bool = True,
     batch_id: str | None = None,
     gain_permissions: LifeGainPermissionSnapshot = ALLOW_ALL_LIFE_GAIN,
+    radiation_origin: RadiationOrigin | None = None,
 ) -> PreparedLifeChangeBatch:
     """Resolve one simultaneous life batch without mutating state."""
 
     nonzero = tuple(request for request in requests if request.amount != 0)
     requested_events = tuple(life_change_request_event(request) for request in nonzero)
+    _validate_origin(host, requested_events, radiation_origin)
     event_ids = tuple(event.event_id for event in requested_events)
     if len(event_ids) != len(set(event_ids)):
         raise LifeChangeError("Life-change event IDs must be unique")
+    from .team import TeamLedger
+    gain_permissions = TeamLedger.read(host.state).life_permissions(gain_permissions)
     allowed_events, suppressed_events = _permission_events(requested_events, gain_permissions)
     resolved_events = allowed_events
     journal: tuple[ReplacementSelection, ...] = ()
@@ -419,6 +438,7 @@ def prepare_life_change_batch(
         records=records,
         pending=pending,
         consumed_selections=consumed,
+        radiation_origin=radiation_origin,
         gain_permissions=gain_permissions,
     )
 
@@ -431,10 +451,18 @@ def validate_life_change_batch(
         raise LifeChangeError("Life commits require a typed prepared batch")
     if not isinstance(prepared.gain_permissions, LifeGainPermissionSnapshot):
         raise LifeChangeError('Life changes require a typed gain-permission snapshot')
+    from .team import TeamLedger
+    if TeamLedger.read(host.state).life_permissions(prepared.gain_permissions) != prepared.gain_permissions:
+        raise LifeChangeError("Life permissions do not cover the entire affected team")
     if prepared.pending is not None:
         raise LifeChangeError(
             "Life changes cannot commit with a pending replacement choice"
         )
+    _validate_origin(host, prepared.requested_events, prepared.radiation_origin)
+    # Replay must authorize both the event log and the exact mutation.
+    # Even an empty batch may have a separately valid substituted plan.
+    if tuple(_record(event) for event in prepared.events) != prepared.records:
+        raise LifeChangeError("Life records no longer match resolved events")
     if not prepared.requested_events:
         if prepared.events or prepared.journal or prepared.records:
             raise LifeChangeError("An empty life batch contains resolved data")
@@ -442,6 +470,8 @@ def validate_life_change_batch(
             validate_life_changes(host, prepared.plan)
         except LifeStateError as exc:
             raise LifeChangeError(str(exc)) from exc
+        if prepared.plan != _state_plan(host, ()):
+            raise LifeChangeError("An empty life batch cannot change life")
         return
     try:
         allowed_events, suppressed_events = _permission_events(prepared.requested_events, prepared.gain_permissions)
@@ -468,6 +498,9 @@ def validate_life_change_batch(
         validate_life_changes(host, prepared.plan)
     except LifeStateError as exc:
         raise LifeChangeError(str(exc)) from exc
+
+    if prepared.plan != _state_plan(host, prepared.records):
+        raise LifeChangeError("Life plan no longer matches resolved records")
 
 
 def replan_life_change_batch(
@@ -502,8 +535,16 @@ def commit_life_change_batch(
     """Commit one replay-validated life batch through the typed state owner."""
 
     validate_life_change_batch(host, prepared)
-    if radiation_counter_plan is not None:
-        from .counter_state import validate_counter_changes
+    origin = prepared.radiation_origin
+    if (origin is None) != (radiation_counter_plan is None):
+        raise LifeChangeError("Radiation loss and counter removal are inseparable")
+    if origin is not None:
+        from .counter_state import CounterChange, plan_counter_changes, validate_counter_changes
+        from .rad_counter_model import RAD_COUNTER
+
+        if (radiation_counter_plan != plan_counter_changes(
+                host, (CounterChange("player", origin.actor, RAD_COUNTER, -origin.amount),))):
+            raise LifeChangeError("Radiation result no longer matches its committed mill")
 
         validate_counter_changes(host, radiation_counter_plan)
     from .rules.first_own_turn_life_loss import first_own_turn_loss_player_before_commit, mark_first_own_turn_life_loss

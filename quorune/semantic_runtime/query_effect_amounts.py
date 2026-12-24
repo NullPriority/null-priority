@@ -98,11 +98,17 @@ def _current_shared_type_count(host, item, spec, controller):
 
 
 def _current_public_amount_count(host, item, spec, controller, stack_ref):
-    from ..rules.opponents_attacked import OpponentsAttacked, opponents_attacked
+    from ..rules.opponents_attacked import (
+        OpponentsAttacked, OpponentsBeingAttacked, opponents_attacked, opponents_being_attacked,
+    )
     if isinstance(spec.quantity, OpponentsAttacked):
         if controller != item.controller or item.context.get("event") != "creature.attacks":
             raise PublicQueryAmountError("Attack history requires an attack trigger and its controller")
         return opponents_attacked(host.state, controller)
+    if isinstance(spec.quantity, OpponentsBeingAttacked):
+        if controller != item.controller or item.context.get("event") != "creature.attacks":
+            raise PublicQueryAmountError("Attacking opponents count requires an attack trigger and its controller")
+        return opponents_being_attacked(host, controller)
     if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
         from ..native_rules import native
         from ..object_query import query_objects
@@ -160,15 +166,24 @@ def resolve_public_query_amount(
         raise PublicQueryAmountError(
             "Public query effect amount requires stack identity"
         )
-    cache = None
     if spec.binding_id is not None:
-        cache = item.context.setdefault("declared_public_amounts", {})
+        cache = item.context.get("declared_public_amounts", {})
         if not isinstance(cache, dict):
             raise PublicQueryAmountError("Declared amount continuation is malformed")
         if spec.binding_id in cache:
             previous = cache[spec.binding_id]
-            if not isinstance(previous, Mapping) or set(previous) != {"controller", "quantity", "value"} or previous["controller"] != controller or previous["quantity"] != spec.quantity.to_dict() or type(previous["value"]) is not int or previous["value"] < 0:
+            if (
+                not isinstance(previous, Mapping)
+                or set(previous) != {"controller", "quantity", "value"}
+                or previous["controller"] != controller
+                or previous["quantity"] != spec.quantity.to_dict()
+                or type(previous["value"]) is not int
+                or previous["value"] < 0
+            ):
                 raise PublicQueryAmountError("Declared amount continuation changed its identity or value")
+            # Mapping equality alone aliases bool and integer fields. Replay the
+            # original typed decoder before trusting a persisted signature.
+            PublicQueryAmountSpec.from_dict({**spec.to_dict(), "quantity": previous["quantity"]})
             return spec.coefficient * previous["value"]
     try:
         count = _current_public_amount_count(host, item, spec, controller, stack_ref)
@@ -176,8 +191,11 @@ def resolve_public_query_amount(
         raise PublicQueryAmountError(str(exc)) from exc
     if type(count) is not int or count < 0:
         raise PublicQueryAmountError("Public quantity is unavailable or malformed")
-    if cache is not None:
-        cache[spec.binding_id] = {"controller":controller,"quantity":spec.quantity.to_dict(),"value":count}
+    if spec.binding_id is not None:
+        # Publish only after the observation succeeds. A failed read must
+        # leave the stack context byte-for-byte unchanged for retry.
+        record = {"controller": controller, "quantity": spec.quantity.to_dict(), "value": count}
+        item.context.setdefault("declared_public_amounts", {})[spec.binding_id] = record
     return spec.coefficient * count
 
 

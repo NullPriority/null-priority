@@ -1,25 +1,24 @@
 """CR603.7: real combat creates delayed actions without immediate movement."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
 class DelayedObjectNativeTests(InheritedNativeFixture,unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'delayed-object.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/delayed-object-action-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Delayed object actions',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='delayed-object.sqlite3',
+        sources=('bound-effect-program-cards.json', 'delayed-object-action-cards.json'),
+        deck_name='Delayed object actions',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def test_actual_combat_delays_destruction_and_sacrifice_and_skips_the_blinked_wall_after_load(self):
         s=self.session(603700001)
@@ -89,12 +88,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "per-player-query-damage-cards.json",
             staged,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Earthbend", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                          DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"],
-        )
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Earthbend")
 
     def _ba_actions(self, game):
         self.priority(game, "A")
@@ -107,12 +101,9 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Ba Sing Se", zone="hand")
                 self.add(game.engine, "Forest" if basic else "Temple Garden")
                 self.add(game.engine, "Forest", seat="B", ref="ba-opposing-basic")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C":2,"G":1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C":2,"G":1})
                 play, = [r for r in self._ba_actions(game) if r["action"] == "play_land" and source.ref in r["id"]]
-                result = game.act("pilot:A", {"action_id":play["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":play["id"]})
                 self.assertEqual(not basic, game.state.cards[source.object_id].tapped)
                 game = self.replay(game, load=True)
                 mana = [r for r in self._ba_actions(game) if r.get("mana_ability") and source.ref in r["id"]]
@@ -142,8 +133,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A",command).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
-        result = game.act("pilot:A",{**command,"targets":[land.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{**command,"targets":[land.ref]})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game,load=True)
         self.assertIsNone(self.resolve(game))
@@ -161,8 +151,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         offturn = self.session(70166410)
         source = self.add(offturn.engine,"Ba Sing Se")
         self.add(offturn.engine,"Forest")
-        self.prepare(offturn,actor="A",active="B",mana={"C":2,"G":1})
-        self.checkpoint(offturn)
+        scenario.prepare_checkpoint(self, offturn, actor="A", active="B", mana={"C":2,"G":1})
         rows = [r for r in self._ba_actions(offturn) if source.ref in r["id"]]
         self.assertTrue(any(row.get("mana_ability") for row in rows))
         self.assertFalse(any("earthbend" in row["label"].casefold() for row in rows))
@@ -190,7 +179,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(earthbend_effect_template(text, source_name=lesson.name))
         self.assertEqual("exact", compile_oracle_card(lesson, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == EARTHBEND_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn for the dependency test"])
         self.assertNotEqual("exact", compile_oracle_card(lesson, capability_registry=CapabilityRegistry(raw)).status)
@@ -239,8 +228,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(s.act("pilot:B", choice).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(s))
         current = s.state.cards[land.object_id]
         self.assertEqual({"+1/+1": 10}, current.counters)
@@ -251,8 +239,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(s, "A")
         actions = s.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         mana = next(row for row in actions if row.get("mana_ability") and land.ref in row["id"])
-        result = s.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.assertEqual(1, s.state.players["A"].mana_pool["G"])
         action = self.action(s, "A", heron)
         option, = [value for value in action["cost_options"] if value["id"].startswith("mutate")]
@@ -260,8 +247,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                                   "targets": [land.ref], "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(s).kind)
-        result = s.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": "choose", "choice": "bottom"})
         self.assertIsNone(self.resolve(s))
         self.assertIsNotNone(s.state.cards[land.object_id].permanent_composition)
         self.cast(s, "C", control, [land.ref])
@@ -294,8 +280,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         reclaim = self.add(s.engine, "Reclaim", zone="hand")
         for source in (lesson, solemnity, reclaim):
             self.assert_closed(s, source)
-        self.prepare(s, mana={"C": 3, "G": 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"C": 3, "G": 2})
         self.cast_for(s, "A", lesson, [land.ref], reserve={"G": 1})
         self.resolve_top(s)
         self.assertEqual("graveyard", s.state.cards[land.object_id].zone)
@@ -382,8 +367,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                     "action_id": action["id"], "pay": "auto",
                     "targets": [{"group": "target_0", "ref": first.ref}, {"group": "target_1", "ref": land.ref}],
                 }
-                cast = s.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, s.act, "pilot:A", command)
                 self.assertEqual(
                     {"target_0": [first.ref], "target_1": [land.ref]},
                     s.state.stack[-1].context["target_groups"],
@@ -422,9 +406,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(s.engine, "Avatar Kyoshi, Earthbender")
         land = self.add(s.engine, "Forest", ref="earthbend-linked-untap")
         land.tapped = True
-        self.assert_closed(s, source)
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source)
         self.target(s, "A", [land.ref])
         self.assertIsNone(self.resolve(s))
         current = s.state.cards[land.object_id]
@@ -459,8 +441,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", {**base, "targets": [foreign.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {**base, "targets": [land.ref]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {**base, "targets": [land.ref]})
                 self.resolve(game)
                 self.assertEqual(2, game.state.cards[land.object_id].counters["+1/+1"])
                 self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -488,21 +469,18 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-landfall.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "land-play-trigger-cards.json", "earthbend-cards.json",
-            "ability-source-counter-cards.json", "announced-destruction-controller-tokens-cards.json",
-            "delayed-object-action-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public landfall exile", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='linked-landfall.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'land-play-trigger-cards.json',
+            'earthbend-cards.json',
+            'ability-source-counter-cards.json',
+            'announced-destruction-controller-tokens-cards.json',
+            'delayed-object-action-cards.json',
+        ),
+        deck_name='Public landfall exile',
+    )
 
     def _rows(self, game):
         self.priority(game, "A")
@@ -510,8 +488,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
 
     def _play(self, game, card):
         action, = [row for row in self._rows(game) if row["action"] == "play_land" and card.ref in row["id"]]
-        result = game.act("pilot:A", {"action_id":action["id"]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":action["id"]})
         self.assertIsNone(self.resolve(game))
 
     def _source(self, seed):
@@ -533,9 +510,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Grizzly Bears", ref="dragonhawk-below-threshold")
         remains = self.add(game.engine, "Shock", zone="library", ref="dragonhawk-remains")
         land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="dragonhawk-land")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         linked = [card.object_id for card in game.state.cards.values() if card.zone == "exile"]
@@ -563,8 +538,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Generic Bound Plains", ref="dragonhawk-blink-payment")
         later = self.add(game.engine, "Generic Bound Plains", zone="library", ref="dragonhawk-later")
         earlier = self.add(game.engine, "Shock", zone="library", ref="dragonhawk-earlier")
-        self.prepare(game, mana={"C": 3, "R": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2, "W": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         original_source = game.state.cards[source.object_id]
@@ -597,8 +571,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Dragonhawk, Fate's Tempest", seat="B")
         blink = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
         parked = self.add(game.engine, "Shock", seat="B", zone="library", ref="dragonhawk-next-own-end-step")
-        self.prepare(game, actor="B", mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", mana={"W": 1})
         self.cast(game, "B", blink, [source.ref])
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -618,9 +591,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Dragonhawk, Fate's Tempest")
         source.counters["-1/-1"] = 2
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertIsNone(self.resolve(game))
         delayed, = [trigger for trigger in game.state.delayed_triggers if trigger.active]
@@ -640,9 +611,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         instant = self.add(game.engine, "Shock", zone="library", ref="glimpse-respond")
         land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="glimpse-land")
         self.add(game.engine, "Mountain")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self._play(game, land)
@@ -660,8 +629,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         rows = self._rows(game)
         action = next(row for row in rows if row["id"].startswith(f"activate:{spawn.ref}:"))
         before = game.state.players["A"].mana_pool["C"]
-        done = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(before + 1, game.state.players["A"].mana_pool["C"])
         self.assertFalse(any(card.object_id == spawn.object_id and card.zone == "battlefield"
                              for card in game.state.cards.values()))
@@ -673,8 +641,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         creature = self.add(game.engine, "Grizzly Bears", zone="library", ref="glimpse-cast-bear")
         instant = self.add(game.engine, "Shock", zone="library", ref="glimpse-cast-shock")
         land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="glimpse-play-land")
-        self.prepare(game, mana={"C": 4, "R": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 2, "G": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", creature)
@@ -698,8 +665,7 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Glimpse the Impossible", zone="hand")
         first, second, redirected = [self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"glimpse-{i}")
                                      for i in range(3)]
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self._endstep(game, source)

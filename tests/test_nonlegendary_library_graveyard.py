@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -117,8 +118,7 @@ class NonlegendaryLibraryGraveyardTests(InheritedNativeFixture, unittest.TestCas
         legend = self.add(game.engine, "Isamaru, Hound of Konda", zone="library", ref="private-legendary-card")
         self.assert_closed(game, spell)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1})
         self.cast(game, "A", spell)
         self.assertEqual([], game.state.stack[-1].targets)
         pending = self.resolve(game)
@@ -144,8 +144,7 @@ class NonlegendaryLibraryGraveyardTests(InheritedNativeFixture, unittest.TestCas
         player = game.state.players["A"]
         shuffles = player.stats.get("shuffle_count", 0)
         cursor = len(game.state.events)
-        response = game.act("pilot:A", {"action_id": "choose", "search_cards": refs})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": refs})
         self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
         result, shuffle = [row for row in game.state.events[cursor:] if row.code in {"library.search", "library.shuffle"}]
         self.assertEqual(("library.search", "library.shuffle"), (result.code, shuffle.code))

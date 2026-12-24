@@ -1,4 +1,6 @@
 """Native witnesses for a combat and main added after a resolving player's main."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,16 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.main_phase_combat_model import (
     CONTROLLED_ATTACKERS_CAPABILITY, SCHEDULE_FIELD, MainPhaseCombatInstruction,
     MainPhaseCombatSchedule, main_phase_combat_effect, main_phase_combat_instruction,
 )
 from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 NAME = "Overpowering Attack"
@@ -48,19 +46,14 @@ class CombatThenMainTests(InheritedNativeFixture, unittest.TestCase):
             target.write_text(json.dumps(data), encoding="utf-8")
             inputs.append(target)
         build_fixture_database(inputs, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Additional combat and main",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, database, deck_name='Additional combat and main')
 
     def offer(self, game, card, seat="A"):
         self.priority(game, seat)
         return self.action(game, seat, game.state.cards[card.object_id])
 
     def act(self, game, seat="A", **command):
-        answer = game.act("pilot:" + seat, command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def phases(self, game):
         labels = ("main", "beginning_combat", "untap", "end_step")
@@ -80,9 +73,7 @@ class CombatThenMainTests(InheritedNativeFixture, unittest.TestCase):
         foreign.tapped = True
         for index, name in enumerate(("Wastes", "Wastes", "Mountain")):
             self.add(game.engine, name, ref=f"combat-main-land-{index}")
-        self.assert_closed(game, first)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, first, mana={"C": 3, "R": 2})
         offered = self.offer(game, first)
         self.assertFalse(any("freerunning" in value["id"] for value in offered["cost_options"]))
         self.act(game, action_id=offered["id"], pay="auto")
@@ -131,8 +122,7 @@ class CombatThenMainTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, sphinx)
         for index, name in enumerate(("Mountain", "Mountain", "Wastes", "Wastes", "Wastes")):
             self.add(game.engine, name, ref=f"beginning-land-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.additional_beginning_phases.pending)
@@ -162,8 +152,7 @@ class CombatThenMainTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, name, ref=f"offturn-mana-{index}")
         opponent_attacker = self.add(game.engine, "Grizzly Bears", seat="B")
         opponent_attacker.acquired_control_turn_count = -1
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B")
         self.until(
             game, lambda current: current.state.pending_decision is not None
             and current.state.pending_decision.kind == "combat.attackers",

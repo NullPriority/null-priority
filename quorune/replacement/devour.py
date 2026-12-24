@@ -33,12 +33,13 @@ def apply_devour_entry_operation(event,payload,children,scope,operation,*,effect
     if (event.kind!='zone.change' or payload.get('destination')!='battlefield' or scope is None
             or payload.get('destination_controller')!=operation.controller or event.affected_object is None):
         raise ReplacementEffectError('Devour selection belongs to its controlled battlefield entry')
-    values=() if objects is None else objects
-    if (not isinstance(values,(tuple,list)) or any(type(v) is not str or not v for v in values)
-            or len(set(values))!=len(values)):
-        raise ReplacementEffectError('Devour requires distinct selected references')
-    eligible_ids=set(scope.eligible_zone_choices(c.object_id for c in operation.candidates))
-    candidates={c.ref:c for c in operation.candidates if c.object_id in eligible_ids}
+    from .operations import entry_object_references
+
+    values = () if objects is None else entry_object_references(objects)
+    candidates = {
+        card.ref: card
+        for card in operation.eligible_cards(scope, event.affected_object.object_id)
+    }
     if any(ref not in candidates for ref in values):raise ReplacementEffectError('Devour selected an entering, reserved or unadvertised object')
     proposal=DevourProposal(operation.controller,operation.component_id,operation.spec,tuple(candidates[ref] for ref in values))
     prior=list(payload.get('devour_proposals',()))

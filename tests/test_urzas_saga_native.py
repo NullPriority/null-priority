@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -20,6 +21,8 @@ from quorune.rules.saga_chapter_grants import SAGA_CHAPTER_GRANT_CAPABILITY
 from quorune.saga_progression import advance_active_player_sagas
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 PINNED_CARDS = ROOT / "tests" / "fixtures" / "urza-saga-pinned-cards.json"
@@ -62,10 +65,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
             "Arcane Signet",
         )}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_printed_search_lowering_is_required_for_chapter_three(self):
         record = self.records["Urza's Saga"]
@@ -164,16 +164,14 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
                 return None
             principals = session.pending_principals()
             self.assertTrue(principals, "a stack item must have an active priority principal")
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.fail("Saga chapter ability did not finish resolving")
 
     def play_saga_as_land(self, session: CommanderSession, saga: CardInstance) -> None:
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action_id = f"play-land:{saga.ref}"
         self.assertIn(action_id, [row["id"] for row in actions])
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
     def pass_to_player(self, session: CommanderSession, seat: str) -> None:
         engine = session.engine
@@ -183,8 +181,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
                 return
             principals = session.pending_principals()
             self.assertTrue(principals, "priority must remain with an actionable player")
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.fail(f"Seat {seat} did not receive priority")
 
     def refresh_priority(self, session: CommanderSession, seat: str = "A") -> None:
@@ -259,14 +256,12 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
         event_sequence = session.state.event_sequence
         command = {"action_id": "choose", "search_cards": [] if target is None else [target.ref]}
         if target is not None:
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A", {"action_id": "choose", "search_cards": ["aerial-doombot"]}
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
         self.checkpoint(session)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         player_after = session.state.players["A"]
         saga_after = session.state.cards[saga.object_id]
         self.assertEqual(shuffle_count + 1, player_after.stats.get("shuffle_count", 0))
@@ -284,11 +279,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
             and event.code in {"library.search", "library.shuffle", "stack.resolve"}
         ]
         self.assertEqual(["library.search", "library.shuffle", "stack.resolve"], codes)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "urza-saga-search"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "urza-saga-search")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_chapter_i_and_ii_grants_support_repeatable_paid_construct_creation(self):
@@ -343,16 +334,14 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
                 self.refresh_priority(session)
                 _, offer = self.ability_offer(session, saga, construct=True)
                 before = authoritative_state_hash(session.state)
-                denied = session.act(
+                denied = scenario.rejected_action_without_message(self, session.act,
                     "pilot:A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 1}}
                 )
-                self.assertFalse(denied.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 _, offer = self.ability_offer(session, saga, construct=True)
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2}}
             )
-            self.assertTrue(result.ok, result.summary)
             self.assertTrue(session.state.cards[saga.object_id].tapped)
             self.assertEqual(0, engine.state.players["A"].mana_pool.get("C", 0))
             self.assertIsNone(self.resolve_stack(session))

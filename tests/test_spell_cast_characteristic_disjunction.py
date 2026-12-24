@@ -1,24 +1,20 @@
 """Spell-cast disjunctions use one immutable occurrence for all alternatives."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import exact_numeric_characteristic
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_cast_events import CREATURE_GROWTH_CAST_CAPABILITY, creature_growth_cast_condition
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Sram, Senior Edificer"
@@ -27,27 +23,20 @@ PROFILE = "commander_review"
 
 
 class SpellCastCharacteristicDisjunctionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "spell-cast-characteristic-disjunction.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "spell-cast-characteristic-disjunction-cards.json",
-            fixtures / "ability-kind-cost-modifier-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "activation-result-views-cards.json",
-            fixtures / "any-number-target-cards.json",
-            fixtures / "grouped-choose-one-cards.json",
-            fixtures / "creature-spell-growth-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spell-cast characteristic disjunction", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="spell-cast-characteristic-disjunction.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "spell-cast-characteristic-disjunction-cards.json",
+            "ability-kind-cost-modifier-cards.json",
+            "ability-source-counter-cards.json",
+            "activation-result-views-cards.json",
+            "any-number-target-cards.json",
+            "grouped-choose-one-cards.json",
+            "creature-spell-growth-cards.json",
+        ),
+        deck_name="Spell-cast characteristic disjunction",
+    )
 
     def ready_source(self, game, *, owner="A"):
         source = self.add(game.engine, CARD, seat=owner)
@@ -113,8 +102,7 @@ class SpellCastCharacteristicDisjunctionTests(InheritedNativeFixture, unittest.T
         game = self.session(60102092)
         source = self.ready_source(game)
         equipment = self.add(game.engine, "Bonesplitter", seat="B", zone="hand")
-        self.prepare(game, actor="B", active="B", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1})
         offset = len(game.state.events)
         self.cast(game, "B", equipment)
         self.assertEqual(0, self.trigger_count(game, source))
@@ -251,8 +239,7 @@ class SpellCastCharacteristicDisjunctionTests(InheritedNativeFixture, unittest.T
         game = self.session(160030)
         source = self.growth_source(game)
         wurm = self.add(game.engine, "Spined Wurm", seat="B", zone="hand")
-        self.prepare(game, actor="B", active="B", mana={"C": 4, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 4, "G": 1})
         self.cast(game, "B", wurm)
         self.assertEqual(0, self.trigger_count(game, source))
         self.resolve_top(game)
@@ -270,8 +257,7 @@ class SpellCastCharacteristicDisjunctionTests(InheritedNativeFixture, unittest.T
                 else:
                     self.add(game.engine, "Solemnity", seat="C")
                 source.tapped = True
-                self.prepare(game, mana={"C": 4, "G": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 1, "W": 1})
                 self.cast_for(game, "A", wurm, reserve={"W": 1} if blink else None)
                 self.assert_above_spell(game, source, wurm)
                 old_identity = source.logical_object_id

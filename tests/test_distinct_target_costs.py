@@ -1,4 +1,5 @@
 """Pinned Hinata/Thaumaturge rulings count distinct objects, not occurrences."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from itertools import combinations
@@ -19,13 +20,12 @@ from common import ROOT
 from test_qualified_zone_event_queries import query_record
 import test_job_select as actions
 import test_public_target_spell_costs as source_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_spell_costs import DISTINCT_TARGET_COST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class DistinctTargetCostModelTests(unittest.TestCase):
@@ -135,7 +135,7 @@ class DistinctTargetCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         record=query_record('Spells you cast cost {1} less to cast for each target.')
@@ -165,12 +165,9 @@ class DistinctTargetCostNativeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'distinct-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/distinct-target-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Distinct target costs',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Distinct target costs', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def action(self,session,seat,card):
         packet=session.packet('pilot:'+seat,full=True)

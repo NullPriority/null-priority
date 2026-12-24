@@ -1,7 +1,9 @@
 """Independent beneficial upkeep costs retain payer and recipient roles."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_effect_cost_upkeep import UpkeepEffectCostSpec,compile_effect_cost_upkeep
+from native_database_fixture import native_database_teardown
 
 class CumulativeEffectCostModelTests(unittest.TestCase):
     def test_both_original_costs_roundtrip_with_explicit_new_wrapper(self):
@@ -48,7 +50,108 @@ class CumulativeEffectCostChoiceTests(unittest.TestCase):
 
     def continuation(self,prepared):
         from types import SimpleNamespace
-        return SimpleNamespace(effect=prepared.continuation_effect,semantic_frame=SimpleNamespace(controller='A'))
+        return SimpleNamespace(
+            effect=prepared.continuation_effect, stack_ref="STACK1",
+            semantic_frame=SimpleNamespace(controller="A", stack_object="STACK1"),
+        )
+
+    def test_repeat_cannot_move_to_a_different_trigger_or_incarnation(self):
+        from quorune.semantic_choices.cumulative_effect_cost_upkeep import (
+            complete_cumulative_effect_cost_upkeep as complete,
+            prepare_cumulative_effect_cost_upkeep as prepare,
+        )
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        context, source, effect = self.world(age=2)
+        offer = prepare({**effect, "stage": "pay"}, context)
+        saved = self.continuation(offer)
+        saved.stack_ref = "STACK2"
+        with self.assertRaises(SemanticChoiceError):
+            complete(saved, {"choice": "B"}, context.query)
+        first = complete(self.continuation(offer), {"choice": "B"}, context.query)
+        self.assertFalse(first.intents)
+        context.stack_ref = "STACK2"
+        with self.assertRaises(SemanticChoiceError):
+            prepare(first.repeat_effect, context)
+        context.stack_ref = "STACK1"
+        source.logical_object_id = context.source_logical_object_id = "S1@2"
+        with self.assertRaises(SemanticChoiceError):
+            prepare(first.repeat_effect, context)
+        fresh = prepare({**effect, "stage": "pay"}, context)
+        self.assertEqual(0, fresh.request.public_context["chosen_costs"])
+
+    def test_missing_phased_or_reentered_source_cannot_grant_benefits(self):
+        from quorune.semantic_choices.cumulative_effect_cost_upkeep import (
+            complete_cumulative_effect_cost_upkeep as complete,
+            prepare_cumulative_effect_cost_upkeep as prepare,
+        )
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        for kind in ("add_mana", "opponent_life_gain"):
+            for change in ("removed", "phased", "reentered"):
+                with self.subTest(kind=kind, change=change):
+                    context, source, effect = self.world(kind, age=2)
+                    offer = prepare({**effect, "stage": "pay"}, context)
+                    answer = {"pay": True}
+                    if kind == "opponent_life_gain":
+                        first = complete(self.continuation(offer), {"choice": "B"}, context.query)
+                        self.assertFalse(first.intents)
+                        offer = prepare(first.repeat_effect, context)
+                        answer = {"choice": "C"}
+                    if change == "removed":
+                        context.query.object = lambda *args, **kwargs: None
+                    elif change == "phased":
+                        source.phased_out = True
+                    else:
+                        source.logical_object_id = "S1@2"
+                    with self.assertRaises(SemanticChoiceError):
+                        complete(self.continuation(offer), answer, context.query)
+                    absent = prepare({**effect, "source": None}, context)
+                    self.assertIsNone(absent.request)
+                    self.assertFalse(absent.preparation_intents)
+                    self.assertFalse(absent.auto_continue.prepend_effects)
+
+    def test_invalid_prior_recipient_blocks_even_an_intermediate_proposal(self):
+        from quorune.semantic_choices.cumulative_effect_cost_upkeep import (
+            complete_cumulative_effect_cost_upkeep as complete,
+            prepare_cumulative_effect_cost_upkeep as prepare,
+        )
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        context, source, effect = self.world(age=3)
+        first = prepare({**effect, "stage": "pay"}, context)
+        staged = complete(self.continuation(first), {"choice": "B"}, context.query)
+        self.assertFalse(staged.intents)
+        context.query.life_gain_allowed = lambda player: player != "B"
+        second = prepare(staged.repeat_effect, context)
+        self.assertEqual(("decline",), second.request.choice.legal_values)
+        with self.assertRaises(SemanticChoiceError):
+            complete(self.continuation(second), {"choice": "C"}, context.query)
+        declined = complete(self.continuation(second), {"choice": "decline"}, context.query)
+        self.assertEqual(1, len(declined.intents))
+        self.assertEqual((source.ref,), declined.intents[0].object_refs)
+        self.assertEqual("graveyard", declined.intents[0].destination)
+
+    def test_mana_and_benefit_prices_reject_noninteger_committed_counts(self):
+        from quorune.semantic_choices.cumulative_effect_cost_upkeep import (
+            prepare_cumulative_effect_cost_upkeep as prepare, resolved_mana_price,
+        )
+        from quorune.semantic_choices.model import SemanticChoiceError
+
+        context, source, effect = self.world("add_mana", age=2)
+        unit = {"GENERIC": 1, "W": 2}
+        self.assertEqual(({"GENERIC": 2, "W": 4}, 2), resolved_mana_price(source, unit))
+        for bad in (True, "2", -1, 1.5):
+            with self.subTest(age=bad):
+                source.counters["age"] = bad
+                with self.assertRaises(SemanticChoiceError):
+                    resolved_mana_price(source, unit)
+                with self.assertRaises(SemanticChoiceError):
+                    prepare({**effect, "stage": "pay"}, context)
+        source.counters.clear()
+        self.assertEqual(({"GENERIC": 0, "W": 0}, 0), resolved_mana_price(source, unit))
+        self.assertEqual({"GENERIC": 1, "W": 2}, unit)
+
 
     def test_age_placement_precedes_one_mana_cost_occurrence_per_age(self):
         from quorune.semantic_choices.cumulative_effect_cost_upkeep import prepare_cumulative_effect_cost_upkeep,complete_cumulative_effect_cost_upkeep
@@ -167,8 +270,7 @@ class CumulativeEffectCostCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'upkeep-effects-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-effect-cost-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_both_full_originals_close_normally_and_cost_data_preserves_concrete_authority(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs
@@ -193,7 +295,7 @@ class CumulativeEffectCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_effect_costs').update(status='blocked',blockers=['effect cost owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_effect_costs').update(status='blocked',blockers=['effect cost owner withdrawn'])
         reg=CapabilityRegistry(raw);idx=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(idx,registry=reg))
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Braid of Fire'),capability_registry=reg,capability_profile='commander_review').status)
         for name in ('Memnite','Phyrexian Soulgorger','Aboroth','Earthen Goo'):
@@ -268,6 +370,54 @@ class CumulativeEffectCostNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual(3,s.state.cards[source.object_id].counters.get('age'));self.reject(s,'A',{'action_id':'choose','choice':'A'})
         self.select(s,'B',complete=False);self.select(s,'B',complete=False);self.assertEqual(before,{p:s.state.players[p].life for p in 'ABCD'})
         s=self.replay(s,load=True);self.select(s,'C');self.assertEqual(before['B']+2,s.state.players['B'].life);self.assertEqual(before['C']+1,s.state.players['C'].life);self.assertEqual(before['A'],s.state.players['A'].life);self.finish(s,private)
+
+    def test_age_two_distinct_opponents_or_decline_survives_reload(self):
+        from quorune.projection import StateProjector
+
+        for index, last in enumerate(("C", "decline")):
+            with self.subTest(last=last):
+                session, source, private = self.world(70224620 + index, age=1)
+                self.begin(session)
+                self.assertEqual(2, session.state.cards[source.object_id].counters["age"])
+                before = {p: session.state.players[p].life for p in "ABCD"}
+                self.select(session, "B", complete=False)
+                session = self.replay(session, load=True)
+                self.assertEqual(before, {p: session.state.players[p].life for p in "ABCD"})
+                projector = StateProjector(self.db, session.state)
+                for observer in "BCD":
+                    self.assertIsNone(projector._decision("pilot:" + observer))
+                self.assertIsNotNone(projector._decision("pilot:A"))
+                self.reject(session, "A", {"action_id": "choose", "choice": "A"})
+                self.select(session, last)
+                expected = dict(before)
+                if last == "C":
+                    expected["B"] += 1
+                    expected["C"] += 1
+                self.assertEqual(expected, {p: session.state.players[p].life for p in "ABCD"})
+                self.assertEqual(
+                    "battlefield" if last == "C" else "graveyard",
+                    session.state.cards[source.object_id].zone,
+                )
+                self.finish(session, private)
+
+    def test_reentry_while_a_payment_is_pending_rejects_before_writes(self):
+        for index, name in enumerate(("Braid of Fire", "Wall of Shards")):
+            with self.subTest(card=name):
+                session, source, _private = self.world(70224622 + index, name, age=1)
+                self.begin(session)
+                response = {"action_id": "choose", "pay": True}
+                if name == "Wall of Shards":
+                    self.select(session, "B", complete=False)
+                    response = {"action_id": "choose", "choice": "C"}
+                # Fault injection after the prompt. The physical ref is unchanged.
+                current = session.state.cards[source.object_id]
+                old = current.logical_object_id
+                current.zone_change_counter += 1
+                self.assertNotEqual(old, current.logical_object_id)
+                self.reject(session, "A", response)
+                self.assertEqual("semantic.choice", session.state.pending_decision.kind)
+                self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
+
 
     def test_actual_wall_decline_after_proposal_grants_no_life(self):
         s,source,private=self.world(70224540,age=1);self.begin(s);before=s.state.players['B'].life;self.select(s,'B',complete=False);self.select(s,'decline')

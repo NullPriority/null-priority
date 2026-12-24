@@ -1,20 +1,14 @@
 """Native Bloodbond March casts, public identities and exact replay."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import PublicZoneMoveError, PublicZoneMoveSetSpec
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_name_graveyard_returns import (
     CAST_NAMES_FIELD, CAST_NAME_RETURN_CONTEXT, CastNameReturnSnapshot, cast_name_graveyard_return_effect,
 )
@@ -24,24 +18,18 @@ MARCH = "Bloodbond March"
 
 
 class BloodbondMarchTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-name-graveyard-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/cast-name-graveyard-return-cards.json",
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/ashiok-nightmare-weaver-cards.json",
-            ROOT / "tests/fixtures/paradigm-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Rograkh, Son of Rohgahh"
-        cls.deck = DeckDefinition(
-            "Cast-name graveyard return",
-            [DeckEntry("Rograkh, Son of Rohgahh", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='cast-name-graveyard-return.sqlite3',
+        sources=(
+            'cast-name-graveyard-return-cards.json',
+            'bound-effect-program-cards.json',
+            'ashiok-nightmare-weaver-cards.json',
+            'paradigm-cards.json',
+        ),
+        deck_name='Cast-name graveyard return',
+        commander='Rograkh, Son of Rohgahh',
+        land='Generic Bound Plains',
+    )
 
     def main(self, game, *, mana, counter_mana=False):
         game.state.config.semantic_policy = "trusted_only"
@@ -76,7 +64,15 @@ class BloodbondMarchTests(InheritedNativeFixture, TestCase):
             self.assertNotEqual(origin_identity, card.logical_object_id)
             arrivals.append(card.zone_timestamp)
         if arrivals:
-            self.assertEqual(1, len(set(arrivals)))
+            distinct_owners = len({owner for _, _, owner in members}) == len(members)
+            if getattr(game.state, "entry_timestamp_version", None) == 1 and distinct_owners:
+                # CR 613.7m (entry_timestamp_version=1): distinct controllers with one entrant each receive consecutive APNAP timestamps.
+                apnap = {seat: idx for idx, seat in enumerate(game.engine.apnap_order())}
+                ordered = sorted(zip(members, arrivals), key=lambda pair: apnap[pair[0][2]])
+                self.assertEqual([ts for _, ts in ordered], sorted(arrivals))
+                self.assertEqual(len(arrivals), len(set(arrivals)))
+            else:
+                self.assertEqual(1, len(set(arrivals)))
 
     @staticmethod
     def identities(cards):

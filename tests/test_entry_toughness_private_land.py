@@ -1,18 +1,14 @@
 """Controlled creature entries compare the sealed effective stats before the private result."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.library_battlefield_model import private_top_land_or_hand_effect
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -20,16 +16,11 @@ ORIGINAL = "Fecund Greenshell"
 
 
 class EntryToughnessPrivateLandTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-toughness-private-land.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-toughness-private-land-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry toughness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-toughness-private-land.sqlite3",
+        sources=("entry-toughness-private-land-cards.json",),
+        deck_name="Entry toughness",
+    )
 
     def test_complete_original_binds_self_and_separate_controlled_entry_with_exact_snapshot(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -71,9 +62,7 @@ class EntryToughnessPrivateLandTests(InheritedNativeFixture, unittest.TestCase):
             spell = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
             self.add(game.engine, "Plains", seat="B")
             self.assert_closed(game, spell)
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "G": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 3})
         self.cast_for(game, "A", source, reserve={"C": 1, "G": 1})
         self.resolve_top(game)
         return game, source, top, prior, next_creature, officer, spell, foreign
@@ -91,8 +80,7 @@ class EntryToughnessPrivateLandTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[top.object_id].zone)
         self.assertNotIn(top.ref, json.dumps(game.packet("pilot:B", full=True)))

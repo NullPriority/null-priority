@@ -1,4 +1,5 @@
 """CR615.1/113.7: live attacking sources and original self block shields."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
 import test_scoped_damage_prevention as old
 import test_bound_effect_programs as compiler_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/combat-prevention-source-scopes-cards.json'
 CANDIDATES=('Harmless Assault','Goblin Snowman','Ignoble Soldier')
@@ -79,7 +81,7 @@ class CombatPreventionSourceCompilerTests(unittest.TestCase):
      program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review');bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
      self.assertEqual(name != 'Chant of Vitu-Ghazi',bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name,bound['blockers']))
  def test_source_owner_withdrawal_preserves_plain_prevention_and_attacking_scope(self):
-  raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source combat shield owner withdrawn'])
+  raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source combat shield owner withdrawn'])
   registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
   for text,kind,exact in (('Whenever this creature blocks, '+TO_FROM,'Creature — Goblin',False),('Prevent all combat damage that would be dealt this turn by attacking creatures.','Instant',True),('Prevent all combat damage that would be dealt this turn.','Instant',True)):
    card=compiler_controls.record(text,kind);self.assertEqual(exact,compile_oracle_card(card,capability_registry=registry,capability_profile='commander_review').status=='exact')
@@ -105,10 +107,8 @@ class CombatPreventionSourceRuntimeTests(unittest.TestCase):
  def setUpClass(cls):
   cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'combat-prevention.sqlite3'
   build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-  cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-  cls.deck=DeckDefinition('Combat prevention source scopes',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
- @classmethod
- def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+  finish_bound_native_database(cls, path, deck_name='Combat prevention source scopes')
+ tearDownClass = native_database_teardown(temporary_attribute='temp')
  def reach(self,s,kind,seat=None):
   self.advance(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind==kind and (seat is None or game.state.pending_decision.actors==[seat]))
  def attack(self,s,seat,assignments):

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR101.2/601.2: resolution-created can't rules govern offers and acceptance."""
 
@@ -18,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TemporaryCastRestrictionTests(unittest.TestCase):
@@ -41,11 +44,9 @@ class TemporaryCastRestrictionTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/temporary-cast-restriction-cards.json',
             ROOT/'tests/fixtures/announced-x-activation-cards.json',ROOT/'tests/fixtures/flashback-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Temporary casts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Temporary casts')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self,session,seat):return session.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']
 
@@ -224,7 +225,7 @@ class TemporaryCastRestrictionTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
         cap='casting.prohibition.resolution_until_end_of_turn'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn temporary casting restriction owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -345,11 +346,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
             fixtures.append(part)
         path = folder / "airbend-wrath.sqlite3"
         build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Airbend and next-turn rule", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Airbend and next-turn rule")
 
     def source(self, game):
         card = self.add(game.engine, AVATAR_WRATH, zone="hand", ref="wrath-original-spell")
@@ -380,8 +377,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, "Generic Bound Plains", ref=f"wrath-white-mana-{index}")
         for index in range(3):
             self.add(game.engine, "Island", seat="B", ref=f"wrath-b-island-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.next_turn(game, "B")
         self.until(game, lambda g: g.state.phase == "precombat_main")
         self.cast_for(game, "A", source, [saved.ref])
@@ -443,8 +439,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
         land = self.add(game.engine, "Generic Bound Plains", ref="wrath-noncreature-land")
         token_ref, = game.engine.create_token("C", name="Soldier Token", quantity=1,
             characteristics={"type_line": "Creature — Soldier", "power": "1", "toughness": "1"})
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast_for(game, "A", source, [])
         self.assertEqual([], game.state.stack[-1].targets)
         self.assertIsNone(self.resolve(game))
@@ -470,8 +465,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
         other = self.add(game.engine, "Ambush Viper", seat="C", ref="wrath-unmoved")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"C": 2, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 2})
         self.cast_for(game, "A", source, [target.ref])
         self.cast_for(game, "B", bounce, [target.ref])
         self.resolve_top(game)

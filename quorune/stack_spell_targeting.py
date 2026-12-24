@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Closed stack predicates for current announced target subjects."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import Enum
 
 from .native_rules import native
@@ -18,6 +18,7 @@ class StackSpellTargetPredicate(str, Enum):
     CONTROLLER_OR_CONTROLLED_PERMANENT = "spell_targets_controller_or_controlled_permanent_v1"
     CONTROLLED_CREATURE = "spell_targets_controlled_creature_v1"
     STACK_CONTROLLER_OR_CONTROLLED_CREATURE = "stack_targets_controller_or_controlled_creature_v1"
+    STACK_CREATURE = "stack_targets_creature_v1"
     STACK_CONTROLLED_PERMANENT = "stack_targets_controlled_permanent_v1"
     STACK_CONTROLLED_POWER_SEVEN = "stack_targets_controlled_power_seven_creature_v1"
     CONTROLLED_ARTIFACT_OR_CREATURE = "spell_targets_controlled_artifact_or_creature_v1"
@@ -28,13 +29,23 @@ class StackSpellTargetPredicate(str, Enum):
     def includes_abilities(self) -> bool:
         return native.native_stack_subject_includes_abilities(self.value)
 
+    def accepts_item(self, item: object, category: object, *, stack: Iterable[object]) -> bool:
+        """Pair the announced category with a live object in the closed domain."""
+        from .object_query import ObjectDomain, is_rules_object, stack_domain
+
+        domain = stack_domain(item)
+        if domain is None or domain.value != category or not is_rules_object(item, stack=stack):
+            return False
+        return domain.value in ObjectDomain.stack_categories(includes_abilities=self.includes_abilities)
+
     def target_schema(self) -> dict:
+        from .object_query import ObjectDomain
+
         return {
             "zones": ["stack"],
-            "categories": (
-                ["spell", "ability"]
-                if self.includes_abilities else ["spell"]
-            ),
+            "categories": list(ObjectDomain.stack_categories(
+                includes_abilities=self.includes_abilities,
+            )),
             "source_exclusion": True,
             "count": 1,
             "predicate": self.value,

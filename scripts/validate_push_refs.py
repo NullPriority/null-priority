@@ -15,7 +15,7 @@ _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 def validate_push_refs(
     lines: Iterable[str], *, head: str, branch: str, source_checkpoint: bool,
 ) -> None:
-    """Require one exact generation ref or check every outgoing branch tip."""
+    """Check every outgoing branch tip matches HEAD (legacy source_checkpoint retained optional)."""
     if _OID.fullmatch(head) is None:
         raise ValueError("Cannot verify the checked-out commit for this push")
     updates = []

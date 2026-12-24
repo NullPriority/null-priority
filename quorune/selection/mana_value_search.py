@@ -6,11 +6,9 @@ from dataclasses import replace
 from math import isfinite
 from typing import Mapping
 
+from ..carddb import library_uses_front
 from ..errors import GameRuleError
 from ..rules.library_search_rules import library_search_object_ids
-
-
-_FRONT_FACE_LAYOUTS = frozenset({"adventure", "flip", "modal_dfc", "prepare", "transform"})
 
 
 def _library_creature_mana_value(host, card) -> float | None:
@@ -18,7 +16,7 @@ def _library_creature_mana_value(host, card) -> float | None:
     record = host.card_record(card)
     if record is None or card.is_token:
         return None
-    if record.faces and record.layout in _FRONT_FACE_LAYOUTS:
+    if record.faces and library_uses_front(record.layout):
         card = replace(card, active_face=record.faces[0]["name"])
     effective = host._effective_card_data(card)
     types, _, _ = host._type_parts(str(effective.get("type_line") or ""))

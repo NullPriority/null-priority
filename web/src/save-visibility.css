@@ -1,0 +1,12 @@
+dialog.save-visibility {
+  width: min(30rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  line-height: 1.5;
+}
+.save-visibility::backdrop { background: rgb(8 16 12 / 72%); }
+.save-visibility h2 { margin: 0; font-size: 1.25rem; }
+.save-visibility-actions { display: grid; gap: .6rem; }

@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "team-pump-must-block-predatory-rampage",
+      "card_name": "Predatory Rampage",
+      "face_name": "Predatory Rampage",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control get +3/+3 until end of turn. Each creature your opponents control blocks this turn if able."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "predatory-rampage-team-pump-and-must-block-v1",
+          "effects": [
+            {
+              "op": "predatory_rampage_team_pump_and_must_block",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "team-pump-until-eot",
+            "must-block-if-able",
+            "cr-509-1a-declare-blockers",
+            "cr-509-1b-blocking-restrictions",
+            "cr-509-1c-blocking-requirements",
+            "cr-509-1d-blocking-costs",
+            "cr-514-2-cleanup-eot",
+            "cr-611-2c-locked-object-set",
+            "cr-613-4c-pt-modify"
+          ],
+          "capability_deps": [
+            "spell.team_pump_three_opponents_must_block"
+          ],
+          "lowerable": true,
+          "reason": "Wired via PredatoryRampageChoiceHandler: locks in creatures you control as it resolves for +3/+3 until end of turn, and imposes a turn-wide requirement that each creature your opponents control (including ones entering or gained control of later) blocks this turn if able."
+        }
+      ]
+    },
+    {
+      "handler_id": "destroy-shrink-others-public-execution",
+      "card_name": "Public Execution",
+      "face_name": "Public Execution",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target creature an opponent controls. Each other creature that player controls gets -2/-0 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "public-execution-destroy-and-shrink-others-v1",
+          "effects": [
+            {
+              "op": "public_execution_destroy_and_shrink_others",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-creature-destroy",
+            "shrink-others-until-eot",
+            "cr-115-1a-target-selection",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets",
+            "cr-611-2c-locked-object-set",
+            "cr-613-4c-pt-modify",
+            "cr-701-7a-destroy",
+            "cr-701-7b-regeneration",
+            "cr-702-12b-indestructible"
+          ],
+          "capability_deps": [
+            "spell.destroy_target_opponent_creature_shrink_others"
+          ],
+          "lowerable": true,
+          "reason": "Wired via PublicExecutionChoiceHandler: destroys target creature an opponent controls and gives each other creature that player controls as it resolves -2/-0 until end of turn; fizzles entirely if the target is illegal, and still shrinks the others if the target has indestructible or regenerates."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 """Pinned library-to-battlefield partition and entry transaction contracts."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -12,6 +14,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
+from native_database_fixture import native_database_teardown
 
 
 class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -28,6 +31,9 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "land-count-library.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         selections = {
+            "pinned-ci-backfill-part-02-cards.json": {"The Sword of Kahless"},
+            "spacecraft-flight-cards.json": {"Oreskos Swiftclaw"},
+            "klingon-equipment.json": {"Battle-Scarred Survivalist"},
             "precons-finish-cards.json": {"Aethermage's Touch"},
             "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer", "Kinnan, Bonder Prodigy"},
             "graveyard-exile-replacement-cards.json": {"Murder", "Forest", "Island", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains"},
@@ -56,6 +62,87 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
 
+    def test_sword_reequip_charges_each_activation_and_moves_grant(self):
+        game = self.session(70302168)
+        equipment = self.add(game.engine, "The Sword of Kahless", zone="hand", ref="sword")
+        first, second = [
+            self.add(game.engine, "Grizzly Bears", ref=ref) for ref in ("first", "second")
+        ]
+        scenario.prepare_checkpoint(self, game, mana={"C": 8})
+        self.cast(game, "A", equipment)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, game.state.players["A"].mana_pool["C"])
+        for target, other, remaining in ((first, second, 2), (second, first, 0)):
+            self.priority(game, "A")
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            equip, = (action for action in actions if action["id"].startswith("activate:" + equipment.ref + ":"))
+            result = game.act("pilot:A", {"action_id": equip["id"], "targets": [target.ref], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual(remaining, game.state.players["A"].mana_pool.get("C", 0))
+            self.assertIsNone(self.resolve(game))
+            for card, expected in ((target, 4), (other, 2)):
+                self.assertEqual((expected, expected), tuple(
+                    game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness")
+                ))
+        self.replay(game, load=True)
+
+    def test_sword_private_selection_after_cast_equip_and_attack(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        name = "The Sword of Kahless"
+        row, = semantic_preflight(self.db, DeckDefinition("Sword", [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        for index, pick in enumerate((0, 1, None)):
+            with self.subTest(pick=pick):
+                game = self.session(70302161 + index)
+                equipment = self.add(game.engine, name, zone="hand", ref="sword")
+                creature = self.add(game.engine, "Grizzly Bears", ref="attacker")
+                creature.acquired_control_turn_count = -1
+                names = ("Battle-Scarred Survivalist", "Oreskos Swiftclaw", "Grizzly Bears", "Island", "Sol Ring",
+                         "Oreskos Swiftclaw")
+                cards = [self.add(game.engine, card, zone="library", ref=f"private-{i}") for i, card in enumerate(names)]
+                for card in cards:
+                    card.known_to = []
+                    card.revealed_to = []
+                game.state.players["A"].zones["library"][-6:] = [card.object_id for card in reversed(cards)]
+                scenario.prepare_checkpoint(self, game, equipment, mana={"C": 6})
+                self.cast(game, "A", equipment)
+                self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                equip, = (action for action in actions if action["id"].startswith("activate:" + equipment.ref + ":"))
+                result = game.act("pilot:A", {"action_id": equip["id"], "targets": [creature.ref], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((4, 4), tuple(game.engine._numeric_stat(creature.object_id, key)
+                                               for key in ("power", "toughness")))
+                self.attack(game, [(creature, "B")])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                self.assertEqual({cards[0].ref, cards[1].ref}, set(action["choice_schema"]["legal_refs"]))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    for card in cards:
+                        self.assertNotIn(card.ref, packet)
+                before = authoritative_state_hash(game.state)
+                for seat, selection in (("B", [0]), ("A", [2]), ("A", [5]), ("A", [0, 1])):
+                    self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose",
+                                                                "cards": [cards[i].ref for i in selection]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "cards": [] if pick is None else [cards[pick].ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                library = game.state.players["A"].zones["library"]
+                self.assertEqual(cards[5].object_id, library[-1])
+                bottom = [card.object_id for i, card in enumerate(cards[:5]) if i != pick]
+                self.assertCountEqual(bottom, library[:len(bottom)])
+                if pick is not None:
+                    self.assertEqual("battlefield", game.state.cards[cards[pick].object_id].zone)
+                self.replay(game, load=True)
+
     def test_revealed_return_binding_and_withdrawal(self):
         from common import ROOT
         from quorune.oracle_ir import compile_oracle_card
@@ -78,7 +165,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(compile_oracle_card(altered, **opts).material_residuals)
         with self.assertRaises(ValueError):
             validate_entry_trigger({**outer.effects[0], "maximum": 2})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == RETURN_ENTRY).update(
             status="blocked", blockers=["Entry grant withdrawn"])
         withdrawn = CapabilityRegistry(raw)
@@ -93,8 +180,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             game = self.session(577017093 + int(accept))
             cards = self.library(game, ("Hill Giant", "Island", "Forest", "Plains"), prefix="RETURN")
             spell = self.add(game.engine, "Aethermage's Touch", zone="hand")
-            self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "U": 1})
             self.cast(game, "A", spell)
             self.assertEqual("semantic.choice", self.resolve(game).kind)
             for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -111,15 +197,17 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             take = int(accept)
             choice = {"battlefield": refs[:take], "bottom": refs[take:]}
             self.reject_pick(game, "B", choice)
-            result = game.act("pilot:A", {"action_id": "choose", "cards": choice})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": choice})
             self.assertIsNone(self.resolve(game))
             game = self.replay(game, load=True)
             self.assertEqual([c.object_id for c in cards[take:]], game.state.players["A"].zones["library"])
             if accept:
                 self.assertEqual("battlefield", game.state.cards[cards[0].object_id].zone)
+                game.engine.permissions.invalidate_current()
+                game.state.pending_decision = None
                 game.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
                 game.engine._enter_step()
+                game.engine.pump()
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("hand", game.state.cards[cards[0].object_id].zone)
 
@@ -161,7 +249,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.library_battlefield_templates._LAND_COUNT_CREATURE") as generic:
             generic.fullmatch.return_value = None
             self.assertTrue(compile_oracle_card(record, **binding_options).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
         capability.update(status="blocked", blockers=["Scoped land-count reveal withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -182,8 +270,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in legal if row["id"].startswith("activate:" + source.ref + ":")]
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         return game.state.stack[-1].ref
 
     def assert_hidden(self, game, cards):
@@ -243,15 +330,13 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assert_closed(game, kinnan)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 1})
 
         for seat, mana_source in (("A", own_ring), ("A", arbor), ("A", pet), ("B", foreign_ring)):
             self.priority(game, seat)
             actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
             action, = (row for row in actions if row["id"].startswith(f"activate:{mana_source.ref}:"))
-            result = game.act("pilot:" + seat, {"action_id": action["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action["id"]})
             self.assertFalse(game.state.stack)
         self.assertEqual((5, 1), tuple(game.state.players["A"].mana_pool[symbol] for symbol in "CG"))
         self.assertEqual(1, game.state.players["A"].mana_pool["B"])
@@ -269,8 +354,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_hidden(game, (human, giant, land, spell, artifact_creature, unseen))
         self.reject_pick(game, "B", [giant.ref])
         self.reject_pick(game, "A", [human.ref])
-        accepted = game.act("pilot:A", {"action_id": "choose", "cards": [giant.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [giant.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[giant.object_id].zone)
         library = game.state.players["A"].zones["library"]
@@ -297,8 +381,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, kill)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
 
         stack_ref = self.activate_battlefield_selection(game, loot)
         self.cast(game, "B", kill, [arbor.ref])
@@ -320,8 +403,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(GetawayBarrelNativeTests.events(game, "library.reveal"))
 
         game = self.replay(game, load=True)
-        selected = game.act("pilot:A", {"action_id": "choose", "cards": [image.ref]})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [image.ref]})
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         self.assertEqual(before_library, tuple(game.state.players["A"].zones["library"]))
         reveal, = GetawayBarrelNativeTests.events(game, "library.reveal")
@@ -331,8 +413,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         choice = next(row["id"] for row in options if bears.ref in row["id"] and not row["id"].startswith("decline:"))
-        result = game.act("pilot:A", {"action_id": "choose", "replacement": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": choice})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, len(GetawayBarrelNativeTests.events(game, "library.reveal")))
         self.assertEqual("battlefield", game.state.cards[image.object_id].zone)
@@ -343,8 +424,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         for land in lands[:3]:
             self.priority(game, "A")
-            result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.priority(game, "A")
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "play-land:" + lands[-1].ref}).ok)
@@ -356,15 +436,13 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         prefix = self.library(game, ("Hill Giant", "Ornithopter", "Island"), prefix="DECLINED-LOOT")
         loot = self.add(game.engine, "Loot, Exuberant Explorer")
         loot.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "G": 2})
         stack_ref = self.activate_battlefield_selection(game, loot)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         self.assert_hidden(game, prefix)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(self.bottom(game, stack_ref, prefix), game.state.players["A"].zones["library"])
         self.assertFalse(GetawayBarrelNativeTests.events(game, "library.reveal"))
@@ -563,7 +641,7 @@ class BattlefieldLibraryChoiceTests(unittest.TestCase):
         registry=load_default_capability_registry()
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,[(row.kind,row.reason,row.blockers) for row in ir.material_residuals])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.select.battlefield_controller','library.select.fixed_controller'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for focused mutation']
@@ -621,8 +699,7 @@ class BattlefieldLibraryNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Library entry',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime
@@ -785,8 +862,7 @@ class GetawayBarrelNativeTests(InheritedNativeFixture, unittest.TestCase):
             extra.append(self.add(game.engine, "Rest in Peace", seat="B"))
         for card in (source, removal, *extra):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 1, "W": 1})
         self.cast(game, "B", removal, [source.ref])
         self.resolve_top(game)
         if exile_instead:
@@ -864,8 +940,7 @@ class GetawayBarrelNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(rejected_hash, authoritative_state_hash(game.state))
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         choice = next(row["id"] for row in options if bears.ref in row["id"] and not row["id"].startswith("decline:"))
-        accepted = game.act("pilot:A", {"action_id": "choose", "replacement": choice})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": choice})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, len(self.events(game, "library.reveal")))
         self.assertEqual("battlefield", game.state.cards[image.object_id].zone)
@@ -930,8 +1005,7 @@ class PrivateLookLandHandNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def _cast_genesis(self, game, source):
-        self.prepare(game, mana={"G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "U": 1})
         self.cast(game, "A", source)
         return self.resolve(game)
 

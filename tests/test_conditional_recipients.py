@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -8,10 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.conditional_recipient_model import ConditionalRecipientSpec, CONDITIONAL_RECIPIENT_CAPABILITY as CAPABILITY, conditional_recipient_capabilities
 from quorune.compiler.conditional_recipients import conditional_recipient_template
 from quorune.compiler.conditional_recipient_conditions import conditional_recipient_condition
@@ -19,6 +17,7 @@ from quorune.semantic_runtime.conditional_continuous import FixedPublicStateChar
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Sylvan Advocate', 'Angelic Field Marshal', 'Thunderfoot Baloth', 'Homicidal Seclusion', 'Deadly Wanderings')
@@ -98,15 +97,9 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'conditional-recipients.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/conditional-recipient-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional recipients', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional recipients')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def commander(self, s, seat='A', *, battlefield=True):
         self.add(s.engine, 'Generic Bound Commander', seat='D', zone='hand', ref='commander-registration-control-'+seat)
@@ -141,8 +134,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         animate = self.add(s.engine, 'Living Plane', zone='hand')
         ordinary = self.add(s.engine, 'Generic Bound Body')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 3, 'G': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'G': 3})
         self.cast(s, source, payment={'C': 1, 'G': 1})
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -163,8 +155,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         s.engine.move_card(lands[1].object_id, 'hand', reason='conditional count boundary')
         self.assertEqual((1, 1), self.stats(s, source))
         self.assertEqual((1, 1), self.stats(s, animated))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats(self):
@@ -175,8 +166,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body.acquired_control_turn_count = -1
         foreign = self.add(s.engine, 'Grizzly Bears', seat='B', ref='marshal-opponent')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'W': 2})
         self.cast(s, source)
         self.assertIsNone(self.resolve(s))
         self.assertEqual((5, 5), self.stats(s, source))
@@ -198,8 +188,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body = self.add(s.engine, 'Generic Bound Body')
         foreign = self.add(s.engine, 'Generic Bound Body', seat='B', ref='baloth-opponent')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 4, 'G': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'G': 2})
         self.cast(s, source)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -212,8 +201,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         self.assertEqual((2, 6), self.stats(s, body))
         self.assertIn('trample', s.engine._combat_keywords(s.state.cards[source.object_id]))
         self.assertNotIn('trample', s.engine._combat_keywords(s.state.cards[body.object_id]))
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.private_replay(s, private)
 
     def sole_creature(self, name, seed, expected, keywords):
@@ -223,8 +211,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         body.acquired_control_turn_count = -1
         self.add(s.engine, 'Grizzly Bears', seat='B', ref='sole-legal-blocker')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 4, 'B': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'B': 2})
         self.cast(s, source)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -252,8 +239,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         remove = self.add(s.engine, 'Unsummon', zone='hand')
         humble = self.add(s.engine, 'Humble', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 2, 'G': 1, 'U': 1, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 2, 'G': 1, 'U': 1, 'W': 1})
         self.assertEqual((4, 6), self.stats(s, first))
         self.cast(s, second, payment={'C': 1, 'G': 1})
         self.assertIsNone(self.resolve(s))
@@ -299,8 +285,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         humble = self.add(s.engine, 'Humble', zone='hand')
         bounce = self.add(s.engine, 'Unsummon', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 1, 'W': 1, 'U': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 1, 'U': 1})
         self.assertEqual((4, 8), self.stats(s, body))
         self.cast(s, humble, [source.ref], payment={'C': 1, 'W': 1})
         self.assertIsNone(self.resolve(s))
@@ -319,7 +304,7 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         value = deepcopy(raw)
         next(c for c in value['capabilities'] if c['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn conditional recipient'])

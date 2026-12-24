@@ -1,4 +1,6 @@
 """CR611.3/613.4c: each recipient's current qualification gates one fixed bonus."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -20,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 
 class StaticRecipientQualifierModelTests(unittest.TestCase):
@@ -102,8 +105,7 @@ class StaticRecipientQualifierCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/static-recipient-qualifier-cards.json'],path)
         cls.db=CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_complete_original_static_clauses_keep_source_spans_and_all_siblings(self):
         registry=load_default_capability_registry()
@@ -137,7 +139,7 @@ class StaticRecipientQualifierCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==PERMANENT_MANA_VALUE_QUERY_CAPABILITY).update(status='blocked',blockers=['public permanent mana-value authority withdrawn'])
         registry=CapabilityRegistry(changed)
         index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -185,8 +187,7 @@ class StaticRecipientQualifierNativeTests(InheritedNativeFixture,unittest.TestCa
         opposing=self.add(s.engine,'Student of Warfare',seat='B',ref='opposing-leveler');opposing.counters['level']=3
         hexmage=self.add(s.engine,'Vampire Hexmage',seat='B')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='hidden-level-witness-C')
-        self.assert_closed(s,anthem);self.assert_closed(s,drake);self.assert_closed(s,student)
-        self.prepare(s,mana={'C':3,'W':6,'U':1});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, anthem, drake, student, mana={'C':3,'W':6,'U':1})
         self.cast(s,'A',anthem);self.assertIsNone(self.resolve(s));self.cast(s,'A',drake);self.assertIsNone(self.resolve(s))
         self.assertEqual((1,1),self.stats(s,drake));self.assertEqual((4,4),self.stats(s,bear))
         for level in range(1,4):
@@ -290,8 +291,7 @@ class StaticRecipientQualifierNativeTests(InheritedNativeFixture,unittest.TestCa
         first=self.add(s.engine,'Grizzly Bears',seat='B',ref='first-block-witness-bear')
         second=self.add(s.engine,'Grizzly Bears',seat='B',ref='second-block-witness-bear');self.add(s.engine,'Fervor',seat='B')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='hidden-block-witness-C')
-        self.assert_closed(s,source);self.assert_closed(s,ace)
-        self.prepare(s,actor='B',active='B');self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, ace, actor='B', active='B')
         self.assertEqual((4,3),self.stats(s,ace));self.assertEqual((0,6),self.stats(s,wall))
         self.until(s,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')
         result=s.act('pilot:B',{'action_id':'attack','attackers':{first.ref:'A',second.ref:'A'}});self.assertTrue(result.ok,result.summary)

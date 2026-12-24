@@ -1,16 +1,15 @@
 """Native and replay evidence for a permanent land copy and its copiable activation."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -18,7 +17,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.land_self_copy import LAND_SELF_COPY_CAPABILITY, LAND_SELF_COPY_TEMPLATE
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -26,17 +24,11 @@ STAGE = "Thespian's Stage"
 
 
 class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "land-self-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/thespians-stage-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Persistent land copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="land-self-copy.sqlite3",
+        sources=("thespians-stage-cards.json",),
+        deck_name="Persistent land copy",
+    )
 
     def _land(self, game, name=STAGE, **kwargs):
         source = self.add(game.engine, name, **kwargs)
@@ -51,8 +43,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
 
     def _act(self, game, actor, offer, ref):
         action = {"action_id": offer["id"], "pay": "auto", "targets": [ref]}
-        response = game.act(f"pilot:{actor}", action)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, f"pilot:{actor}", action)
 
     def _copy_offers(self, game, source):
         return [row for row in self._offers(game, "A", source)
@@ -79,8 +70,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         animation, = [row for row in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith(f"activate:{model.ref}:") and "creature" in row["label"]]
-        response = game.act("pilot:B", {"action_id": animation["id"], "pay": "auto"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": animation["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertIn("creature", game.engine._type_parts(self._effective(game, model)["type_line"])[0])
 
@@ -124,8 +114,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_stage_copy_of_itself_adds_a_separate_copiable_activation(self):
         game = self.session(707_583_02)
         stage = self._land(game)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         offer, = self._copy_offers(game, stage)
         self._act(game, "A", offer, stage.ref)
         self.assertIsNone(self.resolve(game))
@@ -158,8 +147,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(707_583_05 + source_leaves)
                 source = self._land(game)
                 model = self._land(game, "Forest", seat="B")
-                self.prepare(game, mana={"C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2})
                 offer, = self._copy_offers(game, source)
                 self._act(game, "A", offer, model.ref)
                 retired = source if source_leaves else model
@@ -187,7 +175,7 @@ class LandSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
             mutated = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertFalse(any(node.template_id == LAND_SELF_COPY_TEMPLATE
                                  for node in compile_card(mutated, self.registry).faces[0].nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == LAND_SELF_COPY_CAPABILITY)
         entry.update(status="blocked", blockers=["Land copy authority withdrawn."])
         removed = CapabilityRegistry(raw)

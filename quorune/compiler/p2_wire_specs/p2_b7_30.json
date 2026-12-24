@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-30-thassas-intervention",
+      "card_name": "Thassa's Intervention",
+      "face_name": "Thassa's Intervention",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Look at the top X cards of your library. Put up to two of them into your hand and the rest on the bottom of your library in a random order.\n• Counter target spell unless its controller pays twice {X}."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-30-thassas-intervention-v1",
+          "effects": [
+            {
+              "op": "p2_b7_30_thassas_intervention",
+              "p2_b7_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-30",
+            "cr-107-3a",
+            "cr-118-12",
+            "cr-401-3",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-6a"
+          ],
+          "capability_deps": [
+            "spell.thassas_intervention.modal_look_x_take_two_or_counter_unless_pay_2x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThassasInterventionChoiceHandler: modal instant that either looks at the top X cards of controller's library (putting up to two into hand and the rest on the bottom in a random order) or counters target spell unless its controller pays twice {X}."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-30-growth-cycle",
+      "card_name": "Growth Cycle",
+      "face_name": "Growth Cycle",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +3/+3 until end of turn. It gets an additional +2/+2 until end of turn for each card named Growth Cycle in your graveyard."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-30-growth-cycle-v1",
+          "effects": [
+            {
+              "op": "p2_b7_30_growth_cycle",
+              "p2_b7_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-30",
+            "cr-608-2",
+            "cr-611-2",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.growth_cycle.target_creature_pump_plus_graveyard_count"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GrowthCycleChoiceHandler: gives target creature +3/+3 until end of turn plus an additional +2/+2 until end of turn for each card named Growth Cycle in controller's graveyard."
+        }
+      ]
+    }
+  ]
+}

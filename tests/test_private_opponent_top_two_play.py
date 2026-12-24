@@ -1,39 +1,30 @@
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.mana_restrictions import exile_play_mana_mode
 from quorune.oracle_ir import compile_oracle_card
 from quorune.private_opponent_library_cast_model import (
     PRIVATE_OPPONENT_TOP_TWO_PLAY_CAPABILITY, validate_private_opponent_library_cast_selection,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.spell_mana_payments import cast_mana_spend_context
-from scripts.build_test_database import build_fixture_database
 
 
 class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-opponent-top-two.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/private-opponent-top-two-play-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent top two private play", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="private-opponent-top-two.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "private-opponent-top-two-play-cards.json",
+        ),
+        deck_name="Opponent top two private play",
+        land="Generic Bound Plains",
+    )
 
     def test_native_printed_window_needs_its_opponent_and_single_bottom_card(self):
         record = self.db.lookup("Siphon Insight", fuzzy=False)
@@ -61,9 +52,7 @@ class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
         for card in (untouched, other, picked):
             card.known_to = []
             card.revealed_to = []
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1, "B": 1})
         shuffles = game.state.players["B"].stats.get("shuffle_count", 0)
 
         self.cast(game, "A", source, ["B"])
@@ -79,13 +68,11 @@ class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(other.ref, packet)
         before = authoritative_state_hash(game.state)
         for seat, refs in (("A", [untouched.ref]), ("B", [picked.ref])):
-            result = game.act(f"pilot:{seat}", {"action_id": "choose", "cards": refs})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", "cards": refs})
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [picked.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [picked.ref]})
         self.assertIsNone(self.resolve(game))
         card = game.state.cards[picked.object_id]
         self.assertTrue(card.face_down)
@@ -96,8 +83,7 @@ class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land, = (row for row in actions if row.get("card") == card.ref and row["action"] == "play_land")
-        result = game.act("pilot:A", {"action_id": land["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land["id"]})
         self.assertEqual(("B", "A", "battlefield"),
                          tuple(getattr(game.state.cards[picked.object_id], field)
                                for field in ("owner", "controller", "zone")))
@@ -108,9 +94,7 @@ class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Siphon Insight", zone="graveyard")
         stolen = self.add(game.engine, "Lightning Bolt", seat="B", zone="library", ref="siphon-stolen-bolt")
         white = self.add(game.engine, "Plains", ref="siphon-white-payment")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1, "B": 1})
 
         flashback = self.action(game, "A", source)
         result = game.act("pilot:A", {"action_id": flashback["id"], "cost_option": "flashback",
@@ -118,8 +102,7 @@ class PrivateOpponentTopTwoPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         choice = self.resolve(game)
         self.assertEqual(["A"], choice.actors)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [stolen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [stolen.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         exile = game.state.cards[stolen.object_id]

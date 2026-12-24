@@ -1,5 +1,7 @@
 """Exact post-draw discard threshold through the ordinary combat trigger path."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -10,13 +12,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionKind
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, validate_resolution_condition_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -44,12 +43,7 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "threshold-looting.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(LOOTER, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Shoreline Looter', land='Generic Bound Plains')
 
     def test_shoreline_looter_draws_before_checking_the_live_graveyard_and_replays(self):
         for remove_one in (False, True):
@@ -63,9 +57,7 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
                 foreign = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="looter-foreign")
                 answer = self.add(game.engine, "Cremate", seat="B", zone="hand", ref="looter-answer")
                 swamp = self.add(game.engine, "Swamp", seat="B", ref="looter-response-mana")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={})
                 self.attack(game, [(source, "B")])
                 self.until(game, lambda state: self.trigger_count(state, source) == 1)
                 stack = game.state.stack[-1]
@@ -90,12 +82,10 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(foreign.ref, json.dumps(game.packet("pilot:A", full=True)))
                     choice = {"action_id": "choose", "cards": [discard.ref]}
                     before = authoritative_state_hash(game.state)
-                    rejected = game.act("pilot:D", choice)
-                    self.assertFalse(rejected.ok)
+                    rejected = scenario.rejected_action_without_message(self, game.act, "pilot:D", choice)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", choice)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", choice)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
                 else:

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -149,13 +151,11 @@ class AnnouncedXPitchAlternativeTests(InheritedNativeFixture, unittest.TestCase)
 
     def _reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _cast(self, game, command, source, x):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item, = [item for item in game.state.stack if item.card_object_id == source.object_id]
         self.assertEqual(x, item.x_value)
         return item
@@ -236,9 +236,7 @@ class AnnouncedXPitchAlternativeTests(InheritedNativeFixture, unittest.TestCase)
         black = self.add(game.engine, "Doom Blade", zone="hand")
         wrong_color = self.add(game.engine, "Runeclaw Bear", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         action, options = self._options(game, source)
         self.assertEqual({2}, options.keys())
         self._reject(game, self._pitch(action, options[2], 2, wrong_color, [target.ref]))
@@ -263,7 +261,7 @@ class AnnouncedXPitchAlternativeTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, HAND_EXILE):

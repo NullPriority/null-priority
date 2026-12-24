@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.ability_fragments import (
     AbilityFragmentError,
     ability_fragment_from_dict,
@@ -36,6 +37,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.ability_fragments import fragments_from_descriptors
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 HANDLER_ID = "ability.static.query-power-toughness-definition.v1"
@@ -50,7 +52,7 @@ class _NoRulingsDatabase:
 
 
 def permanent(text: str, *, suffix: int, name: str = "Definition Source") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
@@ -59,17 +61,6 @@ def permanent(text: str, *, suffix: int, name: str = "Definition Source") -> Car
         oracle_text=text,
         power="*",
         toughness="*",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -375,9 +366,7 @@ class QueryPowerToughnessDefinitionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(

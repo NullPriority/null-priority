@@ -1,39 +1,24 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_source import TARGETING_SOURCE_CONTEXT
-from scripts.build_test_database import build_fixture_database
 
 
 class EarthbendQuestSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "earthbend-quest-search.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "earthbend-quest-search-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Earthbend and Landfall", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='earthbend-quest-search.sqlite3',
+        sources=('bound-effect-program-cards.json', 'earthbend-quest-search-cards.json'),
+        deck_name='Earthbend and Landfall',
+    )
 
     def verified_command(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def native_landfall(self, seed, *, counters, prevented=False, response=None):
         game = self.session(seed)
@@ -72,9 +57,7 @@ class EarthbendQuestSearchTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(engine, "Unsummon", seat="D", zone="hand", ref="unrelated-private-card")
         chosen_land_id = game.state.players["A"].zones["library"][0]
         chosen_land_ref = game.state.cards[chosen_land_id].ref
-        self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, card, mana={"G": 1, "C": 2})
         self.cast(game, "A", card)
         self.resolve_top(game)
         self.target(game, "A", (land.ref,))
@@ -99,8 +82,7 @@ class EarthbendQuestSearchTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(engine, "Generous Gift", seat="B", zone="hand")
         for i in range(3):
             self.add(engine, "Generic Bound Plains", seat="B", ref=f"gift-mana-{i}")
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
         self.cast(game, "A", card)
         self.resolve_top(game)
         self.target(game, "A", (land.ref,))

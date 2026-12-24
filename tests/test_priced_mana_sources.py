@@ -1,6 +1,7 @@
 """CR602.2b/605.3: a filtering mana ability must pay its own mana cost."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -9,17 +10,15 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.errors import GameRuleError
 from quorune.mana_activation import complete_mana_plan_activations
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zones
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PricedManaSourceRuntimeTests(unittest.TestCase):
@@ -37,13 +36,9 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'priced-mana.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/priced-mana-source-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Priced mana',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Priced mana', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def assert_closed(self,session,card):
         program=compile_best_available_card_program(self.db,self.db.lookup(card.printed_name),
@@ -67,13 +62,27 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Fetid Heath", ref="hybrid-explicit")
         plains = self.add(session.engine, "Generic Bound Plains", ref="hybrid-seed")
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
+        legacy = self.replay(session, load=True)
+        legacy.state.mana_undo_version = 1
+        self.checkpoint(legacy)
+        rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        legacy_seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + plains.ref + ":")]
+        self.assertTrue(legacy.act("pilot:A", {"action_id": legacy_seed}).ok)
+        legacy_rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertTrue(any(row.get("action") == "undo_mana" for row in legacy_rows))
+        cost = self.hybrid_input(legacy, source, "W")
+        action = "activate:" + source.ref + ":" + cost["ability_id"]
+        command = {"action_id": action, "cost_option": cost["cost_option"], "mana_output": {"B": 2}, "pay": "auto"}
+        self.assertTrue(legacy.act("pilot:A", command).ok)
+        legacy_rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row.get("action") == "undo_mana" for row in legacy_rows))
+        self.private_replay(legacy, private)
+
+        # CR 734.1 mana_undo_version = 2 preserves LIFO chain undo across filter activations.
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + plains.ref + ":")]
-        result = session.act("pilot:A", {"action_id": seed})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": seed})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertTrue(any(row.get("action") == "undo_mana" for row in rows))
         cost = self.hybrid_input(session, source, "W")
@@ -84,13 +93,22 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         for principal, submitted in (("pilot:D", command), ("pilot:A", {**command, "mana_output": {"G": 2}})):
             self.assertFalse(session.act(principal, submitted).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
         self.assertEqual({"B": 2}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
-        self.assertFalse(any(row.get("action") == "undo_mana" for row in rows))
+        undo_filter, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
+        self.assertTrue(undo_filter.endswith(":" + source.ref))
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo_filter})
+        self.assertFalse(session.state.cards[source.object_id].tapped)
+        self.assertEqual({"W": 1}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
+        rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        undo_seed, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
+        self.assertTrue(undo_seed.endswith(":" + plains.ref))
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo_seed})
+        self.assertFalse(session.state.cards[plains.object_id].tapped)
+        self.assertEqual({}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         self.private_replay(session, private)
 
     def test_auto_and_explicit_plans_chain_filters_and_reject_a_bad_later_input_atomically(self):
@@ -102,8 +120,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         for card in (first, second, spell):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         manual = self.replay(session, load=True)
         action = "cast:" + spell.ref
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -118,14 +135,12 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(manual.state)
         for invalid in ({key: value for key, value in final.items() if key != "input"},
                         {**final, "input": {**second_input, "payment": {"W": 1}}}):
-            result = manual.act("pilot:A", {**command, "mana": [*prefix, invalid]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, manual.act, "pilot:A", {**command, "mana": [*prefix, invalid]})
             self.assertEqual(before, authoritative_state_hash(manual.state))
 
         for game, accepted in ((manual, {**command, "mana": [*prefix, final]}),
                                (session, {"action_id": action, "pay": "auto"})):
-            result = game.act("pilot:A", accepted)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", accepted)
             self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (plains, first, second)))
             self.assertEqual([plains.ref, first.ref, second.ref], [
                 event.details["source"] for event in game.state.events if event.code == "mana.produce"
@@ -148,27 +163,23 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         creature = self.add(session.engine, "Elvish Warrior")
         order = self.add(session.engine, "Natural Order", zone="hand")
         response = self.add(session.engine, "Tamiyo's Safekeeping", zone="hand")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action = {"action_id": "cast:" + order.ref, "pay": "auto", "cost_cards": [creature.ref]}
 
         historical = self.replay(session, load=True)
         historical.state.mana_auto_payment_preference_version = 1
         self.checkpoint(historical)
-        result = historical.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, historical.act, "pilot:A", action)
         self.assertTrue(historical.state.cards[pathway.object_id].tapped)
         self.replay(historical)
 
-        result = session.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", action)
         self.assertFalse(session.state.cards[pathway.object_id].tapped)
         self.assertTrue(session.state.cards[filter_land.object_id].tapped)
         self.assertTrue(session.state.cards[peatland.object_id].tapped)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "cast:" + response.ref, "pay": "auto", "targets": [pathway.ref],
         })
-        self.assertTrue(result.ok, result.summary)
         self.replay(session)
 
     def test_unseeded_filters_cannot_fund_each_other_or_their_own_tap(self):
@@ -176,8 +187,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         first = self.add(session.engine, "Fetid Heath", ref="unseeded-first")
         second = self.add(session.engine, "Twilight Mire", ref="unseeded-second")
         spell = self.add(session.engine, "Elvish Warrior", zone="hand", ref="unseeded-spell")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         ids = {row["id"] for row in rows}
         self.assertNotIn("cast:" + spell.ref, ids)
@@ -195,14 +205,10 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         producer = self.add(session.engine, "Ancient Ziggurat", ref="restricted-seed")
         source = self.add(session.engine, "Twilight Mire", ref="restricted-filter")
         spell = self.add(session.engine, "Elvish Warrior", zone="hand", ref="restricted-spell")
-        self.assert_closed(session, producer)
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, producer, source)
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + producer.ref + ":")]
-        result = session.act("pilot:A", {"action_id": seed, "mana_choice": "B"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": seed, "mana_choice": "B"})
         self.assertEqual(1, session.engine._restricted_mana("A")["creature_spell_only"]["B"])
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + spell.ref, {row["id"] for row in rows})
@@ -223,8 +229,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         creature = self.add(session.engine, "Phyrexian Walker", zone="hand", ref="resolution-creature")
         for card in (first, second, artifact, creature):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         before = len(session.state.players["A"].zones["hand"])
         self.cast(session, "A", creature)
         decision = self.resolve(session)
@@ -232,8 +237,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         self.assertEqual("semantic.choice", decision.kind)
         self.assertFalse(any(session.state.cards[card.object_id].tapped for card in (plains, first, second)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertIsNone(self.resolve(session))
         self.assertTrue(all(session.state.cards[card.object_id].tapped for card in (plains, first, second)))
         self.assertEqual(before, len(session.state.players["A"].zones["hand"]))
@@ -256,8 +260,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         command={'action_id':'cast:'+spell.ref,'targets':[target.ref],'pay':'auto'}
         for principal in ('pilot:D','pilot:A'):
-            result=session.act(principal,command)
-            self.assertFalse(result.ok,result.summary)
+            result = scenario.rejected_action(self, session.act, principal,command)
             self.assertEqual(before,authoritative_state_hash(session.state))
         self.assertFalse(session.state.cards[source.object_id].tapped)
         self.assertEqual('hand',session.state.cards[spell.object_id].zone)
@@ -280,8 +283,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assert_closed(session,source);self.assert_closed(session,spell)
             actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             offered=next(row for row in actions if row['id']=='cast:'+spell.ref)
-            result=session.act('pilot:A',{'action_id':offered['id'],'pay':'auto'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':offered['id'],'pay':'auto'})
             self.assertTrue(session.state.cards[source.object_id].tapped)
             session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
             self.assertEqual('battlefield',session.state.cards[spell.object_id].zone)
@@ -306,8 +308,7 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assertFalse(session.act("pilot:A", {**command, "mana_output": invalid}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
         output = {"W": 1, "U": 2, "R": 1}
-        result = session.act("pilot:A", {**command, "mana_output": output})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "mana_output": output})
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual(output, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         self.private_replay(session, private)
@@ -339,11 +340,9 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             ("A", {**command, "mana_output": {"G": 4}}),
             ("A", {**command, "mana_output": {"G": True, "W": 4}}),
         ):
-            result = session.act("pilot:" + actor, invalid)
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, session.act, "pilot:" + actor, invalid)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
         self.assertEqual(output, {color: amount for color, amount in session.state.players["A"].mana_pool.items() if amount})
@@ -456,7 +455,8 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
     def test_omitting_the_price_guard_is_killed_by_a_fresh_native_cast_witness(self):
         method='test_original_prism_cannot_filter_green_from_zero_mana_for_an_automatic_cast'
-        with patch('quorune.mana_source_discovery._mana_plan_cost_is_supported',return_value=True):
+        with (patch('quorune.mana_source_discovery._mana_plan_cost_is_supported',return_value=True),
+              patch('quorune.mana_ability_runtime.has_ordinary_mana_mode_price',return_value=False)):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 
@@ -656,8 +656,6 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         from quorune.triggered_mana import FixedManaMode, TriggeredManaOutput
 
         native = mana._quorune_rules_native
-        if native is None:
-            self.skipTest("Native rules extension is not installed")
         consume = mana.ManaMode({"G": 2}, side_effects=({"op": "sacrifice_source"},))
         preserve = mana.ManaMode({"G": 2}, side_effects=({"op": "pay_life", "amount": 2},))
         provider = mana.ManaSource("provider", "provider", "Provider", (consume, preserve))
@@ -675,9 +673,6 @@ class OrderedHybridManaPlannerTests(unittest.TestCase):
         with patch.object(native, "select_mana_sources", wraps=native.select_mana_sources) as search:
             actual = mana._select_payment_sources(grouped, **options)
         search.assert_called_once()
-        with patch.object(mana, "_quorune_rules_native", None):
-            reference = mana._select_payment_sources(grouped, **options)
-        self.assertEqual(actual, reference)
         self.assertEqual(actual, [(provider, preserve), (snow_source, snow_mode)])
 
     def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):

@@ -1,4 +1,6 @@
 """CR 701.60: paid designation, rather than a keyword, selects one draw result."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -104,8 +106,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "cost_objects": [source.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         self.assertIsNone(game.state.cards[paid.object_id].suspected_at)
         fact = game.state.stack[-1].context[ACTIVATION_PAID_SUBTYPE_CONTEXT]
@@ -124,8 +125,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         private = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="coroner-private")
         for card in (source, person, frog):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "R": 1, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "R": 1, "U": 1, "B": 1})
         self.cast_for(game, "A", person, reserve={"C": 2, "U": 1, "B": 1})
         self.assertIsNone(self.resolve(game))
         body = game.state.cards[person.object_id]
@@ -159,10 +159,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         game = self.session(701600312)
         source = self.add(game.engine, NAME)
         menace = self.add(game.engine, "Alley Strangler")
-        self.assert_closed(game, source)
-        self.assert_closed(game, menace)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, menace, mana={"C": 2, "B": 1})
         self.assertIsNone(menace.suspected_at)
         self.assertIn("menace", game.engine._combat_keywords(menace))
         self.pay(game, source, menace, False)
@@ -186,7 +183,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid suspected branch authority withdrawn"])
         registry = CapabilityRegistry(raw)

@@ -1,38 +1,29 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_library_search import (
     OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY, opponent_library_search_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class OpponentLibrarySearchSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-library-search-sacrifice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/opponent-library-search-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed opponent search and sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-library-search-sacrifice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "opponent-library-search-sacrifice-cards.json",
+        ),
+        deck_name="Committed opponent search and sacrifice",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_observer_requires_native_scope_and_unchanged_order_and_actor(self):
         record = self.db.lookup("Ob Nixilis, Unshackled", fuzzy=False)
@@ -80,16 +71,14 @@ class OpponentLibrarySearchSacrificeLifeTests(InheritedNativeFixture, unittest.T
                 self.cast(game, "A", own)
                 self.assertEqual("semantic.search", self.resolve(game).kind)
                 response = {"action_id": "choose", "search_cards": []}
-                result = game.act("pilot:A", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", response)
                 self.assertEqual(0, self.trigger_count(game, source))
 
                 self.cast(game, "B", opposing)
                 self.assertEqual("semantic.search", self.resolve(game).kind)
                 self.assertEqual(0, self.trigger_count(game, source))
                 self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
-                result = game.act("pilot:B", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", response)
                 self.assertEqual(1, self.trigger_count(game, source))
                 choice = self.resolve(game)
                 if creature is not None:

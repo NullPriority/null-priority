@@ -1,5 +1,6 @@
 """CR 602.2b. The chosen hand card must have the required supertype at payment."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -15,9 +16,7 @@ class SupertypeDiscardActivationTests(ActivatedOracleFixture, unittest.TestCase)
         source = self.add(game.engine, "Solitary Cell")
         legal = self.add(game.engine, "Isamaru, Hound of Konda", zone="hand", ref="legendary-private")
         other = self.add(game.engine, "Grizzly Bears", zone="hand", ref="ordinary-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [a for a in actions if a["id"].startswith(f"activate:{source.ref}:")]
         for principal in ("pilot:B", "spectator"):

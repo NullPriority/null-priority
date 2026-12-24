@@ -1,4 +1,7 @@
 """Public single-card reveal and exact placement through live decisions."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -23,20 +26,11 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "one-revealed-card-placement.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "one-revealed-card-placement-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixture revealed card", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='one-revealed-card-placement.sqlite3',
+        sources=('bound-effect-program-cards.json', 'one-revealed-card-placement-cards.json'),
+        deck_name='Fixture revealed card',
+    )
 
     def game(self, seed):
         game = self.session(seed)
@@ -53,8 +47,7 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
         return [event.details["card"] for event in game.state.events if event.code == "library.top.reveal"]
 
     def end_step_choice(self, game, source):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: current.state.active_player == "A" and current.state.step == "end_step")
         choice = self.resolve(game)
         self.assertEqual(("semantic.choice", ("A",)), (choice.kind, tuple(choice.actors)))
@@ -101,8 +94,7 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
                     card = None
                 else:
                     card = self.top(game, name)
-                self.prepare(game, mana={"C": 1, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
                 action = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
                 self.assertTrue(action.ok, action.summary)
                 self.assertIsNone(self.resolve(game))
@@ -128,8 +120,7 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(self.choose(game, "B", choice="put_on_bottom").ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = self.choose(game, "A", choice="keep")
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, self.choose, game, "A", choice="keep")
         self.assertEqual(revealed.object_id, game.state.players["A"].zones["library"][-1])
         self.assertEqual([], game.state.cards[revealed.object_id].revealed_to)
         self.assertEqual([revealed.printed_name], self.reveals(game))
@@ -149,14 +140,12 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual((["put_onto_battlefield"] + fallback) if available else fallback, list(choices))
                 game = self.replay(game, load=True)
                 if available:
-                    issued = self.choose(game, "A", choice="put_onto_battlefield")
-                    self.assertTrue(issued.ok, issued.summary)
+                    issued = scenario.accepted_action(self, self.choose, game, "A", choice="put_onto_battlefield")
                     pending = self.resolve(game)
                     self.assertEqual(("aura.entry", ("A",)), (pending.kind, tuple(pending.actors)))
                     self.assertEqual("library", game.state.cards[card.object_id].zone)
                     game = self.replay(game, load=True)
-                    accepted = self.choose(game, "A", aura_target=target.ref)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, self.choose, game, "A", aura_target=target.ref)
                     self.assertEqual(target.object_id, game.state.cards[card.object_id].attached_to)
                     self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
                 else:
@@ -164,8 +153,7 @@ class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
                     invalid = self.choose(game, "A", choice="put_onto_battlefield")
                     self.assertFalse(invalid.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    bottom = self.choose(game, "A", choice="put_on_bottom")
-                    self.assertTrue(bottom.ok, bottom.summary)
+                    bottom = scenario.accepted_action(self, self.choose, game, "A", choice="put_on_bottom")
                     self.assertEqual(card.object_id, game.state.players["A"].zones["library"][0])
                 self.assertEqual([card.printed_name], self.reveals(game))
                 self.replay(game)
@@ -247,8 +235,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", action).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         return self.resolve(game)
 
     def test_private_scry_then_current_land_taps_or_nonland_really_draws(self):
@@ -289,8 +276,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("draw.replacement", ["A"]), (pending.kind, pending.actors))
         self.assertEqual(top.object_id, game.state.players["A"].zones["library"][-1])
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": dredger.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": dredger.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[dredger.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[top.object_id].zone)
@@ -312,7 +298,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
 
         source = self.db.lookup(SCRY_DRAW_NAME, fuzzy=False)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != SCRY_DRAW_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

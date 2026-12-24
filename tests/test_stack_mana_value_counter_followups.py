@@ -1,26 +1,22 @@
 """A revalidated stack spell supplies its exact mana value before the counter attempt."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.bounded_hand_cast_model import BoundedHandCastSpec, bounded_hand_cast_payload_dependencies
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.stack_counter_overlay import shadowed_reviewed_stack_mana_keys
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_counter_followup import STACK_MANA_VALUE_FOLLOWUP_VERSION
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -31,16 +27,11 @@ ORIGINALS = ("Mana Drain", "Plasm Capture", "Spell Swindle")
 class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "stack-mana-value-counter-followups.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/stack-mana-value-counter-followups-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Stack mana value counter followups", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="stack-mana-value-counter-followups.sqlite3",
+        sources=("stack-mana-value-counter-followups-cards.json",),
+        deck_name="Stack mana value counter followups",
+    )
 
     def test_complete_originals_require_a_revalidated_spell_before_their_mana_value_results(self):
         for name in ORIGINALS:
@@ -249,11 +240,9 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(12, game.packet("pilot:A", full=True)["decision"]["ctx"]["amount"])
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:A", {"action_id": "choose", "mana": {"C": 12}})
-        self.assertFalse(refused.ok, refused.summary)
+        refused = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "mana": {"C": 12}})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        chosen = game.act("pilot:A", {"action_id": "choose", "mana": {"U": 6, "G": 6}})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "mana": {"U": 6, "G": 6}})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(6, game.state.players["A"].mana_pool["U"])
         self.assertEqual(6, game.state.players["A"].mana_pool["G"])
@@ -285,8 +274,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
                    and item.state.phase == "precombat_main" and bool(item.state.stack))
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose", "mana": {"W": 4}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "mana": {"W": 4}})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(4, game.state.players["B"].mana_pool["W"])
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -348,8 +336,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
                     game = self.replay(game, load=True)
                     choice = {"action_id": "choose", "choice": decision}
                     self.assertFalse(game.act("pilot:C", choice).ok)
-                    accepted = game.act("pilot:B", choice)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:B", choice)
                     self.assertIsNone(self.resolve(game))
                 else:
                     self.assertIsNone(pending)
@@ -403,8 +390,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
                     rejected = game.act("pilot:A", {**command, "x": wrong})
                     self.assertFalse(rejected.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
@@ -424,8 +410,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         original = self.cast_x(game, "B", zenith, "B", 3)
         self.cast_for(game, "A", copier, [original.ref], reserve={"U": 5})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        chosen = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         copied = game.state.stack[-1]
         self.assertEqual(("spell_copy", 3), (copied.kind, copied.x_value))
         old_hand = tuple(game.state.players["C"].zones["hand"])
@@ -547,8 +532,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         game = self.replay(game, load=True)
-        selected = game.act("pilot:A", choice)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertEqual("stack", game.state.cards[offered_card.object_id].zone)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -634,9 +618,8 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
 
         option, = (item for item in options if item["card"] == creature.ref)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                                       "cast": {"card": creature.ref, "cost_option": option["id"]}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", game.state.cards[creature.object_id].zone)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(game))
@@ -661,8 +644,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual("stack", game.state.cards[target.object_id].zone)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
         self.assertEqual({child.ref}, {item["card"] for item in options})
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[child.object_id].zone)
         self.assertEqual(38, game.state.players["A"].life)
@@ -699,8 +681,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
                     self.assertFalse(game.act("pilot:" + actor, invalid).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 library = tuple(game.state.players["B"].zones["library"])
                 self.assertEqual(target.object_id, library[index])
                 self.assertEqual(prior, tuple(ref for ref in library if ref != target.object_id))
@@ -739,8 +720,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.cast_for(game, "A", spell, [game.state.stack[-1].ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
-        selected = game.act("pilot:A", {"action_id": "choose", "position": "bottom"})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "position": "bottom"})
         pending = game.state.pending_decision
         self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
         self.assertEqual("stack", game.state.cards[commander.object_id].zone)
@@ -769,8 +749,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.cast_for(game, "C", copier, [original.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
-        chosen = game.act("pilot:C", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": ["C"]})
         copied = game.state.stack[-1]
         self.assertEqual("spell_copy", copied.kind)
         self.cast_for(game, "A", spell, [copied.ref])
@@ -800,8 +779,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", order).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        ordered = game.act("pilot:A", order)
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", order)
         self.assertEqual(refs["offer_draw"], game.state.stack[-1].ref)
 
     def test_actual_arcane_denial_uses_the_next_turn_and_two_separately_owned_draws(self):
@@ -842,8 +820,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:B", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         drawn = {seat: set(game.state.players[seat].zones["hand"]) - hands[seat] for seat in "AB"}
         self.assertEqual((1, 2), (len(drawn["A"]), len(drawn["B"])))
@@ -876,8 +853,7 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "count": 2}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        declined = game.act("pilot:B", {"action_id": "choose", "count": 0})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "count": 0})
         self.assertIsNone(self.resolve(game))
         self.assertEqual((before_draws[0] + 1, before_draws[1]),
                          tuple(len(game.state.players[seat].zones["hand"]) for seat in "AB"))
@@ -907,22 +883,14 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
 class AccessDeniedThopterTests(InheritedNativeFixture, unittest.TestCase):
     cast_x = StackManaValueCounterFollowupTests.cast_x
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "access-denied.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "stack-mana-value-counter-followups-cards.json", fixtures / "access-denied-cards.json"],
-            database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Access Denied Thopters",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="access-denied.sqlite3",
+        sources=(
+            "stack-mana-value-counter-followups-cards.json",
+            "access-denied-cards.json",
+        ),
+        deck_name="Access Denied Thopters",
+    )
 
     def test_thopter_followup_requires_the_original_live_spell_scope(self):
         from quorune.oracle_ir import generated_programs
@@ -1031,16 +999,11 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
     cast_x = StackManaValueCounterFollowupTests.cast_x
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "kozilek.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/kozilek-cast-refill-matching-discard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Kozilek cast and discard", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="kozilek.sqlite3",
+        sources=("kozilek-cast-refill-matching-discard-cards.json",),
+        deck_name="Kozilek cast and discard",
+    )
 
     def kozilek(self, game, **changes):
         card = self.add(game.engine, "Kozilek, the Great Distortion", **changes)
@@ -1092,10 +1055,9 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.priority(game, "C")
         action = self.action(game, "C", favor)
-        result = game.act("pilot:C", {
+        result = scenario.accepted_action(self, game.act, "pilot:C", {
             "action_id": action["id"], "modes": ["mode_1"], "targets": [trigger.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
         self.assertEqual(7, len(game.state.players["C"].zones["hand"]))
@@ -1110,8 +1072,7 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
                 zenith = self.add(game.engine, "Blue Sun's Zenith", zone="hand")
                 while len(game.state.players["A"].zones["hand"]) < hand_at_cast:
                     game.engine.move_card(game.state.players["A"].zones["library"][-1], "hand", log=False)
-                self.prepare(game, actor="A", active="A", mana={"C": 2, "R": 8, "U": 5})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 2, "R": 8, "U": 5})
                 self.cast_for(game, "A", source, reserve={"U": 5})
                 if hand_at_cast == 7:
                     self.assertEqual("triggered_ability", game.state.stack[-1].kind)
@@ -1160,30 +1121,26 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
                          offer["choice_schema"]["cost_cards"]["legal_refs_by_target"])
         self.assertNotIn("legal_refs_by_target", json.dumps(game.packet("pilot:B", full=True)["decision"]))
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": [first.ref], "cost_cards": [wrong.ref], "pay": "auto",
         })
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": [first.ref], "cost_cards": [paid.ref], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         activation = game.state.stack[-1]
         self.assertEqual(3, activation.context["target_schema_override"]["mana_value"])
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         self.priority(game, "C")
         action = self.action(game, "C", favor)
-        copied = game.act("pilot:C", {
+        copied = scenario.accepted_action(self, game.act, "pilot:C", {
             "action_id": action["id"], "modes": ["mode_1"], "targets": [activation.ref], "pay": "auto",
         })
-        self.assertTrue(copied.ok, copied.summary)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:C", {"action_id": "choose", "targets": [low.ref]})
-        self.assertFalse(refused.ok, refused.summary)
+        refused = scenario.rejected_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": [low.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         selected = game.act("pilot:C", {"action_id": "choose", "targets": [second.ref]})
         self.assertTrue(selected.ok, selected.summary)
@@ -1203,8 +1160,7 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
                                 zone="hand")
                 spell = self.add(game.engine, {0: "Ornithopter", 2: "Walking Ballista", 3: "Volcanic Fallout"}[value],
                                  seat="B", zone="hand")
-                self.prepare(game, actor="B", active="B", mana={"R": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 3})
                 if value == 2:
                     action = self.action(game, "B", spell)
                     result = game.act("pilot:B", {"action_id": action["id"], "x": 1, "pay": "auto"})
@@ -1214,10 +1170,9 @@ class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
                 target = game.state.stack[-1].ref
                 offer = self.matching_offer(game, source)
                 self.assertIn(paid.ref, offer["choice_schema"]["cost_cards"]["legal_refs_by_target"][target])
-                accepted = game.act("pilot:A", {
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": offer["id"], "targets": [target], "cost_cards": [paid.ref], "pay": "auto",
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(value,
                                  game.state.stack[-1].context["target_schema_override"]["mana_value"])
                 self.assertIsNone(self.resolve(game))

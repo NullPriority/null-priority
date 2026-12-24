@@ -1,4 +1,6 @@
 """The original opposing player chooses one current, untargeted counter recipient."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -60,13 +62,11 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
             prohibition = self.add(game.engine, self.brake, seat="C", ref="PLACEMENT-PROHIBITION")
             self.assert_closed(game, prohibition)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 2})
         self.cast(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
-        selected = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         trigger, = game.state.stack
         self.assertEqual(["B"], trigger.targets)
         return game, source, ordinary, veiled, foreign, hidden
@@ -87,8 +87,7 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
             self.assertFalse(game.act("pilot:B", {**valid, "objects": malformed}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        counters = game.act("pilot:B", valid)
-        self.assertTrue(counters.ok, counters.summary)
+        counters = scenario.accepted_action(self, game.act, "pilot:B", valid)
         self.assertIsNone(self.resolve(game))
         selected = game.state.cards[veiled.object_id]
         self.assertEqual(1, selected.counters["deathtouch"])
@@ -124,7 +123,7 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
                      row.oracle_text.replace("deathtouch counter", "flying counter"),
                      row.oracle_text.replace("on a creature they control", "on a creature you control")):
             self.assertNotEqual("exact", compile_card(replace(row, oracle_text=text), self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owned = next(x for x in raw["capabilities"] if x["id"] == OPPONENT_CREATURE_COUNTER_CHOICE_CAPABILITY)
         owned.update(status="blocked", blockers=["Withdraw the exact opponent counter-choice authority."])
         registry = CapabilityRegistry(raw)

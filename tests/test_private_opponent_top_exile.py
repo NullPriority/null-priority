@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,18 +9,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_mutate_cast_native as mutate_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from test_controller_creature_keyword_absence import register_card
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY
 from quorune.record import authoritative_state_hash
 from quorune.errors import GameRuleError
 from quorune.opponent_library_exile_model import PRIVATE_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.private_opponent_top_exile import FIELD, current_private_top_exile_permission
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 PRIVATE_ADVENTURE = "Gandalf, Goblins' Bane // Flameshape"
@@ -36,11 +35,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ("bound-effect-program-cards", "private-opponent-top-exile-cards",
                     "mutate-casting-cards", "attached-cast-restriction-cards", "activation-restriction-material-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private opponent tops", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Private opponent tops")
 
     def top(self, game, name, seat, reference):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=reference)
@@ -85,8 +80,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         first_d = self.top(game, "Disenchant", "D", "t-32-d1")
         for card in (first, second, red_spell, land):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C":5,"B":1,"G":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C":5,"B":1,"G":2})
 
         self.mutate(game, first, carrier, payment={"C":4,"B":1})
         game = self.choose_merge(game, "top", load=True)
@@ -112,8 +106,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
         self.assertEqual(2, len(rows))
         refs = [row["id"] for row in rows]
-        result = game.act("pilot:A", {"action_id":"order", "triggers":refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"order", "triggers":refs})
         self.target(game, "A", [artifact.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[artifact.object_id].zone)
@@ -159,13 +152,11 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": row["id"], "face": face, "pay": "auto"}
         if row.get("cost_options"):
             command["cost_option"] = row["cost_options"][0]["id"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def assert_rejected_without_mutation(self, game, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_two_face_spell_preserves_private_top_play_and_source_trigger(self):
@@ -224,8 +215,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.settle(game)
         old_land_identity = game.state.cards[land.object_id].logical_object_id
         self.assertIn("play-land:" + land.ref, self.actions(game))
-        result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         played = game.state.cards[land.object_id]
         self.assertEqual(("battlefield", False), (played.zone, played.face_down))
         self.assertNotEqual(old_land_identity, played.logical_object_id)
@@ -304,8 +294,7 @@ class EnduringLinkedEmblemPlayTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.create_emblem("A", abilities=("Original linked play witness",))
         emblem = game.state.cards[game.state.players["A"].zones["command"][-1]]
         emblem.annotations[EMBLEM_FIELD] = emblem_source_fields(old_source, "A")
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
 
         self.assertEqual(old_source, current_linked_emblem_play_source(game.state, "A", foreign_spell))
         self.assertIsNone(current_linked_emblem_play_source(game.state, "B", foreign_spell))
@@ -320,8 +309,7 @@ class EnduringLinkedEmblemPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn("cast:" + foreign_spell.ref, offers)
         self.assertNotIn("cast:" + stale.ref, offers)
         self.assertNotIn("cast:" + another.ref, offers)
-        result = game.act("pilot:A", {"action_id": "play-land:" + foreign_land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + foreign_land.ref})
         self.assertEqual("A", game.state.cards[foreign_land.object_id].controller)
         self.assertEqual("B", game.state.cards[foreign_land.object_id].owner)
         result = game.act("pilot:A", {"action_id": "cast:" + foreign_spell.ref, "targets": ["D"], "pay": "auto"})

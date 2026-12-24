@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -14,9 +15,11 @@ class ExactArtifactEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int, *, players: int = 2):
@@ -26,6 +29,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
             self.zimone,
             players=players,
             seed=seed,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -144,7 +148,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -153,7 +157,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Create the artifact creature token.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         servos = [
             card
             for card in engine.state.cards.values()
@@ -206,7 +209,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual("choice.apnap", state.pending_decision.kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -215,24 +218,21 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Sacrifice every creature controlled.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("permanent.composition_order", engine.state.pending_decision.kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertEqual(("battlefield", "battlefield"), (victim_one.zone, victim_two.zone))
         order = [victim_two.ref, victim_one.ref]
-        result = session.act("pilot:B", {"action_id": "order", "cards": order})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "order", "cards": order})
         self.assertEqual("graveyard", victim_one.zone)
         self.assertEqual("graveyard", victim_two.zone)
         self.assertEqual(order, [engine.state.cards[oid].ref for oid in engine.state.players["B"].zones["graveyard"][-2:]])
         self.assertEqual(
             "state.commander_zone", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "choose", "choice": "remain"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(("B", "ending", "end_step"), (state.active_player, state.phase, state.step))
         for principal in ("pilot:B", "pilot:A"):
             self.assertEqual("priority", state.pending_decision.kind)
@@ -243,7 +243,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         self.assertEqual(["pilot:A"], session.pending_principals())
         target = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
         self.assertIn(victim_one.ref, target["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -252,7 +252,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Return the commander as a Phyrexian.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         for principal in ("pilot:A", "pilot:B"):
             self.assertEqual("priority", state.pending_decision.kind)
             self.assertEqual([principal], session.pending_principals())
@@ -301,7 +300,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         self.resolve_top(engine)
         packet = session.packet("pilot:B", full=True)
         self.assertEqual("semantic.search", packet["decision"]["kind"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -310,7 +309,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Find the noncreature artifact.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("outside", token.zone)
         self.assertEqual("battlefield", target.zone)
         self.assertEqual("B", target.controller)
@@ -411,7 +409,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         }
         self.assertIn(target.ref, search_refs)
         self.assertNotIn(wrong_value.ref, search_refs)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -420,7 +418,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Find the exact mana-value artifact.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", sol_ring.zone)
         self.assertEqual("battlefield", target.zone)
 
@@ -487,7 +484,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
             for value in packet["decision"]["ctx"]["options"]
             if value != treasure_ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -496,7 +493,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Make every other token a 2/1 Myr.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         treasure = engine._resolve_object(
             "A", treasure_ref, zones={"battlefield"}
         )
@@ -534,7 +530,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
         )
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -543,7 +539,6 @@ class ExactArtifactEngineTests(unittest.TestCase):
                 "reason": "Populate the Bear for combat.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         bears = [
             card
             for card in engine.state.cards.values()

@@ -31,6 +31,16 @@ class PublicActivationTiming(str, Enum):
     SORCERY = "sorcery"
     ANY_UPKEEP = "any_upkeep"
     ACTIVATORS_DRAW_STEP = "activators_draw_step"
+    OPPONENTS_PRIORITY = "opponents_priority"
+    OPPONENTS_SORCERY = "opponents_sorcery"
+
+    @property
+    def opponents_only(self) -> bool:
+        return self in (self.OPPONENTS_PRIORITY, self.OPPONENTS_SORCERY)
+
+    @property
+    def is_sorcery(self) -> bool:
+        return self in (self.SORCERY, self.OPPONENTS_SORCERY)
 
     @property
     def has_step_window(self) -> bool:
@@ -53,7 +63,13 @@ def public_activation_capabilities(timing: PublicActivationTiming | None) -> tup
 
 
 def public_activation_descriptor(timing: PublicActivationTiming) -> dict[str, Any]:
-    return {"schema_version": 2 if timing.has_step_window else 1, "timing": timing.value}
+    if timing.opponents_only:
+        version = 3
+    elif timing.has_step_window:
+        version = 2
+    else:
+        version = 1
+    return {"schema_version": version, "timing": timing.value}
 
 
 def public_activation_program_timing(program: Any) -> PublicActivationTiming | None:
@@ -501,12 +517,11 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
                 fact=FixedPublicStateFact.CURRENT_COMBAT, schema_version=4,
             ),
         ),))
-    if normalized == "during combat after blockers are declared":
-        from .continuous_conditions import block_declaration_timing_condition
+    from .rules.combat_window import combat_condition
 
+    if (window := combat_condition(normalized)) is not None:
         return ActivationRestrictionSpec(conditions=(ActivationCondition(
-            ActivationConditionKind.FIXED_PUBLIC_STATE,
-            public_state=block_declaration_timing_condition(declare_blockers_only=False),
+            ActivationConditionKind.FIXED_PUBLIC_STATE, public_state=window,
         ),))
     fixed = {
         "once": ActivationRestrictionSpec(activation_limit=ActivationLimit.ONCE_PER_OBJECT),
@@ -574,6 +589,28 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
         ),))
     if normalized in fixed:
         return fixed[normalized]
+    opponent_lands = re.fullmatch(
+        rf"if an opponent controls (?P<count>{_NUMBER}) or more lands",
+        normalized,
+    )
+    if opponent_lands is not None:
+        from .continuous_conditions import (
+            FixedPublicStateConditionKind,
+            FixedPublicStateConditionSpec,
+            FixedPublicStateFact,
+        )
+
+        count = _number(opponent_lands.group("count"))
+        if 1 <= count <= 10:
+            return ActivationRestrictionSpec(conditions=(ActivationCondition(
+                ActivationConditionKind.FIXED_PUBLIC_STATE,
+                public_state=FixedPublicStateConditionSpec(
+                    FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+                    amount=count,
+                    fact=FixedPublicStateFact.OPPONENT_LAND_COUNT_MAXIMUM,
+                    schema_version=4,
+                ),
+            ),))
     if ' and only ' in normalized:
         from .activation_restriction_composition import compound_activation_restriction
         from .compiler.public_state_fact_queries import opponent_graveyard_minimum_condition

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 
 from common import DB_PATH, ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.counter_replacement_templates import (
@@ -43,6 +46,8 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def descriptor(
@@ -83,9 +88,7 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_descriptor_distinguishes_effects_costs_players_and_types(self):
         handler = CounterQuantityReplacementV2Handler()
@@ -272,26 +275,15 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
             "If one or more +1/+1 counters would be put on a creature you "
             "control, that many plus one +1/+1 counters are put on it instead."
         )
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000606416",
             name="Counter Quantity Fixture",
             mana_cost="{1}{G}",
             mana_value=2.0,
             type_line="Enchantment",
             oracle_text=text,
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
             colors=("G",),
             color_identity=("G",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         ir = compile_oracle_card(
             record,
@@ -332,26 +324,16 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
         )
 
     def test_positive_loyalty_cost_declares_fine_grained_capability(self):
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000606004",
             name="Loyalty Cost Fixture",
             mana_cost="{2}{U}",
             mana_value=3.0,
             type_line="Legendary Planeswalker — Fixture",
             oracle_text="+1: Draw a card.\n-1: Draw a card.",
-            power=None,
-            toughness=None,
             loyalty="3",
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         ir = compile_oracle_card(
             record,
@@ -379,10 +361,7 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
             minus.capability_dependencies,
         )
 
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         capability = next(
             row
             for row in registry_value["capabilities"]
@@ -486,10 +465,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -628,7 +604,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
 
         self.issue_priority(session)
         before = daretti.counters["loyalty"]
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "activate",
@@ -638,7 +614,6 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
                 "_mana_replacement_selections": {"forged": ["effect"]},
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, daretti.counters["loyalty"])
         self.assertFalse(session.engine.state.stack)
 
@@ -663,11 +638,10 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         session.decisions.clear()
         before = daretti.counters["loyalty"]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "activate", "source": daretti.ref, "ability": plus.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.assertEqual(
             before,
@@ -709,11 +683,10 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         ):
             ReplacementContinuation.from_dict(tampered)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "choose", "replacement": selected},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before + expected_delta,
             engine.state.cards[daretti.object_id].counters["loyalty"],
@@ -721,11 +694,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         self.assertEqual(1, len(engine.state.stack))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "loyalty-cost-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "loyalty-cost-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

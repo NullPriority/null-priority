@@ -30,8 +30,22 @@ const battlefieldCards = [
   { id: "A6", n: "Public keywords", p: 2, q: 2, k: ["Toxic 2", "Protection from red", "Undying"] },
 ];
 
-export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty" | "emblem" | "battlefield" | "flip") {
-  const value = mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,
+export function mountCardConditionSurface(mode: "commander" | "physical" | "ordered" | "held" | "masked" | "stickered" | "designations" | "doors" | "foretold" | "viewer" | "hover" | "face-down" | "printing" | "loyalty" | "emblem" | "battlefield" | "flip") {
+  const value = mode === "masked" ? {
+    id: "D2", n: "?", fd: 1, fd_method: "disguise", fd_attacked_last_turn: true,
+    fd_base: { power: 2, toughness: 2, abilities: ["Ward {2}"] },
+    chosen_number: 8, chosen_faction: "Dragons", printed_markers: [{ kind: "ability", abilities: ["Hidden marker"] }],
+  } : mode === "stickered" ? {
+    ...card, saddle_payments_this_turn: 2, stickers: [{ sticker: "slot" }],
+    printed_markers: [{ kind: "ability", abilities: ["Flying"] }],
+  } : mode === "designations" ? { ...card, paired_with: "D7", chosen_number: 8, monstrous: 0,
+    goad: ["B", "D"], regen: 2, suspected: true, saddled: true, harnessed: true, renowned: true,
+    prepared: true, unearthed: true, chosen_faction: "Khans" } : mode === "doors" ? {
+      id: "R1", n: "Study", room_doors: { unlocked: ["Study"], locked: ["Cellar"] }, solved: true,
+      class_level: 2, monstrous: -1, chosen_number: "8", chosen_faction: "Unknown", regen: 0, suspected: false,
+    } : mode === "foretold" ? {
+      id: "F1", n: "?", cid: card.cid, fd: 1, foretold: true, foretell_cost: "{1}{U}",
+    } : mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,
     ctr: { vigilance: 1 } } : mode === "printing"
       ? { ...card, printing: { set_code: "soi", collector_number: "21", language: "en", finish: "foil" } }
       : mode === "emblem" ? { id: "E1", n: "Emblem", kind: "emblem" } : mode === "loyalty" ? {
@@ -51,6 +65,66 @@ export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down"
   document.getElementById("root")?.setAttribute("hidden", "");
   const flipped = [{ id: "F1", cid: card.cid, n: "Fixture flipped upright", face: 1, flip: 1 },
     { id: "F2", cid: card.cid, n: "Fixture flipped and tapped", face: 1, flip: 1, tap: 1 }];
+  if (mode === "commander") {
+    const current = { ...card, cmd: 1, cmd_id: "commander:A:1" };
+    const projection = { ...view, state: { players: {
+      A: { bf: [current] },
+      B: { cmd_dmg: [{ cid: current.cmd_id, n: card.n, owner: "A", amount: 5 },
+        { cid: "commander:D:1", n: card.n, owner: "D", amount: 8 }] },
+      D: { cmd_dmg: [{ cid: card.cid, n: card.n, amount: 9 }] },
+    } } };
+    createRoot(node).render(<main><CardInspector value={current} view={projection} expanded /></main>);
+    return;
+  }
+  if (mode === "physical") {
+    const print = { printed_sides: [
+      { name: "Paper front", mana_cost: "{2}{U}", type_line: "Creature", power: "2", toughness: "3", internal: "Never print" },
+      { name: "Paper reverse", type_line: "Planeswalker", oracle_text: "Draw a card.", loyalty: "4" },
+    ] };
+    const merged = { id: "A15", cid: "de5834ab", fd: 1, n: "Manifest", fd_entry_order: 70,
+      component_printed_sides: [{}, print, { printed_side_indices: [0, 1] }] };
+    const root = createRoot(node);
+    function display(scenario: string) {
+      const card = scenario === "Concealed" ? { ...merged, n: "?" } :
+        scenario === "Single" ? { id: "A12", cid: merged.cid, n: "Manifest", fd: 1, ...print } :
+        scenario === "Switchable" ? { id: "A19", cid: "2d8eba16", n: "Open", ...print } : merged;
+      const bf = scenario === "Moved" ? [] : scenario === "Reentered" ? [{ ...merged, fd_entry_order: 71 }] :
+        scenario === "Revoked" ? [{ ...merged, component_printed_sides: [] }] : [card];
+      const projection = { ...view, state: { players: { A: { bf } }, stack: scenario === "Moved" ? [card] : [] } };
+      root.render(<main>
+        {["Merged", "Concealed", "Moved", "Reentered", "Revoked", "Single", "Switchable"].map(label =>
+          <button key={label} onClick={() => display(label)}>{label}</button>)}
+        <CardInspector value={card} view={projection} expanded />
+      </main>);
+    }
+    display("Merged");
+    return;
+  }
+  if (mode === "ordered" || mode === "held") {
+    const mask = { fd: 1, n: "?" };
+    const hidden = { ...mask, id: "F9", foretold: true, foretell_order: 9078 };
+    const visible = { ...mask, id: "F8", foretold: true, foretell_order: 9013, n: "Known to owner" };
+    const entry = { ...mask, id: "A7", fd_entry_order: 4823 };
+    const cast = { ...mask, id: "S1", fd_cast_order: 7261 };
+    const stale = { ...entry, fd_entry_order: 4077 };
+    const stillHeld = { ...mask, held_during: "cast", reveal_deferred: true, owner_visible_slot: true, characteristics: {} };
+    const privateHold = { ...mask, held_during: "activate", reveal_deferred: false, owner_visible_slot: false, characteristics: {} };
+    const rows = mode === "ordered" ? [hidden, visible, entry, cast, stale] : [stillHeld, privateHold];
+    const additional = Array.from({ length: 200 }, (_, i) => ({
+      ...mask, id: "C" + i, fd_entry_order: 7900 - i,
+    }));
+    const projection = { ...view, state: {
+      players: { A: { bf: [entry], ex: [hidden, visible] }, B: { bf: [
+        { ...mask, id: "B7", fd_entry_order: 4078 }, { ...mask, id: "B8", fd_entry_order: 5027 }, ...additional,
+      ] } },
+      stack: [{ ...mask, id: "S2", fd_cast_order: 7334 }, cast],
+    } };
+    createRoot(node).render(<main>{rows.map((row, i) => <div key={i}>
+      <CardTile value={row} view={projection} onInspect={() => undefined} />
+      <CardInspector value={row} view={projection} expanded />
+    </div>)}</main>);
+    return;
+  }
   createRoot(node).render(<main className="game-shell">
     {mode === "battlefield" || mode === "flip" ? <div className="battlefield-row" style={{ width: 720, height: 210 }}>
       {(mode === "flip" ? flipped : battlefieldCards).map((value) => <div className="battlefield-card-slot" key={value.id}>

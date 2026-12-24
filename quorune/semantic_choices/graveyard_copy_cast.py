@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..discover_casting import discover_cast_options, require_discover_resolution
-from ..discover_model import DiscoverCastIntent, ExileCastProgress, discover_options_fingerprint
+from ..discover_model import discover_options_fingerprint
+from ..rules.named_card_copy import (
+    CopyCastOrigin, begin_copy_series, exile_copy_options, require_graveyard_copy_program, select_copy_cast,
+)
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from ..rules.graveyard_copy_cast_model import (
@@ -19,25 +21,11 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, IntentResultObjects, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _offer(actor, scope, cards):
     return FrozenMap({"op": GRAVEYARD_COPY_OFFER, "player": actor, "scope": scope, "cards": cards})
-
-
-def _require_parent(host, *, item, actor, scope):
-    if item is None:
-        raise GameRuleError("The graveyard copy resolution disappeared")
-    require_discover_resolution(host, actor=actor, stack_ref=item.ref)
-    program = host.semantics.get(item.semantic_key)
-    if program is None or not host.semantic_program_is_current_trusted(program):
-        raise GameRuleError("The graveyard copy program is no longer trusted")
-    effects = [effect for effect in program.effects
-               if effect.get("op") == GRAVEYARD_COPY_OPERATION and effect.get("scope") == scope]
-    if len(effects) != 1:
-        raise GameRuleError("The resolving program does not authorize the copy scope")
-    validate_graveyard_copy_effect(effects[0])
-    return effects[0]
 
 
 def _current_own_spells(host, actor):
@@ -67,7 +55,7 @@ def _random_own_nonland(host, *, actor, instruction_key):
 
 def execute_exile_graveyard_copies(host, intent):
     item = next((row for row in host.state.stack if row.ref == intent.stack_ref), None)
-    instruction = _require_parent(host, item=item, actor=intent.actor, scope=intent.scope)
+    instruction = require_graveyard_copy_program(host, item=item, actor=intent.actor, scope=intent.scope)
     if instruction["copies"] != intent.copies:
         raise GameRuleError("The resolving copy count changed")
     originals = (_random_own_nonland(host, actor=intent.actor, instruction_key=item.ref)
@@ -90,22 +78,25 @@ def execute_exile_graveyard_copies(host, intent):
             if (not isinstance(snapshot, Mapping) or type(snapshot.get("zone_change_counter")) is not int
                     or not target_identity_matches_snapshot(host, identity.ref, snapshot)):
                 raise GameRuleError("The original card is no longer the announced graveyard target")
-    moved = host._move_cards_simultaneously(
-        [(identity.object_id, "exile") for identity in originals],
-        reason=item.label, replacement_selections=intent.replacement_selections,
-    )
-    from ..zone_object_state import mark_resolving_graveyard_copy
-
-    copies = []
-    original_ids = {identity.object_id for identity in originals}
-    for original in moved:
-        if original.object_id not in original_ids or original.zone != "exile":
-            continue
-        for _ in range(intent.copies):
-            copied = host.create_card_copy(intent.actor, original.ref, zone="exile")
-            mark_resolving_graveyard_copy(copied, item.ref)
-            copies.append(copied.ref)
-    return tuple(copies)
+    # A replacement may suspend the move or one copy may fail validation.
+    # Never retain the exile or a prefix of the set on either failure.
+    with host.transaction():
+        moved = host._move_cards_simultaneously(
+            [(identity.object_id, "exile") for identity in originals],
+            reason=item.label, replacement_selections=intent.replacement_selections,
+        )
+        original_ids = {identity.object_id for identity in originals}
+        # Capture each post-move identity once. Only the original program
+        # determines multiplicity. A replaced move may supply no original.
+        exiled = tuple(
+            LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+            for card in moved if card.object_id in original_ids and card.zone == "exile"
+        )
+        if not exiled:
+            return ()
+        parent = next((row for row in host.state.stack if row.ref == intent.stack_ref), None)
+        return begin_copy_series(host, item=parent, actor=intent.actor,
+                                 origin=CopyCastOrigin.EXILED_GRAVEYARD, originals=exiled)
 
 
 def _prepare_exile(effect, context):
@@ -124,13 +115,16 @@ def _prepare_exile(effect, context):
     if any(row is None or row.token or not row.logical_object_id for row in rows):
         raise SemanticChoiceError("Graveyard copy preparation requires current original cards")
     if not rows and scope != RANDOM_NONLAND_SCOPE:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("There are no cards to copy"))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="There are no cards to copy")
     originals = tuple(LibrarySelectionObjectIdentity(row.object_id, row.logical_object_id, row.ref) for row in rows)
     intent = ExileGraveyardCopiesIntent(context.actor, context.stack_ref, scope, effect["copies"], originals)
-    return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(intent,), auto_continue=AutoContinue(
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=intent,
         reason="Exile the original cards and create their copies together",
-        prepend_effects=(_offer(context.actor, scope, ()),), objects_from_result=IntentResultObjects(0, 0),
-    ))
+        prepend_effects=(_offer(context.actor, scope, ()),),
+        objects_from_result=IntentResultObjects(0, 0),
+    )
 
 
 def _offer_refs(effect):
@@ -143,26 +137,14 @@ def _offer_refs(effect):
     return tuple(effect["cards"])
 
 
-def _copy_progress(card, actor, parent):
-    identity = LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
-    return ExileCastProgress(None, (identity,), identity.ref, actor, "free", parent)
-
-
 def graveyard_copy_cast_options(host, *, item, actor, effect):
     offer = {key: value for key, value in effect.items() if key not in {"_stack_ref", "_options_fingerprint"}}
     refs = _offer_refs(offer)
     if offer["player"] != actor or item is None or effect.get("_stack_ref", item.ref) != item.ref:
         raise GameRuleError("The resolving copy offer lost its parent or controller")
-    _require_parent(host, item=item, actor=actor, scope=offer["scope"])
-    by_ref = {card.ref: card for card in host.state.cards.values() if card.is_card_copy and card.zone == "exile"}
-    options = []
-    for ref in refs:
-        card = by_ref.get(ref)
-        if card is None:
-            raise GameRuleError("An uncast copy changed incarnation")
-        options.extend(discover_cast_options(host, item=item, actor=actor,
-            effect={"progress": _copy_progress(card, actor, item.ref).to_dict()}))
-    return tuple(options)
+    require_graveyard_copy_program(host, item=item, actor=actor, scope=offer["scope"])
+    return exile_copy_options(host, item=item, actor=actor, refs=refs,
+                              origin=CopyCastOrigin.EXILED_GRAVEYARD)
 
 
 def _prepare_offer(effect, context):
@@ -171,11 +153,11 @@ def _prepare_offer(effect, context):
         raise SemanticChoiceError("Only the resolving controller can cast the copies")
     options = tuple(context.query.authorized_cast_options())
     if not options:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No remaining copy can be cast"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Choose the next copy to cast without paying its mana cost.",
-            choice=CastOrDeclineChoice(options, allow_decline=_can_finish(effect, options)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": GRAVEYARD_COPY_OFFER, "cast_options": options})),
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No remaining copy can be cast")
+    return requested_preparation(
+        prompt="Choose the next copy to cast without paying its mana cost.",
+        choice=CastOrDeclineChoice(options, allow_decline=_can_finish(effect, options)),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": GRAVEYARD_COPY_OFFER, "cast_options": options}),
         continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref,
                                        "_options_fingerprint": discover_options_fingerprint(options)}),
     )
@@ -197,25 +179,17 @@ def _complete_offer(continuation, response, query):
     choice, cast = response.get("choice"), response.get("cast", {})
     if choice == "decline" and _can_finish(effect, options):
         return SemanticChoiceCompletion()
-    if choice != "cast" or not isinstance(cast, Mapping):
+    if choice != "cast":
         raise SemanticChoiceError("Choose a current cast for the resolving copies")
-    selected = cast.get("cost_option")
-    matches = [row for row in options if selected is None or row["id"] == selected]
-    if len(matches) != 1:
-        raise SemanticChoiceError("Select one current copy and cost")
-    option = matches[0]
-    ref = option["card"]
-    card = query.object(ref, zones=("exile",))
-    if (ref not in refs or card is None or cast.get("card", ref) != ref
-            or "x" in cast and (type(cast["x"]) is not int or cast["x"] != 0)):
-        raise SemanticChoiceError("The cast submission must retain the offered copy and zero X")
     actor = effect["player"]
-    group = tuple(row for row in options if row["card"] == ref)
-    intent = DiscoverCastIntent(actor, continuation.stack_ref, _copy_progress(card, actor, continuation.stack_ref),
-        discover_options_fingerprint(group), FrozenMap({**cast, "cost_option": option["id"]}))
-    remaining = tuple(row for row in refs if row != ref)
-    return SemanticChoiceCompletion(
-        intents=(intent,), prepend_effects=(_offer(actor, effect["scope"], remaining),) if remaining else (),
+    try:
+        intent, remaining = select_copy_cast(actor=actor, stack_ref=continuation.stack_ref,
+                                             refs=refs, options=options, cast=cast, query=query)
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return intent_completion(
+        intent=intent,
+        prepend_effects=(_offer(actor, effect["scope"], remaining),) if remaining else (),
     )
 
 

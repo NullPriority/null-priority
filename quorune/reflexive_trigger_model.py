@@ -20,8 +20,14 @@ REFLEXIVE_PAYMENT_CAPABILITY = 'trigger.reflexive.fixed_action_result'
 DEPARTURE_X_PAYMENT_OPERATION = 'offer_departure_x_player_damage'
 BOUND_REFLEXIVE_PROGRAM_VERSION = 2
 SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION = 3
-BOUND_REFLEXIVE_PROGRAM_VERSIONS = frozenset({BOUND_REFLEXIVE_PROGRAM_VERSION, SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION})
+MODAL_REFLEXIVE_PROGRAM_VERSION = 4
+BOUND_REFLEXIVE_PROGRAM_VERSIONS = frozenset({
+    BOUND_REFLEXIVE_PROGRAM_VERSION,
+    SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION,
+    MODAL_REFLEXIVE_PROGRAM_VERSION,
+})
 SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY = 'trigger.reflexive.selected_sacrifice'
+MODAL_REFLEXIVE_SACRIFICE_CAPABILITY = 'trigger.reflexive.selected_sacrifice_modal'
 REFLEXIVE_PAID_CREATURE_CONTEXT = 'reflexive_paid_creature'
 TOKEN_CREATION_REFLEXIVE_FIELD = 'token_creation_reflexive'
 MILL_LAND_REFLEXIVE_KIND = 'mill_land_return_reflexive'
@@ -89,10 +95,19 @@ class ReflexiveTriggerProgram:
     schema_version: int = 1
 
     def __post_init__(self):
-        if (not isinstance(self.effects, (list, tuple)) or not 1 <= len(self.effects) <= 4
+        if type(self.schema_version) is not int or self.schema_version not in {1, *BOUND_REFLEXIVE_PROGRAM_VERSIONS}:
+            raise ValueError('Reflexive trigger programs use a closed versioned schema')
+        if self.schema_version == MODAL_REFLEXIVE_PROGRAM_VERSION:
+            if (not isinstance(self.effects, (list, tuple)) or self.effects
+                    or not isinstance(self.target_schema, Mapping) or 'modes' not in self.target_schema
+                    or 'fixed-nonrepeating-modal' not in (self.mechanic_ids or ())):
+                raise ValueError('Modal reflexive programs require empty effects, a modal target_schema, and fixed-nonrepeating-modal')
+            object.__setattr__(self, 'effects', ())
+        elif (not isinstance(self.effects, (list, tuple)) or not 1 <= len(self.effects) <= 4
                 or any(not isinstance(effect, Mapping) for effect in self.effects)):
             raise ValueError('Reflexive consequences require one complete typed body')
-        object.__setattr__(self, 'effects', tuple(FrozenMap(effect) for effect in self.effects))
+        else:
+            object.__setattr__(self, 'effects', tuple(FrozenMap(effect) for effect in self.effects))
         if self.target_schema is not None:
             if not isinstance(self.target_schema, Mapping) or not self.target_schema:
                 raise ValueError('Reflexive targets require a typed schema')
@@ -102,8 +117,6 @@ class ReflexiveTriggerProgram:
                 or len(set(self.mechanic_ids)) != len(self.mechanic_ids)):
             raise ValueError('Reflexive consequence mechanics are malformed')
         object.__setattr__(self, 'mechanic_ids', tuple(self.mechanic_ids))
-        if type(self.schema_version) is not int or self.schema_version not in {1, *BOUND_REFLEXIVE_PROGRAM_VERSIONS}:
-            raise ValueError('Reflexive trigger programs use a closed versioned schema')
         if self.uses_paid_creature and self.schema_version != SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION:
             raise ValueError('Reflexive paid power requires a selected sacrifice program')
         checked_effects = self.effects
@@ -166,6 +179,14 @@ class ReflexivePaidCreatureSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class CollectEvidenceIntent:
+    actor: str
+    parent: str
+    defender: str
+    cards: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class QueueReflexiveTriggerIntent:
     controller: str
     parent_stack_ref: str
@@ -173,6 +194,12 @@ class QueueReflexiveTriggerIntent:
     paid_creature: ReflexivePaidCreatureSnapshot | None = None
     paid_energy: int | None = None
     paid_mana: int | None = None
+    payment_receipts: tuple[str, ...] | None = None
+
+    @staticmethod
+    def entrant_receipts(stack_ref):
+        # The admitted entrant program offers exactly one payment per frame.
+        return (f"{stack_ref}/entrant-x",)
 
     def __post_init__(self):
         if any(type(value) is not str or not value for value in (self.controller, self.parent_stack_ref)):
@@ -190,6 +217,11 @@ class QueueReflexiveTriggerIntent:
         if (entrant != (self.paid_mana is not None)
                 or entrant and (self.paid_creature is not None or type(self.paid_mana) is not int or self.paid_mana < 0)):
             raise ValueError('Reflexive entrant consequence requires its paid mana value')
+        if self.payment_receipts is not None and (
+            not entrant or type(self.payment_receipts) is not tuple
+            or self.payment_receipts != self.entrant_receipts(self.parent_stack_ref)
+        ):
+            raise ValueError("Reflexive receipts disagree with the payment frame")
 
 
 @dataclass(frozen=True, slots=True)

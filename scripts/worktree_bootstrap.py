@@ -31,7 +31,7 @@ from scripts.test_shards import load_manifest, validate_partition
 from scripts.validate_python_runtime import project_policy_failures
 
 
-PINNED_CORPUS_REPORT = Path("coverage/oracle-coverage.json")
+PINNED_CORPUS_REPORT = Path("rules/manifest.json")
 DEFAULT_DATABASE = Path("data/scryfall-current.sqlite3")
 SNAPSHOT_FIELDS = (
     "schema_version",
@@ -199,19 +199,33 @@ def _pinned_snapshot(root: Path) -> dict[str, str]:
         report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise WorktreeBootstrapError(
-            f"unable to load pinned corpus report: {path}"
+            f"unable to load pinned rules manifest: {path}"
         ) from exc
     snapshot = report.get("card_data_snapshot")
     if not isinstance(snapshot, dict):
         raise WorktreeBootstrapError(
-            f"pinned corpus report has no card_data_snapshot: {path}"
+            f"pinned rules manifest has no card_data_snapshot: {path}"
         )
-    missing = [field for field in SNAPSHOT_FIELDS if not snapshot.get(field)]
+    if "oracle_bulk" in snapshot and "rulings_bulk" in snapshot:
+        oracle = snapshot.get("oracle_bulk") or {}
+        rulings = snapshot.get("rulings_bulk") or {}
+        normalized = {
+            "schema_version": snapshot.get("database_schema_version"),
+            "card_count": oracle.get("oracle_id_count"),
+            "ruling_count": rulings.get("ruling_count"),
+            "oracle_source_sha256": oracle.get("sha256"),
+            "rulings_source_sha256": rulings.get("sha256"),
+            "scryfall_oracle_updated_at": oracle.get("updated_at"),
+            "scryfall_rulings_updated_at": rulings.get("updated_at"),
+        }
+    else:
+        normalized = snapshot
+    missing = [field for field in SNAPSHOT_FIELDS if not normalized.get(field)]
     if missing:
         raise WorktreeBootstrapError(
             "pinned corpus snapshot is missing: " + ", ".join(missing)
         )
-    return {field: str(snapshot[field]) for field in SNAPSHOT_FIELDS}
+    return {field: str(normalized[field]) for field in SNAPSHOT_FIELDS}
 
 
 def _read_database_metadata(path: Path) -> dict[str, str]:

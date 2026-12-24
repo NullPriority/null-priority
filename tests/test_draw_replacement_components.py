@@ -27,6 +27,7 @@ from quorune.semantic_runtime import (
     DrawReplacementSourceContext,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
 
 
 def descriptor(count: int = 3):
@@ -156,6 +157,11 @@ class DrawReplacementComponentTests(unittest.TestCase):
                 "zone.draw.replacement.exile_top_turn_play", "zone.draw.result_generated_ordering",
                 "zone.impulse_access.fixed",
             ],
+            "replacement.draw.result.linked_exile_turn_play.v1": [
+                "zone.draw.replacement.linked_exile_turn_play", "zone.draw.result_generated_ordering",
+                "zone.exile.linked_ability_pair", "zone.exile.linked_landfall_play",
+                "zone.change.destination_replacement",
+            ],
             "replacement.draw.result.multiply.empty_hand.v1": [
                 "zone.draw.replacement.controller_empty_hand",
             ],
@@ -194,9 +200,7 @@ class DrawInstructionReplacementIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_two_draw_doublers_modify_instruction_before_individual_draws(self):
         session = make_session(

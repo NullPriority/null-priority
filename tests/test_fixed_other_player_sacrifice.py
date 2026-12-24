@@ -1,21 +1,17 @@
 """The printed other-player relation uses the existing simultaneous APNAP transaction."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.apnap_object_payment import OTHER_PLAYER_SACRIFICE_CAPABILITY, OTHER_PLAYER_SACRIFICE_SCOPE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.affected_player_sacrifice_templates import fixed_affected_player_sacrifice_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,24 +19,17 @@ PROFILE = "commander_review"
 
 
 class FixedOtherPlayerSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "other-player-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-other-player-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Other-player sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="other-player-sacrifice.sqlite3",
+        sources=("fixed-other-player-sacrifice-cards.json",),
+        deck_name="Other-player sacrifice",
+    )
 
     def start(self, game, *cards, mana):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -54,8 +43,7 @@ class FixedOtherPlayerSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
 
     def choose(self, game, seat, ref):
-        outcome = game.act("pilot:" + seat, {"action_id": "choose", "cards": [ref]})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": [ref]})
 
     def zone(self, game, card):
         return game.state.cards[card.object_id].zone
@@ -129,8 +117,7 @@ class FixedOtherPlayerSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 action, = (row for row in actions if row["id"] == f"activate:{source.ref}:ab{index}")
                 command = {"action_id": action["id"], "pay": "auto", "cost_cards": [price.ref]}
                 self.reject(game, "A", {**command, "cost_cards": [result.ref]})
-                result_command = game.act("pilot:A", command)
-                self.assertTrue(result_command.ok, result_command.summary)
+                result_command = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(("graveyard", "battlefield"), (self.zone(game, price), self.zone(game, result)))
                 choice = self.choice(game, "B")
                 self.assertEqual([result.ref], choice["options"])

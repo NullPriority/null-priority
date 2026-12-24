@@ -1,4 +1,5 @@
 """Pinned search count is resolved once, then shared by private offer and command."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -118,7 +119,6 @@ class QueryBoundSearchModelTests(unittest.TestCase):
 
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -129,6 +129,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as compiler_controls
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CANDIDATES=('Boundless Realms','Harvest Season',"Jaheira's Respite",'Kyoshi Island Plaza','Prismatic Undercurrents')
 
@@ -150,7 +151,7 @@ class QueryBoundSearchCompilerTests(unittest.TestCase):
         text=PREFIX+'the number of lands you control'+BF
         with patch('quorune.compiler.query_bound_search_templates.query_bound_library_search_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['query bound withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
@@ -170,7 +171,13 @@ class QueryBoundSearchRegistrationTests(unittest.TestCase):
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        self.assertEqual(name != "Surveyor's Scope",bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
+                        if name == "Surveyor's Scope":
+                            # Counting qualifying opponents for X still has no executable lowering.
+                            self.assertFalse(bound['strict_capability_ready'])
+                            self.assertIn('trust_basis:unresolved', bound['blockers'])
+                        else:
+                            self.assertTrue(bound['strict_capability_ready'], bound['blockers'])
+                            self.assertEqual('capability_closed', bound['trust_basis'])
 
 class QueryBoundSearchRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
@@ -193,10 +200,8 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'query-search.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE,
                                 ROOT/'tests/fixtures/precons-wave1-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bounded basic search',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Bounded basic search')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def world(self,name,seed,lands=3,*,controls=()):
         s=self.start(seed);spell=self.add(s.engine,name,zone='hand')
         own=[self.add(s.engine,'Forest',ref='query-controlled-'+str(i)) for i in range(lands)]
@@ -375,7 +380,7 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         self.assertIsNone(query_bound_library_search_template(text.replace('more', 'fewer')))
         with self.assertRaises(ValueError):
             QueryBoundLibrarySearchSpec.from_effect({**spec.effect(), 'selector':template().effect()['selector']})
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked', blockers=['withdrawn'])
         registry = CapabilityRegistry(raw)
         registry.mark_evidence_verified(self.registry.evidence_fingerprint)

@@ -40,17 +40,14 @@ def named_artifact_echo_compiler(fallback, *, material_rows, permanent, card_typ
         gate = explicit_capabilities_gate(required, capability_registry=values["capability_registry"],
                                           capability_profile=values["capability_profile"])
         line = values["line"]
-        blocked = (append_residual(values["residuals"], kind="dependency_contract", text=line, span=span,
-                                   reason="Named-artifact echo requires its exact copy or committed public event",
-                                   blockers=gate.blockers),) if gate.blockers else ()
+        blocked = gate.blocked_residuals(values["residuals"], text=line, span=span,
+                                   reason="Named-artifact echo requires its exact copy or committed public event",)
         closure = gate.closure
         return OracleNode(node_id=values["node_id"], kind="triggered_ability", text=line, span=span,
             active_zone="battlefield", event=event, event_condition=condition, lowerable=True, exact=not blocked,
             template_id=f"named-artifact-echo-{event}-v1", effects=(effect,), target_schema=targets,
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, COVERAGE, *source_entry_cast_runtime_coverage(condition)),
             mechanics=("cr-603-handling-triggered-abilities",), residual_ids=blocked,
-            capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None)
+            **gate.node_capabilities(),)
 
     return compile_trigger

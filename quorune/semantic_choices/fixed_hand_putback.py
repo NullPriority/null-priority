@@ -13,6 +13,7 @@ from .model import (
     AutoContinue,ObjectChoice,ScalarChoice,SemanticChoiceRequest,
     SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _BASE=frozenset({'op','player','putback'})
 _SAVED=frozenset({'_stage','_choice_actor','_hand_incarnations','_stack_label'})
@@ -47,25 +48,26 @@ class FixedHandPutbackHandler:
             rows=tuple(sorted(context.query.objects(zones=('hand',),owner=context.actor),key=lambda row:row.ref))
             count=spec.required(len(rows))
             if not count:
-                return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue(reason='No hand card can be put back'))
+                return automatic_preparation(continuation_effect=FrozenMap(effect), reason='No hand card can be put back')
             if spec.placement is Placement.EITHER and '_placement' not in effect:
-                return SemanticChoicePreparation(
-                    request=SemanticChoiceRequest(prompt='Put the whole group on top or on the bottom of your library.',
-                        choice=ScalarChoice('placement',legal_values=('top','bottom')),
-                        public_context=FrozenMap({'stack':context.stack_ref,'operation':OP})),
-                    continuation_effect=FrozenMap({**base,'_stage':'placement','_choice_actor':context.actor}))
+                return requested_preparation(
+                    prompt='Put the whole group on top or on the bottom of your library.',
+                    choice=ScalarChoice('placement',legal_values=('top','bottom')),
+                    public_context=FrozenMap({'stack':context.stack_ref,'operation':OP}),
+                    continuation_effect=FrozenMap({**base,'_stage':'placement','_choice_actor':context.actor}),
+                )
             position=spec.resolved_placement(effect.get('_placement'))
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=('Choose a card from your hand to shuffle into your library.' if position=='shuffle'
-                            else 'Choose the required cards and order them nearest the library edge first.'),
-                    choice=ObjectChoice('cards',tuple(row.ref for row in rows),('hand',),
-                        minimum=count,maximum=count,visibility='actor_private',owner_relation='actor',
-                        schema_extras=FrozenMap({'order':'top_to_bottom' if position=='top' else 'bottom_to_top'} if position!='shuffle' else {})),
-                    public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
-                        'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]})),
+            return requested_preparation(
+                prompt=('Choose a card from your hand to shuffle into your library.' if position=='shuffle'
+                        else 'Choose the required cards and order them nearest the library edge first.'),
+                choice=ObjectChoice('cards',tuple(row.ref for row in rows),('hand',),
+                    minimum=count,maximum=count,visibility='actor_private',owner_relation='actor',
+                    schema_extras=FrozenMap({'order':'top_to_bottom' if position=='top' else 'bottom_to_top'} if position!='shuffle' else {})),
+                public_context=FrozenMap({'stack':context.stack_ref,'operation':OP,
+                    'objects':[{'id':row.ref,'name':row.printed_name} for row in rows]}),
                 continuation_effect=FrozenMap({**dict(effect),'_stage':'cards','_choice_actor':context.actor,
-                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows},'_stack_label':context.stack_label}))
+                    '_hand_incarnations':{row.ref:row.logical_object_id for row in rows},'_stack_label':context.stack_label}),
+            )
         except (ValueError,TypeError,KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
 
@@ -96,6 +98,6 @@ class FixedHandPutbackHandler:
             move=MoveObjectsSimultaneouslyIntent(actor,tuple(refs),('hand',),'library',
                 effect['_stack_label'],owned_only=True,library_order=order)
             shuffle=(FrozenMap({'op':'shuffle_controller_library','player':actor}),) if position=='shuffle' else ()
-            return SemanticChoiceCompletion(intents=(move,),prepend_effects=shuffle)
+            return intent_completion(intent=move, prepend_effects=shuffle)
         except (ValueError,TypeError,KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

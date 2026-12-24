@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -9,6 +10,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown
 
 
 class WaterbendModelCompilerTests(unittest.TestCase):
@@ -56,8 +58,112 @@ class WaterbendRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Waterbend witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
+
+    def test_ward_and_ordinary_waterbend_agree_for_all_tap_states(self):
+        from itertools import product
+        from types import SimpleNamespace
+        from quorune.object_query import ObjectQueryResult
+        from quorune.rules.ward_waterbend import choice_candidates
+        from quorune.rules.waterbend_payments import can_tap_for_waterbend
+
+        for flags in product((False, True), repeat=6):
+            controlled, battlefield, tapped, phased, artifact, creature = flags
+            types = tuple(t for t, present in (('artifact', artifact), ('creature', creature)) if present)
+            row = ObjectQueryResult('oid', 'REF', 'Probe', 'B', 'A' if controlled else 'B',
+                                    'battlefield' if battlefield else 'hand', types=types,
+                                    tapped=tapped, phased_out=phased)
+            query = SimpleNamespace(objects=lambda **kwargs: (row,))
+            expected = controlled and battlefield and not tapped and not phased and bool(types)
+            with self.subTest(flags=flags):
+                self.assertEqual(expected, can_tap_for_waterbend(row, 'A'))
+                self.assertEqual((row,) if expected else (), choice_candidates(query, 'A'))
+
+    def test_activation_waterbend_cannot_spend_a_third_tap_on_ordinary_generic(self):
+        from quorune.rules.waterbend_payments import activation_waterbend_plan
+
+        session = self.session(701705)
+        source = self.add(session.engine, 'Ruthless Waterbender', ref='cap-source')
+        dual = self.add(session.engine, 'Generic Bound Mentor', ref='cap-dual')
+        body = self.add(session.engine, 'Generic Bound Body', ref='cap-body')
+        ability = next(a for a in session.engine._activated_abilities(source) if a.waterbend is not None)
+        self.assertEqual(FixedWaterbendCost(2), ability.waterbend)
+        requirements = {'GENERIC': 3}
+
+        def plan(*cards, hint=False):
+            return activation_waterbend_plan(session.engine, 'A', source, ability, requirements,
+                                             {'waterbend_cards': [c.ref for c in cards]}, hint=hint)
+
+        self.fund(session, {})
+        self.assertIsNone(plan(hint=True))
+        self.assertIsNone(plan(source, dual, body))
+        session.state.players['A'].mana_pool['C'] = 1
+        self.assertIsNone(plan(source, dual, body))
+        self.assertIsNone(plan(dual, dual))
+        self.assertIsNone(plan(dual))
+        for result in (plan(hint=True), plan(dual, body)):
+            remaining, selected, payment, schema = result
+            self.assertEqual(1, remaining['GENERIC'])
+            self.assertEqual(2, len(selected))
+            self.assertEqual(2, len(payment.objects))
+            self.assertEqual(2, schema['waterbend_cards']['maximum'])
+            self.assertEqual(1, schema['waterbend_cards']['legal_refs'].count(dual.ref))
+        self.assertEqual({'GENERIC': 3}, requirements)
+
+    def test_waterbend_submission_preserves_snow_demand_like_the_hint(self):
+        from quorune.rules.waterbend_payments import select_waterbend_payment
+
+        session = self.session(701706)
+        dual = self.add(session.engine, 'Generic Bound Mentor', ref='snow-dual')
+        self.fund(session, {'C': 1})
+        for hint in (False, True):
+            for snow in (0, 1):
+                with self.subTest(hint=hint, snow=snow):
+                    plan = select_waterbend_payment(
+                        session.engine, 'A', FixedWaterbendCost(1), {'GENERIC': 2},
+                        {'waterbend_cards': [dual.ref]}, hint=hint, spend_context=None, snow_required=snow,
+                    )
+                    if snow:
+                        self.assertIsNone(plan)
+                    else:
+                        remaining, selected, _, _ = plan
+                        self.assertEqual(1, remaining['GENERIC'])
+                        self.assertEqual((dual.ref,), tuple(c.ref for c in selected))
+
+    def test_mixed_dual_type_payment_triggers_once_after_rejection_and_replay(self):
+        from common import make_rules_fixture_session
+        session = make_rules_fixture_session(self.db, self.deck, self.deck, seed=701707, players=3)
+        source = self.add(session.engine, 'Ruthless Waterbender', ref='mixed-source')
+        dual = self.add(session.engine, 'Generic Bound Mentor', ref='mixed-dual')
+        hidden = self.add(session.engine, 'Generic Bound Growth', zone='hand', ref='mixed-private')
+        for seat in 'ABC':
+            self.add(session.engine, 'Generic Waterbend Observer', seat=seat, ref='observer-' + seat)
+        self.fund(session, {'C': 1})
+        actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        action = next(a for a in actions if a['id'].startswith('activate:' + source.ref + ':'))
+        self.assertEqual(1, action['choice_schema']['waterbend_cards']['legal_refs'].count(dual.ref))
+        before = {seat: len(session.state.players[seat].zones['hand']) for seat in 'ABC'}
+
+        def check_private():
+            for viewer in 'BC':
+                self.assertNotIn(hidden.ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
+
+        check_private()
+        self.reject(session, action_id=action['id'], pay='auto', waterbend_cards=[dual.ref, dual.ref])
+        self.assertFalse(any(e.code == 'cost.waterbend' for e in session.state.events))
+        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto', 'waterbend_cards': [dual.ref]})
+        self.assertTrue(result.ok, result.summary)
+        check_private()
+        session = self.replay(session, load=True)
+        self.assertTrue(session.state.cards[dual.object_id].tapped)
+        self.assertFalse(session.state.cards[source.object_id].tapped)
+        self.assertEqual(0, session.state.players['A'].mana_pool.get('C', 0))
+        self.assertIsNone(self.resolve(session))
+        for seat in 'ABC':
+            self.assertEqual(before[seat] + int(seat == 'A'), len(session.state.players[seat].zones['hand']))
+        session = self.replay(session, load=True)
+        self.assertEqual(1, sum(e.code == 'cost.waterbend' for e in session.state.events))
+        check_private()
 
     def test_actual_ruthless_tapped_payment_offered_committed_and_replayed(self):
         session=self.session(701670);source=self.add(session.engine,'Ruthless Waterbender',ref='actual-ruthless')
@@ -279,7 +385,7 @@ class WaterbendRuntimeTests(unittest.TestCase):
     def test_waterbend_dependency_producer_payment_and_occurrence_mutants_are_killed(self):
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         with patch('quorune.compiler.spell_additional_cost_nodes.fixed_waterbend_additional_cost_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record('As an additional cost to cast this spell, waterbend {2}.\nDraw two cards.','Sorcery'),capability_registry=self.registry).status)
         for dependency,text,kind in (('cost.waterbend.fixed','Waterbend {2}: Draw a card.','Creature'),

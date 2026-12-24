@@ -1,4 +1,5 @@
 """Independent fixed instructions continue after a source-self graveyard entry."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -9,10 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
 
@@ -23,6 +21,7 @@ from quorune.self_zone_move_followups import (
     decode_self_entry_followup, self_entry_followup_effect,
 )
 from quorune.rules.self_zone_move_followups import self_entry_followup_node_capabilities
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfGraveyardReturnFollowupModelTests(unittest.TestCase):
@@ -119,16 +118,9 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         path = Path(cls.temp.name)/'return-followups.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/self-graveyard-return-followups-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source return follow-ups', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source return follow-ups')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self, session, source):
         self.priority(session, 'A')
@@ -140,8 +132,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         self.assertIsNotNone(offered)
         command = {'action_id': offered['id'], 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_both_originals_have_complete_normal_ability_and_source_admission(self):
         session = self.session(609301)
@@ -158,9 +149,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         session = self.session(609310)
         source = self.add(session.engine, 'Chronosavant', zone='graveyard')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'W': 1})
         self.activate(session, source)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -176,8 +165,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         crypt = self.add(session.engine, "Tormod's Crypt", seat='B')
         private = self.add(session.engine, 'Counterspell', seat='C', zone='hand')
         for card in (source, crypt):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         self.activate(session, source)
         self.priority(session, 'B')
         rows = session.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
@@ -201,8 +189,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         session.state.players['B'].poison = 1
         session.state.players['C'].poison = 2
         for card in (source, spell):self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 3, 'B': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1, 'U': 1})
         self.assertIsNone(self.activation(session, source))
         self.cast(session, 'A', spell)
         self.assertIsNone(self.resolve(session))

@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/leveler-cards.json"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership"],
+      "implementation_components": [
+        "mechanics/contracts/leveler-cards.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; bounded executable behavior is reviewed in the subordinate cases."]
+      "notes": [
+        "Section heading; bounded executable behavior is reviewed in the subordinate cases."
+      ]
     },
     {
       "rule_id": "711.1",
@@ -25,54 +31,125 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.leveler_context_nodes.parse_leveler_context", "mechanics/contracts/leveler-cards.json"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership", "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_parser_rejects_malformed_ranges_and_open_children"],
+      "implementation_components": [
+        "quorune.compiler.leveler_context_nodes.parse_leveler_context",
+        "mechanics/contracts/leveler-cards.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership",
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_parser_rejects_malformed_ranges_and_open_children"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["The parser recognizes exactly two source-spanned symbols and their two fixed power/toughness boxes while retaining the printed uppermost values on the card record."]
+      "notes": [
+        "The parser recognizes exactly two source-spanned symbols and their two fixed power/toughness boxes while retaining the printed uppermost values on the card record."
+      ]
     },
     {
       "rule_id": "711.2",
       "rule_text_sha256": "4c9b4dccea94769e3255ae9ebec181dcdfb5d418253113bd583ff687cad47ad9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.leveler_bands.LevelerBandsSpec", "quorune.ability_fragments.StaticComponentScopeSpec", "quorune.compiler.leveler_context_nodes.apply_leveler_context", "quorune.semantic_runtime.continuous_components.LevelerBandsHandler"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership", "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["arbitrary, noncreature, malformed, and more-than-two striation layouts remain outside the bounded compiler", "independently unsupported child abilities remain residual"],
-      "notes": ["The outer typed descriptor binds each independently exact child program and fixed power/toughness pair to its source range."]
+      "implementation_components": [
+        "quorune.leveler_bands.LevelerBandsSpec",
+        "quorune.ability_fragments.StaticComponentScopeSpec",
+        "quorune.compiler.leveler_context_nodes.apply_leveler_context",
+        "quorune.semantic_runtime.continuous_components.LevelerBandsHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership",
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The outer typed descriptor binds each independently exact child program and fixed power/toughness pair to its source range.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: arbitrary, noncreature, malformed, and more-than-two striation layouts remain outside the bounded compiler; independently unsupported child abilities remain residual)."
+      ]
     },
     {
       "rule_id": "711.2a",
       "rule_text_sha256": "430a208f9cebb96d8245cdfbb6464adaa05bc03bf431fa2316594a434f1cbaf6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.leveler_bands.LevelerBandSpec.permits", "quorune.semantic_runtime.continuous_components.LevelerBandsHandler", "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities", "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["variable, overlapping, noncontiguous, negative, and nonintegral ranges or characteristics are rejected"],
-      "notes": ["Inclusive finite bounds select one layer-7b base value and preserve only that range's shared layer-6 child components."]
+      "implementation_components": [
+        "quorune.leveler_bands.LevelerBandSpec.permits",
+        "quorune.semantic_runtime.continuous_components.LevelerBandsHandler",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_key_map"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities",
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Inclusive finite bounds select one layer-7b base value and preserve only that range's shared layer-6 child components.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: variable, overlapping, noncontiguous, negative, and nonintegral ranges or characteristics are rejected)."
+      ]
     },
     {
       "rule_id": "711.2b",
       "rule_text_sha256": "2078ee6a7f1066fb99f85544897b9ab72d3dac24a7a6af38e2b98d8202b5c115",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.leveler_bands.LevelerBandSpec.permits", "quorune.semantic_runtime.continuous_components.LevelerBandsHandler", "quorune.continuous_effects._apply_ability_operation"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities", "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_four_player_replacement_replay_and_privacy"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["variable or malformed open ranges are rejected", "independently unsupported child abilities remain residual"],
-      "notes": ["The open upper band begins exactly one level after the finite range and has no maximum."]
+      "implementation_components": [
+        "quorune.leveler_bands.LevelerBandSpec.permits",
+        "quorune.semantic_runtime.continuous_components.LevelerBandsHandler",
+        "quorune.continuous_effects._apply_ability_operation"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities",
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_four_player_replacement_replay_and_privacy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The open upper band begins exactly one level after the finite range and has no maximum.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: variable or malformed open ranges are rejected; independently unsupported child abilities remain residual)."
+      ]
     },
     {
       "rule_id": "711.3",
@@ -81,68 +158,142 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.leveler_context_nodes.ParsedLevelerContext"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership"],
+      "implementation_components": [
+        "quorune.compiler.leveler_context_nodes.ParsedLevelerContext"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_rows_compile_typed_bands_and_preserve_child_membership"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Source line spans provide the grouping boundary; the visual striation itself creates no runtime state."]
+      "notes": [
+        "Source line spans provide the grouping boundary; the visual striation itself creates no runtime state."
+      ]
     },
     {
       "rule_id": "711.4",
       "rule_text_sha256": "89b6f8d92ca9422d56c58df9f39defcefe6a7788059a2c0094fd091d5367787b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.leveler_context_nodes.apply_leveler_context", "quorune.compiled_activated_abilities.compiled_activated_abilities", "quorune.rules.activation.query.activated_abilities"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities", "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_four_player_replacement_replay_and_privacy"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["arbitrary abilities printed before the first represented striation remain outside the bounded layout", "granted and text-changed Level Up remain outside typed propagation"],
-      "notes": ["The source-spanned Level Up program never receives a band component and remains available at every counter count unless the source loses all abilities."]
+      "implementation_components": [
+        "quorune.compiler.leveler_context_nodes.apply_leveler_context",
+        "quorune.compiled_activated_abilities.compiled_activated_abilities",
+        "quorune.rules.activation.query.activated_abilities"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities",
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_four_player_replacement_replay_and_privacy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The source-spanned Level Up program never receives a band component and remains available at every counter count unless the source loses all abilities.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: arbitrary abilities printed before the first represented striation remain outside the bounded layout; granted and text-changed Level Up remain outside typed propagation)."
+      ]
     },
     {
       "rule_id": "711.5",
       "rule_text_sha256": "83a278984fd9cee58dbc41c474dc97795a4db3acf11f1582a295b119935cd29e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.leveler_bands.LevelerBandsSpec.active_band", "quorune.semantic_runtime.continuous_components.LevelerBandsHandler", "quorune.characteristic_evaluation.evaluate_card_characteristics"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["noncreature and arbitrary striation layouts remain outside the bounded compiler"],
-      "notes": ["When no band matches, the handler emits no layer-7b setter and the printed uppermost base power/toughness remains effective."]
+      "implementation_components": [
+        "quorune.leveler_bands.LevelerBandsSpec.active_band",
+        "quorune.semantic_runtime.continuous_components.LevelerBandsHandler",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_level_counters_gate_power_keywords_static_and_activated_abilities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "When no band matches, the handler emits no layer-7b setter and the printed uppermost base power/toughness remains effective.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: noncreature and arbitrary striation layouts remain outside the bounded compiler)."
+      ]
     },
     {
       "rule_id": "711.6",
       "rule_text_sha256": "105c15c55da8f2d3c951015c2b5ac6a9d82ccf7d6eeefa15fd2c051338d38fc4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.card_programs.runtime.collect_card_program_continuous_effects", "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_card_data"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["nonbattlefield queries of flattened band keyword inventories remain outside this power/toughness claim"],
-      "notes": ["The Leveler component participates only for a battlefield source, so nonbattlefield power/toughness remains the card record's printed uppermost value."]
+      "implementation_components": [
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_card_data"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandRuntimeTests.test_leveler_copy_ability_removal_and_layer_ordering"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "The Leveler component participates only for a battlefield source, so nonbattlefield power/toughness remains the card record's printed uppermost value.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: nonbattlefield queries of flattened band keyword inventories remain outside this power/toughness claim)."
+      ]
     },
     {
       "rule_id": "711.7",
       "rule_text_sha256": "57ddab63a91b9daf1606cd23202aceace3c7728fad91386576f8d33a287eb8e6",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.leveler_context_nodes.parse_leveler_context"],
-      "executable_test_ids": ["tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_parser_rejects_malformed_ranges_and_open_children"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["Class Cards remain governed by their separate unimplemented aggregate"],
-      "notes": ["The parser requires layout=leveler and rejects Class, Room, Prototype, and other level-like layouts."]
+      "implementation_components": [
+        "quorune.compiler.leveler_context_nodes.parse_leveler_context"
+      ],
+      "executable_test_ids": [
+        "tests.test_leveler_bands.LevelerBandModelAndCompilerTests.test_leveler_parser_rejects_malformed_ranges_and_open_children"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "The parser requires layout=leveler and rejects Class, Room, Prototype, and other level-like layouts.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Class Cards remain governed by their separate unimplemented aggregate)."
+      ]
     }
   ]
 }

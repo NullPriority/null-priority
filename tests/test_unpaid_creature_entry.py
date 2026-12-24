@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,13 +9,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.unpaid_creature_entry import CAPABILITY, GROUP_FIELD, condition, condition_actual
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SOURCE = "Satoru, the Infiltrator"
@@ -30,11 +29,7 @@ class UnpaidCreatureEntryTests(InheritedNativeFixture, unittest.TestCase):
             "plural-reanimation-cards", "activation-public-state-cards", "turn-cast-grant-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Unpaid creature entries", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Unpaid creature entries")
 
     def test_actual_paid_and_zero_cast_tokens_and_simultaneous_returns_use_one_draw_and_replay(self):
         game = self.session(603427)
@@ -47,8 +42,7 @@ class UnpaidCreatureEntryTests(InheritedNativeFixture, unittest.TestCase):
         returned_myr = self.add(game.engine, "Memnite", zone="graveyard")
         for card in (source, free, paid, token_spell, return_spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U":1, "B":1, "C":4, "W":2, "G":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U":1, "B":1, "C":4, "W":2, "G":1})
         for card, targets in ((source, ()), (paid, ()), (token_spell, ())):
             self.cast(game, "A", card, targets)
             self.resolve_top(game)
@@ -130,15 +124,13 @@ class GraveyardCreatureCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(eligible), {row["id"] for row in options})
         before = authoritative_state_hash(game.state)
         command = {"action_id": "choose", "choice": chosen}
-        rejected = game.act("pilot:B", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": "not-an-original-model"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         previous = set(game.state.cards)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         new, = [card for oid, card in game.state.cards.items() if oid not in previous and card.is_token]
         return game, new
 
@@ -152,8 +144,7 @@ class GraveyardCreatureCopyTests(InheritedNativeFixture, unittest.TestCase):
         first_return = self.add(game.engine, "Proclamation of Rebirth", zone="hand", ref="first-return")
         second_return = self.add(game.engine, "Proclamation of Rebirth", zone="hand", ref="second-return")
         boost = self.add(game.engine, "Generic Bound Growth", zone="hand")
-        self.prepare(game, mana={"C": 6, "G": 2, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "G": 2, "W": 3})
 
         self.cast(game, "A", other_entry)
         self.resolve_top(game)
@@ -189,8 +180,7 @@ class GraveyardCreatureCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Muldrotha, the Gravetide")
         source = self.original(game, zone="graveyard")
         model = self.add(game.engine, "Ornithopter", zone="graveyard", ref="cast-from-graveyard")
-        self.prepare(game, mana={"B": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 2})
 
         def grave_cast(card, kind):
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -274,8 +264,7 @@ class GraveyardCreatureCopyTests(InheritedNativeFixture, unittest.TestCase):
         returns = self.add(game.engine, "Proclamation of Rebirth", zone="hand")
         removal = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
         game.state.players["B"].mana_pool["R"] = 1
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast(game, "A", returns, [model.ref])
         self.resolve_top(game)
         original_ref = game.state.cards[model.object_id].ref

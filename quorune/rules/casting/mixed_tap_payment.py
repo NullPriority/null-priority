@@ -61,9 +61,15 @@ def apply_tap_payments(host, seat, option, mechanics, response, *, hint, spend_c
     if selections is None:
         return False
     original = canonical_mana_requirements(option["requirements"])
-    if (not _apply_improvise(host, seat, option, improvise, selections, hint=False, **context)
-            or not _apply_convoke(host, seat, option, selections, hint=False, **context)):
+    # Publish both allocations together. Keep choice diagnostics on rejection.
+    staged = dict(option)
+    staged_cards = list(selected_cards)
+    context["selected_cards"] = staged_cards
+    if (not _apply_improvise(host, seat, staged, improvise, selections, hint=False, **context)
+            or not _apply_convoke(host, seat, staged, selections, hint=False, **context)):
         return False
+    option.update(staged)
+    selected_cards[:] = staged_cards
     if hint:
         schema = choice_schema["convoke_cards"]
         schema["maximum"] = min(len(schema["legal_refs"]), sum(original[symbol] for symbol in CONVOKE_PAYMENT_SYMBOLS))
@@ -76,19 +82,18 @@ def apply_tap_payments(host, seat, option, mechanics, response, *, hint, spend_c
 def revalidate_mixed_tap_payment(host, proposal, option):
     if MIXED_TAP_PAYMENT_FIELD not in option:
         return
-    from .costs import _improvise_candidates, revalidate_convoke_payment
+    from .costs import revalidate_improvise_payment, revalidate_convoke_payment
 
     value = option[MIXED_TAP_PAYMENT_FIELD]
     if (not isinstance(value, Mapping) or set(value) != {"schema_version", "improvise_cards"}
             or type(value["schema_version"]) is not int or value["schema_version"] != 1):
         raise ValueError("Mixed tap payment snapshot is malformed")
     refs = value["improvise_cards"]
-    if not isinstance(refs, list) or any(type(ref) is not str or not ref for ref in refs) or len(set(refs)) != len(refs):
+    if not isinstance(refs, list):
         raise ValueError("Mixed Improvise selections are malformed")
+    revalidate_improvise_payment(host, proposal, refs)
     plan = revalidate_convoke_payment(host, proposal.seat, option)
-    current_artifacts = {card.ref for card in _improvise_candidates(host, proposal.seat)}
-    if (plan is None or set(refs).intersection(plan.selected_refs)
-            or not set(refs) <= set(proposal.tap_cost_refs) or not set(refs) <= current_artifacts):
+    if plan is None or set(refs).intersection(plan.selected_refs):
         raise ValueError("A mixed payment resource changed during mana payment")
 
 

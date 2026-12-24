@@ -196,11 +196,10 @@ def treasure_paid_cast_node(*, node_id, line, material_line, span,
     gate = explicit_capabilities_gate(
         dependencies, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Treasure-paid cast result requires the committed payment and result owners",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -208,10 +207,7 @@ def treasure_paid_cast_node(*, node_id, line, material_line, span,
         template_id=template, effects=effects,
         mechanics=("cr-603-handling-triggered-abilities", *mechanics),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )
 
 
@@ -331,18 +327,12 @@ def _reminder_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Class reminder depends on untrusted lifecycle semantics",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Class reminder depends on untrusted lifecycle semantics",
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=f"{face_id}:class-reminder",
@@ -356,10 +346,7 @@ def _reminder_node(
         template_id=CLASS_REMINDER_TEMPLATE_ID,
         mechanics=(CLASS_MECHANIC_ID,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
 
 
@@ -387,18 +374,12 @@ def _level_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Class activation depends on untrusted lifecycle semantics",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Class activation depends on untrusted lifecycle semantics",
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=f"{face_id}:class-level:{parsed.level}",
@@ -422,10 +403,7 @@ def _level_node(
         mechanics=(CLASS_MECHANIC_ID,),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
 
 
@@ -448,18 +426,12 @@ def _level_scope_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Class level scope depends on untrusted lifecycle semantics",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Class level scope depends on untrusted lifecycle semantics",
         )
-        if gate.blockers
-        else ()
     )
     provisional = OracleNode(
         node_id=f"{face_id}:class-level:{parsed.level}:scope",
@@ -473,10 +445,7 @@ def _level_scope_node(
         template_id=CLASS_LEVEL_SCOPE_TEMPLATE_ID,
         mechanics=(CLASS_MECHANIC_ID,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        **gate.node_capabilities(),
     )
     parent_ability_id = generated_ability_id(
         kind=provisional.kind,

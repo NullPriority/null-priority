@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-01-scattering-stroke",
+      "card_name": "Scattering Stroke",
+      "face_name": "Scattering Stroke",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Counter target spell. Clash with an opponent. If you win, at the beginning of your next main phase, you may add an amount of {C} equal to that spell's mana value."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-01-scattering-stroke-v1",
+          "effects": [
+            {
+              "op": "p2_b5_01_scattering_stroke",
+              "p2_b5_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-01",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-608-2b",
+            "cr-701-5",
+            "cr-701-23"
+          ],
+          "capability_deps": [
+            "spell.scattering_stroke.counter_clash_delayed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ScatteringStrokeChoiceHandler, ScatteringStrokeIntent, ScatteringStrokeManaChoiceHandler, and ScatteringStrokeManaIntent: counters target spell on the stack and records its mana value, clashes with an opponent (reveal top card of each library, win if controller's card has strictly greater mana value, place each revealed card on top or bottom), and if controller wins, arms a CR 400.7 delayed trigger on PlayerState.stats that optionally adds that amount of {C} at the beginning of controller's next main phase."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-01-vengeful-rebirth",
+      "card_name": "Vengeful Rebirth",
+      "face_name": "Vengeful Rebirth",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target card from your graveyard to your hand. If you return a nonland card to your hand this way, Vengeful Rebirth deals damage equal to that card's mana value to any target."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-01-vengeful-rebirth-v1",
+          "effects": [
+            {
+              "op": "p2_b5_01_vengeful_rebirth",
+              "p2_b5_01_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-01",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.vengeful_rebirth.regrowth_damage_self_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via VengefulRebirthChoiceHandler and VengefulRebirthIntent: returns target card from controller's graveyard to hand; if a nonland card was returned this way, deals damage equal to that card's mana value to any target (creature, planeswalker, battle, or player); then exiles Vengeful Rebirth."
+        },
+        {
+          "match": {
+            "exact_material": "Exile Vengeful Rebirth."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-01-vengeful-rebirth-self-exile-v1",
+          "effects": [
+            {
+              "op": "exile_self",
+              "player": "$controller",
+              "source": "$source"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-01",
+            "cr-400-7",
+            "cr-608-2c"
+          ],
+          "capability_deps": [
+            "spell.vengeful_rebirth.regrowth_damage_self_exile"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'exile_self'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    }
+  ]
+}

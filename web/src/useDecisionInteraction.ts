@@ -9,6 +9,7 @@ import type { ObservedTableAction } from "./useTableLoop";
 
 type Draft = {
   decisionId: string;
+  actor: string | null;
   viewRevision: number;
   scope: string;
   action: LegalAction;
@@ -25,8 +26,9 @@ type Submission = { scope: string } & (
 );
 
 export function useDecisionInteraction({
-  view, gameId, timeline, enabled, onNotice, actionObserver, chapter, preserveEquivalentDraft, chooseAbilityPayer, castSources,
+  command = api.command, view, gameId, timeline, enabled, onNotice, actionObserver, chapter, preserveEquivalentDraft, chooseAbilityPayer, castSources,
 }: {
+  command?: typeof api.command;
   view: ProjectedView | null;
   gameId: string;
   timeline?: string;
@@ -66,7 +68,7 @@ export function useDecisionInteraction({
   const ownsDecision = view?.principal === "pilot:" + decision?.actor && Boolean(decision?.cap);
   const offer = preserveEquivalentDraft && draft?.scope === scope && ownsDecision && decision?.id === draft.decisionId
     ? decision.legal_actions.find(action => action.id === draft.action.id) : undefined;
-  const stale = draft !== null && (draft.scope !== scope || draft.decisionId !== decision?.id || (preserveEquivalentDraft
+  const stale = draft !== null && (draft.scope !== scope || draft.decisionId !== decision?.id || draft.actor !== decision?.actor || (preserveEquivalentDraft
     ? !offer || JSON.stringify(draft.action) !== JSON.stringify(offer)
     : draft.viewRevision !== view?.viewRevision));
   const active = stale ? null : draft && offer && view && draft.viewRevision !== view.viewRevision
@@ -132,7 +134,7 @@ export function useDecisionInteraction({
         && !field.ordered && field.default === undefined)) values.cost_cards = [];
     setDraft({
       action,
-      decisionId: view.decision.id,
+      decisionId: view.decision.id, actor: view.decision.actor,
       viewRevision: view.viewRevision,
       scope,
       values,
@@ -160,7 +162,7 @@ export function useDecisionInteraction({
     const form = parkedOffer.form;
     const values = form ? restoreCastChoices(form, currentParked.draft.values) : {};
     setDraft({
-      action: parkedOffer, decisionId: decision.id, viewRevision: view.viewRevision,
+      action: parkedOffer, decisionId: decision.id, actor: decision.actor, viewRevision: view.viewRevision,
       scope,
       values, errors: form ? validateChoices(form, values) : [],
     });
@@ -183,7 +185,7 @@ export function useDecisionInteraction({
       const timing = automatic === undefined || visible?.id !== envelope.decision_id ? undefined
         : `${automatic ? "a" : "m"}:${Math.min(9_999_999, Math.round(started - visible.time))}`
           + (visible.rendering === undefined ? "" : `:${visible.rendering}`);
-      const { receipt } = await api.command(gameId, envelope, timing);
+      const { receipt } = await command(gameId, envelope, timing);
       if (!isCurrent()) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: receipt.ok, revision: receipt.state_revision });
       setLastMove({

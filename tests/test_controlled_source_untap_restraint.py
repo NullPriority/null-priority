@@ -1,25 +1,21 @@
 """The original entry trigger taps and retains a controller-dependent untap restraint."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_continuity import SourceContinuitySnapshot
 from quorune.source_tap_effect import SOURCE_CONTROL_UNTAP_CAPABILITY, SOURCE_CONTROL_UNTAP_FIELD
 from quorune.source_untap_rule_model import ResolvedSourceUntapRestraint
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,16 +26,11 @@ CANDIDATES = ("Dungeon Geists", "Icefall Regent", "Tidebinder Mage")
 class ControlledSourceUntapRestraintTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-source-untap-restraint.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-source-untap-restraint-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled-source untap restraint", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="controlled-source-untap-restraint.sqlite3",
+        sources=("controlled-source-untap-restraint-cards.json",),
+        deck_name="Controlled-source untap restraint",
+    )
 
     def test_complete_original_creature_entries_keep_flying_and_the_icefall_cast_tax(self):
         for name in CANDIDATES:
@@ -125,8 +116,7 @@ class ControlledSourceUntapRestraintTests(InheritedNativeFixture, unittest.TestC
         self.cast_for(game, actor, spell, [card.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
-        answer = game.act("pilot:" + actor, {"action_id": "choose", "choice": mode})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "choice": mode})
         self.assertIsNone(self.resolve(game))
 
     def test_actual_mage_rejects_a_blue_target_and_restrains_an_already_tapped_red_creature(self):
@@ -141,8 +131,7 @@ class ControlledSourceUntapRestraintTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         red.tapped = True
         blue.tapped = True
-        self.prepare(game, actor="A", active="A", mana={"U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 4})
         self.cast_for(game, "A", source, reserve={"U": 2})
         self.until(game, lambda value: value.state.pending_decision.kind == "semantic.target")
         for target in (blue, own):

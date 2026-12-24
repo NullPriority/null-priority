@@ -38,6 +38,22 @@ function reasonsFor(line: RuleLine, changes: Row[]) {
   const matches = changes.filter(reason => {
     if (reason.operation === "remove_all_abilities") return removed;
     if (reason.operation === "replace_text") return false;
+    if (EXTERNAL_RULE_OPERATIONS.has(String(reason.operation ?? ""))) {
+      const lower = normalized(line.text);
+      if (typeof reason.match === "string" && reason.match.trim()) {
+        return lower.includes(normalized(reason.match));
+      }
+      if (typeof reason.value !== "string") return false;
+      const value = normalized(reason.value);
+      if (value.startsWith("goaded")) return lower.includes("goad");
+      if (reason.operation === "tax") return lower.includes("unless") || lower.includes("pay");
+      if (value.includes("can't attack or block")) return lower.includes("can't attack or block");
+      if (value.includes("can't attack")) return lower.includes("can't attack");
+      if (value.includes("can't block")) return lower.includes("can't block");
+      if (value.includes("must attack")) return lower.includes("attack if able") || lower.includes("attacks each combat");
+      if (value.includes("must block")) return lower.includes("block if able") || lower.includes("blocks each combat");
+      return lower.includes(value);
+    }
     if (typeof reason.value !== "string") return false;
     const value = normalized(reason.value);
     const direction = reason.operation === "remove_ability" || reason.operation === "prohibit_ability";
@@ -45,6 +61,28 @@ function reasonsFor(line: RuleLine, changes: Row[]) {
   });
   if (matches.length) return matches;
   return changes.length === 1 && changes[0].operation === "replace_text" ? changes : [];
+}
+
+export const EXTERNAL_RULE_OPERATIONS = new Set(["requirement", "restriction", "tax", "prevention"]);
+
+export function externalRuleChanges(display: Row): Row[] {
+  return list(display.changes).map(record).filter(row =>
+    EXTERNAL_RULE_OPERATIONS.has(String(row.operation ?? "")) && typeof row.value === "string" && row.value.trim().length > 0);
+}
+
+export function durationLabel(duration?: JsonValue): string {
+  switch (duration) {
+    case "until_end_of_turn": return "until end of turn";
+    case "until_end_of_combat": return "until end of combat";
+    case "until_next_turn": return "until next turn";
+    case "until_end_of_next_turn": return "until end of next turn";
+    case "until_controller_next_turn": return "until controller’s next turn";
+    case "until_unattached": return "while attached";
+    case "until_source_leaves_or_untaps": return "until source untaps or leaves";
+    case "until_source_control_changes": return "while controlled by same player";
+    case "until_used": return "until used";
+    default: return "";
+  }
 }
 
 export function ruleLines(display: Row, oracle: string, printed: string, keywords?: JsonValue, baseline?: JsonValue) {
@@ -55,7 +93,8 @@ export function ruleLines(display: Row, oracle: string, printed: string, keyword
   const override = display.text_mode === "override" && typeof display.text === "string";
   const before = splitRules(String(top?.o ?? printed), names);
   const current = splitRules(override ? String(display.text) : String(top?.o ?? oracle), names);
-  const changes = list(display.changes).map(record);
+  const changes = list(display.changes).map(record).filter(row =>
+    !EXTERNAL_RULE_OPERATIONS.has(String(row.operation ?? "")));
   const hasBaseline = Array.isArray(baseline) || Boolean(top);
   const wiped = changes.some(row => row.operation === "remove_all_abilities");
   const additions = new Set(changes.filter(row => row.operation === "add_ability" && typeof row.value === "string")
@@ -194,6 +233,21 @@ export function sourceHighlight(reason: Row, lines: string[]) {
     if (reason.operation === "modify_power_toughness" && typeof reason.p === "number" && typeof reason.q === "number") {
       const delta = signed(reason.p) + "/" + signed(reason.q);
       return lower.split(/\bgets?\s+/).slice(1).some(tail => tail.startsWith(delta) && !/^\d/.test(tail.slice(delta.length)));
+    }
+    if (EXTERNAL_RULE_OPERATIONS.has(String(reason.operation ?? ""))) {
+      if (typeof reason.match === "string" && reason.match.trim()) {
+        return lower.includes(normalized(reason.match));
+      }
+      if (typeof reason.value !== "string") return false;
+      const value = normalized(reason.value);
+      if (value.startsWith("goaded")) return lower.includes("goad");
+      if (reason.operation === "tax") return lower.includes("unless") || lower.includes("pay");
+      if (value.includes("can't attack or block")) return lower.includes("can't attack or block");
+      if (value.includes("can't attack")) return lower.includes("can't attack");
+      if (value.includes("can't block")) return lower.includes("can't block");
+      if (value.includes("must attack")) return lower.includes("attack if able") || lower.includes("attacks each combat");
+      if (value.includes("must block")) return lower.includes("block if able") || lower.includes("blocks each combat");
+      return lower.includes(value);
     }
     if (typeof reason.value !== "string") return false;
     const value = normalized(reason.value);

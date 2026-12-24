@@ -1,5 +1,7 @@
 """A paid, untargeted exile choice and its ordinary turn play permissions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -28,17 +30,11 @@ FIXTURE = ROOT / "tests" / "fixtures" / "void-counter-play-cards.json"
 
 
 class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "void-counter-play.sqlite3"
-        build_fixture_database([FIXTURE], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Exile choice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='void-counter-play.sqlite3',
+        sources=('void-counter-play-cards.json',),
+        deck_name='Exile choice',
+    )
 
     def source(self, game, *, seat="A", ref="void-source"):
         card = self.add(game.engine, CARD, seat=seat, ref=ref)
@@ -67,16 +63,14 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate_void(self, game, source):
         action_id = f"activate:{source.ref}:ab3"
         self.assertIn(action_id, self.offers(game))
         self.reject(game, "A", {"action_id": action_id, "targets": ["B"], "pay": "auto"})
-        result = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         item = game.state.stack[-1]
         self.assertEqual((), tuple(item.targets))
         self.assertEqual(source.object_id, item.source_object_id)
@@ -88,8 +82,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.pending_decision.payload_by_actor["A"]
 
     def choose(self, game, card):
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [card.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [card.ref]})
 
     def test_original_exact_dependency_and_nearby_grammar(self):
         record = self.db.by_oracle_id(ORACLE_ID)
@@ -170,8 +163,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": action_id, "cost_option": "without_mana_cost",
                    "targets": [remaining.ref], "sacrifice_cards": [payment.ref],
                    "pay": "manual", "payment": {}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("A", game.state.stack[-1].controller)
         self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
         self.assertNotIn(PERMISSIONS_FIELD, game.state.cards[free.object_id].annotations)
@@ -243,8 +235,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
                 action_id = f"play-land:{land.ref}"
                 if active == "A":
                     self.assertIn(action_id, self.offers(game))
-                    result = game.act("pilot:A", {"action_id": action_id})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id})
                     current = game.state.cards[land.object_id]
                     self.assertEqual(("battlefield", "B", "A"), (current.zone, current.owner, current.controller))
                     self.assertEqual(0, game.state.players["A"].land_plays_remaining)
@@ -269,8 +260,7 @@ class VoidCounterPlayTests(InheritedNativeFixture, unittest.TestCase):
         legacy = SemanticRegistry().get(ORACLE_ID + ":ability:ab3")
         (legacy,) = with_activated_ability_catalog(self.db.by_oracle_id(ORACLE_ID), (legacy,))
         game.engine.semantics.put(legacy)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         action_id = f"activate:{source.ref}:ab3"
         self.assertIn(action_id, self.offers(game))
         result = game.act("pilot:A", {"action_id": action_id, "targets": [marked.ref], "pay": "auto"})
@@ -389,8 +379,7 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
         tapped = self.add(game.engine, "Sol Ring", ref="urza-tapped-artifact")
         tapped.tapped = True
         nonartifact = self.add(game.engine, "Grizzly Bears", ref="urza-nonartifact")
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         construct, = (card for card in game.state.cards.values()
@@ -464,8 +453,7 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
         count = game.state.players["A"].stats.get("shuffle_count", 0)
         mana = game.state.players["A"].mana_pool.get("C", 0)
         self.reject(game, "A", {"action_id": action_id, "targets": ["B"], "pay": "auto"})
-        accepted = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         item, = game.state.stack
         self.assertEqual(("activated_ability", source.object_id, []), (item.kind, item.source_object_id, item.targets))
         self.assertEqual(prior, tuple(game.state.players["A"].zones["library"]))
@@ -561,8 +549,7 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": action, "cost_option": "without_mana_cost", "targets": [target.ref],
                    "pay": "manual", "payment": {}}
         self.reject(game, "A", command)
-        result = game.act("pilot:A", {**command, "sacrifice_cards": [payment.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "sacrifice_cards": [payment.ref]})
         self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[target.object_id].zone)
@@ -578,8 +565,7 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(action, self.offers(game))
         command = {"action_id": action, "cost_option": "without_mana_cost", "targets": ["B"], "pay": "auto"}
         self.reject(game, "A", {**command, "x": 1})
-        accepted = game.act("pilot:A", {**command, "x": 0})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "x": 0})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life, game.state.players["B"].life)
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -600,8 +586,7 @@ class UrzaNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if active == "A":
                     action = f"play-land:{card.ref}"
                     self.assertIn(action, self.offers(game))
-                    result = game.act("pilot:A", {"action_id": action})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action})
                     self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
                     self.assertEqual(0, game.state.players["A"].land_plays_remaining)
                     self.assertNotIn(f"play-land:{hand_land.ref}", self.offers(game))

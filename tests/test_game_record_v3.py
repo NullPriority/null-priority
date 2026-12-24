@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import gzip
 import json
 import tempfile
@@ -25,6 +26,7 @@ from quorune.semantic_runtime import (
     runtime_component_inventory,
 )
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
@@ -259,8 +261,8 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         state.cards = {"first": first, "middle": middle, "last": last}
         batch_results = []
 
-        def observe_batch(*args):
-            result = original(*args)
+        def observe_batch(*args, **kwargs):
+            result = original(*args, **kwargs)
             rows, pending, _ = result
             batch_results.append((tuple(rows), pending[0]))
             return result
@@ -1158,18 +1160,6 @@ class RuntimeTrustManifestSchemaTests(unittest.TestCase):
 
         untouched = expected({"a": first_wire, "z": second_wire})
 
-        class OffSwitch:
-            calls = 0
-
-            def __bool__(self):
-                self.calls += 1
-                return False
-
-        switch = OffSwitch()
-        with patch.object(record_trust.util, "_native_canonical_enabled", switch):
-            self.assertEqual(untouched, record_trust.semantics_fingerprint(registry))
-        self.assertEqual(1, switch.calls)
-
         class InstanceReader:
             def __get__(self, instance, owner):
                 if instance is None:
@@ -1355,9 +1345,7 @@ class GameRecordV3Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_format_provenance_rejects_field_drift_and_type_aliases(self):
         from quorune.model import GameConfig
@@ -1529,8 +1517,7 @@ class GameRecordV3Tests(unittest.TestCase):
                 side_effect=AssertionError("unused CardProgram catalog"),
             ),
         ):
-            result = session.act(principal, {"action_id": "keep"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "keep"})
             self.assertEqual(1, len(session.commands))
             self.assertNotIn("programs_used", session.commands[0])
             recorded = session.commands[0]["semantics"]
@@ -1622,7 +1609,7 @@ class GameRecordV3Tests(unittest.TestCase):
         principal = session.pending_principals()[0]
         packet = session.packet(principal, full=True)
         raw_token = packet["decision"]["cap"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             principal,
             {
                 "action_id": "keep",
@@ -1632,7 +1619,6 @@ class GameRecordV3Tests(unittest.TestCase):
                 "model_id": "test-pilot",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         seat_log = session.decisions[0]
         self.assertTrue(
             all(
@@ -1842,14 +1828,13 @@ class GameRecordV3Tests(unittest.TestCase):
         principal = session.pending_principals()[0]
         session.decisions = SealedJournal(session.decisions)
         session.packet(principal, full=True)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             principal,
             {
                 "action_id": "cast:not-a-real-object",
                 "reason": "Intentional invalid-action regression.",
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(len(session.commands), 0)
         self.assertEqual(len(session.decisions), 1)
         self.assertFalse(session.decisions[0]["accepted"])

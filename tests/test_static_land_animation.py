@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR205.1b and302.6: static land creatures retain land and control history."""
 
@@ -6,12 +8,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_expanded_basic_type_setting as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class StaticLandAnimationTests(unittest.TestCase):
@@ -36,11 +36,9 @@ class StaticLandAnimationTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/static-land-animation-cards.json',ROOT/'tests/fixtures/fixed-basic-type-setting-cards.json',
             ROOT/'tests/fixtures/attached-occurrence-cards.json',ROOT/'tests/fixtures/expanded-basic-type-setting-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Static land animation',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Static land animation')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_derived_animation_requires_its_independent_amount_and_target_authority(self):
         from dataclasses import replace
@@ -82,8 +80,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand")
         artifact.acquired_control_turn_count = -1
         artifact.counters["+1/+1"] = 1
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         action, = (entry for entry in self.offered(session, "A") if entry["id"] == "cast:" + spell.ref)
         self.assertIn(artifact.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn(creature.ref, action["target_schema"]["legal_refs"])
@@ -92,8 +89,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[artifact.object_id]
         data = session.engine._effective_card_data(current)
@@ -105,8 +101,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertEqual([(1, 1)], setters)
         self.priority(session, "B")
         mana, = (entry for entry in self.offered(session, "B") if artifact.ref in entry["id"])
-        result = session.act("pilot:B", {"action_id": mana["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": mana["id"]})
         self.assertEqual(2, session.state.players["B"].mana_pool["C"])
         self.private_replay(session, private)
         expire_end_of_turn_continuous_effects(session.state)
@@ -117,8 +112,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         session = self.session(844003)
         spell = self.add(session.engine, "Karn's Touch", zone="hand")
         land = self.add(session.engine, "Darksteel Citadel", seat="B")
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         self.offered_cast(session, spell, {"U": 2}, [land.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
@@ -130,8 +124,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         steel = self.add(session.engine, "Sculpting Steel", zone="hand")
         original = self.add(session.engine, "Sol Ring", seat="B")
         self.assertTrue(self.binding(session, steel)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 3, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 2})
         self.offered_cast(session, steel, {"C": 3})
         self.assertEqual("replacement.order", self.resolve(session).kind)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
@@ -158,8 +151,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         private = self.add(session.engine, "Generic Bound Growth", seat="C", zone="hand", ref="toymaker-private")
         artifact = self.add(session.engine, "Sol Ring", seat="D")
         creature = self.add(session.engine, "Memnite", seat="D")
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         offer, = (entry for entry in self.offered(session, "A") if entry["id"].startswith(f"activate:{source.ref}:"))
         self.assertNotIn(discard.ref, str(session.packet("pilot:D", full=True)))
         command = {"action_id": offer["id"], "targets": [artifact.ref], "cost_cards": [discard.ref], "pay": "auto"}
@@ -167,8 +159,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {**command, "targets": [creature.ref]}).ok)
         self.assertFalse(session.act("pilot:A", {**command, "cost_cards": [private.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
         self.assertEqual("D", session.state.cards[artifact.object_id].controller)
@@ -180,8 +171,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         session = self.session(844008)
         sydri = self.add(session.engine, "Sydri, Galvanic Genius")
         artifact = self.add(session.engine, "Sol Ring", seat="B")
-        self.prepare(session, mana={"U": 1, "W": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "W": 1, "B": 1})
         animation, = (entry for entry in self.offered(session, "A") if entry["id"].startswith(f"activate:{sydri.ref}:"))
         accepted = session.act("pilot:A", {"action_id": animation["id"], "targets": [artifact.ref], "pay": "auto"})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -204,19 +194,16 @@ class StaticLandAnimationTests(unittest.TestCase):
         creature = self.add(session.engine, "Memnite", seat="B")
         creature.counters["+1/+1"] = 1
         artifact = self.add(session.engine, "Sol Ring", seat="D")
-        self.prepare(session, mana={"U": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2})
         action, = (entry for entry in self.offered(session, "A") if entry["id"] == "cast:" + spell.ref)
         command = {"action_id": action["id"], "targets": [creature.ref], "x": 2, "pay": "auto"}
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [artifact.ref]}).ok)
         self.assertFalse(session.act("pilot:A", {**command, "x": 3}).ok)
         for malformed in (True, 1.5, "1"):
-            rejected = session.act("pilot:A", {**command, "x": malformed})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, session.act, "pilot:A", {**command, "x": malformed})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(2, session.state.stack[-1].x_value)
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -234,8 +221,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         response = self.add(session.engine, "Karn's Touch", seat="B", zone="hand", ref="response-animation")
         artifact = self.add(session.engine, "Sol Ring", seat="D")
         session.state.players["B"].mana_pool["U"] = 2
-        self.prepare(session, mana={"U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2})
         self.offered_cast(session, first, {"U": 2}, [artifact.ref])
         self.priority(session, "B")
         action, = (entry for entry in self.offered(session, "B") if entry["id"] == "cast:" + response.ref)
@@ -399,7 +385,7 @@ class StaticLandAnimationTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         cap='continuous.characteristics.fixed_public_setting';next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn static land animation authority'])
         registry=CapabilityRegistry(changed);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))

@@ -22,13 +22,36 @@ def compile_nonmana_kicker(material_line,*,oracle_line,line_index):
     if parsed is None:parsed=fixed_sacrifice_additional_cost_template(sentence)
     if parsed is None:parsed=fixed_life_payment_additional_cost_template(sentence)
     if parsed is None:
-        tap=re.fullmatch(r'Tap an untapped (?P<subtype>[A-Za-z][A-Za-z\'-]*) you control',body,re.I)
-        if tap is None:return None
         from ..creature_subtypes import canonical_creature_subtype
-        from ..rules.tap_additional_cost import FixedTapAdditionalCost
-        subtype=canonical_creature_subtype(tap['subtype'])
-        if subtype is None:return None
-        descriptor=FixedTapAdditionalCost(1,('creature',),schema_version=2,creature_subtypes=(subtype,)).to_descriptor()
+        tap=re.fullmatch(r'Tap an untapped (?P<subtype>[A-Za-z][A-Za-z\'-]*) you control',body,re.I)
+        if tap is not None:
+            from ..rules.tap_additional_cost import FixedTapAdditionalCost
+            subtype=canonical_creature_subtype(tap['subtype'])
+            if subtype is None:return None
+            descriptor=FixedTapAdditionalCost(1,('creature',),schema_version=2,creature_subtypes=(subtype,)).to_descriptor()
+        else:
+            union_match=re.fullmatch(
+                r'Sacrifice (?P<article>a|an) (?P<ptype>artifact|battle|creature|enchantment|land|planeswalker) '
+                r'or (?P<subtype>[A-Za-z][A-Za-z\'-]*)',
+                body,re.I,
+            )
+            if union_match is None:return None
+            ptype=union_match['ptype'].casefold()
+            expected_article='an' if ptype[0] in 'aeiou' else 'a'
+            if union_match['article'].casefold()!=expected_article:return None
+            subtype=canonical_creature_subtype(union_match['subtype'])
+            if subtype is None:return None
+            from ..additional_cost_vocabulary import SACRIFICE_ONE_COST
+            from ..rules.casting_additional_costs import FixedZoneChangeAdditionalCost
+            from ..sacrifice_union_model import controlled_permanent_predicate,type_or_subtype_sacrifice
+            descriptor=FixedZoneChangeAdditionalCost(
+                operation=SACRIFICE_ONE_COST,
+                choice_field='sacrifice_cards',
+                predicate=controlled_permanent_predicate(),
+                schema_version=5,
+                count=1,
+                predicate_union=type_or_subtype_sacrifice(ptype,subtype),
+            ).to_descriptor()
     else:
         descriptor=dict(parsed.descriptor)
         if descriptor.get('kind')=='sacrifice':
@@ -59,7 +82,4 @@ def nonmana_kicker_keyword_node(*,node_id,line,material_line,span,capability_reg
     return OracleNode(node_id=node_id,kind='keyword_ability',text=line,span=span,active_zone='all',event='cast.cost',
         lowerable=True,exact=not gate.blockers,template_id='single-fixed-nonmana-kicker-v1',handlers=(handler,),
         mechanics=('kicker',),runtime_coverage=('optional_additional_nonmana_cost','kicked_cast_fact'),
-        residual_ids=residual_ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=residual_ids,**gate.node_capabilities(),)

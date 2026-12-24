@@ -1,4 +1,6 @@
 """The original target recipients inherit one public creature chosen during resolution."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -101,17 +103,14 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         for card in originals:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _action(self, game, command, *, actor="A"):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _reject(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + actor, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _subject_offer(self, game):
@@ -228,7 +227,10 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_omitting_the_exact_subject_choice_keeps_the_actual_material_results(self):
-        with patch("quorune.compiler.temporary_self_copy_templates.temporary_copy_subject_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.temporary_self_copy_templates.temporary_copy_subject_template", return_value=None),
+        ):
             for name in (CYTO, RUSH):
                 report, _ = register_card(self.db, self.registry, name)
                 self.assertFalse(report["strict_capability_ready"], report)
@@ -239,7 +241,7 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped resolving temporary copy subject withdrawal"],

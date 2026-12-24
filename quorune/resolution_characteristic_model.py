@@ -7,6 +7,7 @@ from enum import Enum
 import re
 from typing import Any, Mapping
 
+from .all_colors import ALL_COLORS
 from .continuous_effects import ContinuousEffectDuration, ContinuousOperation, Layer
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS, FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
@@ -19,7 +20,7 @@ from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_eff
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
 from .target_land_type_model import FIXED_TARGET_LAND_TYPE_VERSION, FixedTargetLandTypeSpec
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -125,7 +126,7 @@ def decode_fixed_target_color(effect: Mapping[str, Any], *, materialized: bool =
         raise ValueError("Fixed target color requires its declared spell or permanent")
     raw_colors = effect["colors"]
     if (not isinstance(raw_colors, (list, tuple)) or len(raw_colors) > 1
-            or any(type(color) is not str or color not in tuple("WUBRG") for color in raw_colors)):
+            or any(type(color) is not str or color not in ALL_COLORS for color in raw_colors)):
         raise ValueError("Fixed target color requires one printed color or colorless")
     duration = effect["duration"]
     if type(duration) is not str or duration not in ("zone_object", "until_end_of_turn"):
@@ -175,8 +176,8 @@ class FixedResolutionCharacteristicsSpec:
         ):
             raise ValueError("Animation creature subtypes are not canonical")
         if self.colors is not None and (
-            any(type(value) is not str or value not in "WUBRG" for value in self.colors)
-            or tuple(color for color in "WUBRG" if color in self.colors) != self.colors
+            any(type(value) is not str or value not in ALL_COLORS for value in self.colors)
+            or tuple(color for color in ALL_COLORS if color in self.colors) != self.colors
         ):
             raise ValueError("Animation colors are not canonical")
         if self.card_types is None and (self.retain_types or self.retain_creature_subtypes):
@@ -257,7 +258,7 @@ class IndefiniteSourceAnimationSpec:
                 or settings.remove_all_abilities or settings.colors is not None):
             raise ValueError("Indefinite source animation requires a closed creature form")
         if self.protection_color is not None and (
-            type(self.protection_color) is not str or self.protection_color not in tuple("WUBRG")
+            type(self.protection_color) is not str or self.protection_color not in ALL_COLORS
         ):
             raise ValueError("Indefinite source protection requires one fixed color")
 
@@ -712,13 +713,10 @@ class FixedResolutionSubtypeSettingSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is FixedResolutionSubtypeSettingSpec:
-            native = _generated_decode("decode_fixed_resolution_subtype_setting_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"subtype"}:
-            raise ValueError("The creature subtype setting is malformed")
-        return cls(value["subtype"])
+        fields = _native_codecs.decode_fixed_resolution_subtype_setting_spec(value)
+        if fields is None:
+            raise ValueError('The creature subtype setting is malformed')
+        return cls(**fields)
 
     def layer_operations(self):
         return ((Layer.TYPE, "4", (ContinuousOperation("set_creature_subtype", self.subtype),)),)
@@ -737,13 +735,10 @@ class TargetPlayerCreatureOverwriteSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is TargetPlayerCreatureOverwriteSpec:
-            native = _generated_decode("decode_target_player_creature_overwrite_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"form"}:
-            raise ValueError("Player creature overwrite fields are closed")
-        return cls(value["form"])
+        fields = _native_codecs.decode_target_player_creature_overwrite_spec(value)
+        if fields is None:
+            raise ValueError('Player creature overwrite fields are closed')
+        return cls(**fields)
 
     def layer_operations(self):
         if self.form == "blue_frog":
@@ -925,18 +920,36 @@ class ChosenCreatureTypeResult(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class ChosenCreatureTypeModifier:
-    """Equal power and toughness boosts with optional Trample."""
+    """Power and toughness modifiers (equal v1 or signed asymmetric v2) with optional Trample."""
 
     amount: int | CastXAmountSpec
     trample: bool = False
+    toughness: int | None = None
 
     def __post_init__(self) -> None:
-        if (type(self.trample) is not bool
-                or not (type(self.amount) is int and self.amount >= 0 or self.amount == CastXAmountSpec())
-                or self.trample and type(self.amount) is not int):
-            raise ValueError("A chosen-type modifier needs matching nonnegative stats or its closed Trample boost")
+        if type(self.trample) is not bool:
+            raise ValueError("A chosen-type modifier needs a boolean Trample flag")
+        if self.toughness is None:
+            if (not (type(self.amount) is int and self.amount >= 0 or self.amount == CastXAmountSpec())
+                    or self.trample and type(self.amount) is not int):
+                raise ValueError("A chosen-type modifier needs matching nonnegative stats or its closed Trample boost")
+        else:
+            if (type(self.amount) is not int or type(self.toughness) is not int
+                    or not -99 <= self.amount <= 99 or not -99 <= self.toughness <= 99
+                    or (self.amount == 0 and self.toughness == 0)):
+                raise ValueError("A signed chosen-type modifier needs bounded nonzero integer stats")
 
     def choice_effect(self) -> dict[str, Any]:
+        if self.toughness is not None:
+            return {
+                "op": "choose_creature_type",
+                CHOSEN_CREATURE_TYPE_MODIFIER_FIELD: {
+                    "schema_version": 2,
+                    "amount": self.amount,
+                    "toughness": self.toughness,
+                    "trample": self.trample,
+                },
+            }
         return {
             "op": "choose_creature_type",
             CHOSEN_CREATURE_TYPE_MODIFIER_FIELD: {
@@ -952,8 +965,13 @@ class ChosenCreatureTypeModifier:
                 or effect["op"] != "choose_creature_type"):
             raise ValueError("Chosen-type modifiers require their exact choice envelope")
         raw = effect[CHOSEN_CREATURE_TYPE_MODIFIER_FIELD]
-        if (not isinstance(raw, Mapping) or set(raw) != {"schema_version", "amount", "trample"}
-                or type(raw["schema_version"]) is not int or raw["schema_version"] != 1):
+        if not isinstance(raw, Mapping) or type(raw.get("schema_version")) is not int:
+            raise ValueError("Chosen-type modifiers require their closed versioned payload")
+        if raw["schema_version"] == 2:
+            if set(raw) != {"schema_version", "amount", "toughness", "trample"}:
+                raise ValueError("Chosen-type modifiers v2 require schema_version, amount, toughness, and trample")
+            return cls(raw["amount"], raw["trample"], toughness=raw["toughness"])
+        if set(raw) != {"schema_version", "amount", "trample"} or raw["schema_version"] != 1:
             raise ValueError("Chosen-type modifiers require their closed versioned payload")
         amount = raw["amount"]
         if not resolved and isinstance(amount, Mapping):
@@ -975,10 +993,11 @@ class ChosenCreatureTypeModifier:
     def modifier_effect(self, subtype: str) -> dict[str, Any]:
         if type(self.amount) is not int or type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
             raise ValueError("The chosen-type result requires its concrete amount and canonical subtype")
+        toughness = self.amount if self.toughness is None else self.toughness
         predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=(subtype,))
         return {
             "op": "modify_all_matching_permanents_until_end_of_turn",
-            "predicate": predicate.to_dict(), "power": self.amount, "toughness": self.amount,
+            "predicate": predicate.to_dict(), "power": self.amount, "toughness": toughness,
             **({"keywords": ["Trample"]} if self.trample else {}),
         }
 

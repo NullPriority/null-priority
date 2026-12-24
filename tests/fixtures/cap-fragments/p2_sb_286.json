@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-286",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b6_46.json",
+  "capabilities": [
+    "spell.miraculous_recovery.reanimate_own_creature_plus_counter",
+    "spell.ob_nixiliss_cruelty.shrink_five_exile_on_death_eot"
+  ],
+  "cards": [
+    {
+      "name": "Miraculous Recovery",
+      "oracle_id": "cea73a4b-e10a-4517-a92b-24a08321009f",
+      "capabilities": [
+        "spell.miraculous_recovery.reanimate_own_creature_plus_counter"
+      ]
+    },
+    {
+      "name": "Ob Nixilis's Cruelty",
+      "oracle_id": "c638957f-88bf-40c2-834c-2be39d73bf41",
+      "capabilities": [
+        "spell.ob_nixiliss_cruelty.shrink_five_exile_on_death_eot"
+      ]
+    }
+  ]
+}

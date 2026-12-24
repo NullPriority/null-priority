@@ -1,9 +1,11 @@
 """Setting life requests ordinary gain/loss from one resolution snapshot."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from pathlib import Path
 import tempfile
 
 from quorune.life_total_setting_model import LifeTotalValueSpec,plan_life_total_setting
+from native_database_fixture import native_database_teardown
 
 
 class LifeTotalSettingModelTests(unittest.TestCase):
@@ -155,7 +157,7 @@ class LifeTotalSettingCompilerTests(unittest.TestCase):
         text="Target player's life total becomes 20."
         registry=load_default_capability_registry();record=fixture_card(text)
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap_id in ('life.change.set_total','life.change.effect','target.revalidate_resolution'):
             altered=deepcopy(value);cap=next(row for row in altered['capabilities'] if row['id']==cap_id)
             cap.update(status='blocked',blockers=['Owner deliberately withdrawn by test'])
@@ -235,8 +237,7 @@ class LifeTotalSettingNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Life-total setting',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from copy import deepcopy

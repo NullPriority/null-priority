@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.96: the paid text variant is target-free and resolves live."""
 
@@ -17,18 +19,27 @@ from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.overload_model import FixedManaOverloadSpec, OVERLOAD_CAPABILITY, overload_body_fingerprint
+from quorune.rules.casting.overload_costs import overload_stack_rules_text
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-overload-cards.json'
 
 
 class FixedOverloadModelCompilerTests(unittest.TestCase):
+    def test_overload_changes_every_word_but_never_substrings(self):
+        from quorune.overload_model import overloaded_rules_text
+
+        text = 'Target creature fights target creature. Retarget targeted targets.'
+        self.assertEqual('each creature fights each creature. Retarget targeted targets.',
+                         overloaded_rules_text(text))
+
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
@@ -117,7 +128,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
         self.assertIsNotNone(normal.target_schema)
         self.assertIsNone(paid.target_schema)
         self.assertNotEqual(normal.effects, paid.effects)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['Overload body owner withdrawn'])
@@ -148,7 +159,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
                 self.assertTrue(self.compile(replace(record, oracle_text=record.oracle_text.replace(before, after))).material_residuals)
         with mock.patch("quorune.compiler.public_exile_followup_templates._exile_land_search_compensation", return_value=None):
             self.assertTrue(self.compile(record).material_residuals)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(item for item in raw["capabilities"] if item["id"] == EXILE_LAND_SEARCH_CAPABILITY)
         row.update(status="blocked", blockers=["test exile-controller search capability withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -173,15 +184,9 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'overload.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
                                 ROOT / 'tests/fixtures/entry-x-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Overload witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Overload witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = 'trusted_only'
@@ -193,9 +198,8 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                 break
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         current = session.state.cards[source.object_id]
-        result = session.act('pilot:A', {'action_id': 'cast:' + current.ref,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'cast:' + current.ref,
             'cost_option': 'overload', 'targets': [], 'pay': 'auto', **payment})
-        self.assertTrue(result.ok, result.summary)
 
     def test_actual_winds_overload_collects_private_counts_and_commits_one_tapped_entry_batch(self):
         from quorune.record import authoritative_state_hash
@@ -209,9 +213,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         engine.change_control(borrowed.object_id, "B", reason="Compensation control witness")
         third = self.add(engine, "Generic Bound Body", seat="C", ref="winds-c-body")
         friendly = self.add(engine, "Generic Bound Body", ref="winds-friendly-body")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "W": 2})
         lands = {seat: [session.state.cards[object_id] for object_id in session.state.players[seat].zones["library"][-count:]]
                  for seat, count in (("B", 2), ("C", 1))}
         initial_shuffles = {seat: int(session.state.players[seat].stats.get("shuffle_count", 0)) for seat in "BCD"}
@@ -276,9 +278,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Winds of Abandon", zone="hand")
         protected = self.add(session.engine, "Gladecover Scout", seat="B")
         target = self.add(session.engine, "Generic Bound Body", seat="C")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "W": 1})
         action = f"cast:{source.ref}"
         self.reject(session, action, cost_option="normal", targets=[protected.ref], pay="auto")
         accepted = session.act("pilot:A", {"action_id": action, "cost_option": "normal", "pay": "auto",
@@ -289,8 +289,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.assertEqual("battlefield", session.state.cards[protected.object_id].zone)
         self.assertEqual("exile", session.state.cards[target.object_id].zone)
         start = len(session.state.events)
-        accepted = session.act("pilot:C", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:C", {"action_id": "choose", "search_cards": []})
         self.assertEqual(["C"], [event.actor for event in session.state.events[start:] if event.code == "library.shuffle"])
         self.replay(session, load=True)
 
@@ -305,10 +304,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                 watcher = self.add(engine, "Wan Shi Tong, Librarian", seat="A")
                 for seat in "BC":
                     self.add(engine, "Generic Bound Body", seat=seat, ref=f"winds-search-body-{seat}")
-                self.assert_closed(session, source)
-                self.assert_closed(session, watcher)
-                self.prepare(session, mana={"C": 4, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, watcher, mana={"C": 4, "W": 2})
                 land = session.state.cards[session.state.players["C"].zones["library"][-1]]
                 self.cast_overloaded(session, source)
                 decision = self.resolve(session)
@@ -347,9 +343,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.add(session.engine, "Archelos, Lagoon Mystic")
         orb = self.add(session.engine, "Orb of Dreams")
         target = self.add(session.engine, "Generic Bound Body", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "W": 1})
         before = int(session.state.players["B"].stats.get("shuffle_count", 0))
         selected = session.state.cards[session.state.players["B"].zones["library"][-1]]
         accepted = session.act("pilot:A", {"action_id": f"cast:{source.ref}", "cost_option": "normal",
@@ -373,8 +367,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         checkpoint = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(checkpoint, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[selected.object_id]
         self.assertEqual(("battlefield", "B", False), (current.zone, current.controller, current.tapped))
@@ -393,8 +386,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='overload-private')
         self.assert_closed(session, source)
         engine.state.players['C'].mana_pool.update({'C': 1, 'G': 1})
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1})
         action_id = 'cast:' + source.ref
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'] == action_id)
@@ -412,8 +404,22 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.assertEqual([], session.state.stack[-1].modes)
         self.assertEqual(1, session.engine._effective_card_data(session.state.cards[source.object_id])['mana_value'])
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
+        item = session.state.stack[-1]
+        expected = "Electrickery deals 1 damage to each creature you don't control.\nOverload {1}{R}"
+        printed = session.engine.card_record(source).oracle_text
+        self.assertIn('to target creature', printed)
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, item))
+        self.assertEqual(printed, session.engine.card_record(source).oracle_text)
+        for viewer in 'ABCD':
+            packet = json.dumps(session.packet('pilot:' + viewer, full=True))
+            self.assertEqual(viewer == 'D', private.ref in packet)
+        with self.assertRaisesRegex(ValueError, 'live overload spell'):
+            overload_stack_rules_text(session.engine, replace(item))
         self.cast(session, 'C', later)
         session = self.replay(session, load=True)
+        restored = next(entry for entry in session.state.stack if entry.ref == item.ref)
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, restored))
+        self.assertEqual(printed, session.engine.card_record(source).oracle_text)
         self.resolve(session)
         self.assertEqual('graveyard', session.state.cards[protected.object_id].zone)
         self.assertEqual(('battlefield', 0), (session.state.cards[prevention.object_id].zone,
@@ -433,9 +439,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Electrickery', zone='hand', ref='overload-only-legal-variant')
         target = self.add(engine, 'Gladecover Scout', seat='B', ref='overload-only-hexproof')
         sphere = self.add(engine, 'Sphere of Resistance', ref='overload-only-cost-increase')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'R': 1})
         action_id = 'cast:' + source.ref
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row['id'] == action_id)
@@ -457,13 +461,14 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         source = self.add(engine, 'Electrickery', zone='hand', ref='overload-normal')
         target = self.add(engine, 'Llanowar Elves', seat='B', ref='overload-normal-target')
         untouched = self.add(engine, 'Llanowar Elves', seat='C', ref='overload-normal-untouched')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'R': 1})
         self.reject(session, 'cast:' + source.ref, cost_option='overload', targets=[], pay='auto')
         self.cast(session, 'A', source, [target.ref])
         self.assertFalse(session.state.stack[-1].semantic_key.endswith(':overload'))
         self.assertEqual([target.ref], session.state.stack[-1].targets)
+        self.assertEqual(
+            "Electrickery deals 1 damage to target creature you don't control.\nOverload {1}{R}",
+            overload_stack_rules_text(session.engine, session.state.stack[-1]))
         self.assertEqual([], session.state.stack[-1].modes)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         session = self.replay(session, load=True)
@@ -481,17 +486,28 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         first = self.add(engine, 'Llanowar Elves', ref='overload-copy-first')
         second = self.add(engine, 'Generic Bound Body', ref='overload-copy-second')
         enemy = self.add(engine, 'Llanowar Elves', seat='B', ref='overload-copy-enemy')
-        self.assert_closed(session, source)
-        self.assert_closed(session, copy)
-        self.prepare(session, mana={'C': 2, 'R': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, copy, mana={'C': 2, 'R': 3})
         self.cast_overloaded(session, source, reserve={'R': 2})
         original = session.state.stack[-1]
         self.assertTrue(original.semantic_key.endswith(':overload'))
         self.assertEqual(([], []), (original.targets, original.modes))
         self.cast(session, 'A', copy, [original.ref])
         session = self.replay(session, load=True)
-        self.assertIsNone(self.resolve(session))
+        expected = 'each creature you control gets +2/+0 until end of turn.\nOverload {2}{R}'
+        self.assertEqual(expected, overload_stack_rules_text(session.engine, session.state.stack[0]))
+        engine_type = type(session.engine)
+        create_copy = engine_type._copy_stack_item
+        observed = []
+
+        def observe_copy(owner, **kwargs):
+            copied = create_copy(owner, **kwargs)
+            observed.append((copied.kind, copied.semantic_key, list(copied.targets),
+                             overload_stack_rules_text(owner, copied)))
+            return copied
+
+        with mock.patch.object(engine_type, '_copy_stack_item', observe_copy):
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual([('spell_copy', original.semantic_key, [], expected)], observed)
         self.assertEqual(5, session.engine._numeric_stat(first.object_id, 'power'))
         self.assertEqual(6, session.engine._numeric_stat(second.object_id, 'power'))
         self.assertEqual(1, session.engine._numeric_stat(enemy.object_id, 'power'))
@@ -508,8 +524,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         counter = self.add(engine, 'Counterspell', seat='B', zone='hand', ref='overload-counter')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1})
         self.cast_overloaded(session, source)
         original = session.state.stack[-1]
         self.cast(session, 'B', counter, [original.ref])
@@ -580,6 +595,14 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                         'targets': [bodies[0].ref], 'pay': 'auto'})
                     self.assertTrue(result.ok, result.summary)
                 session = self.replay(session, load=True)
+                item = session.state.stack[-1]
+                self.assertEqual([] if paid else [bodies[0].ref], item.targets)
+                text = overload_stack_rules_text(session.engine, item)
+                self.assertEqual(
+                    ('each' if paid else 'Target') + ' creature you control gets +2/+0 until end of turn.',
+                    text.splitlines()[0])
+                self.assertTrue(session.engine.card_record(source).oracle_text.startswith('Target creature'))
+                self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 self.resolve(session)
                 self.assertEqual(3, session.engine._numeric_stat(bodies[0].object_id, 'power'))
                 self.assertEqual(3 if paid else 1, session.engine._numeric_stat(bodies[1].object_id, 'power'))
@@ -601,6 +624,9 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                     capability_registry=self.registry, capability_profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
+                if row['name'] in {'Spectacular Showdown', 'Corporeal Projection', 'Rise and Shine'}:
+                    self.assertTrue(any(r['kind'] == 'program_lowering' for r in program.residuals))
+                    self.assertFalse(binding['compatible_ready'])
                 if row['name'] in expected:
                     source = self.add(session.engine, row['name'], zone='hand', ref='overload-original-table-'+record.oracle_id)
                     self.assert_closed(session, source)
@@ -626,8 +652,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
             self.assertFalse(binding['strict_capability_ready'])
             session = self.session(70296009)
             source = self.add(session.engine, 'Electrickery', zone='hand', ref='overload-missing-derived')
-            self.prepare(session, mana={'C': 1, 'R': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 1, 'R': 1})
             actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             self.assertNotIn('cast:' + source.ref, [row['id'] for row in actions])
             self.reject(session, 'cast:' + source.ref, cost_option='normal', targets=[], pay='auto')

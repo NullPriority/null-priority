@@ -6,6 +6,7 @@ from ..incubate_model import (INCUBATE_OPERATION,INCUBATE_NEXT_OPERATION,INCUBAT
     IncubateIntent,validate_incubate_effect)
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue,SemanticChoicePreparation,SemanticChoiceError
+from .model import automatic_preparation
 
 
 @dataclass(frozen=True,slots=True)
@@ -32,10 +33,13 @@ class IncubateHandler:
         follow = (FrozenMap({'op':INCUBATE_NEXT_OPERATION,'schema_version':1,
             'controller':context.actor,'source':context.source_ref,'amount':effect['amount'],
             'remaining':1}),) if repetitions == 2 else ()
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-            preparation_intents=(IncubateIntent(context.actor,context.actor,effect['amount'],
-                context.source_ref,context.stack_label),),
-            auto_continue=AutoContinue(reason='The current incubation completed.',prepend_effects=follow))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=IncubateIntent(context.actor,context.actor,effect['amount'],
+                context.source_ref,context.stack_label),
+            reason='The current incubation completed.',
+            prepend_effects=follow,
+        )
 
     def complete(self,continuation,response,query):
         raise SemanticChoiceError('Incubate does not accept player-selected tokens or counter amounts')

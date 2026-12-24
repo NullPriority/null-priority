@@ -1,4 +1,5 @@
 """Native linked opponent wins through transform and actual elimination."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.transform_opponent_designation import current_transform_opponent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
@@ -45,12 +47,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
             subsets.append(subset)
         database = local / "zenos-transform-win.sqlite3"
         build_fixture_database([*subsets, fixtures / "zenos-linked-card-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Zenos transform win", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Zenos transform win")
 
     def start(self, seed, *, zone="battlefield"):
         game = self.session(seed)
@@ -79,8 +76,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
         octopus = self.add(game.engine, "Sea-Dasher Octopus", zone="hand")
         for card in (source, moonmist, remove, add, octopus):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1, "U": 2})
         self.assertIn("human", self.creature_types(game, source))
         self.change_creature_types(game, remove, source, "loses all creature types")
         self.assertNotIn("human", self.creature_types(game, source))
@@ -126,8 +122,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((linked.BACK, 0), (entered.active_face, entered.transform_count))
         self.assertIsNone(current_transform_opponent(entered))
         self.assertNotEqual("permanent.transform_opponent", getattr(game.state.pending_decision, "kind", None))
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         self.concede(game, "B")
         self.assertFalse(game.state.players["B"].in_game)
         self.assertFalse(self.triggers(game, source))
@@ -136,8 +131,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_last_opponent_loss_ends_game_before_trigger_placement(self):
         game, source, moonmist = self.start(104021453)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_paid(game, "A", moonmist, {"C": 1, "G": 1})
         game = self.pick_opponent(game, "A", source, "B")
         self.concede(game, "C")
@@ -151,8 +145,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_disabling_the_exact_loss_match_breaks_the_native_witness(self):
         game, source, moonmist = self.start(104021454)
-        self.prepare(game, mana={"C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 1})
         self.cast_paid(game, "A", moonmist, {"C": 1, "G": 1})
         game = self.pick_opponent(game, "A", source, "B")
         with patch("quorune.rules.transform_opponent_win.chosen_transform_opponent_lost", return_value=False):

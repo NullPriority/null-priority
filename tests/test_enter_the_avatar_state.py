@@ -1,5 +1,6 @@
 """The Avatar result adds one subtype and four keywords to its controlled target."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -8,14 +9,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import (
     AVATAR_GRANTED_KEYWORDS, AVATAR_KEYWORD_GRANT_VERSION, fixed_resolution_characteristic_instruction,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -45,11 +43,7 @@ class EnterTheAvatarStateTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "enter-the-avatar-state.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(AVATAR, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Enter the Avatar State', land='Generic Bound Plains')
 
     def test_avatar_retains_bear_and_adds_all_four_keywords_for_the_current_turn(self):
         game = self.session(7193437)

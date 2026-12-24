@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -21,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as actions
 import test_fixed_self_cost_surfaces as costs
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class UndauntedCompilerTests(unittest.TestCase):
@@ -78,7 +81,7 @@ class UndauntedCompilerTests(unittest.TestCase):
         for text in ('Undaunted {2}', 'Undaunted, unless an opponent pays {1}.',
                 'Undaunted for each creature.', 'Undaunted and draw a card.'):
             self.assertNotEqual('exact', self.compile(text).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('casting.cost.undaunted', 'casting.cost.self_public_reduction'):
             changed = json.loads(json.dumps(raw))
             next(row for row in changed['capabilities'] if row['id'] == capability).update(
@@ -121,15 +124,9 @@ class UndauntedRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'undaunted.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/undaunted-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Undaunted witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Undaunted witness', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self, session, card, actor='A'):
         return next((row for row in session.packet('pilot:' + actor, full=True)['decision']['ctx']['legal']['actions']
@@ -142,8 +139,7 @@ class UndauntedRuntimeTests(unittest.TestCase):
         second = self.add(session.engine, 'Generic Bound Body', seat='C', ref='curtains-second')
         spared = self.add(session.engine, 'Generic Bound Body', seat='D', ref='curtains-spared')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='curtains-private')
-        self.prepare(session, mana={'C': 2, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'B': 1})
         offer = self.offered(session, spell)
         self.assertIsNotNone(offer, 'Undaunted must expose the affordable native cast')
         self.assertEqual({'GENERIC': 2, 'B': 1}, {k:v for k,v in self.cost(session, spell).items() if v})
@@ -172,8 +168,7 @@ class UndauntedRuntimeTests(unittest.TestCase):
         second = self.add(session.engine, 'Generic Bound Body', seat='C', ref='sublime-second')
         land = self.add(session.engine, 'Generic Bound Plains', ref='sublime-land')
         session.state.players['A'].mana_pool.update({'C':4, 'W':1})
-        self.prepare(session, actor='D')
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor='D')
         accepted = session.act('pilot:D', {'action_id':'concede', 'confirm_concede':True})
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertFalse(session.state.players['D'].in_game)
@@ -208,8 +203,7 @@ class UndauntedRuntimeTests(unittest.TestCase):
         other = self.add(session.engine, 'Generic Bound Body', seat='C', ref='breach-other')
         lands = [self.add(session.engine, 'Generic Bound Plains', seat=seat, ref='breach-land-' + seat) for seat in 'ABCD']
         private = self.add(session.engine, 'Generic Bound Growth', seat='D', zone='hand', ref='breach-private')
-        self.prepare(session, mana={'C':3, 'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3, 'U':1})
         self.assert_closed(session, spell)
         self.assertEqual({'GENERIC':3, 'U':1}, {k:v for k,v in self.cost(session, spell).items() if v})
         accepted = session.act('pilot:A', {'action_id':'cast:' + spell.ref, 'pay':'auto'})
@@ -234,8 +228,7 @@ class UndauntedRuntimeTests(unittest.TestCase):
         session = self.session(70212504)
         kicked = self.add(session.engine, 'Generic Undaunted Kicker', zone='hand')
         repeated = self.add(session.engine, 'Generic Repeated Undaunted', zone='hand')
-        self.prepare(session, mana={'C':4, 'U':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':4, 'U':2})
         for card in (kicked, repeated):
             self.assert_closed(session, card)
         initial = {seat:len(player.zones['hand']) for seat, player in session.state.players.items()}

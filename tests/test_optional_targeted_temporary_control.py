@@ -1,19 +1,15 @@
 """A mandatory upkeep target and one later optional temporary-control sequence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ DOMINUS = "Dominus of Fealty"
 class OptionalTargetedTemporaryControlTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-targeted-temporary-control.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-targeted-temporary-control-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional target control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-targeted-temporary-control.sqlite3",
+        sources=("optional-targeted-temporary-control-cards.json",),
+        deck_name="Optional target control",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -68,8 +59,7 @@ class OptionalTargetedTemporaryControlTests(InheritedNativeFixture, unittest.Tes
         self.priority(game, seat)
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         act, = (row for row in actions if row["id"].startswith(f"activate:{ring.ref}:"))
-        result = game.act("pilot:" + seat, {"action_id": act["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": act["id"], "pay": "auto"})
         self.assertTrue(self.current(game, ring).tapped)
 
     def choose_apply(self, game, choice, *, try_foreign=False):
@@ -80,12 +70,10 @@ class OptionalTargetedTemporaryControlTests(InheritedNativeFixture, unittest.Tes
         command = {"action_id": "choose", "choice": choice}
         if try_foreign:
             before = authoritative_state_hash(game.state)
-            denied = game.act("pilot:B", command)
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, game.act, "pilot:B", command)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game
 

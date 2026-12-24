@@ -1,3 +1,4 @@
+import { pigment } from "../src/tabletop/scene/baseGrain.ts";
 import { boardPixelRatio } from "../src/tabletop/scene/cardTextures.ts";
 import {castingAge,crucibleCharge} from "../src/tabletop/scene/atlas/foundryCycle.ts";
 import { canVisit, resolvedScenery } from "../src/tabletop/motion/livingCues.ts";
@@ -40,6 +41,15 @@ import { fanOpening, layoutFan, pickFanSlot, spreadFan, sweepFan } from "../src/
 
 import { handZoneOffers } from "../src/handZoneOffers.ts";
 import type { ProjectedView } from "../src/protocol.ts";
+
+test("the cold table keeps its seeded grain across the full surface", () => {
+  const pixels = new Uint8Array(pigment("grove", 96));
+  assert.equal(pixels.length, 96 * 60 * 4);
+  assert.deepEqual([...pixels.filter((_, i) => i % 4096 < 4)], [
+    37, 60, 48, 255, 46, 70, 50, 255, 35, 58, 47, 255,
+    44, 68, 50, 255, 47, 71, 52, 255, 39, 62, 47, 255,
+  ]);
+});
 
 test("the default application uses Meridian and retains Classic for explicit verification", () => {
   const packaged = tableRendererMode();
@@ -1922,4 +1932,40 @@ test("hardware keeps 4K native and software preserves the scene pixel budget", (
   assert.equal(boardPixelRatio(1280, 720, false), 1.5);
   assert.equal(boardPixelRatio(1280, 720, true), Math.sqrt(640_000 / (1280 * 720)));
   assert.equal(boardPixelRatio(360, 560, true), 1.5);
+});
+
+test("pending Myriad copies share creature pages with permanents without becoming a stack", () => {
+  const copies = Array.from({ length: 65 }, (_, index): SceneCard => ({
+    id: "pending-attack-" + index, name: "Grizzly Bears", stats: "2/2",
+    pendingAttack: { number: index + 1, active: index === 64, enabled: true },
+  }));
+  const seat = (id: string, creatures: SceneCard[]): SceneSeat => ({
+    id, name: id, life: 40, hand: 7, accent: "#678",
+    zones: { cmd: { count: 1 }, gy: { count: 0 }, lib: { count: 40 }, ex: { count: 0 } },
+    lanes: { creatures, support: [], planeswalkers: [], lands: [] },
+  });
+  for (const original of [[], [{ id: "A92", name: "Grizzly Bears", tapped: true }]]) {
+    const seats = [seat("A", [...original, ...copies]), seat("C", [])];
+    const active = copies.at(-1)!.id;
+    const aim: ChoiceNavigation = { combat: "attack", eligible: new Set([active, "C"]),
+      selected: new Set(), focus: new Set([active, "C"]), payment: false };
+    for (const perspective of [false, true]) {
+      const pack = (choice: ChoiceNavigation) =>
+        layoutPlayerBoard({ width: 390, height: 580 }, seats, "A", {}, perspective, 112, false, choice);
+      const layout = pack(aim);
+      const lane = layout.lanes.find(row => row.key === "A:creatures")!;
+      assert.ok(lane.pages > 1);
+      assert.ok(layout.cards.some(row => row.key === active && row.laneKey === lane.key));
+      const seen = new Set<string>();
+      for (let page = 0; page < lane.pages; page++) {
+        for (const row of pack({ ...aim, pages: { [lane.key]: page } }).cards) {
+          if (row.laneKey !== lane.key) continue;
+          assert.equal(row.stack?.length, 1);
+          assert.equal(seen.has(row.key), false);
+          seen.add(row.key);
+        }
+      }
+      assert.equal(seen.size, original.length + copies.length);
+    }
+  }
 });

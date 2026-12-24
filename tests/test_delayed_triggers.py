@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -51,6 +52,8 @@ from quorune.target_library_inspection_model import (
     TARGET_LIBRARY_ORDER_TEMPLATE,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "fixed-next-turn-draw-cards.json"
@@ -130,10 +133,7 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_next_turn_draw_template_is_exact_shape(self):
         template = fixed_next_turn_upkeep_draw_effect_template(
@@ -313,7 +313,7 @@ class FixedNextTurnDrawCompilerTests(unittest.TestCase):
             "zone.draw.library_to_hand",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in value["capabilities"]
@@ -358,10 +358,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -569,11 +566,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
             )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-next-turn-draw-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-next-turn-draw-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_next_turn_draw_expires_when_that_turn_has_no_upkeep(self):

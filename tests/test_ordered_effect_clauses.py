@@ -1,4 +1,5 @@
 """Printed-order separators preserve subjects, targets and temporal effects."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ import quorune.compiler.fixed_effect_clause_sequences as owner
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='resolution.effect_sequence.fixed_clauses'
 BURNING='Each player draws three cards, then discards three cards at random.'
@@ -69,7 +71,7 @@ class OrderedClauseTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['sequence owner withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -106,8 +108,7 @@ class OrderedClauseNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Ordered clauses',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions

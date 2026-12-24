@@ -91,13 +91,26 @@ def static_land_animation_handler(text):
     if attached := _ATTACHED_LAND_ANIMATION.fullmatch(text):
         return _attached_land_animation(attached)
     match = re.fullmatch(
-        r"All (?P<subject>lands|Plains|Islands|Swamps|Mountains|Forests) are (?P<power>\d+)/(?P<toughness>\d+) "
-        r"(?P<color>white |blue |black |red |green |colorless )?creatures that are still lands\.",
+        r"(?:All (?P<subject>lands|Plains|Islands|Swamps|Mountains|Forests)"
+        r"|(?P<controlled>lands|Plains|Islands|Swamps|Mountains|Forests) you control) are "
+        r"(?P<power>\d+)/(?P<toughness>\d+) "
+        r"(?P<color>white |blue |black |red |green |colorless )?"
+        r"(?:(?P<subtypes>[A-Za-z]+(?: [A-Za-z]+)*) )?creatures that are still lands\.",
         text, re.IGNORECASE,
     )
     if match is None:
         return None
-    subtype = _BASIC_LAND_SUBTYPES.get(match["subject"].casefold())
+    modifier = _land_animation_modifier(match)
+    if match["subtypes"]:
+        subtypes = _attached_type_values(match["subtypes"])
+        if subtypes is None:
+            return None
+        modifier["type_operations"].append({
+            "op": "add_types", "field": "subtypes", "values": list(subtypes),
+        })
+    subject_key = (match["subject"] or match["controlled"]).casefold()
+    subtype = _BASIC_LAND_SUBTYPES.get(subject_key)
     predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), subtypes_all=(subtype,) if subtype else ())
-    target = {"kind": "fixed_query", "controller": "any", "predicate": predicate.to_dict(), "exclude_source": False}
-    return _animation_result("static-fixed-land-animation-v1", target, _land_animation_modifier(match))
+    controller = "source_controller" if match["controlled"] else "any"
+    target = {"kind": "fixed_query", "controller": controller, "predicate": predicate.to_dict(), "exclude_source": False}
+    return _animation_result("static-fixed-land-animation-v1", target, modifier)

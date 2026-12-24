@@ -1,16 +1,12 @@
 """Both printed Protection qualities coexist with the complete combat trigger."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -18,16 +14,11 @@ ORIGINAL = "Sword of Wealth and Power"
 
 
 class SpellTypeProtectionEquipmentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipment-spell-type-protection.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/spell-type-protection-equipment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipment spell type protection", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipment-spell-type-protection.sqlite3",
+        sources=("spell-type-protection-equipment-cards.json",),
+        deck_name="Equipment spell type protection",
+    )
 
     def test_complete_original_keeps_independent_spell_types_and_both_combat_results(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -58,8 +49,7 @@ class SpellTypeProtectionEquipmentTests(InheritedNativeFixture, unittest.TestCas
         return game, sword, carrier
 
     def prepare_and_equip(self, game, sword, carrier):
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         self.cast_for(game, "A", sword, reserve={"C": 2})
         self.resolve_top(game)
         self.priority(game, "A")
@@ -151,8 +141,7 @@ class SpellTypeProtectionEquipmentTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         copy, = [row for row in game.state.stack if row.kind == "spell_copy"]
         self.assertEqual(["C"], copy.targets)
         self.assertIsNone(self.resolve(game))

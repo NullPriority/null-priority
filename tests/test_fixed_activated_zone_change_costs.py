@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -9,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import CommandEnvelope, GameService, PROTOCOL_VERSION
 from quorune.abilities import CostChoice, parse_activated_abilities
@@ -32,8 +35,9 @@ from quorune.rules.activation.commit import (
 )
 from quorune.rules.activation_costs import activation_choice_candidates
 from quorune.rules.capabilities import CapabilityRegistry
-from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -62,7 +66,7 @@ def fixture_card(
     *,
     type_line: str = "Artifact",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{0}",
@@ -71,17 +75,7 @@ def fixture_card(
         oracle_text=oracle_text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("W", "U", "B", "R", "G"),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -181,15 +175,10 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -461,24 +450,40 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
                 count=11,
                 predicate=predicate,
             )
-        graveyard_predicate = FrozenMap(
+        hand_predicate = FrozenMap(
             {
                 **dict(predicate),
-                "zones": ["graveyard"],
+                "zones": ["hand"],
                 "owner": "$actor",
                 "controller": None,
                 "types_all": [],
             }
         )
         with self.assertRaisesRegex(
-            ValueError, "another is supported only for typed sacrifice costs"
+            ValueError, "another is supported only for typed sacrifice and graveyard exile costs"
         ):
             CostChoice(
-                kind="exile_one_from_graveyard",
-                zone="graveyard",
+                kind="discard_one",
+                zone="hand",
                 another=True,
-                predicate=graveyard_predicate,
+                predicate=hand_predicate,
             )
+        graveyard_predicate = FrozenMap(
+            {
+                **dict(predicate),
+                "zones": ["graveyard"],
+                "owner": "$actor",
+                "controller": None,
+                "types_all": ["creature"],
+            }
+        )
+        exile_other = CostChoice(
+            kind="exile_one_from_graveyard",
+            zone="graveyard",
+            another=True,
+            predicate=graveyard_predicate,
+        )
+        self.assertEqual(exile_other, CostChoice.from_dict(exile_other.to_dict()))
         legacy = CostChoice(kind="sacrifice", card_type="creature")
         with self.assertRaisesRegex(ValueError, "nonnull objects"):
             CostChoice.from_dict({**legacy.to_dict(), "predicate": None})
@@ -667,8 +672,7 @@ class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                     victim = self.add(game.engine, "Grizzly Bears", seat="B", ref="opponent")
                     if name == "Gas Guzzler":
                         game.state.players["A"].stats["speed"] = 4
-                    self.prepare(game, mana=mana)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=mana)
                     ability, = [a for a in game.engine._activated_abilities(source)
                                 if a.choices and a.choices[0].predicate_union is not None]
                     aid = "activate:" + source.ref + ":" + ability.ability_id
@@ -706,9 +710,7 @@ class SourceRelativeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(7011751)
         source = self.add(game.engine, "Malevolent Noble")
         coating = self.add(game.engine, "Liquimetal Coating")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         before = authoritative_state_hash(game.state)
         action = self.select_action(game, source)
         denied = game.act("pilot:A", {"action_id": action["id"], "cost_cards": [source.ref], "pay": "auto"})
@@ -735,10 +737,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -917,9 +916,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertEqual("graveyard", source.zone)
         self.assertEqual(1, len(engine.state.stack))
         self.assertEqual(
@@ -971,12 +968,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [creature.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", creature.zone)
         self.assertEqual("graveyard", noncreature.zone)
         self.assertTrue(engine.state.stack)
@@ -1089,19 +1084,14 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(code, submit(name, choices).code)
                 self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = submit("valid", {"cost_cards": [fodder.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, submit, "valid", {"cost_cards": [fodder.ref]})
         self.assertEqual(
             "graveyard",
             engine.state.cards[fodder.object_id].zone,
         )
         self.assertEqual("battlefield", source.zone)
         self.assertTrue(engine.state.stack)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "selected-object-cost"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "selected-object-cost")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_selected_zone_cost_uses_current_effective_characteristics(self):
@@ -1186,11 +1176,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             token_ref,
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [fodder.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", fodder.zone)
 
     def test_unqualified_graveyard_exile_uses_owner(self):
@@ -1234,11 +1223,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
             opposing.ref,
             action["cost_summary"]["choose_cost"][0]["legal_refs"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [owned.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("exile", owned.zone)
         self.assertEqual("graveyard", opposing.zone)
 
@@ -1262,9 +1250,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action_id})
-
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assert_private_replacement_choice(session)
         self.assertEqual("battlefield", source.zone)
         self.assertFalse(engine.state.stack)
@@ -1276,11 +1262,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(engine.state.stack)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "source-sacrifice-replacement"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-sacrifice-replacement")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_selected_zone_cost_replacement_is_private_and_replays(self):
@@ -1309,12 +1291,10 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [fodder.ref]},
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assert_private_replacement_choice(session)
         self.assertEqual("battlefield", fodder.zone)
         self.assertFalse(engine.state.stack)
@@ -1325,12 +1305,137 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(engine.state.stack)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "selected-sacrifice-replacement"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "selected-sacrifice-replacement")
         self.assertEqual(expected_hash, replay["final_state_hash"])
+
+    def test_b9w7_scrapheap_scrounger_exile_another_graveyard_creature_and_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+
+        scrounger_record = {
+            "oracle_id": "d309e1e9-26e6-4a10-a3f4-352c7ba3f2ff",
+            "name": "Scrapheap Scrounger",
+            "mana_cost": "{2}",
+            "cmc": 2.0,
+            "type_line": "Artifact Creature \u2014 Construct",
+            "oracle_text": (
+                "This creature can't block.\n"
+                "{1}{B}, Exile another creature card from your graveyard: "
+                "Return this card from your graveyard to the battlefield."
+            ),
+            "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": [], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2016-09-30",
+        }
+        fodder_record = {
+            "oracle_id": "00000000-0000-4000-8000-00000000b907",
+            "name": "Fixture Graveyard Creature",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Zombie",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2016-09-30",
+        }
+        registry = load_default_capability_registry()
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "scrapheap-scrounger.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [scrounger_record, fodder_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "scrapheap-scrounger.sqlite3"
+            build_fixture_database([
+                ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
+                FIXTURE_PATH,
+                PREDICATE_FIXTURE_PATH,
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                rec = local_db.lookup("Scrapheap Scrounger")
+                ir = compile_oracle_card(rec, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, rec, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+
+                with mock.patch.object(self, "db", local_db):
+                    session = self.session(7039071, players=4)
+                    engine = session.engine
+                    scrounger = self.add_card(
+                        session, seat="A", name="Scrapheap Scrounger",
+                        ref="A-scrapheap", zone="graveyard",
+                    )
+                    engine.state.players["A"].mana_pool.update({"C": 1, "B": 1})
+                    self.prepare_priority(session)
+                    ability = self.ability(session, scrounger)
+                    action_id = f"activate:{scrounger.ref}:{ability.ability_id}"
+                    self.assertTrue(ability.choices[0].another)
+
+                    # Negative: cannot exile itself when it is the only creature card in your graveyard.
+                    before = authoritative_state_hash(engine.state)
+                    denied = session.act("pilot:A", {
+                        "action_id": action_id, "cost_cards": [scrounger.ref],
+                        "pay": "manual", "payment": {"C": 1, "B": 1},
+                    })
+                    self.assertFalse(denied.ok)
+                    self.assertEqual(before, authoritative_state_hash(engine.state))
+                    self.assertNotIn(action_id, {
+                        row.get("id") for row in engine._priority_action_hints("A")["actions"]
+                    })
+
+                    # Positive: with another creature card in graveyard, exiles only the other and returns Scrounger.
+                    fodder = self.add_card(
+                        session, seat="A", name="Fixture Graveyard Creature",
+                        ref="A-scrapheap-fodder", zone="graveyard", register=False,
+                    )
+                    self.prepare_priority(session)
+                    hints = engine._priority_action_hints("A")["actions"]
+                    offered = next(
+                        (row for row in hints if row.get("id") == action_id),
+                        None,
+                    )
+                    self.assertIsNotNone(offered, [row.get("id") for row in hints])
+                    legal_refs = offered["cost_summary"]["choose_cost"][0]["legal_refs"]
+                    self.assertNotIn(scrounger.ref, legal_refs)
+                    self.assertIn(fodder.ref, legal_refs)
+                    session.initial_checkpoint = checkpoint_envelope(engine.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    accepted = session.act("pilot:A", {
+                        "action_id": action_id, "cost_cards": [fodder.ref],
+                        "pay": "manual", "payment": {"C": 1, "B": 1},
+                    })
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual("exile", engine.state.cards[fodder.object_id].zone)
+                    self.assertEqual("graveyard", engine.state.cards[scrounger.object_id].zone)
+                    for _ in range(12):
+                        if not engine.state.stack:
+                            break
+                        step = session.act(session.pending_principals()[0], {"action_id": "pass"})
+                        self.assertTrue(step.ok, step.summary)
+                    self.assertEqual("battlefield", engine.state.cards[scrounger.object_id].zone)
+                    self.assertEqual("exile", engine.state.cards[fodder.object_id].zone)
+                    expected_hash = authoritative_state_hash(engine.state)
+                    game_dir = Path(tmp) / "scrapheap-replay"
+                    session.save(game_dir)
+                    replay = replay_record(game_dir, local_db, verify=True)
+                    self.assertTrue(replay["ok"], replay)
+                    self.assertEqual(expected_hash, replay["final_state_hash"])
+            finally:
+                local_db.close()
 
 
 if __name__ == "__main__":

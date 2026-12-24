@@ -1,5 +1,7 @@
 """One committed destruction batch charges current controllers in one life batch."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -8,10 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DestructionFollowup
 from scripts.build_test_database import build_fixture_database
 
@@ -43,11 +42,7 @@ class DeadlyTempestTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "deadly-tempest.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(TEMPEST, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Deadly Tempest', land='Generic Bound Plains')
 
     def test_tempest_counts_destroyed_objects_by_previous_controller_in_one_life_batch(self):
         game = self.session(7743245)
@@ -59,9 +54,7 @@ class DeadlyTempestTests(InheritedNativeFixture, unittest.TestCase):
         shielded = self.add(game.engine, "Grizzly Bears", seat="D", ref="tempest-shielded-creature")
         game.engine.move_card(borrowed.object_id, "battlefield", controller="B", reason="Fixture borrowed creature")
         shielded.counters["shield"] = 1
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 4, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "B": 2})
         life = {seat: game.state.players[seat].life for seat in "ABCD"}
         self.cast_for(game, "A", source)
         game = self.replay(game, load=True)

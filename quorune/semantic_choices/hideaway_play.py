@@ -9,9 +9,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from .fixed_top_exile import _land_play_intent
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _CONTINUATION_FIELDS = frozenset({"_qualified", "_stack_ref", "_options_fingerprint"})
@@ -56,6 +56,8 @@ class HideawayPlayChoiceHandler:
     rule_references: tuple[str, ...] = ("305.2", "305.3", "406.3a", "607.2a", "607.3", "608.2g", "608.2h")
     capability_dependencies: tuple[str, ...] = (HIDEAWAY_PLAY_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("schema_version", "player", "minimum_power", "turn_condition",
+                                          "minimum_opponent_damage_this_turn", "minimum_legendary_creatures",
+                                          "minimum_graveyard_cards",
                                           "spell_pair", "_qualified", "_stack_ref", "_options_fingerprint")
     private_data: tuple[str, ...] = ("current linked face-down exile identities",)
     projected_fields: tuple[str, ...] = ("prompt", "cast_options", "legal_actions.choice_schema.legal_values")
@@ -69,20 +71,18 @@ class HideawayPlayChoiceHandler:
         ordinary = hideaway_offer_instruction(effect, actor=context.actor)
         options = tuple(context.query.authorized_cast_options())
         if not options:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="There is no current legal Hideaway play."),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There is no current legal Hideaway play.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=("Cast a linked spell for free, or decline the remaining cards."
-                        if "spell_pair" in ordinary else
-                        "Play a linked Hideaway card without paying its mana cost, or decline."),
-                choice=CastOrDeclineChoice(options, selection="play"),
-                public_context=FrozenMap({
-                    "stack": context.stack_ref, "operation": self.operation, "cast_options": list(options),
-                }),
-            ),
+        return requested_preparation(
+            prompt=("Cast a linked spell for free, or decline the remaining cards."
+                    if "spell_pair" in ordinary else
+                    "Play a linked Hideaway card without paying its mana cost, or decline."),
+            choice=CastOrDeclineChoice(options, selection="play"),
+            public_context=FrozenMap({
+                "stack": context.stack_ref, "operation": self.operation, "cast_options": list(options),
+            }),
             continuation_effect=FrozenMap({
                 **ordinary, "_qualified": True, "_stack_ref": context.stack_ref,
                 "_options_fingerprint": discover_options_fingerprint(options),
@@ -113,6 +113,7 @@ class HideawayPlayChoiceHandler:
                 actor, continuation.stack_ref, progress, discover_options_fingerprint(matching),
                 FrozenMap({**submission, "cost_option": chosen["id"]}),
             )
-        return SemanticChoiceCompletion(
-            intents=(intent,), prepend_effects=(FrozenMap({**ordinary, "_qualified": True}),),
+        return intent_completion(
+            intent=intent,
+            prepend_effects=(FrozenMap({**ordinary, "_qualified": True}),),
         )

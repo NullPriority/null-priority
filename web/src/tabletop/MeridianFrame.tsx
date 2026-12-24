@@ -1,11 +1,12 @@
 import { Component, lazy, Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ProjectedFocus } from "./scene/ProjectedFocus";
 import { interfaceSound } from "./audio/interfaceSound";
-import { CommanderDamage } from "../TableStatus";
+import { CommanderDamage, SeatManaPool } from "../TableStatus";
 import { list,record } from "../choices";
 import { usePrintContinuity } from "./motion/usePrintContinuity";
 import { useMatchBoardPrints, type BoardPrint } from "../MatchArtwork";
 import type { JsonValue } from "../generated/protocol";
+import { withEnteringCreatures } from "./EnteringAttackers";
 import { useCombatDrag, type CombatGuide } from "./MeridianCombat";
 import type { TableObjectSelection } from "../PublicActionDraft";
 import { OpponentZones } from "./OpponentZones";
@@ -291,6 +292,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   // space. Keep the fan mounted for the Hand shortcut and keyboard focus.
   // Decide from the viewport, not the remaining space after fitting the
   // menu. The menu's own height changes when the hand is tucked.
+  const enteringAttackers = combatGuide?.entering;
   const tucked = compact && !pair && !watching && (fieldAbility || combatGuide) && window.innerHeight <= 680;
   const [peeking, setPeeking] = useState(false);
   const showingHand = Boolean(tucked && peeking && hasHandEntries);
@@ -299,19 +301,22 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     setPeeking(false);
     field.current?.focus({ preventScroll: true });
   }
+  const ribbonHeight = compactStack && !watching && !pair ? 48 : 0;
   const handClearance = captured?.handClearance ?? (compact
-    ? hasHandEntries && !tucked ? reserve : compactStack && !watching && !pair ? 48 : 0 : 0);
+    ? hasHandEntries && !tucked ? reserve : ribbonHeight
+    : 0);
   const visiblePages = captured?.pages ?? pages;
   const followed = watchFocus?.seat;
   const grid = watching && compact && !followed && present.seats.length > 1;
-  const settledLayout = useMemo(() => {
+  const packedLayout = useMemo(() => {
     if (grid) return layoutWatchBoard(size, present.seats, visiblePages, perspective, handClearance);
     const shown = watching ? followed ? present.seats.filter(seat => seat.id === followed) : present.seats
       : compact ? present.seats.filter(seat => seat.id === present.local || seat.id === opponent?.id) : present.seats;
     // Only the local presentation turns while declaring attackers. The
     // engine still owns the tap and no mutation reaches the projected view.
     const attackers = !watching && combatGuide?.kind === "attack" && combatSelection?.selected;
-    const visible = attackers && attackers.length ? shown.map(seat => seat.id !== present.local ? seat : {
+    const visible = enteringAttackers ? withEnteringCreatures(shown, present.local, enteringAttackers)
+      : attackers && attackers.length ? shown.map(seat => seat.id !== present.local ? seat : {
       ...seat, lanes: { ...seat.lanes, creatures: seat.lanes.creatures.map(card =>
         attackers.includes(card.id) && !card.tapped && !card.abilities?.some(a => a.keyword === "vigilance")
           ? { ...card, tapped: true, attackPreview: true } : card) },
@@ -319,7 +324,15 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     if (compact && !watching) return layoutPlayerBoard(size, visible, present.local, visiblePages, perspective, handClearance, pair, navigation);
     return layoutBoard(size, visible, present.local, visiblePages, perspective, mapPlayWidth(size,ultrawide,!!world&&!flat),
       handClearance, 0, navigation, !!world && crossTable(world) && !flat);
-  }, [world, flat, size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid, combatGuide?.kind, combatSelection?.selected]);
+  }, [world, flat, size, present, visiblePages, navigation, perspective, compact, ultrawide, opponent?.id, handClearance, pair, watching, followed, grid, combatGuide?.kind, combatSelection?.selected, enteringAttackers]);
+  // Reserve slots in the normal lane but exclude pending choices from
+  // permanent counts, animation history, WebGL picking and match art requests.
+  const settledLayout = useMemo(() => enteringAttackers ? {
+    ...packedLayout, cards: packedLayout.cards.filter(row => !row.card?.pendingAttack),
+    seats: packedLayout.seats.map(row => row.seat.id === present.local
+      ? { ...row, seat: { ...row.seat, lanes: { ...row.seat.lanes,
+        creatures: row.seat.lanes.creatures.filter(c => !c.pendingAttack) } } } : row),
+  } : packedLayout, [packedLayout, enteringAttackers, present.local]);
   const survivors = useSeatReflow(settledLayout,animatedMotion,size,!flat && !captured && !preview && !compact);
   const stableLayout = useRemovalLayout(survivors, animatedMotion, !flat && !captured && !preview);
   const layout = useAttachmentPeek(stableLayout,field,hovered,choiceFocus,cardTargets,motionEnabled && !captured);
@@ -327,7 +340,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   useMeridianAudio({ field, board: preview ? undefined : boardMotion, observation: seatObservation, world, effects,
     volley: motionEnabled ? volley : undefined,
     layout, width: size.width, animated: motionEnabled && !flat, contacts: combatMotion !== "amount" });
-  const keyboard = useBattlefieldKeyboard(field, anchors, layout, setPage, navigation?.eligible);
+  const keyboard = useBattlefieldKeyboard(field, anchors, enteringAttackers ? packedLayout : layout, setPage, navigation?.eligible);
 
   useLayoutEffect(() => {
     if (!capture) return;
@@ -395,7 +408,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const prints = volley && saved && saved.scope === boardMotion?.scope && saved.edition === selectedPrints.playbackEdition
     ? new Map([...saved.art, ...currentPrints]) : currentPrints;
   const usePrint = (card: SceneCard | undefined) => {
-    const print = card && !card.faceDown && prints.get(card.id);
+    const print = card && !card.faceDown && prints.get(card.pendingAttack?.copyOf ?? card.id);
     // A denied reference has no usable face. Keep its public name and
     // controls available while the newer projection is on the way.
     if (card && print && print.pending && print.withheld) {
@@ -534,6 +547,10 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   const lastTap = useRef<{key:string; view?: BoardMotion["view"]} | undefined>(undefined);
   const manaTouch = useRef<{ key: string; id: string; view: BoardMotion["view"]; at: number } | undefined>(undefined);
   function choose(row: CardPlacement, anchor = anchors.current.get(row.key), touch = false, detail = 0) {
+    if (row.card?.pendingAttack) {
+      enteringAttackers?.choose(row.card.pendingAttack.number - 1);
+      return;
+    }
     const previousTouch = manaTouch.current;
     manaTouch.current = undefined;
     const repeated = detail === 2 && lastTap.current?.key === row.key && lastTap.current.view === boardMotion?.view;
@@ -782,6 +799,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
                 </span>;
               })}
             </span>}
+            {seat.mana && Object.keys(seat.mana).length > 0 && (
+              <SeatManaPool seat={seat.id} pool={seat.mana} detail={seat.manaDetail} compact />
+            )}
             <CommanderDamage seat={seat.id} value={(seat.damage ?? []).map(entry =>
               ({ cid: entry.ref, owner: entry.seat, n: entry.name, amount: entry.amount }))} />
           </div>

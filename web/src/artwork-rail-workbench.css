@@ -68,7 +68,17 @@
 }
 .workbench-card-select:hover, .artwork-template-tile:hover { background: transparent; transform: none; }
 .workbench-card-select strong, .artwork-template-tile strong { font-size: .83rem; line-height: 1.2; }
+.workbench-printing-notice {
+  position: absolute;
+  inset: auto 0 0;
+  background: #101718eb;
+  color: #fff;
+  padding: .25rem;
+  font-size: .8rem;
+  pointer-events: none;
+}
 .workbench-card-image {
+  position: relative;
   height: var(--workbench-art-height, 218px);
   aspect-ratio: 63 / 88;
   overflow: hidden;

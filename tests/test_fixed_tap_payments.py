@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/302.6/701.26: fixed selected tap costs during resolution."""
 
@@ -22,6 +23,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_reflexive_payments as reflexive
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedTapPaymentCompilerTests(unittest.TestCase):
@@ -40,7 +42,7 @@ class FixedTapPaymentCompilerTests(unittest.TestCase):
 
     def test_withdrawn_tap_payment_capability_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='cost.tap.controlled_untapped_resolution').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('When this creature enters, you may tap another untapped creature you control. If you do, draw a card.','Creature — Human'),
@@ -114,12 +116,9 @@ class FixedTapPaymentRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/fixed-tap-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Tap payment witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Tap payment witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def legal_cost_refs(self,session):
         return set(session.packet('pilot:A',full=True)['decision']['ctx']['legal_actions'][0]['choice_schema']['legal_refs'])

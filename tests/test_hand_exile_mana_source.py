@@ -1,9 +1,9 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextvars import ContextVar
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +22,8 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.mana_abilities import HandExileActivatedManaHandler, FixedActivatedManaAbilityHandler
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 GUIDES = {"Elvish Spirit Guide": "G", "Simian Spirit Guide": "R"}
@@ -58,7 +60,7 @@ class HandExileManaCompilerTests(unittest.TestCase):
     def test_hand_source_dependencies_fail_closed(self):
         for key in (HAND_EXILE_MANA_CAPABILITY, "mana.activated.fixed_output"):
             with self.subTest(key=key):
-                data = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+                data = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
                 capability = next(row for row in data["capabilities"] if row["id"] == key)
                 capability.update(status="blocked", blockers=["withdrawn hand-exile mana authority"])
                 registry = CapabilityRegistry(data)
@@ -87,9 +89,7 @@ class HandExileManaNativeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db = CardDatabase(DB_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed, *, active="A"):
         common = [DeckEntry(COMMANDER, board="commander"), DeckEntry(ONE_MANA_SPELL),
@@ -136,11 +136,7 @@ class HandExileManaNativeTests(unittest.TestCase):
         session.decisions.clear()
         action()
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            destination = Path(temporary) / "hand-exile-mana"
-            session.save(destination)
-            replay = replay_record(destination, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "hand-exile-mana")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_originals_bind_strictly_in_all_profiles(self):
@@ -177,8 +173,7 @@ class HandExileManaNativeTests(unittest.TestCase):
                     rejected = session.act(f"pilot:{seat}", {"a": "activate", "source": foreign.ref, "ability": "ab1"})
                     self.assertFalse(rejected.ok)
                     self.assertEqual(original, authoritative_state_hash(session.state))
-                    success = session.act(f"pilot:{seat}", {"action_id": offer["id"]})
-                    self.assertTrue(success.ok, success.summary)
+                    success = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": offer["id"]})
                     exiled = session.state.cards[guide.object_id]
                     self.assertEqual("exile", exiled.zone)
                     self.assertFalse(exiled.face_down)
@@ -209,8 +204,7 @@ class HandExileManaNativeTests(unittest.TestCase):
         offer = self.offer(session, "A", card=elf.ref)
 
         def action():
-            success = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-            self.assertTrue(success.ok, success.summary)
+            success = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
             self.assertEqual("exile", guide.zone)
             self.assertEqual("stack", elf.zone)
             self.assertEqual(0, session.state.players["A"].mana_pool["G"])

@@ -32,6 +32,7 @@ _QUANTITY_HANDLER_ID = "replacement.counter.quantity.v1"
 _QUANTITY_V2_HANDLER_ID = "replacement.counter.quantity.v2"
 OPPONENT_COUNTER_HALVING_HANDLER_ID = "replacement.counter.opponent-halving.v1"
 EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD = "exclude_counter_replacement_source"
+ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD = "only_counter_replacement_source"
 MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID = "replacement.counter.mixed-controlled-recipient-plus-one.v1"
 MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY = "counter.placement.mixed_controlled_recipients_plus_one"
 _RELATIONS = {"any", "source_controller", "opponent"}
@@ -87,6 +88,7 @@ class CounterQuantityReplacementV2Node:
     additional: int
     counter_instruction_order_version: int | None = None
     exclude_source: bool = False
+    only_source: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -544,6 +546,8 @@ class CounterQuantityReplacementV2Handler:
             required_fields.add(COUNTER_INSTRUCTION_ORDER_FIELD)
         if EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD in descriptor:
             required_fields.add(EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD)
+        if ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD in descriptor:
+            required_fields.add(ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD)
         validate_handler_envelope(self, descriptor, required_fields)
         (
             effect_scope,
@@ -572,6 +576,9 @@ class CounterQuantityReplacementV2Handler:
         ):
             raise SemanticNodeError("Instruction-wide order requires the exact controlled-permanent counter increment")
         exclude_source = EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD in descriptor
+        only_source = ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD in descriptor
+        if exclude_source and only_source:
+            raise SemanticNodeError("A counter replacement cannot both include only and exclude its source")
         if exclude_source and (
             descriptor[EXCLUDE_QUANTITY_REPLACEMENT_SOURCE_FIELD] is not True or version is not None
             or (effect_scope, placing_relation, target_relation) != ("any", "any", "source_controller")
@@ -579,6 +586,13 @@ class CounterQuantityReplacementV2Handler:
             or target_types_all != ("creature",) or target_types_any or (multiplier, additional) != (1, 1)
         ):
             raise SemanticNodeError("A counter replacement excludes its source only for a fixed other-creature increment")
+        if only_source and (
+            descriptor[ONLY_QUANTITY_REPLACEMENT_SOURCE_FIELD] is not True or version is not None
+            or (effect_scope, placing_relation, target_relation) != ("any", "any", "source_controller")
+            or target_kinds != ("permanent",) or counter_names != ("+1/+1",)
+            or target_types_all != ("creature",) or target_types_any or (multiplier, additional) != (1, 1)
+        ):
+            raise SemanticNodeError("A self-scoped counter replacement requires the fixed +1/+1 increment")
         return CounterQuantityReplacementV2Node(
             effect_scope=effect_scope,
             placing_player_relation=placing_relation,
@@ -591,6 +605,7 @@ class CounterQuantityReplacementV2Handler:
             additional=additional,
             counter_instruction_order_version=version,
             exclude_source=exclude_source,
+            only_source=only_source,
         )
 
     @staticmethod
@@ -616,6 +631,10 @@ class CounterQuantityReplacementV2Handler:
             if type(context.source_object_id) is not str or not context.source_object_id:
                 raise SemanticNodeError("The counter replacement requires the observing permanent's identity")
             conditions["target_object_id"] = {"not_in": [context.source_object_id]}
+        if node.only_source:
+            if type(context.source_object_id) is not str or not context.source_object_id:
+                raise SemanticNodeError("The self-scoped counter replacement requires the observing permanent's identity")
+            conditions["target_object_id"] = {"eq": context.source_object_id}
         if node.effect_scope == "effect_only":
             conditions["effect_generated"] = {"eq": True}
         placing = self._relation_condition(
@@ -813,8 +832,7 @@ def collect_counter_placement_replacement_effects(
                         and not program_has_current_ability_fragments(program, host._effective_card_data(source)))):
                 continue
             for descriptor_index, descriptor in enumerate(program.handlers):
-                effects.append(
-                    registry.replacement_effect(
+                effect = registry.replacement_effect(
                         descriptor,
                         CounterReplacementSourceContext(
                             source_ref=source.ref,
@@ -823,7 +841,20 @@ def collect_counter_placement_replacement_effects(
                             source_object_id=source.object_id,
                         ),
                     )
-                )
+                effects.append(effect)
+                if effect.counter_instruction_order_version == 1:
+                    # Only the closed "your team" increment carries this version.
+                    # Grouping and replay require one eq predicate per controller.
+                    from dataclasses import replace
+                    from ..team import TeamLedger
+
+                    ledger = TeamLedger.read(host.state)
+                    for seat in ledger.your_team(source.controller, tuple(host.active_seats)):
+                        if seat != source.controller:
+                            effects.append(replace(
+                                effect, effect_id=f"{effect.effect_id}:ally:{seat}",
+                                conditions={**effect.conditions, "target_controller": {"eq": seat}},
+                            ))
     return tuple(effects)
 
 

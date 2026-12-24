@@ -1,5 +1,6 @@
 """Native casting, upkeep handoff, combat conversion, and replay for Slicer."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,6 +8,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.deck import DeckDefinition, DeckEntry
@@ -29,25 +31,17 @@ PROFILE = "commander_review"
 class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
     start = hand_cast.BoundedHandCastRuntimeTests.start
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "slicer.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "slicer-hired-muscle-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "bounded-hand-cast-cards.json",
-            fixtures / "damage-triggered-extra-combat-cards.json",
-            fixtures / "delayed-object-action-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Slicer two-face combat",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="slicer.sqlite3",
+        sources=(
+            "slicer-hired-muscle-cards.json",
+            "bound-effect-program-cards.json",
+            "bounded-hand-cast-cards.json",
+            "damage-triggered-extra-combat-cards.json",
+            "delayed-object-action-cards.json",
+        ),
+        deck_name="Slicer two-face combat",
+    )
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -56,17 +50,14 @@ class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def effective(self, game, card):
@@ -241,6 +232,37 @@ class SlicerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("creature", type_parts(self.effective(game, source)["type_line"])[0])
         self.assertEqual((), active_goading_players(game.engine, current))
         self.replay(game)
+
+    def test_delayed_conversion_pins_creation_count_across_two_transforms(self):
+        from quorune.permanent_transform import transform_permanent
+
+        for changes in (0, 2):
+            with self.subTest(changes=changes):
+                game = self.session(70128040 + changes)
+                source = self.add(game.engine, CARD, zone="hand")
+                self.ready(game, source, mana={"C": 2, "R": 1})
+                self.cast_face(game, source, converted=True)
+                self.attackers(game, "A")
+                self.accept(game, "A", {"action_id": "attack", "attackers": {source.ref: "B"}})
+                self.until(game, lambda g: self.delayed_count(g, source) == 1)
+                self.assertNotEqual("end_combat", game.state.step)
+                current = self.current(game, source)
+                identity, epoch = current.logical_object_id, current.transform_count
+                for offset in range(changes):
+                    self.assertIsNotNone(transform_permanent(
+                        game.engine, current, expected_transform_count=epoch + offset,
+                        day_night_instruction=False,
+                    ))
+                self.assertEqual((BACK, epoch + changes), (current.active_face, current.transform_count))
+                self.end_combat(game, 1)
+                item, = game.state.stack
+                effect, = item.context["dynamic_effects"]
+                self.assertEqual(("convert", epoch), (effect["action"], effect["expected_transform_count"]))
+                self.assertIsNone(self.resolve(game))
+                current = self.current(game, source)
+                expected = (BACK, epoch + 2) if changes else (FRONT, epoch + 1)
+                self.assertEqual(identity, current.logical_object_id)
+                self.assertEqual(expected, (current.active_face, current.transform_count))
 
     def test_actual_converted_cast_deals_player_damage_and_converts_at_end_of_combat(self):
         game = self.session(70128003)

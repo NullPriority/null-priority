@@ -1,4 +1,6 @@
 """Attack exile, Clue payment, exact links, and the live temporary copy."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -56,16 +58,14 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         ZoneTransitionOwner(game.engine).move_card(first_hand_card, 'graveyard')
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return game, source, model, foreign, private
 
     def _attack_and_choose(self, game, source, model):
         self.attack(game, [(source, "B")])
         pending = game.state.pending_decision
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
-        picked = game.act("pilot:A", {"action_id": "choose", "targets": [model.ref]})
-        self.assertTrue(picked.ok, picked.summary)
+        picked = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [model.ref]})
 
     def _clues(self, game):
         return [card for card in game.state.cards.values()
@@ -77,8 +77,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                       if row["id"].startswith(f"activate:{clue.ref}:"))
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(self._clues(game))
 
     def test_attack_and_clue_copy_preserve_links_privacy_duration_and_exact_replay(self):
@@ -104,8 +103,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
 
         declined = self.replay(game, load=True)
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "choose", "cards": [model.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [model.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(hand_before + 1, len(game.state.players["A"].zones["hand"]))
         self.assertEqual(source_id, game.state.cards[source.object_id].logical_object_id)
@@ -117,8 +115,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(self.copier, game.engine.display_name(source.object_id))
         self.replay(game, load=True)
 
-        result = declined.act("pilot:A", {"action_id": "choose", "cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "cards": []})
         self.assertIsNone(self.resolve(declined))
         self.assertEqual(self.copier, declined.engine.display_name(source.object_id))
         self.assertEqual(hand_before + 1, len(declined.state.players["A"].zones["hand"]))
@@ -158,8 +155,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game,inspector)
         source.acquired_control_turn_count=-1
         game.state.config.semantic_policy='trusted_only'
-        self.prepare(game,mana={'W':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':1})
         self.cast(game,'A',inspector)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1,len(self._clues(game)))
@@ -172,12 +168,10 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
             self.priority(game,'A')
             action=next(row for row in game.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
                         if row['id'].startswith('activate:'+clue.ref+':'))
-            accepted=game.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-            self.assertTrue(accepted.ok,accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         pay()
         self.assertEqual('semantic.choice',self.resolve(game).kind)
-        first=game.act('pilot:A',{'action_id':'choose','cards':[model.ref]})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, game.act, 'pilot:A',{'action_id':'choose','cards':[model.ref]})
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
         pay()
@@ -196,7 +190,7 @@ class LinkedClueCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(LINKED_CLUE_COPY_CAPABILITY, producer.capability_dependencies)
         self.assertIn(LINKED_CLUE_COPY_CAPABILITY, result.capability_dependencies)
         self.assertIsNone(result.target_schema)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in data["capabilities"] if row["id"] == LINKED_CLUE_COPY_CAPABILITY)
         row.update(status="blocked", blockers=["Linked Clue copy authority withdrawn."])
         registry = CapabilityRegistry(data)

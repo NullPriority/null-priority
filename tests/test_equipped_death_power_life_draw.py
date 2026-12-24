@@ -1,21 +1,17 @@
 """The original Equipment prices a private draw from recorded death power."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.fixed_effect_payment import equipped_death_life_draw_effect
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,20 +19,14 @@ MASK = "Mask of Griselbrand"
 
 
 class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-death-power-life-draw.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "equipped-death-power-life-draw-cards.json",
-            fixtures / "lifeblood-hydra-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Quote the last equipped power", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-death-power-life-draw.sqlite3",
+        sources=(
+            "equipped-death-power-life-draw-cards.json",
+            "lifeblood-hydra-cards.json",
+        ),
+        deck_name="Quote the last equipped power",
+    )
 
     def test_complete_original_keeps_equipment_siblings_and_exact_death_binding(self):
         admitted, semantics = register_card(self.db, self.registry, MASK)
@@ -76,17 +66,15 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         if life is not None:
             game.state.players["A"].life = life
-        self.prepare(game, mana={"C": 4, "B": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 2, "G": 1})
         self.cast_for(game, "A", mask, reserve={"C": 3, "G": 1})
         self.resolve_top(game)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip, = (row for row in actions if row["id"].startswith(f"activate:{mask.ref}:") and row.get("target_schema"))
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": equip["id"], "targets": [equipped.ref], "pay": "auto", "reserve": {"G": 1},
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual(equipped.object_id, game.state.cards[mask.object_id].attached_to)
         keywords = game.engine._effective_card_data(game.state.cards[equipped.object_id])["keywords"]
@@ -103,8 +91,7 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
 
     def pay(self, game, selected):
-        result = game.act("pilot:A", {"action_id": "choose", "pay": selected})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": selected})
         self.assertIsNone(self.resolve(game))
 
     def test_actual_pumped_creature_quotes_five_after_both_permanents_leave(self):
@@ -123,8 +110,7 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
         self.price(game, 5)
         before = authoritative_state_hash(game.state)
         for seat, fields in (("B", {"pay": True}), ("A", {"pay": 2}), ("A", {"pay": True, "amount": 2})):
-            result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         life = game.state.players["A"].life
@@ -148,9 +134,8 @@ class EquippedDeathPowerLifeDrawTests(InheritedNativeFixture, unittest.TestCase)
         game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
         self.checkpoint(game)
         offered = self.action(game, "A", hydra)
-        cast = game.act("pilot:A", {"action_id": offered["id"], "x": 2,
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "x": 2,
                                     "pay": "auto", "reserve": {"G": 1}})
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_top(game)
         entry = game.state.cards[hydra.object_id]
         self.assertEqual({"+1/+1": 2}, entry.counters)

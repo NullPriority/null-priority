@@ -9,6 +9,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RemovalValueTests(unittest.TestCase):
@@ -24,15 +25,9 @@ class RemovalValueTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / (name + "-cards.json") for name in
                                 ("bound-effect-program", "target-destruction-mana-value-tokens",
                                  "kicked-target-group", "precons-finish")], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Removal", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Removal")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def closure(self, s, source):
         self.assertTrue(self.binding(s, source)["strict_capability_ready"])

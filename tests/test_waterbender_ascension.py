@@ -1,5 +1,6 @@
 """Each committed creature hit produces its own quest placement and draw check."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -54,9 +55,7 @@ class WaterbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         attackers = [self.add(game.engine, "Grizzly Bears", ref=f"waterbender-attacker-{index}") for index in range(2)]
         for attacker in attackers:
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B") for attacker in attackers])
         self.until(game, lambda current: self.trigger_count(current, source) == 2)
         self.assertEqual(36, game.state.players["B"].life)

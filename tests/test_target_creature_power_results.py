@@ -1,4 +1,7 @@
 """Pinned CR 107.1b and 608.2: one live creature target supplies power."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -116,9 +119,7 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Forest", seat="B")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 3, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "G": 2})
         action = self.action(game, "A", spell)
         self.assertIn(bearer.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn(other.ref, action["target_schema"]["legal_refs"])
@@ -152,9 +153,7 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
                 bearer = self.add(game.engine, "Wall of Omens" if negative else "Grizzly Bears", seat="B")
                 slip = self.add(game.engine, "Tragic Slip", seat="C", zone="hand")
                 self.add(game.engine, "Swamp", seat="C")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "W": 1})
                 self.cast_for(game, "A", spell, [bearer.ref])
                 if negative:
                     self.cast_for(game, "C", slip, [bearer.ref])
@@ -172,9 +171,7 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="wall-foreign-bear")
         growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
         self.add(game.engine, "Forest", seat="B")
-        self.assert_closed(game, wall)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, wall)
         for _ in range(50):
             pending = game.state.pending_decision
             if pending.kind == "semantic.target":
@@ -184,8 +181,7 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
             else:
                 self.assertEqual("priority", pending.kind)
                 command = {"action_id": "pass"}
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         else:
             self.fail("Wall never announced its ordinary target")
         visible = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
@@ -195,16 +191,14 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.cast_for(game, "B", growth, [bearer.ref])
         self.resolve_top(game)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
         resumed = self.replay(game, load=True)
         for session, choice, life in ((game, "decline", 40), (resumed, "apply", 45)):
-            result = session.act("pilot:A", {"action_id": "choose", "choice": choice})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choice})
             self.assertEqual(life, session.state.players["A"].life)
             self.replay(session)
 
@@ -227,7 +221,7 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Target creature power dependency withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -242,18 +236,11 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
 class CombatTargetPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-target-power-haste.sqlite3"
-        fixture = FIXTURES / "combat-target-power-haste-cards.json"
-        build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Current power and haste", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='combat-target-power-haste.sqlite3',
+        sources=('combat-target-power-haste-cards.json',),
+        deck_name='Current power and haste',
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -275,8 +262,7 @@ class CombatTargetPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
         return "haste" in game.engine._combat_keywords(game.state.cards[card.object_id])
 
     def begin_combat_target(self, game, *, ineligible=()):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
         self.assertEqual(("A", "beginning_combat"), (game.state.active_player, game.state.step))
         shown = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]

@@ -66,7 +66,16 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
         from _quorune_rules_native import OutcomeTemplates
 
         state_result = OutcomeTemplates.source_counter_state_result(material_line, type_line)
-    if state_result == "charge-win":
+    if (material == "when there are four or more page counters on this artifact, exile it. if you do, you gain 4 life."
+            and re.search(r"\bartifact\b", type_line, re.I)):
+        from ..state_trigger_model import PAGE_EXILE_VERSION, page_threshold
+        from ..rules.page_counter_cost import page_exile_effect
+
+        condition, version = page_threshold(), PAGE_EXILE_VERSION
+        template = "source-page-counter-exile-life-v1"
+        effect = page_exile_effect()
+        mechanics = (STATE_TRIGGER_MECHANIC, "cr-603-handling-triggered-abilities")
+    elif state_result == "charge-win":
         condition, version = source_charge_win_threshold(), SOURCE_CHARGE_WIN_VERSION
         template = "source-charge-counter-state-win-v1"
         effect = source_charge_state_win_effect()
@@ -108,12 +117,10 @@ def public_state_trigger_node(*,node_id,line,material_line,span,card_name,type_l
     except ValueError:
         return None
     gate=explicit_capabilities_gate(state_trigger_capabilities(spec),capability_registry=capability_registry,capability_profile=capability_profile)
-    residual_ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Public-state trigger lacks its trusted observation or source result owner',blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Public-state trigger lacks its trusted observation or source result owner',)
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,active_zone='battlefield',
         event=STATE_TRIGGER_EVENT,lowerable=True,exact=not gate.blockers,template_id=template,
         effects=(effect,),event_condition=spec.event_condition(),runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=mechanics,
-        residual_ids=residual_ids,capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=residual_ids,**gate.node_capabilities(),)

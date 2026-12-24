@@ -13,6 +13,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT = ('Choose one —\n• Target opponent sacrifices a creature or planeswalker they control with the greatest mana value '
         'among creatures and planeswalkers they control.\n• Exile the top three cards of your library. Until your next end step, '
@@ -35,9 +36,7 @@ class TargetedGreatestManaModalTests(InheritedNativeFixture,unittest.TestCase):
             row(3,'Lower Ranked Creature','Creature — Bear','{1}',1,power='1',toughness='1')))
         fixture=folder/'target-greatest-mana-modal.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'target-greatest-mana-modal.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Three modal choices',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Three modal choices')
 
     def _cast_mode(self,game,source,mode,targets):
         self.priority(game,'A');offer=self.action(game,'A',source)

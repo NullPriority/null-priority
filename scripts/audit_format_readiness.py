@@ -16,11 +16,33 @@ from quorune.rule_conformance import (
     case_by_rule_id, discover_unittest_ids, validate_rule_conformance,
 )
 from quorune.rules_scheduler import _capability_ids_by_rule, _scheduler_context
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import (
+    load_default_capability_registry,
+    read_capability_registry_document,
+)
 from quorune.rules.evidence import MINIMUM_TRUSTED_EVIDENCE
 from quorune.rules.evidence_storage import read_evidence_document
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def audit_owner_references(root, rules, capabilities):
+    """Resolve navigation links independently of conformance or admission status."""
+    locations = owner_locations(
+        root, (),
+        additional=(owner for group in (rules, capabilities)
+                    for row in group.values() for owner in row["owners"]),
+    )
+    for group in (rules, capabilities):
+        for row in group.values():
+            row["unresolved_owners"] = [name for name in row["owners"] if not locations[name]]
+    for row in rules.values():
+        tasks = row["tasks"]
+        if row["unresolved_owners"] and "verify_owner_reference" not in tasks:
+            tasks.append("verify_owner_reference")
+        if row["status"] == "blocked" and not row["owners"] and "locate_owner" not in tasks:
+            tasks.append("locate_owner")
+    return locations
 
 
 def rule_rows(index, corpus, citations, known_tests):
@@ -148,7 +170,7 @@ def audit(profile):
 
     index = read("rules/rule-index.json")
     corpus = read("rules/conformance-cases.json")
-    raw = read("quorune/rules/capability-registry.json")
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if any(raw[k] != index[k] for k in ("effective_date", "source_sha256")):
         raise ValueError("rule and capability snapshots differ")
     registry = load_default_capability_registry()
@@ -191,12 +213,7 @@ def audit(profile):
             "witness_counts": {kind: len(ids) for kind, ids in tests[key].items()},
         }
     rules = rule_rows(index, corpus, citations, known)
-    locations = owner_locations(
-        ROOT, corpus["cases"],
-        additional=(owner for cap in capabilities.values() for owner in cap["owners"]),
-    )
-    for cap in capabilities.values():
-        cap["unresolved_owners"] = [name for name in cap["owners"] if not locations[name]]
+    locations = audit_owner_references(ROOT, rules, capabilities)
     profile_summary = attach_profile_scope(
         index, rules, capabilities, profile,
         read("platform/profile-reviews.json"), read("rules/profile-applicability.json"),
@@ -207,10 +224,6 @@ def audit(profile):
     related = _capability_ids_by_rule(list(rules), raw)
     for key, row in rules.items():
         section = context["rules_by_id"][key]["section"]["id"]
-        if row["status"] in {"passing", "definition_only"}:
-            row["unresolved_owners"] = [o for o in row["owners"] if not locations[o]]
-            if row["unresolved_owners"]:
-                row["tasks"].append("verify_owner_reference")
         row["subsystem"] = context["section_to_subsystem"][section]
         if "check_registration" in row["tasks"] or "locate_owner" in row["tasks"]:
             row["related_rule_candidates"] = sorted(set(related[key]) & capabilities.keys())
@@ -231,6 +244,12 @@ def audit(profile):
         "profile_review": profile_summary,
         "summary": {
             "rules": len(rules), "capabilities": len(capabilities),
+            "unresolved_rule_owners_by_status": dict(Counter(
+                r["status"] for r in rules.values() if r["unresolved_owners"]
+            )),
+            "blocked_without_owners": sum(
+                r["status"] == "blocked" and not r["owners"] for r in rules.values()
+            ),
             "uncited_behavioral_leads": dict(Counter(
                 r["registration_lead"] for r in rules.values()
                 if r["classification"] == "behavioral" and r["status"] == "passing"

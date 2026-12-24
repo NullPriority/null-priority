@@ -1,5 +1,6 @@
 """An original Aura composes fixed stats with attached activation rules."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -134,8 +135,7 @@ class AttachedStatActivationProhibitionTests(InheritedNativeFixture, unittest.Te
         self.assertEqual((0, 4), self.stats(game, opponent))
         restored = self.activation_offer(game, "B", opponent)
         self.assertEqual(before_aura["id"], restored["id"])
-        paid = game.act("pilot:B", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertTrue(game.state.cards[opponent.object_id].tapped)
         self.assertEqual(1, game.state.players["B"].mana_pool["G"])
         for principal in ("pilot:A", "pilot:B", "pilot:D", "spectator"):
@@ -155,8 +155,7 @@ class AttachedStatActivationProhibitionTests(InheritedNativeFixture, unittest.Te
 
         offer = self.activation_offer(game, "B", dragon)
         command = {"action_id": offer["id"], "pay": "auto"}
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         original_activation, = game.state.stack
         self.cast_for(game, "A", aura, [dragon.ref])
         self.resolve_top(game)

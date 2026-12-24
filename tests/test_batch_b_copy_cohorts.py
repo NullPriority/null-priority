@@ -1,5 +1,6 @@
 """Original controlled token cohorts and copiable additive-color aftercare."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,13 +11,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import TokenCopyBatchKind, TokenCopyBatchSpec, TokenCopyRecipeSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ControlledTokenAndColorCopyWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -40,10 +39,7 @@ class ControlledTokenAndColorCopyWitnesses(InheritedNativeFixture, unittest.Test
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "copy-workshop.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Figurine Workshop", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Figurine Workshop")
 
     def _activate(self, game, subject, targets=()):
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -51,8 +47,7 @@ class ControlledTokenAndColorCopyWitnesses(InheritedNativeFixture, unittest.Test
         payload = {"action_id": action["id"], "pay": "auto"}
         if targets:
             payload["targets"] = list(targets)
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
         return action
 
     def _token(self, game, seat, name, *, creature=True, phase=False):
@@ -122,9 +117,7 @@ class ControlledTokenAndColorCopyWitnesses(InheritedNativeFixture, unittest.Test
         foreign = self.add(game.engine, "Crimson Courier", seat="B", ref="FOREIGN-MODEL")
         model.tapped = True
         model.counters["+1/+1"] = 3
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         old_ids = set(game.state.cards)
         offer, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:")]

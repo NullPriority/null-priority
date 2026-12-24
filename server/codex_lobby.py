@@ -17,12 +17,15 @@ from pydantic import Field, ValidationError, model_validator
 
 from quorune import CardDatabase, DeckLoader, deck_list_fingerprint, parse_deck_text
 from quorune.deck import DeckDefinition, MoxfieldFetchError, is_moxfield_source
-from quorune.deck_imports import DeckImportError, public_deck_source
+from quorune.deck_imports import PUBLIC_DECK_SITES, DeckImportError, public_deck_source
 from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
+from .browser_deck_input import RoomDeckChoice
 from .codex_seat_config import CodexSeatConfig, DEFAULT_CODEX_CALL_LIMIT, MAX_CODEX_CALL_LIMIT
 from .codex_pilot_provider import CodexPilotProviderError
+from .deck_follows import SharedDeckSource
 from .deck_readiness import has_integrity_blocker, programs_ready
+from .precon_catalog import PreconCatalog
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .permissions import has_permission, require_live_permission
 from .room_rules import RoomRulesWarmup
@@ -394,6 +397,7 @@ class CodexLobby:
 class _Runtime(RequestRuntime, Protocol):
     codex_lobby: CodexLobby
     card_db: CardDatabase
+    precons: PreconCatalog
     room_rules: RoomRulesWarmup
     settings: Any
 
@@ -404,14 +408,13 @@ class _SpeedRequest(StrictModel):
     ultrafast: bool = Field(strict=True)
 
 
-class _SeatRequest(StrictModel):
+class _SeatRequest(RoomDeckChoice):
     model: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     reasoning_effort: str = Field(min_length=1, max_length=16)
     ultrafast: bool = Field(strict=True)
     call_limit: int = Field(default=DEFAULT_CODEX_CALL_LIMIT, strict=True, ge=1, le=MAX_CODEX_CALL_LIMIT)
     name: str = Field(default="", max_length=100)
     commander: str | None = Field(default=None, max_length=160)
-    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     decklist: str | None = Field(default=None, max_length=32000)
     source_url: str | None = Field(default=None, max_length=400)
     instructions: str = Field(default="", max_length=2000)
@@ -420,14 +423,12 @@ class _SeatRequest(StrictModel):
 
     @model_validator(mode="after")
     def validate_source(self) -> _SeatRequest:
-        sources = (self.saved_deck_id, self.decklist, self.source_url)
-        if sum(bool((value or "").strip()) for value in sources) != 1:
-            raise ValueError("Choose a saved deck, a pasted list, or a supported public link.")
-        if self.saved_deck_id and (self.name.strip() or (self.commander or "").strip()):
-            raise ValueError("Use the saved deck as it appears in your library.")
+        self.validate_deck_choice(self.decklist, self.source_url)
+        if any(self.deck_ids) and (self.name.strip() or (self.commander or "").strip()):
+            raise ValueError("Use the selected deck as listed.")
         if self.backfill and (not self.saved_deck_id or self.replace_own_seat):
             raise ValueError("Fill a vacant seat with an owned saved deck.")
-        if not self.saved_deck_id and not self.name.strip():
+        if not any(self.deck_ids) and not self.name.strip():
             raise ValueError("Enter a deck name.")
         return self
 
@@ -456,24 +457,33 @@ def _require_host(runtime: _Runtime, room_id: str, guest_id: str) -> dict[str, A
     return room
 
 
-def _prepare_deck(runtime: _Runtime, body: _SeatRequest, guest_id: str) -> DeckDefinition:
+def _prepare_deck(
+    runtime: _Runtime, body: _SeatRequest, guest_id: str,
+) -> tuple[DeckDefinition, SharedDeckSource | None]:
     loader = DeckLoader(runtime.card_db, cache_dir=runtime.settings.game_root.parent / "deck-cache")
     name = body.name.strip()
     commander = (body.commander or "").strip() or None
-    if body.saved_deck_id:
+    source = (body.source_url or "").strip()
+    shared = body.shared_source(runtime.store, guest_id)
+    if shared is not None:
+        deck = shared.deck
+    elif body.precon_id:
+        deck = runtime.precons.deck_for_play(body.precon_id, body.precon_commander)
+        deck.metadata.pop("format_legality", None)
+    elif body.saved_deck_id:
         deck = runtime.store.saved_deck(guest_id, body.saved_deck_id)
-        loader.resolve_names(deck)
-    elif source := (body.source_url or "").strip():
+    elif source:
         parsed = public_deck_source(source)
-        if not is_moxfield_source(source) and (parsed is None or parsed[0] != "archidekt"):
-            raise ValueError("Enter a public Moxfield or Archidekt deck URL.")
+        if not is_moxfield_source(source) and parsed is None:
+            raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck URL.")
         deck = loader.load(source, commander=commander, deck_name=name)
     else:
         deck = parse_deck_text(body.decklist or "", commander=commander, name=name, source="browser-upload")
+    if not source:
         loader.resolve_names(deck)
     if issues := loader.validate_commander_deck(deck):
         raise StoreConflict(". ".join(issues))
-    return deck
+    return deck, shared
 
 
 def register_codex_lobby_routes(app: FastAPI) -> None:
@@ -522,7 +532,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             ultrafast_available=model["ultrafast"],
         )
         try:
-            deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
+            deck, shared_source = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
             preflight, prepared = await runtime.room_rules.review_submission(
                 deck, retained_snapshots=runtime.retained_card_databases,
                 checked_revision=(guest_id, body.saved_deck_id) if body.saved_deck_id else None,
@@ -530,13 +540,15 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             if has_integrity_blocker(preflight):
                 raise StoreConflict("This deck needs a card data review before Codex can use it.")
             if not programs_ready(preflight):
+                if shared_source is not None or body.precon_id:
+                    raise StoreConflict("Codex needs rules support for every card. Choose another deck.")
                 raise StoreConflict("Check this deck in the visual editor. Codex needs trusted programs for every card.")
             await asyncio.to_thread(require_live_permission, runtime.store, guest_id, _bearer(request) or "", "match.codex")
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,
                 room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
                 replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
-                token=_bearer(request) or "", backfill=body.backfill,
+                token=_bearer(request) or "", backfill=body.backfill, shared_source=shared_source,
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
             runtime.warm_room_artwork(room_id)

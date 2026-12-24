@@ -38,6 +38,8 @@ EffectCompiler = Callable[[str], CompiledEffectTemplate]
 _NEXT_TURN_DURATION = re.compile(r"\buntil your next turn\b", re.IGNORECASE)
 
 
+_LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = None
+
 def _next_turn_effect_template(
     text: str, compile_atomic: EffectCompiler, *, card_name: str, allow_source: bool,
 ) -> CompiledEffectTemplate | None:
@@ -237,9 +239,15 @@ def reviewed_contextual_effect_template(
         if scan := opponent_nonland_template(text):
             return scan
     # These instructions own the complete resolving operation.
-    from .reanimation_templates import returned_creature_counters_template
+    from .reanimation_templates import (
+        reanimate_then_exile_owner_graveyard_template, returned_creature_counters_template,
+    )
 
-    whole = returned_creature_counters_template(text) or _whole_contextual_effect_template(text, card_name=card_name, cast_x_available=cast_x_available and not source_context.get("source_is_permanent"))
+    whole = (
+        reanimate_then_exile_owner_graveyard_template(text)
+        or returned_creature_counters_template(text)
+        or _whole_contextual_effect_template(text, card_name=card_name, cast_x_available=cast_x_available and not source_context.get("source_is_permanent"))
+    )
     if whole is not None:
         return whole
     if source_context.get("source_is_permanent") is False:
@@ -267,6 +275,11 @@ def reviewed_contextual_effect_template(
         from .mana_value_destruction import mana_value_destruction_template
         mana_value=mana_value_destruction_template(body,source_name=card_name,cast_x_available=cast_x_available)
         if mana_value is not None:return mana_value
+        if source_context.get("source_is_permanent") and "except for " in body.casefold():
+            from .destruction_templates import destruction_effect_template
+            excluded = destruction_effect_template(body, source_name=card_name)
+            if excluded is not None:
+                return excluded.compiled()
         if controlled_restraint := controlled_source_untap_restraint_template(body, source_context=source_context, card_name=card_name):
             return controlled_restraint
         duration = match_tapped_source_duration(body, card_name=card_name, source_context=source_context)
@@ -311,6 +324,10 @@ def reviewed_contextual_effect_template(
         )
         if followup is not None:
             return followup
+        from ..rules.owner_cast_exile import soul_partition_result
+        partition = soul_partition_result(body)
+        if partition is not None:
+            return partition
         from .stack_counter_followup import stack_counter_followup_template
         counter_followup = stack_counter_followup_template(
             body, source_name=card_name, compile_component=lambda clause: reviewed_effect_template_composition(
@@ -393,17 +410,78 @@ def reviewed_effect_template_composition(
     allow_conditions: bool = True,
 ) -> CompiledEffectTemplate:
     """Preserve owned linked instructions before generic clause composition."""
-    from .permanent_resolution_choices import permanent_resolution_choice_template
-    from .mill_templates import committed_mill_card_template
-    from .library_search_templates import spent_colors_library_cast_template
+    global _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
+    if _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION is None:
+        from . import (
+            mill_templates as _mill_templates,
+            optional_target_result_templates as _optional_target_result_templates,
+        )
+        from .permanent_resolution_choices import permanent_resolution_choice_template
+        from .library_search_templates import spent_colors_library_cast_template
+        from .proliferate_templates import counter_snapshot_proliferate_template
+        from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
+        from .graveyard_exile_branch_templates import graveyard_exile_branch_template
+        from .graveyard_exile_token_templates import graveyard_exile_token_template
+        from .graveyard_exile_type_outcome_templates import graveyard_exile_type_outcome_template
+        from .cast_spell_suspend_templates import draw_then_self_suspend_template
+        from .current_life_effect_amounts import current_life_effect_amount_template
+        from .turn_life_loss_recovery import turn_life_loss_recovery_template
+        from .per_player_query_life import per_player_query_life_template
+        from .hand_library_redraw_templates import metalcraft_redraw_damage_template
+        from .per_player_query_damage import per_player_query_damage_template
+        from .per_player_life_damage import per_player_life_damage_template
+        from .target_player_query_amounts import target_player_query_amount_template
+        from .paid_alternative_cast_results import paid_alternative_spell_result_template
+        from .colored_hand_reveal_templates import colored_hand_reveal_template
+        from .named_search_templates import named_zone_search_sequence_template
+        from .reanimation_allocation_templates import reanimation_allocation_template
+        from .creature_control_draw_wipe import creature_control_draw_wipe_template
+        from .target_artifact_animation import reviewed_target_artifact_animation
+        from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
+        from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
+        from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
+        _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION = (permanent_resolution_choice_template, _mill_templates, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, _optional_target_result_templates, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result)
+    (permanent_resolution_choice_template, _mill_templates, spent_colors_library_cast_template, counter_snapshot_proliferate_template, tempt_draw_token_template, upkeep_treasure_offer_template, graveyard_exile_branch_template, graveyard_exile_token_template, graveyard_exile_type_outcome_template, draw_then_self_suspend_template, current_life_effect_amount_template, turn_life_loss_recovery_template, per_player_query_life_template, metalcraft_redraw_damage_template, per_player_query_damage_template, per_player_life_damage_template, target_player_query_amount_template, paid_alternative_spell_result_template, colored_hand_reveal_template, named_zone_search_sequence_template, _optional_target_result_templates, reanimation_allocation_template, creature_control_draw_wipe_template, reviewed_target_artifact_animation, vehicle_dwarf_equipment_result, paid_equipment_search_result, linked_characteristic_exile_result) = _LAZY_IMPORTS_REVIEWED_EFFECT_TEMPLATE_COMPOSITION
+    # Access patched functions via module refs so unittest.mock.patch stays live.
+    committed_mill_card_template = _mill_templates.committed_mill_card_template
+    optional_target_result_template = _optional_target_result_templates.optional_target_result_template
 
     if paid_colors_search := spent_colors_library_cast_template(text):
         return paid_colors_search
 
-    from .proliferate_templates import counter_snapshot_proliferate_template
 
     if snapshot := counter_snapshot_proliferate_template(text):
         return snapshot
+    if " ".join(text.casefold().replace("\u2019", "'").split()) == (
+        "return up to two target creatures to their owners' hands. scry 1. the ring tempts you."
+    ):
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_OPERATION
+
+        return (
+            "bounce-up-to-two-scry-ring-v1",
+            (
+                {"op": "return_permanent_targets_to_owner_hand", "cards": "$targets", "maximum_targets": 2},
+                {"op": "scry", "player": "$controller", "count": 1},
+                {"op": RING_TEMPTATION_OPERATION, "player": "$controller"},
+            ),
+            {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 2},
+            ("return-to-owner-hand", "cr-115-targets", "fixed-homogeneous-target-set", "scry", RING_MECHANIC,
+             "fixed-effect-clause-sequence"),
+        )
+    if " ".join(text.casefold().split()) in {
+        "transform this land, then untap it.",
+        "transform this creature, then untap it.",
+        "transform this artifact, then untap it.",
+        "transform this permanent, then untap it.",
+    }:
+        from .self_transform_templates import SELF_TRANSFORM_MECHANIC, _source_transform_effect
+
+        return (
+            "transform-source-then-untap-v1",
+            (_source_transform_effect(), {"op": "untap", "card": "$source.zone_object"}),
+            None,
+            (SELF_TRANSFORM_MECHANIC, "cr-701-transform", "tap-and-untap", "fixed-effect-clause-sequence"),
+        )
     from .tempt_draw_token_templates import tempt_draw_token_template, upkeep_treasure_offer_template
 
     if tempting := tempt_draw_token_template(text) or upkeep_treasure_offer_template(text):
@@ -416,64 +494,43 @@ def reviewed_effect_template_composition(
         from .mill_templates import committed_milled_creature_token_template
         if milled := committed_milled_creature_token_template(text):
             return milled
-    from .graveyard_exile_branch_templates import graveyard_exile_branch_template
 
-    from .graveyard_exile_token_templates import graveyard_exile_token_template
-    from .graveyard_exile_type_outcome_templates import graveyard_exile_type_outcome_template
 
     owned_exile = (graveyard_exile_branch_template(text, source_name=source_name) or graveyard_exile_token_template(text)
         or graveyard_exile_type_outcome_template(text))
     if owned_exile is not None:
         return owned_exile
-    from .cast_spell_suspend_templates import draw_then_self_suspend_template
 
     if self_suspend := draw_then_self_suspend_template(text, source_name=source_name):
         return self_suspend
-    from .current_life_effect_amounts import current_life_effect_amount_template
     current_life=current_life_effect_amount_template(text,source_name=source_name,compile_fixed=compile_atomic)
     if current_life is not None:return current_life
-    from .turn_life_loss_recovery import turn_life_loss_recovery_template
     recovery=turn_life_loss_recovery_template(text,compile_fixed=compile_atomic)
     if recovery is not None:return recovery
-    from .per_player_query_life import per_player_query_life_template
     per_player_loss=per_player_query_life_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_loss is not None:return per_player_loss
-    from .hand_library_redraw_templates import metalcraft_redraw_damage_template
 
     if redraw_damage := metalcraft_redraw_damage_template(text, source_name=source_name):
         return redraw_damage
-    from .per_player_query_damage import per_player_query_damage_template
     per_player_damage=per_player_query_damage_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if per_player_damage is not None:return per_player_damage
-    from .per_player_life_damage import per_player_life_damage_template
     life_damage=per_player_life_damage_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if life_damage is not None:return life_damage
-    from .target_player_query_amounts import target_player_query_amount_template
     target_query=target_player_query_amount_template(text,compile_fixed=compile_atomic,source_name=source_name)
     if target_query is not None:return target_query
-    from .paid_alternative_cast_results import paid_alternative_spell_result_template
     paid_alternative=paid_alternative_spell_result_template(text,compile_component=compile_fixed)
     if paid_alternative is not None:return paid_alternative
-    from .colored_hand_reveal_templates import colored_hand_reveal_template
     colored_reveal=colored_hand_reveal_template(text,compile_fixed=compile_atomic)
     if colored_reveal is not None:return colored_reveal
-    from .named_search_templates import named_zone_search_sequence_template
     context = dict(source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
         cast_x_available=cast_x_available, forbid_public_x=forbid_public_x,
         allow_declarations=allow_declarations, allow_conditions=allow_conditions)
-    from .optional_target_result_templates import optional_target_result_template
     optional_target = optional_target_result_template(text,
         compile_mandatory=partial(reviewed_effect_template_composition, **context))
     if optional_target is not None:return optional_target.compiled()
     named = named_zone_search_sequence_template(text,
         compile_prefix=partial(reviewed_effect_template_composition, **context))
-    from .reanimation_allocation_templates import reanimation_allocation_template
 
-    from .creature_control_draw_wipe import creature_control_draw_wipe_template
-    from .target_artifact_animation import reviewed_target_artifact_animation
-    from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
-    from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
-    from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
 
     return (named or reanimation_allocation_template(text) or creature_control_draw_wipe_template(text)
             or reviewed_target_artifact_animation(text) or vehicle_dwarf_equipment_result(text)
@@ -542,6 +599,46 @@ def _reviewed_effect_template_composition(
 
         if public_top_reveal := public_top_reveal_template(text, folded=folded, compile_literal=compile_atomic):
             return public_top_reveal
+    if "if that land was nonbasic," in folded and "damage to the land" in folded:
+        from .destruction_followup_templates import _destroy_nonbasic_land_damage
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if land_dmg := _destroy_nonbasic_land_damage(text, compile_literal=compile_literal, source_name=source_name):
+            return land_dmg
+    if "if another creature died this turn, draw a card" in folded:
+        from .destruction_followup_templates import _destroy_other_died_draw
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if other_died := _destroy_other_died_draw(text, compile_literal=compile_literal):
+            return other_died
+    if "if that creature was " in folded and "gain life equal to its toughness" in folded:
+        from .destruction_followup_templates import _destroy_subtype_toughness_life
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if subtype_life := _destroy_subtype_toughness_life(text, compile_literal=compile_literal):
+            return subtype_life
+    if "destroy all equipment attached to that creature" in folded and "damage to target creature" in folded:
+        from .destruction_followup_templates import _damage_target_creature_destroy_equipment
+
+        compile_literal = partial(
+            reviewed_effect_template_composition, source_name=source_name,
+            compile_atomic=compile_atomic, compile_fixed=compile_fixed, cast_x_available=cast_x_available,
+            forbid_public_x=forbid_public_x, allow_declarations=allow_declarations, allow_conditions=allow_conditions,
+        )
+        if equip_destroy := _damage_target_creature_destroy_equipment(text, compile_literal=compile_literal, source_name=source_name):
+            return equip_destroy
     if _has_committed_followup(folded):
         from .destruction_followup_templates import destruction_followup_template
         from .public_exile_followup_templates import public_exile_followup_template
@@ -559,6 +656,21 @@ def _reviewed_effect_template_composition(
         )
         if committed_followup is not None:
             return committed_followup
+    if "toughness" in folded and "exile target creature" in folded:
+        from ..rules.exile_unless_subtype_life import exile_unless_subtype_life_template
+
+        if exile_life := exile_unless_subtype_life_template(text):
+            return exile_life
+    if "draw a card" in folded and "from your graveyard to your hand" in folded:
+        from ..rules.graveyard_return_subtype_draw import graveyard_return_subtype_draw_template
+
+        if gy_draw := graveyard_return_subtype_draw_template(text):
+            return gy_draw
+    if "creates a junk token" in folded and "destroy up to one target legendary permanent" in folded:
+        from .destruction_followup_templates import _optional_legendary_junk_token
+
+        if junk := _optional_legendary_junk_token(text):
+            return junk
     from .source_counter_quantity_sequences import source_counter_quantity_sequence
     source_quantity=source_counter_quantity_sequence(text,card_name=source_name,compile_fixed=compile_fixed)
     if source_quantity is not None:return source_quantity
@@ -596,6 +708,13 @@ def _reviewed_effect_template_composition(
         ))
         if kicked is not None:
             return kicked
+        from ..rules.foretold_spell_conditions import foretold_spell_condition_template
+        foretold = foretold_spell_condition_template(text, compile_component=lambda body: reviewed_effect_template_composition(
+            body, source_name=source_name, compile_atomic=compile_atomic, compile_fixed=compile_fixed,
+            cast_x_available=cast_x_available, forbid_public_x=forbid_public_x, allow_conditions=False,
+        ))
+        if foretold is not None:
+            return foretold
         conditional = resolution_condition_template(
             text, source_name=source_name,
             compile_component=lambda body: reviewed_effect_template_composition(

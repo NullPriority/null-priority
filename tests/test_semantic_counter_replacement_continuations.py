@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 from pathlib import Path
@@ -23,6 +24,8 @@ from quorune.semantic_choices.counter_coordination import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class SemanticCounterReplacementContinuationTests(unittest.TestCase):
@@ -46,10 +49,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -175,7 +175,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         return target, item
 
     def choose_counter(self, session):
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -184,7 +184,6 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
                 "reason": "Keep the counters on the source.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "replacement.order", session.engine.state.pending_decision.kind
         )
@@ -194,14 +193,13 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
             self.db, session.engine.state
         )._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         return projected
 
     def test_fabricate_suspends_before_mutation_and_projection_is_seat_scoped(
@@ -222,13 +220,12 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
 
         before = authoritative_state_hash(session.engine.state)
         capability = session.engine.permissions.capability_for("pilot:A")
-        rejected = session.engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, session.engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": "unknown"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.engine.state))
 
         self.select_replacement(session)
@@ -250,11 +247,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         expected_hash = authoritative_state_hash(session.engine.state)
         expected_counters = target.counters["+1/+1"]
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "semantic-counter-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "semantic-counter-replay")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expected_counters, 1)
@@ -319,7 +312,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
             note="",
         )
         before_life = engine.state.players["A"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -328,7 +321,6 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
                 "reason": "Choose the Island.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         self.select_replacement(session)
 
@@ -352,7 +344,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -361,7 +353,6 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
                 "reason": "Choose the Island.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(before_life, engine.state.players["A"].life)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         continuation = engine.state.pending_decision.continuation
@@ -394,11 +385,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         self.assertEqual(1, len(choice_events))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "semantic-life-replacement-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "semantic-life-replacement-replay")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -407,7 +394,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         engine = session.engine
         target, _item = self.begin_semantic_life_replacement(session)
         before_life = engine.state.players["A"].life
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -416,7 +403,6 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
                 "reason": "Choose the Island.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         decision = engine.state.pending_decision
         self.assertEqual("replacement.order", decision.kind)
         decision.continuation["semantic_intent"]["amount"] = 3
@@ -425,14 +411,12 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
 
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-
-        self.assertFalse(rejected.ok)
         self.assertIn("changed before replacement resume", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(before_life, engine.state.players["A"].life)
@@ -449,13 +433,12 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         selected = projected["ctx"]["options"][0]["id"]
         before = authoritative_state_hash(session.engine.state)
         capability = session.engine.permissions.capability_for("pilot:A")
-        rejected = session.engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, session.engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("changed before replacement resume", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.engine.state))
         self.assertNotIn("+1/+1", target.counters)
@@ -472,13 +455,12 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         selected = projected["ctx"]["options"][0]["id"]
         before = authoritative_state_hash(session.engine.state)
         capability = session.engine.permissions.capability_for("pilot:A")
-        rejected = session.engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, session.engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.engine.state))
         self.assertNotIn("+1/+1", target.counters)
 

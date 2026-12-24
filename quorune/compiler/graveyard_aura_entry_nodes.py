@@ -23,18 +23,14 @@ def graveyard_aura_entry_node(*, node_id, line, material_line, span, type_line,
         return None
     gate = explicit_capabilities_gate(GRAVEYARD_AURA_ENTRY_CAPABILITIES,
                                       capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Event-bound Aura entry requires the closed optional source movement and attachment owners",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="graveyard",
         event="permanent.enter", lowerable=True, exact=not gate.blockers, template_id=GRAVEYARD_AURA_ENTRY_TEMPLATE,
         event_condition=graveyard_aura_entry_condition(int(match["minimum"])), effects=(optional_graveyard_aura_entry(),),
-        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=closure.fingerprint if closure is not None else None,
+        residual_ids=residual_ids, **gate.node_capabilities(closure_is_not_none=True),
     )

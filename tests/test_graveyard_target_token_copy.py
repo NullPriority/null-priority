@@ -1,24 +1,21 @@
 """One current graveyard card supplies copied token values and a separate lifecycle."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import (
     GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN, GRAVEYARD_TARGET_TOKEN_COPY_VERSION,
     TokenCopyRecipeSpec, graveyard_target_token_copy_schema,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,18 +23,11 @@ ORIGINAL = "Feldon of the Third Path"
 
 
 class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "graveyard-target-token-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/graveyard-target-token-copy-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current graveyard token copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="graveyard-target-token-copy.sqlite3",
+        sources=("graveyard-target-token-copy-cards.json",),
+        deck_name="Current graveyard token copy",
+    )
 
     def test_complete_original_keeps_the_graveyard_target_and_noncopyable_lifecycle(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -90,8 +80,7 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(card.ref, legal)
             self.assertFalse(game.act("pilot:A", {**command, "targets": [card.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def tokens_for(self, game, model):
@@ -114,8 +103,7 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
         derivative = self.add(game.engine, "Cackling Counterpart", zone="hand")
         for card in (source, model, doubling, derivative):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1, "U": 2})
 
         initial_hand = len(game.state.players["A"].zones["hand"])
         self.activate_copy(game, source, model, [foreign, noncreature], reserve={"C": 1, "U": 2})
@@ -158,8 +146,7 @@ class GraveyardTargetTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
         scour = self.add(game.engine, "Thought Scour", zone="hand")
         for card in (source, reclaim, scour):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1, "G": 1, "U": 1})
 
         old = model.logical_object_id
         self.activate_copy(game, source, model, [], reserve={"G": 1, "U": 1})

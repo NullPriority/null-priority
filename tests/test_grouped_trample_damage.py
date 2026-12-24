@@ -1,22 +1,20 @@
 """Exact one-per-player combat damage totals for the original Trample token."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.controlled_subtype_damage_batch import TRAMPLE_CAPABILITY, TRAMPLE_EVENT
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -25,17 +23,12 @@ FIXTURE = ROOT / "tests/fixtures/grouped-trample-damage-cards.json"
 
 
 class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "trample-damage-batch.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped Trample damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='trample-damage-batch.sqlite3',
+        sources=('bound-effect-program-cards.json', 'grouped-trample-damage-cards.json'),
+        deck_name='Grouped Trample damage',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -51,8 +44,7 @@ class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -119,9 +111,7 @@ class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_double_strike_creates_one_token_in_each_damage_step(self):
         game, source = self.world(51020081)
         strobe = self.add(game.engine, "Assault Strobe", zone="hand")
-        self.assert_closed(game, strobe)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, strobe, mana={"R": 1})
         self.cast_for(game, "A", strobe, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "B")])
@@ -166,7 +156,7 @@ class TrampleDamageBatchTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(NAME)
         original = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, True], [node.exact for node in original.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == TRAMPLE_CAPABILITY:
                 row.update(status="blocked", blockers=["withheld grouped damage authority"])

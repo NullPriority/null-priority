@@ -1,4 +1,5 @@
 """CR205.1a and pinned Aura rulings: types, correlated subtypes and abilities."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -19,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.composite_grants import TYPE_REPLACEMENT_GRANT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 MOON='Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities.'
@@ -81,7 +83,7 @@ class TypeReplacementGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner in (CAPABILITY,'continuous.ability.fixed_composite_grant','mana.activated.fixed_output','variant.monarch.designate'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['replacement owner withdrawn'])
@@ -114,8 +116,7 @@ class TypeReplacementGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Replacement types',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def parts(self,session,card):
         return session.engine._type_parts(session.engine._effective_card_data(session.state.cards[card.object_id])['type_line'])

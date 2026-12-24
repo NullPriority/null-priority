@@ -1,4 +1,6 @@
 """Normal casting, entry and priority for reflexive token-creation results."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -134,9 +136,7 @@ class SyntheticTokenContinuationTests(InheritedNativeFixture, unittest.TestCase)
 
     def _cast_order(self, game):
         spell = self.add(game.engine, "Test Kiln Work Order", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2})
         self.cast(game, "A", spell)
         return game.state.stack[-1].ref
 
@@ -174,8 +174,7 @@ class SyntheticTokenContinuationTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.state.pending_trigger_batches)
         self.assertEqual([principal], game.pending_principals())
 
-        retried = game.act(principal, command)
-        self.assertTrue(retried.ok, retried.summary)
+        retried = scenario.accepted_action(self, game.act, principal, command)
         self.assertEqual(3, len(self._tokens(game)))
         children = [item for item in game.state.stack if item.context.get("reflexive_parent") == parent]
         self.assertEqual([child_ref], [item.ref for item in children])
@@ -235,8 +234,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         return children[0]
 
     def choose_targets(self, session, refs):
-        result = session.act('pilot:A', {'action_id': 'choose', 'targets': list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': list(refs)})
 
     def assert_rejected(self, session, actor, command):
         before = authoritative_state_hash(session.state)
@@ -263,8 +261,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         private = self.add(game.engine, 'Humble', seat='D', zone='hand', ref='reflexive-fae-private')
         for card in (provider, parallel, doubler, target, protected):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'C': 2, 'U': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'U': 1})
         self.cast(game, 'A', provider)
         parent, = game.state.stack
         self.assertEqual([], parent.targets)
@@ -295,8 +292,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual(1, len(inserted))
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual([], self.tokens(game))
-        result = game.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', command)
 
         self.assertEqual('graveyard', game.state.cards[provider.object_id].zone)
         child = self.child(game, parent.ref)
@@ -326,8 +322,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
             self.add(game.engine, 'Island', seat='B', ref=f'faerie-copy-payment-{index}')
         for card in (provider, protected, copy_spell):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'C': 2, 'U': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'U': 1})
         self.cast(game, 'A', provider)
         parent, = game.state.stack
         self.cast(game, 'B', copy_spell, [parent.ref])
@@ -362,8 +357,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         private = self.add(game.engine, 'Humble', seat='D', zone='hand', ref='horde-private-hand')
         for card in (provider, bounce, response):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'C': 4, 'B': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 4, 'B': 1})
         self.cast(game, 'A', provider)
         self.resolve_top(game)
         parent, = game.state.stack
@@ -393,9 +387,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         game = self.session(60312704)
         provider = self.add(game.engine, HORDE, zone='hand')
         target = self.add(game.engine, 'Grizzly Bears', seat='B', zone='graveyard')
-        self.assert_closed(game, provider)
-        self.prepare(game, mana={'C': 4, 'B': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, provider, mana={'C': 4, 'B': 1})
         self.cast(game, 'A', provider)
         self.resolve_top(game)
         parent, = game.state.stack
@@ -423,7 +415,7 @@ class TokenCreationReflexiveNativeTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
 

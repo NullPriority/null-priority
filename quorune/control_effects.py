@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Resolution and attached-source control through the canonical layer-two owner."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -45,6 +47,7 @@ class ControlEffectHost(Protocol):
 _ORIGIN_PREFIX = "control-origin:"
 _EFFECT_PREFIX = "control-effect:"
 _DURATIONS = {
+    ContinuousEffectDuration.UNTIL_END_OF_COMBAT,
     ContinuousEffectDuration.UNTIL_END_OF_TURN,
     ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN,
     ContinuousEffectDuration.ZONE_OBJECT,
@@ -54,6 +57,11 @@ _DURATIONS = {
 
 def change_control(host: ControlEffectHost, object_id: str, controller: str, *, reason: str = "") -> None:
     """Route current custody through layer two; preserve historical execution."""
+    if controller in host.state.eliminated_players:
+        card = host.state.cards[object_id]
+        if card.zone != "battlefield":
+            raise GameRuleError("Only battlefield permanents have controllers")
+        return
     if host.state.control_history_version == CONTROL_HISTORY_VERSION:
         card = host.state.cards[object_id]
         gain_control_of_refs(
@@ -63,12 +71,36 @@ def change_control(host: ControlEffectHost, object_id: str, controller: str, *, 
             reason=reason or "direct control change",
         )
     else:
-        _commit_control_change(host, object_id, controller, reason=reason)
+        before = _capture_control_observers(host)
+        event = _commit_control_change(host, object_id, controller, reason=reason)
+        _dispatch_control_changes(host, before, (event,))
     from .rules.city_blessing import synchronize_citys_blessing
     synchronize_citys_blessing(host,reason='direct control changed')
 
 
-def _commit_control_change(host: ControlEffectHost, object_id: str, controller: str, *, reason: str) -> None:
+_CONTROL_EVENT = "permanent.control_lost"
+
+
+def _capture_control_observers(host):
+    from .trigger_processing import capture_prior_observers
+
+    return capture_prior_observers(host, _CONTROL_EVENT)
+
+
+def _dispatch_control_changes(host, before, events):
+    from .trigger_processing import dispatch_prior_events, enqueue_trigger_batch
+
+    if before is None:
+        return
+    triggers = []
+    dispatch_prior_events(host, before, _CONTROL_EVENT, tuple(event for event in events if event is not None),
+                          trigger_batch=triggers)
+    enqueue_trigger_batch(host, triggers)
+
+
+def _commit_control_change(
+    host: ControlEffectHost, object_id: str, controller: str, *, reason: str,
+) -> dict[str, Any] | None:
     host._require_seat(controller, in_game=True)
     card = host.state.cards[object_id]
     if card.zone != "battlefield":
@@ -95,6 +127,12 @@ def _commit_control_change(host: ControlEffectHost, object_id: str, controller: 
         {"object": card.ref, "from": previous, "to": controller, "reason": reason},
         importance=2, changed_objects=changed_objects, changed_players=[previous, controller],
     )
+    if previous == controller or card.phased_out:
+        return None
+    return {
+        "schema_version": 1, "card": card.ref, "card_object_identity": card.logical_object_id,
+        "controller": previous, "new_controller": controller,
+    }
 
 
 def _stack_control_history(item) -> StackSpellControlHistory:
@@ -103,6 +141,54 @@ def _stack_control_history(item) -> StackSpellControlHistory:
     if history.controller != item.controller:
         raise ControlEffectError("Current controller and spell control history disagree")
     return history
+
+
+_resolving_control = ContextVar("resolving_spell_control", default=None)
+
+
+@contextmanager
+def resolving_spell_control(state, item):
+    """Bridge stack removal and physical entry without persisting a second history."""
+    if STACK_SPELL_CONTROL_CONTEXT not in item.context:
+        yield
+        return
+    history = _stack_control_history(item)
+    card = state.cards[item.card_object_id]
+    token = _resolving_control.set((state, card.logical_object_id, history))
+    try:
+        yield
+    finally:
+        _resolving_control.reset(token)
+
+
+def commit_spell_control(host, card):
+    """CR 110.2b. Retain each acquisition so multiplayer departure unwinds in order."""
+    from .stack_resolution_authority_model import permanent_entry_counter
+
+    pending = _resolving_control.get()
+    if pending is None or pending[0] is not host.state:
+        return
+    expected_oid, sep, raw_counter = pending[1].rpartition("@")
+    if not sep or not expected_oid or card.object_id != expected_oid:
+        return
+    expected_counter = permanent_entry_counter(
+        int(raw_counter), getattr(host.state, "permanent_entry_identity_version", None),
+    )
+    if card.logical_object_id != pending[1] and card.zone_change_counter != expected_counter:
+        return
+    history = pending[2]
+    if not history.acquired_controllers or card.controller != history.controller:
+        return
+    if has_control_origin(host.state, card):
+        raise ControlEffectError("Resolving spell already has a battlefield control origin")
+    identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+    for index, seat in enumerate((history.default_controller, *history.acquired_controllers)):
+        effect = _control_effect(
+            effect_id=(_EFFECT_PREFIX + host._next_ref("CE") if index else _ORIGIN_PREFIX + card.logical_object_id),
+            source_id=card.object_id, timestamp=host._next_zone_timestamp() if index else 0,
+            identities=(identity,), controller=seat, duration=ContinuousEffectDuration.ZONE_OBJECT,
+        )
+        commit_continuous_effect(host.state, effect)
 
 
 def _apply_stack_control_history(host, spell, history):
@@ -142,12 +228,47 @@ def gain_control_of_stack_spell(host: ControlEffectHost, *, stack_ref: str, acto
     return spell.ref
 
 
-def end_player_stack_control_effects(host: ControlEffectHost, departing_seats: Sequence[str]) -> frozenset[str]:
-    """End the departing group of stack grants while owned cards leave normally."""
+def settle_departing_control(host: ControlEffectHost, departing_seats: Sequence[str]) -> frozenset[str]:
+    """End grants and purge noncards before any residual exile is observed."""
+    from .compensated_turn_control import ACTIVE_GRANTS, PENDING_GRANTS, read_turn_control_grants
+    from .turn_priority_model import NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD, TURN_CONTROL_LIFETIME_VERSION_FIELD
+
+    departing = frozenset(departing_seats)
+    for player in host.state.players.values():
+        stats = player.stats
+        for key, lifetime in (
+            ("turn_controlled_by", TURN_CONTROL_LIFETIME_VERSION_FIELD),
+            ("next_turn_controlled_by", NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD),
+        ):
+            if stats.get(key) in departing:
+                stats.pop(key)
+                stats.pop(lifetime, None)
+        for field in (ACTIVE_GRANTS, PENDING_GRANTS):
+            grants = read_turn_control_grants(stats, field)
+            retained = [grant.to_dict() for grant in grants if grant.controller not in departing]
+            if len(retained) != len(grants):
+                if retained:
+                    stats[field] = retained
+                else:
+                    stats.pop(field)
+    for seat in departing_seats:
+        end_player_control_effects(host.state, seat)
+    return end_player_stack_control_effects(host, departing_seats, settle_permanents=True)
+
+
+def end_player_stack_control_effects(host: ControlEffectHost, departing_seats: Sequence[str],
+                                     *, settle_permanents: bool = False) -> frozenset[str]:
+    """Resolve stack custody before publishing residual exiles."""
     departing = frozenset(departing_seats)
     removed = set()
+    residual = []
     for spell in tuple(host.state.stack):
         if STACK_SPELL_CONTROL_CONTEXT not in spell.context:
+            if spell.controller in departing:
+                if spell.card_object_id is None:
+                    removed.add(spell.ref)
+                elif host.state.cards[spell.card_object_id].owner not in departing:
+                    residual.append(spell.card_object_id)
             continue
         history = _stack_control_history(spell)
         if spell.card_object_id is not None:
@@ -164,13 +285,22 @@ def end_player_stack_control_effects(host: ControlEffectHost, departing_seats: S
         elif spell.card_object_id is None:
             removed.add(spell.ref)
         else:
-            host.move_card(spell.card_object_id, "exile", reason="spell control returned to a departed player", log=False)
+            residual.append(spell.card_object_id)
     if removed:
         from .rules.event_spell_copy import pin_event_spell_copy_departure
 
         for spell in host.state.stack:
             if spell.ref in removed:
                 pin_event_spell_copy_departure(host, spell)
+        # Pin last known information against the complete stack, then
+        # remove all noncards before exile can cause further observations.
+        host.state.stack[:] = [item for item in host.state.stack if item.ref not in removed]
+    if settle_permanents:
+        synchronize_control_effects(host, reason="control effect controller left game")
+    for object_id in residual:
+        if settle_permanents and host.state.cards[object_id].zone != "stack":
+            continue
+        host.move_card(object_id, "exile", reason="spell control returned to a departed player", log=False)
     return frozenset(removed)
 
 
@@ -435,6 +565,10 @@ def gain_control_of_refs(
 ) -> tuple[str, ...]:
     """Retain the one-recipient public contract over the shared batch owner."""
     if controller not in host.active_seats:
+        # Resolution may outlive its chosen recipient. Unknown references
+        # and stale principals still fail validation.
+        if actor in host.active_seats and controller in host.state.eliminated_players:
+            return ()
         raise ControlEffectError('Resolution control requires active principals')
     return gain_control_of_assignments(host,actor=actor,
         assignments=tuple((ref,controller) for ref in object_refs),duration=duration,source=source,reason=reason,
@@ -694,8 +828,11 @@ def synchronize_control_effects(host: ControlEffectHost, *, reason: str) -> bool
         ready.sort(key=lambda object_id: (host.state.cards[object_id].ref, object_id))
         order.extend(ready)
         pending.difference_update(ready)
+    before = _capture_control_observers(host) if changes else None
+    control_events = []
     journal[:] = retained
-    for object_id in order:
+    # Restore all surviving grants before the first exile observes custody.
+    for object_id in sorted(order, key=lambda oid: changes[oid] is None):
         card = host.state.cards[object_id]
         if card.zone != "battlefield":
             continue
@@ -703,7 +840,8 @@ def synchronize_control_effects(host: ControlEffectHost, *, reason: str) -> bool
         if controller is None:
             host.move_card(object_id, "exile", reason="control returned to a player who left", log=True)
         else:
-            _commit_control_change(host, object_id, controller, reason=reason)
+            control_events.append(_commit_control_change(host, object_id, controller, reason=reason))
+    _dispatch_control_changes(host, before, control_events)
     phased_exiled = _exile_phased_permanents_without_live_custody(host, journal, static)
     from .rules.city_blessing import synchronize_citys_blessing
     city_changed=synchronize_citys_blessing(host,reason='control changes committed')
@@ -809,8 +947,8 @@ def execute_source_upkeep_handoff(host, intent) -> tuple[str, ...]:
     card = _current_duration_source(host.state, intent.source)
     if card is None or card.ref != intent.object_ref:
         return ()
-    if intent.controller not in host.active_seats:
-        raise ControlEffectError("The captured upkeep opponent is unavailable")
+    # CR 800.4b suppresses only the transfer. The shared recipient check
+    # distinguishes a departure from an unknown seat before the other steps.
     gain_control_of_refs(
         host, actor=intent.actor, object_refs=(card.ref,), controller=intent.controller,
         duration=intent.duration, source=intent.source, reason=intent.reason,
@@ -841,6 +979,10 @@ def execute_single_control_intent(host: Any, intent: Any):
     if isinstance(intent, UpkeepSourceHandoffIntent):
         return execute_source_upkeep_handoff(host, intent)
     if isinstance(intent, GainSpellControlIntent):
+        # A retained transfer can outlive its recipient. The direct command
+        # still requires a live actor and the resolution produces no receipt.
+        if intent.actor in host.state.eliminated_players:
+            return ()
         return gain_control_of_stack_spell(
             host, stack_ref=intent.object_ref, actor=intent.actor, source=intent.source, reason=intent.reason,
         )

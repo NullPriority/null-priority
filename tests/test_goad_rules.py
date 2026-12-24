@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -18,6 +20,7 @@ from quorune.compiler.combat_metadata_templates import (
     static_goad_prohibition_handler,
 )
 from quorune.declaration_fragments import ATTACHED_GOAD_CAPABILITY, ATTACHED_GOAD_HANDLER_ID
+from quorune.declaration_requirement_runtime import typed_attacker_requirements
 from quorune.engine import GameRuleError
 from quorune.model import CardInstance, CombatState, TurnEntry
 from quorune.oracle_ir import (
@@ -41,6 +44,8 @@ from quorune.semantic_runtime.combat_metadata import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class AttachedGoadCompilerTests(unittest.TestCase):
@@ -86,7 +91,7 @@ class AttachedGoadCompilerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(SemanticNodeError):
                 AttachedGoadFragmentHandler().validate(invalid)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in (ATTACHED_GOAD_CAPABILITY, "combat.declaration.typed_components"):
             blocked = deepcopy(raw)
             row = next(item for item in blocked["capabilities"] if item["id"] == capability)
@@ -142,8 +147,7 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assert_closed(session, card)
                 if removal is not None:
                     self.assert_closed(session, removal)
-                self.prepare(session, mana={"C": 10, "R": 6, "W": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 10, "R": 6, "W": 2})
                 self.cast(session, "A", aura, [body.ref])
                 self.assertIsNone(self.resolve(session))
                 self.cast(session, "A", instruction)
@@ -158,6 +162,14 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
                 projected = next(obj for obj in spectator["state"]["players"]["B"]["bf"] if obj["id"] == body.ref)
                 self.assertEqual(None if remove else ["A"], projected.get("goad"))
                 self.assertNotIn(private.ref, json.dumps(spectator))
+                direct = typed_attacker_requirements(
+                    engine, session.state.cards[body.object_id],
+                    active_seats=engine.active_seats, error_type=GameRuleError,
+                )
+                self.assertEqual(
+                    [] if remove else ["choose", "choose_option_in"],
+                    [row.kind for row in direct if ":goad:" in row.requirement_id],
+                )
                 self.assertEqual(2 if remove else 4, engine._numeric_stat(body.object_id, "power"))
                 constraints = self.declaration(session, "combat.attackers", "B")
                 self.assertEqual(0 if remove else 2, constraints["maximum_requirements"])
@@ -185,9 +197,7 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
         attacker = self.add(session.engine, "Generic Bound Body", seat="B", ref="predatory-attacker")
         blocker = self.add(session.engine, "Generic Bound Body", seat="C", ref="predatory-blocker")
         attacker.acquired_control_turn_count = -1
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={"C": 7, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={"C": 7, "G": 2})
         self.cast(session, "A", aura, [attacker.ref])
         self.assertIsNone(self.resolve(session))
         self.declaration(session, "combat.attackers", "B")
@@ -207,9 +217,7 @@ class AttachedGoadNativeTests(InheritedNativeFixture, unittest.TestCase):
         engine = session.engine
         aura = self.add(engine, "Eye of Nidhogg", zone="hand")
         body = self.add(engine, "Generic Bound Body", seat="B")
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={"C": 8, "B": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={"C": 8, "B": 4})
         self.cast(session, "A", aura, [body.ref])
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[body.object_id]
@@ -235,8 +243,7 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic Goad Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
     add=_Actions.add
@@ -307,8 +314,7 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         play=next(row for row in actions if row.get('card')==land.ref and row.get('action')=='play_land')
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':play['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':play['id']})
         decision=self.resolve(session)
         self.assertEqual('semantic.target',decision.kind)
         accepted=session.act('pilot:A',{'action_id':'choose','targets':['B']})
@@ -377,6 +383,50 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Goad departure", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                                       DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
+    def test_resolved_goad_lasts_through_other_regular_turns_only(self):
+        # CR 701.15a. A's sorcery must last past cleanup and B's attack,
+        # through unrelated turns, until A's own next turn actually begins.
+        session = self.session(7011590)
+        spell = self.add(session.engine, "Disrupt Decorum", zone="hand")
+        body = self.add(session.engine, "Generic Bound Body", seat="B", ref="regular-body")
+        body.acquired_control_turn_count = -1
+        scenario.prepare_checkpoint(self, session, spell, mana={"R": 2, "C": 2})
+        start = session.state.players["A"].turns_begun
+        self.cast(session, "A", spell)
+        self.resolve_top(session)
+        self.assertEqual("graveyard", session.state.cards[spell.object_id].zone)
+        self.until(session, lambda game: game.state.active_player == "B"
+                   and game.state.pending_decision is not None
+                   and game.state.pending_decision.kind == "combat.attackers")
+        session = self.replay(session, load=True)
+        self.assertFalse(session.state.current_turn.extra)
+        current = session.state.cards[body.object_id]
+        self.assertEqual(("A",), active_goading_players(session.engine, current))
+        self.assertEqual(start + 1, current.goaded_by[0].expires_at_turns_begun)
+        before = authoritative_state_hash(session.state)
+        rejected = session.act("pilot:B", {"a": "attack", "atk": {body.ref: "A"}})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"a": "attack", "atk": {body.ref: "C"}})
+
+        for seat in ("C", "D"):
+            self.until(session, lambda game: game.state.active_player == seat)
+            self.assertEqual(start, session.state.players["A"].turns_begun)
+            current = session.state.cards[body.object_id]
+            self.assertEqual(("A",), active_goading_players(session.engine, current))
+            self.assertFalse(any(event.code == "permanent.goad.expire"
+                                 for event in session.state.events))
+        self.until(session, lambda game: game.state.active_player == "A")
+        self.assertFalse(session.state.current_turn.extra)
+        self.assertEqual(start + 1, session.state.players["A"].turns_begun)
+        self.assertFalse(session.state.cards[body.object_id].goaded_by)
+        restored = self.replay(session, load=True)
+        expiry, = [event for event in restored.state.events if event.code == "permanent.goad.expire"]
+        self.assertEqual("A", expiry.actor)
+        self.assertEqual([body.ref], list(expiry.details["objects"]))
+        self.assertEqual(start + 1, expiry.details["turns_begun"])
+        self.assertFalse(restored.state.cards[body.object_id].goaded_by)
+
     def test_actual_taunt_keeps_block_snapshot_across_control_and_zone_changes(self):
         session = self.session(1937001)
         engine = session.engine
@@ -440,10 +490,9 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         rejected = session.act("pilot:B", {"action_id": "block", "blocks": {stable.ref: attacker.ref}})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", {"action_id": "block", "blocks": {
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block", "blocks": {
             reentered.ref: attacker.ref, late.ref: stolen.ref,
         }})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.replay(session, load=True)
 
     def test_actual_taunt_attack_and_block_rules_expire_on_owners_next_turn(self):
@@ -456,8 +505,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         attacker.acquired_control_turn_count = -1
         self.assert_closed(session, spell)
         self.assert_closed(session, warps[0])
-        self.prepare(session, mana={"C": 9, "R": 1, "W": 1, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 9, "R": 1, "W": 1, "U": 4})
         self.cast(session, "A", spell)
         self.resolve_top(session)
         for warp, seat in zip(warps, ("A", "B"), strict=True):
@@ -468,6 +516,15 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
                    and game.state.pending_decision.kind == "combat.attackers")
         self.assertTrue(session.state.current_turn.extra)
         session = self.replay(session, load=True)
+        # CR 701.15a. B's intervening extra turn must retain A's
+        # designation even after the spell has left the stack and reload.
+        for card in (attacker, blocker):
+            current = session.state.cards[card.object_id]
+            self.assertEqual(("A",), active_goading_players(session.engine, current))
+            self.assertEqual(
+                session.state.players["A"].turns_begun + 1,
+                current.goaded_by[0].expires_at_turns_begun,
+            )
         before = authoritative_state_hash(session.state)
         for attackers in ({}, {attacker.ref: "A"}):
             result = session.act("pilot:B", {"action_id": "attack", "attackers": attackers})
@@ -486,7 +543,11 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.state.continuous_effects)
         for card in (attacker, blocker):
             self.assertFalse(session.state.cards[card.object_id].goaded_by)
-        self.replay(session, load=True)
+        session = self.replay(session, load=True)
+        for card in (attacker, blocker):
+            current = session.state.cards[card.object_id]
+            self.assertEqual((), active_goading_players(session.engine, current))
+            self.assertFalse(current.goaded_by)
 
     def test_actual_goad_expires_before_survivors_extra_turn_after_departure(self):
         # CR 500.7, 701.15a, and 800.4m. The Strixhaven notes for Sly
@@ -499,8 +560,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         body.acquired_control_turn_count = -1
         for original in (goad, warp_c):
             self.assert_closed(session, original)
-        self.prepare(session, mana={"C": 8, "U": 4, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8, "U": 4, "R": 2})
         self.cast(session, "A", goad)
         self.resolve_top(session)
         for spell, target in ((warp_c, "C"), (warp_a, "A")):
@@ -523,8 +583,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:C", command)
         self.assertEqual([], session.state.cards[body.object_id].goaded_by)
         self.replay(session, load=True)
 
@@ -541,8 +600,7 @@ class GoadDepartedTurnTests(InheritedNativeFixture, unittest.TestCase):
         body.acquired_control_turn_count = -1
         for original in (sly, meditate, warps[0]):
             self.assert_closed(session, original)
-        self.prepare(session, mana={"C": 11, "U": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 11, "U": 8})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith(f"activate:{sly.ref}:"))
         result = session.act("pilot:A", {"action_id": action["id"], "targets": [body.ref], "pay": "auto"})
@@ -597,7 +655,7 @@ class GoadRuleTests(unittest.TestCase):
             self.assertEqual((),fixed_goad_node_capabilities(effects=(bad,),target_schema=None,mechanic_ids=compiled[3]))
         card=replace(self.db.lookup('Island'),oracle_id='fixture:goad-mutation',name='Generic Goad',
             type_line='Sorcery',oracle_text="Goad all creatures you don't control.")
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         for row in raw['capabilities']:
             if row['id']==GOAD_CAPABILITY:row['status']='blocked';row['blockers']=['fixture dependency withdrawal']
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
@@ -626,9 +684,11 @@ class GoadRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_combat_session(self, seed: int, *, players: int = 4):
@@ -639,6 +699,7 @@ class GoadRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -747,26 +808,145 @@ class GoadRuleTests(unittest.TestCase):
         )
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("possible 2 requirements", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "C"}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
+        self.assert_single_attack_replays(session)
 
+    def assert_single_attack_replays(self, session):
+        # Rejected declarations must not enter the command journal.
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "goaded-attack"
             session.save(record_dir)
             replay = replay_record(record_dir, self.db, verify=True)
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(1, replay["commands"])
+
+    def test_goad_survives_ability_loss_and_does_not_copy(self):
+        from quorune.continuous_effect_state import (
+            ResolutionEffectSource,
+            create_resolution_continuous_effect,
+        )
+        from quorune.continuous_effects import ContinuousOperation, Layer
+
+        session = self.make_combat_session(7011591)
+        engine = session.engine
+        ref, = engine.create_token(
+            "A", name="Goaded Bird",
+            characteristics={
+                "type_line": "Token Creature — Bird", "keywords": ["Flying"],
+                "power": "2", "toughness": "2",
+            },
+        )
+        bird = engine._resolve_object("A", ref, zones={"battlefield"})
+        engine.apply_effect({"op": "goad", "card": ref}, actor="B")
+        self.assertIn("flying", engine._combat_keywords(bird))
+        self.assertEqual(("B",), active_goading_players(engine, bird))
+        create_resolution_continuous_effect(
+            engine,
+            source=ResolutionEffectSource("direct:" + ref),
+            targets=(bird,), layer=Layer.ABILITY, sublayer="6",
+            operations=(ContinuousOperation("remove_all_abilities"),),
+        )
+        self.assertNotIn("flying", engine._combat_keywords(bird))
+        self.assertEqual(("B",), active_goading_players(engine, bird))
+
+        # CR 701.15b. Copy the printed keyword but neither the designation
+        # nor the later ability removal. Both creatures can otherwise attack.
+        copy_ref, = engine.create_token("A", name="", copy_of=ref)
+        token = engine._resolve_object("A", copy_ref, zones={"battlefield"})
+        self.assertIn("flying", engine._combat_keywords(token))
+        self.assertFalse(token.goaded_by)
+        self.assertEqual((), active_goading_players(engine, token))
+        for card in (bird, token):
+            card.acquired_control_turn_count = -1
+        problem = engine._attack_declaration_problem("A")
+        self.assertIn(copy_ref, problem.domains)
+        self.assertEqual(2, problem.maximum_satisfied_requirements())
+        self.assertEqual((), problem.satisfied_requirement_ids({copy_ref: "C"}))
+        self.assertEqual(1, len(problem.satisfied_requirement_ids({ref: "B"})))
+        self.assertEqual(2, len(problem.satisfied_requirement_ids({ref: "C"})))
+        for card in (bird, token):
+            direct = typed_attacker_requirements(
+                engine, card, active_seats=engine.active_seats, error_type=GameRuleError,
+            )
+            self.assertEqual(
+                [row for row in problem.requirements if row.variable == card.ref], direct,
+            )
+
+        engine._issue_attackers()
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        private = session.state.cards[session.state.players["D"].zones["hand"][0]]
+        for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+            packet = session.packet(viewer, full=True)
+            self.assertNotIn(private.ref, json.dumps(packet))
+            visible = {obj["id"]: obj for obj in packet["state"]["players"]["A"]["bf"]}
+            self.assertEqual(["B"], visible[ref]["goad"])
+            self.assertNotIn("goad", visible[copy_ref])
+        public_before = session.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
+        before = authoritative_state_hash(session.state)
+        for declaration in ({copy_ref: "C"}, {ref: "B", copy_ref: "C"}):
+            rejected = session.act("pilot:A", {"a": "attack", "atk": declaration})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+            public = session.packet("spectator", full=True)
+            self.assertEqual(public_before, public["state"]["players"]["A"]["bf"])
+            self.assertNotIn(private.ref, json.dumps(public))
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {ref: "C"}})
+        self.assert_single_attack_replays(session)
+
+    def test_goad_prefers_free_third_player_without_compelling_tax(self):
+        from test_combat_declaration_costs import CombatDeclarationCostTests as Costs
+
+        # C is the only non-goader in the three-seat case and is taxed.
+        # Adding D makes the second requirement freely satisfiable.
+        for players, defender, maximum in ((3, "B", 1), (3, "C", 1), (4, "D", 2)):
+            with self.subTest(players=players, defender=defender):
+                session = self.make_combat_session(7011592 + players, players=players)
+                engine = session.engine
+                attacker = self.attacker(engine)
+                Costs.prison(engine, "C", "Third player tax", cost="{1}")
+                land = Costs.colorless_land(engine, "A", "Available payment")
+                engine.apply_effect({"op": "goad", "card": attacker.ref}, actor="B")
+                problem = engine._attack_declaration_problem("A")
+                self.assertIn((attacker.ref, "C"), problem.costed_options)
+                self.assertEqual(maximum, problem.maximum_satisfied_requirements())
+                self.assertEqual(2, problem.maximum_satisfied_requirements(
+                    enabled_costed_options={(attacker.ref, "C")},
+                ))
+                engine._issue_attackers()
+                session.initial_checkpoint = checkpoint_envelope(session.state)
+                payload = session.state.pending_decision.payload_by_actor["A"]
+                cost, = payload["declaration_costs"]
+                self.assertEqual((attacker.ref, "C"), (cost["variable"], cost["option"]))
+                self.assertEqual({"GENERIC": 1}, cost["mana"])
+                self.assertEqual(maximum, payload["declaration_constraints"]["maximum_requirements"])
+                before = authoritative_state_hash(session.state)
+                invalid = [{}]
+                if players == 4:
+                    invalid.append({attacker.ref: "B"})
+                for declaration in invalid:
+                    rejected = session.act("pilot:A", {"a": "attack", "atk": declaration})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {
+                    "a": "attack", "atk": {attacker.ref: defender}, "pay": "auto",
+                })
+                self.assertEqual(defender == "C", session.state.cards[land.object_id].tapped)
+                self.assertTrue(session.state.cards[attacker.object_id].tapped)
+                if defender == "C":
+                    event, = [row for row in session.state.events if row.code == "combat.attack"]
+                    self.assertEqual({"GENERIC": 1}, event.details["requirements"])
+                    self.assertEqual(1, sum(event.details["payment"].values()))
+                self.assert_single_attack_replays(session)
 
     def test_goad_in_duel_still_requires_attacking_the_goader(self):
         session = self.make_combat_session(7011502, players=2)
@@ -780,11 +960,10 @@ class GoadRuleTests(unittest.TestCase):
 
         self.assertEqual(1, problem.maximum_satisfied_requirements())
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_multiple_goaders_create_independent_maximized_requirements(self):
         session = self.make_combat_session(7011503)
@@ -801,16 +980,14 @@ class GoadRuleTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(4, constraints["maximum_requirements"])
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertFalse(rejected.ok)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "D"}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def test_goaded_by_every_opponent_accepts_any_maximal_attack(self):
         session = self.make_combat_session(7011504)
@@ -888,12 +1065,31 @@ class GoadRuleTests(unittest.TestCase):
                     engine._begin_turn(engine._select_next_turn())
                     self.assertEqual(("D", True), (engine.state.active_player, engine.state.current_turn.extra))
                     self.assertEqual(["B", "A"], [entry.player for entry in creature.goaded_by])
+                    # A departed cause survives until its own boundary. B
+                    # remains a goader but cannot be an attack destination.
+                    projected = typed_attacker_requirements(
+                        engine, creature, active_seats=engine.active_seats, error_type=GameRuleError,
+                    )
+                    self.assertEqual(4, len(projected))
+                    self.assertEqual(
+                        {f"attack:{creature.ref}:goad:B:other": {"A", "D"},
+                         f"attack:{creature.ref}:goad:A:other": {"D"}},
+                        {row.requirement_id: set(row.options) for row in projected
+                         if row.kind == "choose_option_in"},
+                    )
                     following = engine._select_next_turn()
                     self.assertEqual(("C", False), (following.player, following.extra))
                     before_normal_begin = ["A"] if has_extra else ["B", "A"]
                     self.assertEqual(before_normal_begin, [entry.player for entry in creature.goaded_by])
                     engine._begin_turn(following)
                 self.assertEqual(["A"], [entry.player for entry in creature.goaded_by])
+                remaining = typed_attacker_requirements(
+                    engine, creature, active_seats=engine.active_seats, error_type=GameRuleError,
+                )
+                self.assertEqual(
+                    [row for row in projected if ":goad:A:" in row.requirement_id],
+                    remaining,
+                )
                 self.assertEqual(sequence + 2, engine.state.turn_sequence)
                 self.assertEqual(departed_turns, engine.state.players["B"].turns_begun)
                 expiry, = (event for event in engine.state.events if event.code == "permanent.goad.expire")
@@ -1123,16 +1319,11 @@ class GoadRuleTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {protected.ref: "B"}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-goad-prohibition"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-goad-prohibition")
 
         scope_session = self.make_combat_session(7011511)
         scope_engine = scope_session.engine
@@ -1203,3 +1394,68 @@ class GoadRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
+    declaration = AttachedGoadNativeTests.declaration
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Subtype anthem", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_distributed_tribbles_obey_live_anthem_and_attack_restrictions(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+        name = "Koloth, Tribble Hunter"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name, 1, "commander")], [name]))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        session = self.session(701150201)
+        engine = session.engine
+        source = self.add(engine, name, zone="hand", ref="hunter")
+        hidden = self.add(engine, "Lightning Bolt", seat="D", zone="hand", ref="hunter-private")
+        blocker = self.add(engine, "Memnite", seat="C", ref="ordinary-blocker")
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 4})
+        self.cast(session, "A", source)
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(active_goading_players(engine, blocker))
+        self.assertFalse(any(c.is_token for c in session.state.cards.values()))
+        constraints = self.declaration(session, "combat.attackers", "B")
+        tokens = [c for c in session.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(list("AABBCCDD"), sorted(c.controller for c in tokens))
+        for token in tokens:
+            data = engine._effective_card_data(token)
+            self.assertIn("Tribble", data["type_line"])
+            self.assertEqual(("2", "1"), (data["power"], data["toughness"]))
+            self.assertEqual(["W"], data["colors"])
+            self.assertEqual(("A",), active_goading_players(engine, token))
+            self.assertFalse(token.goaded_by)
+        self.assertNotIn(hidden.ref, json.dumps(session.packet("spectator", full=True)))
+        self.assertEqual(4, constraints["maximum_requirements"])
+        attacking = [c.ref for c in tokens if c.controller == "B"]
+        for invalid in ({}, dict.fromkeys(attacking, "A")):
+            before = authoritative_state_hash(session.state)
+            self.assertFalse(session.act("pilot:B", {"action_id": "attack", "attackers": invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:B", {"action_id": "attack", "attackers": dict.fromkeys(attacking, "C")})
+        self.assertTrue(result.ok, result.summary)
+        self.declaration(session, "combat.blockers", "C")
+        forbidden = next(c.ref for c in tokens if c.controller == "C")
+        self.assertFalse(session.act("pilot:C", {"action_id": "block", "blocks": {forbidden: attacking[0]}}).ok)
+        self.assertTrue(session.act("pilot:C", {"action_id": "block", "blocks": {blocker.ref: attacking[0]}}).ok)
+        self.replay(session)
+        engine.move_card(source.object_id, "graveyard", reason="Source departure")
+        for token in tokens:
+            current = session.state.cards[token.object_id]
+            self.assertFalse(active_goading_players(engine, current))
+            self.assertEqual("1", engine._effective_card_data(current)["power"])

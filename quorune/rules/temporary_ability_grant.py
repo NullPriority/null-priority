@@ -346,7 +346,19 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
                 or not fixed_resolution_characteristic_query_is_closed(query, target_schema=None)):
             return ()
         return _temporary_query_grant_capabilities(grant, query)
-    if not direct_permanent_target_schema_is_closed(target_schema) or target_schema.get('types_any') != ['creature']:
+    from ..creature_subtypes import canonical_creature_subtype
+
+    if target_schema is None or not hasattr(target_schema, 'get'):
+        return ()
+    subtypes = target_schema.get('subtypes_any')
+    creature_subtype_target = (
+        not target_schema.get('types_any')
+        and isinstance(subtypes, list)
+        and bool(subtypes)
+        and all(type(value) is str and canonical_creature_subtype(value) is not None for value in subtypes)
+    )
+    if (not direct_permanent_target_schema_is_closed(target_schema)
+            or (target_schema.get('types_any') != ['creature'] and not creature_subtype_target)):
         return ()
     try:
         keywords, fragments = decode_temporary_ability_grant(grant)

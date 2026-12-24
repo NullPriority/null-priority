@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { boardCard, castOffer, clickMove, driveTo, projectedState, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, projectedPacket, projectedState, startPlaytestPod } from "./support/playtest";
+import { recordOffer } from "./support/liveInteractions";
 import { driveUntil } from "./support/progress";
 
 test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, and returns on your next turn", async ({ browser }, info) => {
@@ -49,6 +50,7 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     const activationId = (await activation.getAttribute("data-testid"))?.replace("action-", "");
     expect(activationId).toBeTruthy();
 
+    const { decision } = await projectedPacket(host);
     const receipt = host.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/commands") && response.request().postDataJSON().action_id === "pass");
     await host.getByTestId("table-bottom-dock").getByRole("button", { name: "Pass turn", exact: true }).click();
@@ -56,6 +58,7 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     expect((await response.json()).receipt.code).toBe("accepted");
     expect(response.request().postDataJSON().choices.pass_turn_sequence).toBe(1);
     expect(response.request().postDataJSON().choices.ignored_activation_ids).toContain(activationId);
+    recordOffer(decision, response.request().postDataJSON(), false);
     await expect(opponent.getByText("Priority held · End of combat", { exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(opponent.getByTestId("exact-step-label")).toHaveText(/end of combat/i);
     await expect(opponent.getByTestId("decision-panel").locator('[data-testid^="action-activate:"]')).toHaveCount(0);

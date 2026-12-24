@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -111,8 +113,7 @@ class OtherAuraEnchantTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Plains", seat=seat, ref=f"coronet-plains-{seat}-{n}")
         for card in (coronet, support, removal, timing):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="A")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertFalse(any(row["id"] == "cast:" + coronet.ref for row in actions))
         before = authoritative_state_hash(game.state)
@@ -174,8 +175,7 @@ class OtherAuraEnchantTests(InheritedNativeFixture, unittest.TestCase):
         targets = [self.add(game.engine, "Grizzly Bears", ref=f"simultaneous-coronet-{n}") for n in range(2)]
         for card in (coronet, support, replenish):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 3})
         self.cast(game, "A", replenish)
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
@@ -231,7 +231,7 @@ class OtherAuraEnchantTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

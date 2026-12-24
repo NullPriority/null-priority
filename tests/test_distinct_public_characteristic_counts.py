@@ -1,20 +1,19 @@
 """Distinct public characteristic values across applied effects and costs."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.public_characteristic_aggregates import public_characteristic_aggregate
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_characteristic_aggregate_model import (
@@ -24,7 +23,6 @@ from quorune.public_characteristic_aggregate_model import (
 from quorune.public_characteristic_aggregates import current_public_characteristic_aggregate
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_fixed_copy_type_exceptions as copy_controls
 
@@ -69,7 +67,7 @@ class DistinctPublicCharacteristicCountTests(unittest.TestCase):
             hidden = 'Draw a card for each different mana value among ' + suffix + '.'
             self.assertNotEqual('exact', compile_oracle_card(record(hidden, 'Sorcery'),
                 capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         capability = next(row for row in raw['capabilities'] if row['id'] == DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY)
         capability.update(status='blocked', blockers=['Distinct public count capability mutation'])
         altered = CapabilityRegistry(raw)
@@ -84,24 +82,19 @@ class DistinctPublicCharacteristicCountTests(unittest.TestCase):
 class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = copy_controls.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / 'distinct-public-values.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/creature-power-multiple-cards.json',
-            ROOT / 'tests/fixtures/state-based-destination-cards.json',
-            ROOT / 'tests/fixtures/distinct-public-value-cards.json',
-            ROOT / 'tests/fixtures/fixed-copy-type-exception-cards.json',
-            ROOT / 'tests/fixtures/static-characteristic-setting-cards.json',
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Distinct public values', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = bound_native_database_setup(
+        filename="distinct-public-values.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "creature-power-multiple-cards.json",
+            "state-based-destination-cards.json",
+            "distinct-public-value-cards.json",
+            "fixed-copy-type-exception-cards.json",
+            "static-characteristic-setting-cards.json",
+        ),
+        deck_name="Distinct public values",
+        land_count=20,
+    )
 
     def test_original_golden_ratio_counts_distinct_signed_power_after_response(self):
         session = self.session(608_208_271)
@@ -139,8 +132,7 @@ class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unitt
         self.add(session.engine, 'Hill Giant', seat='C')
         for card in (spell, clone):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 5, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 5, 'U': 2})
         self.cast(session, 'A', clone)
         session = self.choose_copy(session, bear)
         copied = session.state.cards[clone.object_id]
@@ -158,9 +150,7 @@ class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unitt
                      'Unsummon', 'Ornithopter', 'Forest'):
             self.add(session.engine, name, zone='graveyard')
         self.add(session.engine, 'Grizzly Bears', seat='C', zone='graveyard')
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={'C': 4, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={'C': 4, 'U': 2})
         before = set(session.state.players['A'].zones['hand'])
         self.cast(session, 'A', spell)
         self.assertIsNone(self.resolve(session))
@@ -190,8 +180,7 @@ class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unitt
         self.assertIn('capability:undeclared_runtime_dependency:' + DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY,
                       binding['blockers'])
 
-        self.prepare(session, mana={'C': 2, 'U': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1, 'R': 1})
         self.cast(session, 'A', spell)
         self.assertFalse(any(session.state.players['A'].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
@@ -206,9 +195,7 @@ class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unitt
         self.add(session.engine, 'Grizzly Bears', ref='selvala-bear-second')
         self.add(session.engine, 'Ornithopter')
         self.add(session.engine, 'Hill Giant', seat='C')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offer = next(row for row in actions if row['id'].startswith(f'activate:{source.ref}:'))
         self.assertEqual(3, offer['choice_schema']['mana_output']['total'])

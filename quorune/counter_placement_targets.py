@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Immutable target-set snapshots for fixed permanent counter effects."""
 
@@ -25,6 +26,7 @@ CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION = 4
 CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION = 5
 CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION = 6
 OPTIONAL_TWO_COUNTERS_VERSION = 7
+CONTROLLED_CREATURE_MENACE_COUNTER_CHOICE_VERSION = 8
 OPPONENT_CREATURE_COUNTER_CHOICE_CAPABILITY = "counter.choice.target_opponent_creature"
 
 
@@ -81,6 +83,15 @@ def controlled_creature_shield_counter_choice_effect() -> dict[str, Any]:
     }
 
 
+def controlled_creature_menace_counter_choice_effect() -> dict[str, Any]:
+    return {
+        **controlled_creature_counter_choice_effect(),
+        "prompt": "Choose a creature you control for a menace counter.",
+        "then": [{"op": "add_counter_selected", "counter": "menace", "amount": 1}],
+        CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD: CONTROLLED_CREATURE_MENACE_COUNTER_CHOICE_VERSION,
+    }
+
+
 def opponent_creature_counter_choice_effect(player: str = "$target.0") -> dict[str, Any]:
     return {
         **controlled_creature_counter_choice_effect(),
@@ -134,6 +145,16 @@ def controlled_creature_counter_choice_dependencies(
                 or type(data["then"][0]["amount"]) is not int):
             raise ValueError("The controlled creature choice requires exactly one shield counter")
         return ("counter.producer.fixed_effect",)
+    if version == CONTROLLED_CREATURE_MENACE_COUNTER_CHOICE_VERSION:
+        if (data != controlled_creature_menace_counter_choice_effect()
+                or any(type(data[key]) is not int for key in ("minimum", "maximum", CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD))
+                or type(data["then"][0]["amount"]) is not int):
+            raise ValueError("The controlled creature choice requires exactly one menace counter")
+        return (
+            "counter.producer.fixed_effect",
+            "counter.characteristic.keyword",
+            "combat.block.menace",
+        )
     if version == OPPONENT_CREATURE_COUNTER_CHOICE_VERSION:
         expected = opponent_creature_counter_choice_effect(
             resolved_player if resolved_player is not None else "$target.0",
@@ -183,12 +204,7 @@ class CounterPlacementTargetPermanent:
             _nonempty(value, field=f"Counter-target permanent {field}")
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-            "controller": self.controller,
-        }
+        return _value_record_to_dict(self, __class__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,10 +242,7 @@ class CounterPlacementTargetSnapshot:
         object.__setattr__(self, "permanents", permanents)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "maximum_targets": self.maximum_targets,
-            "permanents": [value.to_dict() for value in self.permanents],
-        }
+        return _value_record_to_dict(self, __class__, convert={'permanents': 'record_list'})
 
     @property
     def fingerprint(self) -> str:

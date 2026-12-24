@@ -1,22 +1,18 @@
 """Native witnesses for combat-damage exile and ordinary current-turn play."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.combat_damage_library_exile import COMBAT_DAMAGE_EXILE_CAPABILITY, validate_combat_damage_exile
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,38 +21,29 @@ SOURCE = "Fallen Shinobi"
 
 
 class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-damage-library-access.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "combat-damage-library-access-cards.json",
-            fixtures / "defending-player-top-library-exile-cards.json",
-            fixtures / "activated-self-transform-cards.json",
-            fixtures / "crime-cards.json",
-            fixtures / "fixed-overload-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat-damage exile", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-damage-library-access.sqlite3",
+        sources=(
+            "combat-damage-library-access-cards.json",
+            "defending-player-top-library-exile-cards.json",
+            "activated-self-transform-cards.json",
+            "crime-cards.json",
+            "fixed-overload-cards.json",
+        ),
+        deck_name="Combat-damage exile",
+    )
 
     def offers(self, game, seat="A"):
         packet = game.packet("pilot:" + seat, full=True)
         return {row["id"]: row for row in packet["decision"]["ctx"]["legal"]["actions"]}
 
     def accept(self, game, seat, action_id, **choices):
-        result = game.act("pilot:" + seat, {"action_id": action_id, **choices})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action_id, **choices})
 
     def reject(self, game, seat, action_id, **choices):
         before = authoritative_state_hash(game.state)
         count = len(game.commands)
-        result = game.act("pilot:" + seat, {"action_id": action_id, **choices})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": action_id, **choices})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(count, len(game.commands))
 
@@ -97,8 +84,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
         for card in ninja, spell:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         libraries = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         previous_incarnations = {card.object_id: card.logical_object_id for card in current_top}
         self.reveal_check(game, current_top, visible=False)
@@ -305,9 +291,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
             card.revealed_to.clear()
         for attacker in (source, second, third):
             attacker.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.reveal_check(game, (spell, land), visible=False)
 
         self._grenzo_attack(game, [(source, "B"), (second, "B"), (third, "C")])
@@ -369,9 +353,7 @@ class CombatDamageLibraryAccessTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Grenzo, Havoc Raiser")
                 source.acquired_control_turn_count = -1
                 spell = self.add(game.engine, "Grizzly Bears", seat="B", zone="library", ref="grenzo-redirected-top")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self._grenzo_attack(game, [(source, "B")])
                 self._grenzo_mode_item(game)
                 self.accept(game, "A", "choose", modes=["mode_2"], targets=[])

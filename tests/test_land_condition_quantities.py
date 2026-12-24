@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from dataclasses import replace
 import json
@@ -8,8 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.compiler.public_state_queries import compose_public_conditions, _query_count_condition
@@ -25,6 +24,7 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class LandConditionQuantityCompilerTests(unittest.TestCase):
@@ -95,15 +95,9 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'land-condition-quantities.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/land-condition-quantity-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Land conditions', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Land conditions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_camel_and_naga_graveyard_desert_grant_fixed_keywords_once(self):
         session=self.session(20531001)
@@ -142,8 +136,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
         self.prepare(session);self.checkpoint(session)
         for _ in range(24):
             if session.state.pending_decision.kind=='combat.attackers':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         result=session.act('pilot:A',{'action_id':'attack','attackers':{camel.ref:'B'}})
         self.assertTrue(result.ok,result.summary)
         before=(session.state.players['A'].life,session.state.players['B'].life)
@@ -155,8 +148,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
             elif decision.kind=='combat.damage':
                 response={'action_id':'assign_damage','assignments':[{'source':camel.ref,'target':'B','amount':3}]}
             else:response={'action_id':'pass'}
-            result=session.act(session.pending_principals()[0],response)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],response)
         self.assertEqual((before[0]+3,before[1]-3),(session.state.players['A'].life,session.state.players['B'].life))
         result=session.act('pilot:A',{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
         self.produce_mana(session,swamp,actor='B')
@@ -245,8 +237,7 @@ class LandConditionQuantityRuntimeTests(unittest.TestCase):
                     if e.state.pending_decision.kind=='combat.damage':
                         response={'action_id':'assign_damage','assignments':[{'source':body.ref,'target':attacker.ref,'amount':2}]}
                     else:response={'action_id':'pass'}
-                    result=session.act(session.pending_principals()[0],response)
-                    self.assertTrue(result.ok,result.summary)
+                    result = scenario.accepted_action(self, session.act, session.pending_principals()[0],response)
                 self.assertEqual('graveyard',e.state.cards[attacker.object_id].zone)
                 self.assertEqual('battlefield',e.state.cards[body.object_id].zone)
                 self.assertEqual(0,e.state.cards[body.object_id].marked_damage)

@@ -1,22 +1,21 @@
 """CR 608.2h: a sealed recipient and the ability controller's live count."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_player_result_values import event_result_value_capabilities
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 TRIGGER = (
@@ -86,7 +85,7 @@ class EventPlayerPublicCountCompilerTests(unittest.TestCase):
         self.assertIsNone(event_result_value_capabilities("damage", "amount", amount, committed_damage=True))
 
     def test_withdrawing_either_composed_owner_prevents_exact_admission(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for owner in ("resolution.event_player.fixed_result", PUBLIC_QUERY_AMOUNT_CAPABILITY):
             with self.subTest(owner=owner):
                 changed = deepcopy(raw)
@@ -112,25 +111,17 @@ class EventPlayerPublicCountRuntimeTests(unittest.TestCase):
     cast = native.CompiledReviewedTriggerConsumerTests.cast
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "event-player-public-count.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/source-event-player-damage-cards.json",
-            ROOT / "tests/fixtures/event-player-public-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Event-player public counts", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='event-player-public-count.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'source-event-player-damage-cards.json',
+            'event-player-public-count-cards.json',
+        ),
+        deck_name='Event-player public counts',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack_fixture(self, seed, *, planeswalker=False):
         session = self.session(seed)
@@ -155,8 +146,7 @@ class EventPlayerPublicCountRuntimeTests(unittest.TestCase):
         self.advance(session, lambda s: getattr(s.state.pending_decision, "kind", None) == "combat.attackers")
         command = {"action_id": "attack", "atk": {source.ref: walker.ref if walker else "B"}}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         return session, source, crypt, removal, swamps, walker
 
     def test_resolution_counts_its_departed_source_or_zero_after_a_legal_graveyard_exile(self):
@@ -179,8 +169,7 @@ class EventPlayerPublicCountRuntimeTests(unittest.TestCase):
                     row = next(row for row in self.actions(session) if row["id"].startswith("activate:" + crypt.ref + ":"))
                     command = {"action_id": row["id"], "targets": ["A"], "pay": "auto"}
                     self.reject(session, command, seat="D")
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.settle(session))
                 self.assertEqual("priority", session.state.pending_decision.kind)

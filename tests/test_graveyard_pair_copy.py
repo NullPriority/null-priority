@@ -1,22 +1,20 @@
 """Native ordered graveyard copy costs and their entrant's counter result."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.entry_copy import GRAVEYARD_PAIR_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -29,26 +27,18 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
     negative="Trial Withered Sentinel"
     token_spell="Cackling Counterpart"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=TemporaryDirectory()
-        path=Path(cls.temporary.name)/"graveyard-pair-copy.sqlite3"
-        fixtures=ROOT/"tests/fixtures"
-        build_fixture_database([
-            fixtures/"bound-effect-program-cards.json",
-            fixtures/"conditional-copy-value-cards.json",
-            fixtures/"graveyard-pair-copy-cards.json",
-        ], path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        commander="Generic Bound Commander"
-        cls.deck=DeckDefinition("Graveyard entry copy",[DeckEntry(commander,1,"commander"),
-            DeckEntry("Generic Bound Plains",30)],[commander])
+    setUpClass = bound_native_database_setup(
+        filename="graveyard-pair-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "conditional-copy-value-cards.json",
+            "graveyard-pair-copy-cards.json",
+        ),
+        deck_name="Graveyard entry copy",
+    )
 
     def _begin(self,game,source):
-        self.assert_closed(game,source)
-        self.prepare(game,mana={"C":2,"B":1,"G":1,"U":1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C":2,"B":1,"G":1,"U":1})
         self.cast(game,"A",source)
         return self.resolve(game)
 
@@ -68,8 +58,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
         before=authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D",command).ok)
         self.assertEqual(before,authoritative_state_hash(game.state))
-        result=game.act("pilot:A",command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",command)
         return self.resolve(game)
 
     def test_exile_both_roles_before_power_and_merge_printed_entry_counters(self):
@@ -87,11 +76,10 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(hidden.ref,json.dumps(public))
         before=authoritative_state_hash(game.state)
         for invalid in (copy.ref, hidden.ref, "OLD-GRAVE-REF"):
-            result = game.act("pilot:A", {
+            result = scenario.rejected_action(self, game.act, "pilot:A", {
                 "action_id": "choose", "replacement": option,
                 "replacement_objects": [copy.ref, invalid],
             })
-            self.assertFalse(result.ok, result.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game=self.replay(game,load=True)
         self.assertIsNone(self._apply_pair(game,copy,quantity))
@@ -154,10 +142,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
         copy = self.add(game.engine, self.printed_counter, seat="B", zone="graveyard", ref="TOKEN-COPY-FORM")
         power = self.add(game.engine, self.negative, seat="C", zone="graveyard", ref="TOKEN-COPY-POWER")
         self.assertEqual(-1, game.engine._numeric_stat(power.object_id, "power"))
-        self.assert_closed(game, spell)
-        self.assert_closed(game, model)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, model, mana={"C": 1, "U": 2})
         self.cast(game, "A", spell, [model.ref])
         self.assertIsNotNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -178,7 +163,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
         result=compile_card(actual,self.registry)
         self.assertEqual("exact",result.status,result.material_residuals)
         self.assertTrue(any(node.template_id=="intrinsic-entry-copy-v13" for face in result.faces for node in face.nodes))
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==GRAVEYARD_PAIR_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Ordered graveyard copy authority withdrawn."])
         withdrawn=CapabilityRegistry(raw)

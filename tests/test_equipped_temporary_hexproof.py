@@ -1,18 +1,14 @@
 """The paid equipped hexproof instruction uses the ordinary attachment and effect owners."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -20,16 +16,11 @@ ORIGINAL = "Ring of Evos Isle"
 
 
 class EquippedTemporaryHexproofTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-temporary-hexproof.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-temporary-hexproof-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped hexproof", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-temporary-hexproof.sqlite3",
+        sources=("equipped-temporary-hexproof-cards.json",),
+        deck_name="Equipped hexproof",
+    )
 
     def test_complete_original_keeps_untargeted_hexproof_and_blue_upkeep_counter(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -72,10 +63,9 @@ class EquippedTemporaryHexproofTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         if creature is not None:
             equip = self.action_for(game, "A", ring, targeted=True)
-            accepted = game.act("pilot:A", {
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": equip, "targets": [creature.ref], "pay": "auto", "reserve": {"C": 2},
             })
-            self.assertTrue(accepted.ok, accepted.summary)
             self.resolve_top(game)
             self.assertEqual(creature.object_id, game.state.cards[ring.object_id].attached_to)
 
@@ -85,8 +75,7 @@ class EquippedTemporaryHexproofTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack[-1].targets)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
 
@@ -124,11 +113,10 @@ class EquippedTemporaryHexproofTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertTrue(self.hexproof(game, creature))
         self.priority(game, "B")
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": f"cast:{theft.ref}", "pay": "auto",
             "targets": {"target_0": [ring.ref], "target_1": [other.ref]},
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual(other.object_id, game.state.cards[ring.object_id].attached_to)
         self.assertTrue(self.hexproof(game, creature))

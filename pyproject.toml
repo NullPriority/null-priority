@@ -47,10 +47,18 @@ binding = "PyO3"
 cargo-manifest-args = ["--locked"]
 
 [tool.setuptools.package-data]
-server = ["commander-brackets.json"]
+server = [
+  "commander-brackets.json",
+  "lesson_positions.json",
+  "tutorial_printings.json"
+]
 quorune = [
+  "compiler/p2_wire_specs/*.json",
+  "compiler/specs/*.json",
   "deck_profiles/*.json",
   "rules/*.json",
+  "rules/capability-evidence-shards/*.json",
+  "rules/capability-registry-shards/*.json",
   "semantic_packs/*.json",
   "schemas/*.json"
 ]

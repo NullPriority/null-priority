@@ -1,10 +1,11 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping, Protocol, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .attack_recipient_model import AttackRecipient, AttackRecipientKind, AttackTransitionError, _exact_mapping, _identity
 from .ability_fragments import (
@@ -59,15 +60,7 @@ class AttackObjectIdentity:
         _identity(self.reference, field="Attack object reference")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is AttackObjectIdentity:
-            native = _generated_wire("wire_attack_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-        }
+        return _native_codecs.wire_attack_object_identity(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttackObjectIdentity":
@@ -232,10 +225,7 @@ class AttackTransitionAssignment:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "attacker_object_id": self.attacker_object_id,
-            "recipient": self.recipient.to_dict(),
-        }
+        return _value_record_to_dict(self, __class__, convert={'recipient': 'record'})
 
     @classmethod
     def from_dict(
@@ -259,8 +249,10 @@ def _transition_payload(
     active_player: str,
     participants: Sequence[AttackTransitionParticipant],
     assignments: Sequence[AttackTransitionAssignment],
+    shared_combat=None,
 ) -> dict[str, Any]:
     return {
+        **({"shared_combat": shared_combat.snapshot()} if shared_combat is not None else {}),
         "schema_version": 1,
         "turn_sequence": turn_sequence,
         "priority_epoch": priority_epoch,
@@ -285,6 +277,7 @@ class AttackTransitionEvent:
     participants: tuple[AttackTransitionParticipant, ...]
     assignments: tuple[AttackTransitionAssignment, ...]
     schema_version: int = 1
+    shared_combat: object | None = None
 
     def __post_init__(self) -> None:
         _identity(self.transition_id, field="Attack transition identity")
@@ -295,6 +288,12 @@ class AttackTransitionEvent:
         _integer(self.turn_sequence, field="Attack transition turn sequence")
         _integer(self.priority_epoch, field="Attack transition priority epoch")
         _identity(self.active_player, field="Attack transition active player")
+        from .rules.team_combat import TeamCombat
+        sides = self.shared_combat
+        if sides is not None and (not isinstance(sides, TeamCombat)
+                                  or not sides.valid_shared(self.active_player)):
+            raise AttackTransitionError("Invalid shared combat sides")
+        attacking = sides.attacking if sides is not None else (self.active_player,)
         participants = tuple(self.participants)
         assignments = tuple(self.assignments)
         if not participants or not assignments:
@@ -337,7 +336,7 @@ class AttackTransitionEvent:
                 "Attack assignments must be closed over participants"
             )
         if any(
-            by_id[object_id].controller != self.active_player
+            by_id[object_id].controller not in attacking
             or not by_id[object_id].is_creature
             for object_id in attacker_ids
         ):
@@ -345,7 +344,7 @@ class AttackTransitionEvent:
                 "Every attacker must be a creature controlled by the active player"
             )
         if any(
-            value.controller != self.active_player for value in participants
+            value.controller not in attacking for value in participants
         ):
             raise AttackTransitionError(
                 "Every represented attack-trigger source must be controlled by "
@@ -360,7 +359,8 @@ class AttackTransitionEvent:
                 "Nonattacking participants require an attack-trigger fragment"
             )
         if any(
-            value.recipient.defending_player == self.active_player
+            value.recipient.defending_player in attacking
+            or sides is not None and value.recipient.defending_player not in sides.defending
             for value in assignments
         ):
             raise AttackTransitionError(
@@ -391,7 +391,7 @@ class AttackTransitionEvent:
         payload = _transition_payload(
             turn_sequence=self.turn_sequence,
             priority_epoch=self.priority_epoch,
-            active_player=self.active_player,
+            active_player=self.active_player, shared_combat=self.shared_combat,
             participants=participants,
             assignments=assignments,
         )
@@ -405,7 +405,7 @@ class AttackTransitionEvent:
             **_transition_payload(
                 turn_sequence=self.turn_sequence,
                 priority_epoch=self.priority_epoch,
-                active_player=self.active_player,
+                active_player=self.active_player, shared_combat=self.shared_combat,
                 participants=self.participants,
                 assignments=self.assignments,
             ),
@@ -419,6 +419,7 @@ class AttackTransitionEvent:
         turn_sequence: int,
         priority_epoch: int,
         active_player: str,
+        shared_combat=None,
         participants: Sequence[AttackTransitionParticipant],
         assignments: Sequence[AttackTransitionAssignment],
     ) -> "AttackTransitionEvent":
@@ -427,7 +428,7 @@ class AttackTransitionEvent:
         payload = _transition_payload(
             turn_sequence=turn_sequence,
             priority_epoch=priority_epoch,
-            active_player=active_player,
+            active_player=active_player, shared_combat=shared_combat,
             participants=participant_values,
             assignments=assignment_values,
         )
@@ -435,16 +436,20 @@ class AttackTransitionEvent:
             transition_id=_transition_id(payload),
             turn_sequence=turn_sequence,
             priority_epoch=priority_epoch,
-            active_player=active_player,
+            active_player=active_player, shared_combat=shared_combat,
             participants=participant_values,
             assignments=assignment_values,
         )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AttackTransitionEvent":
+        from .rules.team_combat import TeamCombat
+        shared = isinstance(value, Mapping) and "shared_combat" in value
+        sides = TeamCombat.restore(value["shared_combat"], AttackTransitionError) if shared else None
         data = _exact_mapping(
             value,
             {
+                *({"shared_combat"} if shared else set()),
                 "schema_version",
                 "transition_id",
                 "turn_sequence",
@@ -468,7 +473,7 @@ class AttackTransitionEvent:
             transition_id=data["transition_id"],
             turn_sequence=data["turn_sequence"],
             priority_epoch=data["priority_epoch"],
-            active_player=data["active_player"],
+            active_player=data["active_player"], shared_combat=sides,
             participants=tuple(
                 AttackTransitionParticipant.from_dict(item)
                 for item in raw_participants
@@ -547,6 +552,7 @@ def build_attack_transition(
         turn_sequence=query.turn_sequence(),
         priority_epoch=query.priority_epoch(),
         active_player=query.active_player(),
+        shared_combat=getattr(query, "shared_combat", lambda: None)(),
         participants=participants,
         assignments=assignments,
     )

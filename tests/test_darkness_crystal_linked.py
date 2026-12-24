@@ -1,38 +1,28 @@
 """Native linked death replacement, atomic life choices and exact game replay."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_death_exile_life import DEATH_EXILE_RETURN_CAPABILITY, linked_death_exile_pair
-from scripts.build_test_database import build_fixture_database
 
 
 CRYSTAL = "The Darkness Crystal"
 
 
 class DarknessCrystalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "darkness-crystal.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/darkness-crystal-linked-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked death replacement", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="darkness-crystal.sqlite3",
+        sources=("darkness-crystal-linked-cards.json",),
+        deck_name="Linked death replacement",
+    )
 
     def ready(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -65,8 +55,7 @@ class DarknessCrystalTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:" + rejected_seat, command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_ordinary_death_orders_both_domains_and_returns_linked_creature_with_counters(self):
         game = self.session(77411801)
@@ -272,15 +261,13 @@ class DarknessCrystalTests(InheritedNativeFixture, unittest.TestCase):
         self.activate(game, "A", source, targets=[self.current(game, victims[0]).ref])
         original, = game.state.stack
         self.priority(game, "B")
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": "cast:" + favor.ref, "modes": ["mode_1"], "targets": [original.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         choice = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (choice.kind, choice.actors))
         selected = self.current(game, victims[1]).ref
-        result = game.act("pilot:B", {"action_id": "choose", "targets": [selected]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [selected]})
         copy = game.state.stack[-1]
         self.assertEqual(("activated_ability", "B", source.object_id, origin, [selected], original.ref),
                          (copy.kind, copy.controller, copy.source_object_id,

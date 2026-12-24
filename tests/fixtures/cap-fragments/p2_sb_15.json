@@ -1,0 +1,158 @@
+{
+  "bundle": "p2-sb-15",
+  "worker": "p2-sb-15",
+  "base_bundle": "p2-b1-25",
+  "capabilities": [
+    {
+      "id": "activated.bobblehead.luck_roll_x_treasures_seven_sixes_win",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "104.2b",
+        "111.10a",
+        "602.2",
+        "608.2h",
+        "706.2"
+      ],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "effect.player.game_win"
+      ],
+      "applicability": {
+        "summary": "Luck Bobblehead activated ability ({1}, {T}): determines X = Bobbleheads you control once at resolution, rolls X six-sided dice via roll_adjusted_game_die, creates a tapped Treasure token for each even result, and wins the game only if 6 was rolled exactly seven times during that single resolution.",
+        "inputs": [
+          "battlefield activated ability with cost {1}, {T} on Luck Bobblehead",
+          "controller's current non-phased-out Bobblehead permanents on the battlefield at resolution"
+        ],
+        "outputs": [
+          "X d6 roll occurrence (seeded, replacement-aware)",
+          "one tapped Treasure token per even result",
+          "WinGameIntent for controller if and only if exactly seven 6s were rolled in this resolution"
+        ],
+        "exclusions": [
+          "rolls from prior resolutions or other effects",
+          "rolling 8 or more 6s does not win",
+          "cannot win if a static match outcome restriction prohibits winning"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_25",
+        "quorune.semantic_runtime.p2_b1_25_runtime.LuckBobbleheadRollHandler",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_luck_bobblehead_roll_intent"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_rolls_x_and_creates_tapped_treasures_for_evens",
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_wins_on_exact_seven_sixes"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_six_or_eight_sixes_does_not_win_and_prior_rolls_ignored",
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_x_zero_rolls_nothing"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_counts_x_at_resolution_not_activation",
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_respects_cannot_win_restriction"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_ignores_opponent_bobbleheads_and_wins_multiplayer"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_rolls_x_and_creates_tapped_treasures_for_evens"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_15.P2Sb15LuckBobbleheadEngineTests.test_luck_bobblehead_replay_determinism"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.bobblehead.perception_look_x_cast_mv3_bottom_random",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "118.9",
+        "202.3e",
+        "602.2",
+        "608.2g",
+        "608.2h",
+        "701.20"
+      ],
+      "dependencies": [
+        "library.discover.controller"
+      ],
+      "applicability": {
+        "summary": "Perception Bobblehead activated ability ({3}, {T}): determines X = Bobbleheads you control once at resolution, privately looks at the top X cards of your library, optionally casts one spell with mana value 3 or less without paying its mana cost (X=0, no alternative costs, timing restrictions ignored), and puts the rest on the bottom of your library in a seeded random order.",
+        "inputs": [
+          "battlefield activated ability with cost {3}, {T} on Perception Bobblehead",
+          "controller's current non-phased-out Bobblehead permanents on the battlefield at resolution",
+          "top X cards of controller's library (privately viewed)"
+        ],
+        "outputs": [
+          "RevealLibraryCardsIntent(public=False) for controller only",
+          "optional canonical commit_resolving_cast from library without paying mana cost",
+          "remaining looked-at cards moved to library bottom in deterministic seeded random order"
+        ],
+        "exclusions": [
+          "spells with mana value 4 or more",
+          "lands cannot be cast",
+          "alternative costs cannot be chosen",
+          "cannot cast looked-at cards later in the turn"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_25",
+        "quorune.semantic_runtime.p2_b1_25_runtime.bind_p2_b1_25_effect",
+        "quorune.semantic_runtime.p2_b1_25_runtime.perception_bobblehead_cast_options",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_perception_bobblehead_cast_intent",
+        "quorune.semantic_runtime.p2_b1_25_runtime.execute_perception_bobblehead_finish_intent",
+        "quorune.semantic_choices.p2_b1_25_choices.PerceptionBobbleheadChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_casts_mv3_sorcery_free_during_resolution_and_bottoms_rest",
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_x_spell_cast_with_x_zero"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_rejects_mv4_and_lands_auto_bottoms_all",
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_decline_puts_all_looked_on_bottom_and_keeps_top"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_counts_x_at_resolution_not_activation",
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_excludes_alternative_costs_and_ignores_timing"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_privacy_opponents_never_see_looked_cards"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_privacy_opponents_never_see_looked_cards"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_15.P2Sb15PerceptionBobbleheadEngineTests.test_perception_replay_determinism"
+      ],
+      "blockers": []
+    }
+  ]
+}

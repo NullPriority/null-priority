@@ -1,11 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from ..composition_order_model import ORDERED_SACRIFICE_REQUEST_VERSION, CompositionOrderRequest
+from ..composition_order_model import (
+    ORDERED_EXILE_REQUEST_VERSION, ORDERED_SACRIFICE_REQUEST_VERSION, CompositionOrderRequest,
+)
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
+from .physical_ordering import sticker_choice
 from .model import (OrderingChoice,SemanticChoiceRequest,SemanticChoicePreparation,
     SemanticChoiceCompletion,SemanticChoiceError)
+from .model import intent_completion, requested_preparation
+
+
+def _choice(request):
+    if request.current_destination == "stickers":
+        return sticker_choice(request.refs)
+    return OrderingChoice("cards", request.refs, visibility="actor_private",
+                          schema_extras=FrozenMap({"order": "bottom_to_top"}))
 
 
 @dataclass(frozen=True,slots=True)
@@ -32,8 +43,8 @@ class CompositionOrderHandler:
         root=context.query.object(request.root_state['ref'],zones=('battlefield',))
         if root is None or root.logical_object_id!=request.root.logical_object_id:
             raise SemanticChoiceError('Composition ordering source changed')
-        ordered_sacrifice = request.schema_version == ORDERED_SACRIFICE_REQUEST_VERSION
-        if ordered_sacrifice:
+        ordered_batch = request.schema_version in (ORDERED_EXILE_REQUEST_VERSION, ORDERED_SACRIFICE_REQUEST_VERSION)
+        if ordered_batch:
             candidates = (state for subject in request.batch_request.subjects for state in subject.physical_states)
         else:
             candidates = (part.card_state for part in request.root.permanent_composition.parts)
@@ -41,17 +52,18 @@ class CompositionOrderHandler:
         for candidate in candidates:
             if candidate['ref'] not in request.refs:
                 continue
-            hidden = (ordered_sacrifice or request.current_destination == 'library') and candidate['face_down'] and (
+            hidden = (ordered_batch or request.current_destination in {'library', 'stickers'}) and candidate['face_down'] and (
                 request.chooser not in (*candidate['known_to'], *candidate['revealed_to'])
             )
             rows.append({'id': candidate['ref'],
                          'name': 'Face-down component' if hidden else candidate['printed_name']})
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
-            prompt='Order the physical cards from bottom to top.',
-            choice=OrderingChoice('cards',request.refs,visibility='actor_private',
-                schema_extras=FrozenMap({'order':'bottom_to_top'})),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,'objects':rows})),
-            continuation_effect=FrozenMap(effect))
+        return requested_preparation(
+            prompt=("Choose one object to retain all stickers." if request.current_destination == "stickers"
+                    else "Order the physical cards from bottom to top."),
+            choice=_choice(request),
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation,'objects':rows}),
+            continuation_effect=FrozenMap(effect),
+        )
 
     def complete(self,continuation,response,query):
         try:
@@ -60,12 +72,11 @@ class CompositionOrderHandler:
                     or 'action' in response and response['action']!='choose'):
                 raise ValueError('Order response has unsupported fields: '+', '.join(sorted(response)))
             if 'choice_schema' in response:
-                expected=OrderingChoice('cards',request.refs,visibility='actor_private',
-                    schema_extras=FrozenMap({'order':'bottom_to_top'})).choice_schema()
+                expected = _choice(request).choice_schema()
                 if FrozenMap(response['choice_schema'])!=FrozenMap(expected):
                     raise ValueError('Order response schema changed from its issued permutation')
             request.validate_order(response['cards'])
             intent=ResumeCompositionOrderIntent(request,continuation.effect['original_effect'],
                 continuation.semantic_frame.to_dict(),tuple(response['cards']))
         except (ValueError,KeyError,TypeError) as exc:raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)

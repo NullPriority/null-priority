@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 509.1b/400.7: one blocker is restricted against one source incarnation."""
 
@@ -11,15 +13,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Duct Crawler', "Kozilek's Pathfinder", 'Screeching Griffin', 'Spin Engine')
 CAPABILITY = 'combat.declaration.source_block_pair'
@@ -47,15 +48,9 @@ class SourceBlockPairTests(unittest.TestCase):
         path = Path(cls.temp.name)/'source-block-pairs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/source-specific-blocking-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source-specific blockers', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source-specific blockers')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def legal(self, session, seat='A'):
         return session.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']
@@ -125,8 +120,7 @@ class SourceBlockPairTests(unittest.TestCase):
                 game, source, chosen, free, other = self.scene(name, 756210+i)
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                 payment = {"G": 1, **({"C": generic} if generic else {})}
-                self.prepare(game, mana=payment)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=payment)
                 self.activate(game, source, chosen, payment)
                 self.assertIsNone(self.resolve(game))
                 pair, = self.pairs(game)
@@ -149,15 +143,13 @@ class SourceBlockPairTests(unittest.TestCase):
                 if blink:
                     answer = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
                     game.state.players["B"].mana_pool["W"] = 1
-                self.prepare(game, mana={"G": 1, "C": 4, "R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 4, "R": 1})
                 for color in (("G",) if blink else ("G", "R")):
                     self.priority(game, "A")
                     ability = next(a for a in game.engine._activated_abilities(source) if a.mana[color])
                     command = {"action_id": "activate:" + source.ref + ":" + ability.ability_id,
                                "pay": "manual", "payment": {color: 1, "C": 2}, "targets": [chosen.ref]}
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                 if blink:
                     self.cast(game, "B", answer, {"W": 1}, [chosen.ref])
@@ -179,8 +171,7 @@ class SourceBlockPairTests(unittest.TestCase):
                 game, source, chosen, free, other = self.scene(name, 756230+index, zone="hand" if spell else "battlefield")
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                 subject = source if name == "Loathsome Catoblepas" else other
-                self.prepare(game, mana=price)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=price)
                 base = game.engine._numeric_stat(subject.object_id, "power")
                 hand = len(game.state.players["A"].zones["hand"])
                 if spell:
@@ -215,8 +206,7 @@ class SourceBlockPairTests(unittest.TestCase):
                 attacker = self.add(game.engine, "Generic Bound Body")
                 attacker.acquired_control_turn_count = -1
                 self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-                self.prepare(game, mana=price)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=price)
                 if not index:
                     self.cast(game, "A", source, price, [chosen.ref])
                 else:
@@ -224,8 +214,7 @@ class SourceBlockPairTests(unittest.TestCase):
                                    if a.effect_text.casefold() == "target creature blocks this turn if able.")
                     command = {"action_id": "activate:" + source.ref + ":" + ability.ability_id,
                                "targets": [chosen.ref], "pay": "auto"}
-                    paid = game.act("pilot:A", command)
-                    self.assertTrue(paid.ok, paid.summary)
+                    paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertIsNone(self.resolve(game))
                 game = self.replay(game, load=True)
@@ -244,8 +233,7 @@ class SourceBlockPairTests(unittest.TestCase):
             haste = self.add(session.engine, 'Expedite', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='pair-private-C')
             mana = {c: cast_price.get(c, 0)+activation_price.get(c, 0)+int(c == 'R') for c in 'WUBRGC'}
-            self.prepare(session, mana=mana)
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana=mana)
             self.cast(session, 'A', source, cast_price)
             self.assertIsNone(self.resolve(session))
             self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -279,8 +267,7 @@ class SourceBlockPairTests(unittest.TestCase):
 
     def test_pathfinder_requires_colorless_and_self_targeting_remains_legal(self):
         session, source, chosen, unchosen, other = self.scene(NAMES[1], 756030)
-        self.prepare(session, mana={'R': 1, 'C': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 1})
         self.activate(session, source, source, {'R': 1}, valid=False)
         self.activate(session, source, source, {'C': 1})
         session = self.replay(session, load=True)
@@ -297,8 +284,7 @@ class SourceBlockPairTests(unittest.TestCase):
             session, source, chosen, unchosen, other = self.scene(NAMES[0], 756040+i)
             blink = self.add(session.engine, 'Cloudshift', zone='hand')
             haste = self.add(session.engine, 'Expedite', zone='hand')
-            self.prepare(session, mana={'R': 2, 'C': 1, 'W': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'R': 2, 'C': 1, 'W': 1})
             old = source.logical_object_id
             self.activate(session, source, chosen, {'R': 1, 'C': 1})
             if not before:self.assertIsNone(self.resolve(session))
@@ -325,8 +311,7 @@ class SourceBlockPairTests(unittest.TestCase):
             session, source, chosen, unchosen, other = self.scene(NAMES[0], 756050+i)
             blink = self.add(session.engine, 'Cloudshift', seat='B', zone='hand')
             session.state.players['B'].mana_pool['W'] = 1
-            self.prepare(session, mana={'R': 1, 'C': 1})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'R': 1, 'C': 1})
             old = chosen.logical_object_id
             self.activate(session, source, chosen, {'R': 1, 'C': 1})
             if not before:self.assertIsNone(self.resolve(session))
@@ -349,8 +334,7 @@ class SourceBlockPairTests(unittest.TestCase):
         steal_b = self.add(session.engine, 'Word of Seizing', seat='B', zone='hand', ref='pair-steal-B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='pair-control-private-C')
         session.state.players['B'].mana_pool.update({'R': 2, 'C': 3})
-        self.prepare(session, mana={'R': 3, 'C': 5, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R': 3, 'C': 5, 'W': 1})
         old = chosen.logical_object_id
         self.activate(session, source, chosen, {'R': 1, 'C': 1})
         self.assertIsNone(self.resolve(session))
@@ -379,16 +363,14 @@ class SourceBlockPairTests(unittest.TestCase):
     def test_pair_created_after_blocks_does_not_remove_the_existing_block(self):
         session, source, chosen, unchosen, other = self.scene(NAMES[3], 756070)
         land = self.add(session.engine, 'Mountain')
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, {source.ref: 'B'})
         self.blockers(session)
         self.block(session, {chosen.ref: [source.ref]})
         self.priority(session, 'A')
         mana = [r for r in self.legal(session) if r['id'].startswith('activate:'+land.ref+':')]
         self.assertEqual(1, len(mana))
-        result = session.act('pilot:A', {'action_id': mana[0]['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': mana[0]['id'], 'pay': 'auto'})
         self.assertEqual(1, session.state.players['A'].mana_pool['R'])
         self.assertTrue(session.state.cards[land.object_id].tapped)
         self.activate(session, source, chosen, {'R': 1})
@@ -453,7 +435,7 @@ class SourceBlockPairTests(unittest.TestCase):
     def test_canonically_verified_pair_owner_withdrawal_leaves_all_originals_residual(self):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn source-pair authority'])
         registry = CapabilityRegistry(raw)
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

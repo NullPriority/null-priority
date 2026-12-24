@@ -1,7 +1,9 @@
 """Independent CR702.24 per-cost choices and noncollapsed counter placements."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_counter_upkeep import CounterPlacementCostSpec,CumulativeCounterUpkeepSpec,compile_counter_cumulative_upkeep
+from native_database_fixture import native_database_teardown
 
 class CumulativeCounterUpkeepModelTests(unittest.TestCase):
     def test_two_pinned_cost_scopes_roundtrip_in_explicit_new_wrapper(self):
@@ -156,8 +158,7 @@ class CumulativeCounterUpkeepCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'counter-upkeep-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-counter-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_full_originals_close_normally_and_payload_keeps_both_new_runtime_owners(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs
@@ -186,7 +187,7 @@ class CumulativeCounterUpkeepCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_cumulative_upkeep_counter_placement import cumulative_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('cost.counter.placement_resolution','counter.producer.cumulative_upkeep_counter_costs'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['counter cost owner withdrawn'])
             reg=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known);reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))

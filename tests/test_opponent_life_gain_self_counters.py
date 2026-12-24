@@ -1,19 +1,15 @@
 """Original opponent life-gain events and occurrence-sized self-counters."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,18 +17,14 @@ ORIGINAL = "Kavu Predator"
 
 
 class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opponent-life-gain-self-counters.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "opponent-life-gain-self-counters-cards.json",
-                                fixtures / "opponent-life-gain-to-loss-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent gain counters", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-life-gain-self-counters.sqlite3",
+        sources=(
+            "opponent-life-gain-self-counters-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Opponent gain counters",
+    )
 
     def test_nykthos_paragon_binds_the_optional_life_amount_set_and_its_own_turn_usage(self):
         from quorune.rules.optional_life_counters import optional_life_counters_effect
@@ -58,8 +50,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
                  for index in range(3)]
         for card in (paragon, *gains):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 3, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 3, "W": 3})
 
         self.cast_for(game, "A", gains[0], ["A"])
         self.resolve_top(game)
@@ -68,8 +59,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         self.resolve_top(game)
         self.assertEqual([first.ref], [item.ref for item in game.state.stack[:-1]])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual({}, game.state.cards[owned.object_id].counters)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
@@ -77,8 +67,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         apply = {"action_id": "choose", "choice": "apply"}
         self.assertFalse(game.act("pilot:B", apply).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", apply)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", apply)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((7, 7, 0), tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0)
                                           for card in (paragon, owned, foreign)))
@@ -116,8 +105,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         doubler = self.add(game.engine, "Boon Reflection", seat="B")
         for card in (source, own_gain, doubler):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "G": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "G": 3, "W": 2})
         self.cast_for(game, "A", source, reserve={"G": 2, "W": 2})
         self.resolve_top(game)
         self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
@@ -142,8 +130,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         gain = self.add(game.engine, "Heroes' Reunion", zone="hand")
         for card in (source, converter, gain):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 1})
         self.cast_for(game, "A", gain, ["B"])
         self.resolve_top(game)
         self.assertEqual(33, game.state.players["B"].life)
@@ -161,8 +148,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
             card.acquired_control_turn_count = -1
         for card in (source, small, large):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(small, "C"), (large, "C")])
         self.until(game, lambda current: getattr(current.state.pending_decision, "kind", None) == "trigger.order")
         self.assertEqual(["B"], game.state.pending_decision.actors)
@@ -177,8 +163,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:B", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", command)
         first = game.state.stack[-1].context["amount"]
         self.resolve_top(game)
         self.assertEqual(first, game.state.cards[source.object_id].counters["+1/+1"])
@@ -193,8 +178,7 @@ class OpponentLifeGainSelfCounterTests(InheritedNativeFixture, unittest.TestCase
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         for card in (source, gain, blink):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"G": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "W": 2})
         self.cast_for(game, "A", gain, ["B"])
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))

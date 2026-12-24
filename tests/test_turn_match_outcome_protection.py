@@ -1,5 +1,6 @@
 """Native turn outcome, damage-result, and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -65,8 +66,7 @@ class TurnMatchOutcomeProtectionTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNotNone(commander_key)
         receiver.commander_damage_received[commander_key] = 20
         before_lifelink = game.state.players["A"].life
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
 
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         equip = next(row for row in actions if row["id"].startswith("activate:" + collar.ref + ":"))
@@ -139,8 +139,9 @@ class TurnMatchOutcomeProtectionTests(InheritedNativeFixture, unittest.TestCase)
             GameState.from_dict(state)
 
     def test_withholding_turn_protection_keeps_the_complete_original_residual(self):
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / "quorune/rules/capability-registry.json"
-        value = json.loads(path.read_bytes())
+        value = read_capability_registry_document(path)
         next(row for row in value["capabilities"] if row["id"] == TURN_OUTCOME_CAPABILITY).update(
             status="blocked", blockers=["Withdraw the turn outcome owner"],
         )

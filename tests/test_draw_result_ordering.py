@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import tempfile
 import unittest
@@ -54,6 +55,8 @@ from quorune.record import (
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ORDER = ("A", "B", "C", "D")
@@ -345,9 +348,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_doublers(self, count: int):
         session = make_session(
@@ -418,6 +419,8 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         return session
 
     def install_real_result_doubler(self, engine):
+        from quorune.designated_construction import IdentitySnapshot
+
         record = self.db.lookup("Thought Reflection")
         source = next(
             card
@@ -426,6 +429,8 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         )
         source.oracle_id = record.oracle_id
         source.printed_name = record.name
+        if source.initial_identity is not None:
+            source.initial_identity = IdentitySnapshot.capture(record)
         engine.move_card(
             source.object_id,
             "battlefield",
@@ -619,15 +624,10 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertIn(object_id, engine.state.players["A"].zones["graveyard"])
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "draw-with-actions-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "draw-with-actions-replay")
         self.assertEqual(2, replay["commands"])
 
     def test_malformed_post_draw_action_rolls_back_before_draw_mutation(self):
@@ -658,12 +658,9 @@ class DrawResultCoordinatorTests(unittest.TestCase):
             ),
         )
 
-        first = session.act("pilot:A", {"action_id": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "pass"})
         before = authoritative_state_hash(engine.state)
-        second = session.act("pilot:B", {"action_id": "pass"})
-
-        self.assertFalse(second.ok)
+        second = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertIn("requires land", second.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("library", engine.state.cards[top].zone)
@@ -694,18 +691,13 @@ class DrawResultCoordinatorTests(unittest.TestCase):
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual(
             hand_before + 2,
             len(engine.state.players["A"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "draw-result-order-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "draw-result-order-replay")
         self.assertEqual(2, replay["commands"])
 
     def test_result_draws_preserve_four_player_apnap_instruction_order(self):

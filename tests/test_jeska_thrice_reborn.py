@@ -1,5 +1,7 @@
 """Real Jeska command-zone, loyalty payment and combat replay witnesses."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -64,17 +66,14 @@ class JeskaThriceRebornTests(InheritedNativeFixture, TestCase):
 
     def main(self, game, seat, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=seat, actor=seat, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=seat, actor=seat, mana=mana)
 
     def submit(self, game, seat, action, **payload):
-        result = game.act(f"pilot:{seat}", {"action_id": action, **payload})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action, **payload})
 
     def reject(self, game, seat, action, **payload):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", {"action_id": action, **payload})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", {"action_id": action, **payload})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate(self, game, seat, card, number, **payload):
@@ -260,34 +259,27 @@ class JeskaThriceRebornTests(InheritedNativeFixture, TestCase):
 
 
 class LegendarySorceryAnnouncedDamageTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "legendary-sorcery-announced-damage.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-            ROOT / "tests/fixtures/ashiok-nightmare-weaver-cards.json",
-            ROOT / "tests/fixtures/legendary-sorcery-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Legendary sorcery", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='legendary-sorcery-announced-damage.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-qualified-stack-copy-cards.json',
+            'ashiok-nightmare-weaver-cards.json',
+            'legendary-sorcery-damage-cards.json',
+        ),
+        deck_name='Legendary sorcery',
+    )
 
     def actions(self, game, seat="A"):
         self.priority(game, seat)
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def inferno(self, game):
@@ -427,11 +419,7 @@ class TurnCreatureCombatMultiplierTests(InheritedNativeFixture, TestCase):
         fixture.write_text(json.dumps(contents), encoding="utf-8")
         database = path / "turn-combat.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Turn combat", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Turn combat")
 
     def test_turn_combat_multiplier_requires_both_closed_instructions(self):
         card = self.db.lookup(self.NAMES[0], fuzzy=False)
@@ -459,9 +447,7 @@ class TurnCreatureCombatMultiplierTests(InheritedNativeFixture, TestCase):
         hidden = self.add(game.engine, attacker_name, seat="D", zone="hand", ref="turn-rule-other-hand")
         for card in (old, attacker):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 9, "R": 4, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 9, "R": 4, "G": 2})
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))
         effect, = [effect for effect in game.state.continuous_effects
@@ -480,8 +466,7 @@ class TurnCreatureCombatMultiplierTests(InheritedNativeFixture, TestCase):
         before = authoritative_state_hash(game.state), len(game.commands)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.until(game, lambda game: game.state.step == "end_combat")
         self.assertEqual("graveyard", game.state.cards[wall.object_id].zone)
         self.assertEqual([40, 40, 38, 40], [game.state.players[seat].life for seat in "ABCD"])

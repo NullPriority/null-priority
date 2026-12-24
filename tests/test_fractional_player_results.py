@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1/608/701: rounded player quantities use current affected domains."""
 
@@ -10,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
@@ -20,6 +20,7 @@ from test_granted_skulk import record
 import test_ascend_city_blessing as ascend_actions
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 LIFE_OWNER = 'life.loss.half_current_player'
@@ -81,7 +82,7 @@ class FractionalPlayerResultCompilerTests(unittest.TestCase):
         effect = deepcopy(node.effects[0])
         effect['count']['divisor'] = 3
         self.assertFalse(capability_dependencies_for_node(effects=(effect,), target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner, text in ((LIFE_OWNER, 'Target opponent loses half their life, rounded up.'),
                             (CHOICE_OWNER, 'Target opponent discards half the cards in their hand, rounded up.')):
             changed = deepcopy(raw)
@@ -124,19 +125,12 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/conditional-query-declaration-cards.json',
             ROOT / 'tests/fixtures/fractional-player-result-cards.json',
             ROOT / 'tests/fixtures/spell-draw-half-life.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fractional result witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fractional result witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose(self, session, actor, refs):
-        result = session.act('pilot:' + actor, {'action_id': 'choose', 'cards': refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + actor, {'action_id': 'choose', 'cards': refs})
 
     def reject(self, session, actor, refs):
         before = authoritative_state_hash(session.state)
@@ -151,8 +145,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, name, zone="hand", ref="draw-half-life")
                 self.assert_closed(session, source)
                 session.state.players["A"].life = life
-                self.prepare(session, mana={"B": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"B": 3})
                 before = authoritative_state_hash(session.state)
                 denied = session.act("pilot:B", {"action_id": "cast:" + source.ref, "pay": "auto"})
                 self.assertFalse(denied.ok)
@@ -183,12 +176,9 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
             self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='fraction-C-private-' + str(index))
         hand = [session.state.cards[oid].ref for oid in session.state.players['C'].zones['hand']]
         self.assertEqual(9, len(hand))
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 6, 'B': 2})
-        self.checkpoint(session)
-        result = session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 6, 'B': 2})
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'cast:' + source.ref,
             'modes': ['mode_3', 'mode_1', 'mode_2'], 'targets': ['D', 'C', 'B'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.cast(session, 'A', gain, ['B'])
         self.resolve(session)
@@ -224,9 +214,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 source = self.add(session.engine, "Vona's Hunger", zone='hand', ref='fraction-original-vona')
                 bodies = {seat: [self.add(session.engine, 'Generic Conditional Detective', seat=seat,
                     ref='fraction-vona-' + seat + '-' + str(index)) for index in range(count)] for seat, count in (('B', 3), ('C', 2))}
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'B': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'B': 1})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 self.assertEqual(city, session.state.players['A'].stats.get('citys_blessing', False))
@@ -251,9 +239,7 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
                 self.add(session.engine, 'Generic Bound Growth', seat=seat, zone='hand', ref='fraction-private-' + seat + '-' + str(index))
         hands = {seat: [session.state.cards[oid].ref for oid in session.state.players[seat].zones['hand']] for seat in 'BCD'}
         self.assertEqual([7, 9, 8], [len(hands[seat]) for seat in 'BCD'])
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.cast(session, 'A', source)
         self.resolve(session)
         for seat, count in (('B', 4), ('C', 5), ('D', 4)):
@@ -353,17 +339,9 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/half-sacrifice-sequence-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Half-sacrifice sequence", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Half-sacrifice sequence")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _bodies(self, session, seat, count, prefix):
         return [self.add(session.engine, "Generic Bound Body", seat=seat, ref=f"{prefix}-{seat}-{i}")
@@ -378,14 +356,11 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
         self._bodies(session, "B", 2, "xander-local")
         borrowed = self._bodies(session, "D", 1, "xander-borrowed")[0]
         engine.change_control(borrowed.object_id, "B")
-        self.assert_closed(session, xander)
-        self.prepare(session, mana={"C": 1, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, xander, mana={"C": 1, "B": 2})
         self.cast(session, "A", kill, targets=[xander.ref])
         pending = self.resolve(session)
         self.assertEqual("semantic.target", pending.kind)
-        chosen = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         self.resolve(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertEqual(1, session.state.pending_decision.payload_by_actor["B"]["count"])
@@ -404,9 +379,7 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
         a_body = self._bodies(session, "A", 1, "zodiark-friendly")[0]
         victims = self._bodies(session, "B", 3, "zodiark-victim")
         self._bodies(session, "C", 1, "zodiark-short")
-        self.assert_closed(session, zodiark)
-        self.prepare(session, mana={"B": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, zodiark, mana={"B": 5})
         self.cast(session, "A", zodiark)
         self.resolve(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -428,9 +401,7 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
                   "C": self._bodies(session, "C", 2, "fraying")}
         for seat, life in zip("ABCD", (39, 1, 38, 37), strict=True):
             session.state.players[seat].life = life
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 3, "B": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 3, "B": 2})
         self.cast(session, "A", spell)
         hand_ids = {seat: list(session.state.players[seat].zones["hand"]) for seat in "ABCD"}
         self.resolve(session)

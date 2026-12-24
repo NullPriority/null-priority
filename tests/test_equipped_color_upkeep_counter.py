@@ -1,15 +1,11 @@
 """Controller upkeep checks the current equipped creature's color at resolution."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,16 +18,11 @@ ORIGINALS = (
 
 
 class EquippedColorUpkeepCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-color-upkeep-counter.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/equipped-color-upkeep-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped upkeep color", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="equipped-color-upkeep-counter.sqlite3",
+        sources=("equipped-color-upkeep-counter-cards.json",),
+        deck_name="Equipped upkeep color",
+    )
 
     def test_four_complete_originals_share_the_same_color_checked_attachment_reference(self):
         for name, _, color, _ in ORIGINALS:
@@ -79,8 +70,7 @@ class EquippedColorUpkeepCounterTests(InheritedNativeFixture, unittest.TestCase)
         game = self.start(60304061)
         pairs = [(self.add(game.engine, name, zone="hand"), self.add(game.engine, creature), keyword)
                  for name, creature, _, keyword in ORIGINALS]
-        self.prepare(game, mana={"C": 12})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 12})
         for ring, creature, keyword in pairs:
             self.equip(game, ring, creature)
             if keyword is not None:
@@ -103,9 +93,7 @@ class EquippedColorUpkeepCounterTests(InheritedNativeFixture, unittest.TestCase)
                 creature = self.add(game.engine, creature_name)
                 response = self.add(game.engine, instant_name, seat="B", zone="hand")
                 self.add(game.engine, land_name, seat="B")
-                self.assert_closed(game, response)
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, response, mana={"C": 3})
                 self.equip(game, ring, creature)
                 self.wait_for_upkeep(game, [ring])
                 self.cast_for(game, "B", response, [creature.ref])
@@ -126,16 +114,14 @@ class EquippedColorUpkeepCounterTests(InheritedNativeFixture, unittest.TestCase)
             self.add(game.engine, land, seat="B")
         for card in (theft, removal):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.equip(game, ring, first)
         self.wait_for_upkeep(game, [ring])
         self.priority(game, "B")
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": f"cast:{theft.ref}", "pay": "auto",
             "targets": {"target_0": [ring.ref], "target_1": [last.ref]},
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual(last.object_id, game.state.cards[ring.object_id].attached_to)
         self.cast_for(game, "B", removal, [ring.ref])

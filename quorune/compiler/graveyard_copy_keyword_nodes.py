@@ -29,7 +29,7 @@ def graveyard_copy_keyword_node(*,node_id,line,material_line,span,mechanics,capa
     recipe=TokenCopyRecipeSpec(origin='source',exception=exception,**({'schema_version':2,'creation_origin':'embalm'} if not eternal else {}))
     caps=(GRAVEYARD_COPY_KEYWORD_CAPABILITY,'token.creation.fixed_copy',*activated_ability_cost_capabilities(ability))
     gate=explicit_capabilities_gate(caps,capability_registry=capability_registry,capability_profile=capability_profile)
-    ids=(append_residual(residuals,kind='dependency_contract',text=line,span=span,reason='Graveyard copy activation requires complete canonical cost and token-copy capabilities.',blockers=gate.blockers),) if gate.blockers else ()
+    ids=gate.blocked_residuals(residuals,text=line,span=span,reason='Graveyard copy activation requires complete canonical cost and token-copy capabilities.',)
     descriptor=activated_ability_catalog_descriptor(ability)
     marker={'handler_id':GRAVEYARD_COPY_KEYWORD_HANDLER,'schema_version':1,'event':'activate','keyword':keyword,REQUIRES_COMPLETE_CARD_PROGRAM_FIELD:True}
     return OracleNode(node_id=node_id,kind='activated_ability',text=line,span=span,active_zone='graveyard',event='activate',
@@ -37,5 +37,4 @@ def graveyard_copy_keyword_node(*,node_id,line,material_line,span,mechanics,capa
         effects=({'op':'create_token','controller':'$controller','quantity':1,'copy_spec':recipe.to_dict()},),
         handlers=(descriptor,marker),runtime_coverage=('graveyard_activation','fixed-token-copy'),
         mechanics=(*mechanics,'cr-111-tokens','fixed-token-production','fixed-token-copy','cr-707-copying-objects'),
-        residual_ids=ids,capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        residual_ids=ids,**gate.node_capabilities(),)

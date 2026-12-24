@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-42-turtle-tracks",
+      "card_name": "Turtle Tracks",
+      "face_name": "Turtle Tracks",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Any number of target players may each search their library for a basic land card, put it onto the battlefield under their control, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-42-turtle-tracks-v1",
+          "effects": [
+            {
+              "op": "p2_b5_42_turtle_tracks",
+              "p2_b5_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-42",
+            "cr-101-4",
+            "cr-115-1",
+            "cr-608-2",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.turtle_tracks.any_number_players_search_basic_land"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TurtleTracksChoiceHandler and TurtleTracksSearchChoiceHandler: controller chooses any number of target players; in APNAP order each may search their library for a basic land card, put it onto the battlefield under their control, then shuffle."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-42-heartless-act",
+      "card_name": "Heartless Act",
+      "face_name": "Heartless Act",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-42-heartless-act-v1",
+          "effects": [
+            {
+              "op": "p2_b5_42_heartless_act",
+              "p2_b5_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-42",
+            "cr-115-1",
+            "cr-608-2b",
+            "cr-700-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.heartless_act.modal_destroy_or_remove_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HeartlessActChoiceHandler: modal instant choosing either destroy_no_counters or remove_counters."
+        },
+        {
+          "match": {
+            "exact_material": "• Destroy target creature with no counters on it."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-42-heartless-act-destroy-v1",
+          "effects": [
+            {
+              "op": "p2_b5_42_heartless_act_destroy",
+              "p2_b5_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-42",
+            "cr-115-1",
+            "cr-608-2b",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.heartless_act.modal_destroy_or_remove_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HeartlessActDestroyChoiceHandler and HeartlessActDestroyIntent: destroys target creature with no counters on it, re-checking legality and indestructible on resolution."
+        },
+        {
+          "match": {
+            "exact_material": "• Remove up to three counters from target creature."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-42-heartless-act-remove-v1",
+          "effects": [
+            {
+              "op": "p2_b5_42_heartless_act_remove",
+              "p2_b5_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-42",
+            "cr-115-1",
+            "cr-122-1",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.heartless_act.modal_destroy_or_remove_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HeartlessActRemoveCountersChoiceHandler and HeartlessActRemoveCountersIntent: removes up to three counters from target creature."
+        }
+      ]
+    }
+  ]
+}

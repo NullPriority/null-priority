@@ -1,36 +1,25 @@
 """Native private land cost before the original artifact enters."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EntryLandDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-land-discard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-land-discard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Entry land discard", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="entry-land-discard.sqlite3",
+        sources=("entry-land-discard-cards.json",),
+        deck_name="Entry land discard",
+    )
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -87,8 +76,7 @@ class EntryLandDiscardTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(17631120)
         source = self.add(game.engine, "Mox Diamond", zone="hand")
         land = self.add(game.engine, "Plains", zone="hand", ref="declined-private-land")
-        self.prepare(game, mana={"C": 0})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 0})
         self.cast(game, "A", source)
         self.assertEqual("replacement.order", self.resolve(game).kind)
         decision = game.packet("pilot:A", full=True)["decision"]

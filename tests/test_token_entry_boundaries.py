@@ -1,6 +1,7 @@
 """Unchanged-owner action reproductions; entry-event capture is diagnostic only."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -15,6 +16,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import register_generated_programs, compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class TokenEntryActionReproductions(unittest.TestCase):
@@ -32,8 +34,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
         principal = session.pending_principals()[0]
         projected = session.packet(principal, full=True)["decision"]
         refs = [row["id"] for row in projected["ctx"]["triggers"]]
-        result = session.act(principal, {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, principal, {"action_id": "order", "triggers": refs})
 
     def finish(self, session):
         for _ in range(80):
@@ -46,8 +47,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Token-entry action did not finish")
 
     def advance_to_next_upkeep(self, session):
@@ -67,8 +67,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
                 action = {"action_id": "block", "blocks": []}
             else:
                 self.fail(f"Unexpected turn-advance decision: {kind}")
-            result = session.act(principal, action)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, action)
         self.fail("Token-entry action did not reach the next upkeep")
 
     @classmethod
@@ -87,10 +86,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session, names):
         registry = load_default_capability_registry()
@@ -121,8 +117,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             principal = session.pending_principals()[0]
             decision = session.packet(principal, full=True)["decision"]
             self.assertEqual("priority", decision["kind"])
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.fail("Creation spell did not finish")
 
     def test_simultaneous_copies_see_the_complete_entry_history(self):
@@ -250,6 +245,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
                        "Generic Entry Counter Double", "Generic Entry Counter Add")
         self.register(session, (source_name, spell_name, *bonus_names))
         source = self.add(session, source_name, "ORIGINAL", owner="B", controller="A", zone="battlefield")
+        source.counters["loyalty"] = 4
         spell = self.add(session, spell_name, "COPY")
         for index, name in enumerate(bonus_names):
             self.add(session, name, f"BONUS{index}", zone="battlefield")
@@ -263,8 +259,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             if session.state.pending_decision.kind == "replacement.order":
                 break
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         else:
             self.fail("Creation replacement choice was not offered")
         kinds = []

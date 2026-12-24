@@ -1,4 +1,7 @@
 """Native resolution-time counts for player energy placement."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -16,22 +19,14 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CountedEnergyActionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / 'counted-energy.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/counted-energy-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counted energy originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='counted-energy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'counted-energy-cards.json'),
+        deck_name='Counted energy originals',
+        land_count=20,
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def test_original_robobrain_counts_after_response_and_handles_zero(self):
         for expected_energy in (1, 0):
@@ -60,10 +55,9 @@ class CountedEnergyActionTests(InheritedNativeFixture, unittest.TestCase):
                 self.priority(session, 'B')
                 offer = self.action(session, 'B', session.state.cards[response.object_id])
                 before = authoritative_state_hash(session.state)
-                rejected = session.act('pilot:B', {
+                rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {
                     'action_id': offer['id'], 'targets': [ring.ref], 'pay': 'auto',
                 })
-                self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.cast_for(session, 'B', response, [removed.ref])
                 self.resolve_top(session)
@@ -87,9 +81,7 @@ class CountedEnergyActionTests(InheritedNativeFixture, unittest.TestCase):
         scurry = self.add(session.engine, 'Scurry of Gremlins', zone='hand')
         self.add(session.engine, 'Generic Bound Body', ref='friendly-creature')
         self.add(session.engine, 'Ornithopter', seat='C', ref='opposing-creature')
-        self.assert_closed(session, scurry)
-        self.prepare(session, mana={'C': 2, 'R': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, scurry, mana={'C': 2, 'R': 1, 'W': 1})
 
         self.cast(session, 'A', scurry)
         self.assertIsNone(self.resolve(session))
@@ -205,12 +197,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         base.write_text(json.dumps(baseline), encoding="utf-8")
         database = folder / "energy-damage.sqlite3"
         build_fixture_database([base, ROOT / "tests/fixtures/combat-damage-energy-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat energy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Combat energy', land='Generic Bound Plains')
 
     def test_both_complete_originals_bind_through_normal_card_program_admission(self):
         from quorune.card_programs import bind_card_program_runtime
@@ -270,8 +257,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
             shield.acquired_control_turn_count = -1
         for card in (voyager, answer, shield):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1, "G": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "G": 1, "U": 1})
         self.cast_for(session, "A", voyager)
         self.assertIsNone(self.resolve(session))
         self.assertFalse(any(session.state.players["A"].mana_pool.values()))
@@ -325,8 +311,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
             engine, (CounterPlacementRequest("player", "A", "energy", 3, "A"),),
             reason="Preexisting energy in the controlled starting state",
         )
-        self.prepare(session, mana={"C": 2, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1})
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.attack(session, [(source, "B")])
@@ -341,8 +326,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
             row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             if row["id"].startswith("activate:" + source.ref + ":")
         )
-        result = session.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertEqual(0, session.state.players["A"].energy)
         self.assertIsNone(self.resolve(session))
         self.assertEqual({"+1/+1": 2}, session.state.cards[source.object_id].counters)
@@ -354,10 +338,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(session.engine, "Empyreal Voyager", zone="hand")
         prohibition = self.add(session.engine, "Solemnity", seat="C")
         self.add(session.engine, "Fervor")
-        self.assert_closed(session, source)
-        self.assert_closed(session, prohibition)
-        self.prepare(session, mana={"C": 1, "G": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, prohibition, mana={"C": 1, "G": 1, "U": 1})
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.attack(session, [(source, "B")])
@@ -436,7 +417,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         originals = [self.db.lookup(name) for name in ("Empyreal Voyager", "Peema Trailblazer")]

@@ -1,21 +1,17 @@
 """Native evidence for two exact consumers of one chosen-player entry."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ ORIGINAL = "Sewer Nemesis"
 
 
 class EntryChosenPlayerGraveyardAndCastMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "entry-chosen-player-graveyard-and-cast-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entry-chosen-player-graveyard-and-cast-mill-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked graveyard and chosen caster", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="entry-chosen-player-graveyard-and-cast-mill.sqlite3",
+        sources=("entry-chosen-player-graveyard-and-cast-mill-cards.json",),
+        deck_name="Linked graveyard and chosen caster",
+    )
 
     def programs(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -135,9 +126,7 @@ class EntryChosenPlayerGraveyardAndCastMillTests(InheritedNativeFixture, unittes
     def test_actual_empty_own_graveyard_is_a_legal_choice_and_the_zero_creature_leaves(self):
         game = self.session(60724120)
         source = self.add(game.engine, ORIGINAL, zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 1})
         game = self.cast_nemesis(game, source, "A")
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual((0, 0), self.stats(game, source))

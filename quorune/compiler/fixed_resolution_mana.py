@@ -47,6 +47,24 @@ def fixed_resolution_mana_effect_template(text: str):
         if restriction is None:
             return None
         text = body + '.'
+    counted = re.fullmatch(
+        r'Add (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]*) '
+        r'\{(?P<color>[WUBRGC])\}\.?',
+        text.strip(),
+        re.I,
+    )
+    if counted is not None:
+        from .fixed_numbers import fixed_number
+
+        amount = fixed_number(counted['amount'])
+        if amount is None or not 1 <= amount <= 10:
+            return None
+        effect = {
+            'op': 'mana', 'player': '$controller', 'color': counted['color'].upper(),
+            'amount': amount, 'source': '$source',
+            **({'spend_restriction': restriction} if restriction else {}),
+        }
+        return 'fixed-resolution-mana-bundle-v1', (effect,), None, (FIXED_RESOLUTION_MANA_MECHANIC,)
     match = re.fullmatch(r'Add (?P<symbols>(?:\{[WUBRGC]\})+)\.?', text.strip(), re.I)
     if match is None:
         return None

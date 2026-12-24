@@ -1,17 +1,13 @@
 """Optional linked exile remains owned by the original granted Sliver."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.compiler.optional_effect_templates import _optional_source_departure_pair_is_closed
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -19,21 +15,15 @@ ORIGINAL = "Constricting Sliver"
 
 
 class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "optional-source-departure-exile-grant.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "optional-source-departure-exile-grant-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional exile owned by the Sliver", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-source-departure-exile-grant.sqlite3",
+        sources=(
+            "optional-source-departure-exile-grant-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Optional exile owned by the Sliver",
+    )
 
     def test_complete_original_grants_one_optional_coupled_source_departure_pair(self):
         bound, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -57,6 +47,19 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         ))
         self.assertFalse(_optional_source_departure_pair_is_closed(
             (exile, returning), {**trigger.target_schema, "count": 2}, trigger.coverage,
+        ))
+        nonland_target = {
+            "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_none": ["land"], "controller_relation": "opponent",
+        }
+        self.assertTrue(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], nonland_target, trigger.coverage,
+        ))
+        self.assertFalse(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], {**nonland_target, "controller_relation": "any"}, trigger.coverage,
+        ))
+        self.assertFalse(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], {**nonland_target, "types_none": ["artifact"]}, trigger.coverage,
         ))
 
     def choose_target(self, game, target, *, forbidden=None):
@@ -82,8 +85,7 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(before, authoritative_state_hash(game.state))
         if reload:
             game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def test_actual_grantee_controls_target_protection_and_each_sliver_owns_its_own_return(self):
@@ -96,8 +98,7 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         bounces = [self.add(game.engine, "Unsummon", zone="hand", ref=f"sliver-exile-bounce-{i}") for i in range(2)]
         for card in (provider, grantee, first, protected, *bounces):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "W": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 1, "U": 2})
         self.cast_for(game, "A", provider, reserve={"C": 3, "U": 2})
         self.resolve_top(game)
         self.choose_target(game, first, forbidden=protected)
@@ -131,8 +132,7 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         bounce = self.add(game.engine, "Unsummon", zone="hand")
         for card in (provider, grantee, target, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 8, "W": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 1, "U": 1})
         self.cast_for(game, "A", provider, reserve={"C": 3, "U": 1})
         self.resolve_top(game)
         self.choose_target(game, target)

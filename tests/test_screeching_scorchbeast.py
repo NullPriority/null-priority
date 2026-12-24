@@ -1,5 +1,6 @@
 """A declined optional Mill result leaves the next committed group eligible."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -57,8 +58,7 @@ class ScreechingScorchbeastTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         return game
 
@@ -75,8 +75,7 @@ class ScreechingScorchbeastTests(InheritedNativeFixture, unittest.TestCase):
                 for index in range(2)]
         self.assert_closed(game, source)
         self.assert_closed(game, spells[0])
-        self.prepare(game, mana={"U": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 4})
 
         self._mill(game, spells[0], "D")
         self.assertEqual(0, self.trigger_count(game, source))

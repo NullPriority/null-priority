@@ -1,31 +1,19 @@
-import tempfile
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_to_player
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AttackDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attacker.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json",
-                                fixtures / "curse-of-verbosity-cards.json",
-                                fixtures / "precons-wave4-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                             DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='attacker.sqlite3',
+        sources=('bound-effect-program-cards.json', 'curse-of-verbosity-cards.json', 'precons-wave4-cards.json'),
+        deck_name='Attack',
+    )
 
     def test_closed_attack(self):
         text = self.db.by_oracle_id("a242af4b-5de6-4961-b684-f4bd809977c6").oracle_text.splitlines()[1]
@@ -50,9 +38,7 @@ class AttackDiscardTests(InheritedNativeFixture, unittest.TestCase):
                     walker = self.add(session.engine, "Jace Beleren", seat="B")
                     walker.counters["loyalty"] = 3
                     defender = walker.ref
-                self.assert_closed(session, aura)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, aura)
                 self.attack(session, [(creature, defender) for creature in attackers])
                 self.assertEqual(int(mode != "walker"), self.trigger_count(session, aura))
                 if mode == "walker":

@@ -1,4 +1,6 @@
 """CR 608.2h: target controller, immutable owner and spell controller differ."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
@@ -116,7 +118,7 @@ class TargetRecipientModelCompilerTests(unittest.TestCase):
             else:mechanics.remove('fixed-target-recipient-result')
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):
                 closed_effect_program_runtime_dependencies(replace(probe, effects=effects, coverage=mechanics))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for missing in (CAP,OWNER_CAP,'permanent.destroy.effect'):
             changed=deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==missing).update(status='blocked',blockers=['Owner withdrawn'])
             self.assertNotEqual('exact',self.compile('Destroy target creature. Its owner gains 4 life.',registry=CapabilityRegistry(changed)).status)
@@ -253,9 +255,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                     top = self.add(engine, "Counterspell", seat="B", zone="library")
                     backup = self.add(engine, "Wind Drake", seat="C", zone="library")
                     response = self.control_response(session, target)
-                    self.assert_closed(session, spell)
-                    self.prepare(session, mana={"C": 1, "U": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, "U": 1})
                     self.cast(session, "A", spell, targets=[target.ref])
                     self.cast(session, "B", response, targets=[target.ref])
                     self.resolve_top(session)
@@ -288,9 +288,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         top = self.add(engine, "Counterspell", seat="B", zone="library")
         response = self.add(engine, "Unsummon", seat="B", zone="hand")
         self.add(engine, "Island", seat="B")
-        self.assert_closed(session, spell)
-        self.prepare(session, mana={"C": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell, mana={"C": 1, "U": 1})
         self.cast(session, "A", spell, targets=[target.ref])
         self.cast(session, "B", response, targets=[target.ref])
         self.resolve_top(session)
@@ -307,8 +305,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         target=self.add(session.engine,'Grizzly Bears',seat='C');target.owner='D'
         response=self.control_response(session,target);doubler=self.add(session.engine,'Parallel Lives',seat='B')
         private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='recipient-gift-private-card')
-        self.assert_closed(session,source);self.assert_closed(session,doubler)
-        self.prepare(session,mana={'C':2,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, doubler, mana={'C':2,'W':1})
         self.cast(session,'A',source,targets=[target.ref]);self.cast(session,'B',response,targets=[target.ref]);self.resolve_top(session)
         self.assertEqual('B',session.state.cards[target.object_id].controller)
         session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
@@ -358,9 +355,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                 elif response_kind == "bounce":
                     response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                     self.add(game.engine, "Island", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "W": 1})
                 self.cast(game, "A", source, targets=[target.ref])
                 if response is not None:
                     self.cast(game, "B", response, targets=[target.ref])
@@ -395,8 +390,7 @@ class TargetRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.add(session.engine,'Plains',seat='D');self.add(session.engine,'Wastes',seat='D',ref='recipient-token-creator-payer')
         response=self.control_response(session,None)
         private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='recipient-token-owner-private-card')
-        self.assert_closed(session,source);self.assert_closed(session,create)
-        self.prepare(session,mana={'C':3,'W':1});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, create, mana={'C':3,'W':1})
         self.cast(session,'D',create);self.assertIsNone(self.resolve(session));self.assertEqual(2,len(self.tokens(session,'D')))
         target=self.tokens(session,'D')[0]
         self.cast(session,'A',source,targets=[target.ref]);self.cast(session,'B',response,targets=[target.ref]);self.resolve_top(session)

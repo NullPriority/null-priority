@@ -1,23 +1,19 @@
 """Actual destruction receipt sizes one token before triggers and state-based actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DestructionFollowup
 from quorune.rules.destruction_sized_token import DESTRUCTION_SIZED_TOKEN_CAPABILITY, DESTRUCTION_SIZED_TOKEN_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,26 +21,18 @@ PROFILE = "commander_review"
 
 
 class CreatureDestructionTokenSizeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "creature-destruction-token-size.sqlite3"
-        fixture = ROOT / "tests/fixtures/creature-destruction-token-size-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed destruction sizes one token", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="creature-destruction-token-size.sqlite3",
+        sources=("creature-destruction-token-size-cards.json",),
+        deck_name="Committed destruction sizes one token",
+    )
 
     def ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 1, "W": 1, "B": 1})
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
 
     def horrors(self, game):
         return [card for card in game.state.cards.values()
@@ -118,8 +106,7 @@ class CreatureDestructionTokenSizeTests(InheritedNativeFixture, unittest.TestCas
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = (row for row in rows if row["id"].startswith(f"activate:{skeletons.ref}:"))
-        result = game.act("pilot:B", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activate["id"], "pay": "auto"})
         self.resolve_top(game)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
@@ -134,8 +121,7 @@ class CreatureDestructionTokenSizeTests(InheritedNativeFixture, unittest.TestCas
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "A", command)
         self.reject(game, "C", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

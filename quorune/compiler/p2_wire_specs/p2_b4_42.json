@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-42-progenitor-mimic",
+      "card_name": "Progenitor Mimic",
+      "face_name": "Progenitor Mimic",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have this creature enter as a copy of any creature on the battlefield, except it has \"At the beginning of your upkeep, if this creature isn't a token, create a token that's a copy of this creature.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b4-42-progenitor-mimic-clone-v1",
+          "effects": [
+            {
+              "op": "p2_b4_42_progenitor_mimic_clone",
+              "p2_b4_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-42",
+            "cr-400-7",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-614-1c",
+            "cr-614-12",
+            "cr-707-2",
+            "cr-707-5",
+            "cr-707-9a"
+          ],
+          "capability_deps": [
+            "replacement.progenitor_mimic.copy_with_upkeep_token_trigger"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ProgenitorMimicCloneChoiceHandler and ProgenitorMimicCloneIntent: optionally enters as a copy of any creature on the battlefield (non-targeting, CR 707.2/707.5) except it gains the upkeep trigger to create a token copy of itself if it isn't a token (intervening-if, CR 603.4, CR 707.9a). Upkeep trigger rider stored on PlayerState.stats (CR 400.7-aware) and resolved via resolve_progenitor_mimic_upkeep_triggers / ProgenitorMimicUpkeepTokenIntent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-42-read-the-runes",
+      "card_name": "Read the Runes",
+      "face_name": "Read the Runes",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Draw X cards. For each card drawn this way, discard a card unless you sacrifice a permanent."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-42-read-the-runes-v1",
+          "effects": [
+            {
+              "op": "p2_b4_42_read_the_runes",
+              "p2_b4_42_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-42",
+            "cr-107-3",
+            "cr-121-1",
+            "cr-608-2",
+            "cr-701-9",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.draw_x_discard_unless_sacrifice_permanent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ReadTheRunesChoiceHandler and ReadTheRunesIntent: draws X cards from controller's library (tracking actual cards drawn), then for each card drawn this way the controller discards a card unless they sacrifice a permanent they control (supporting newly drawn cards as valid discards)."
+        }
+      ]
+    }
+  ]
+}

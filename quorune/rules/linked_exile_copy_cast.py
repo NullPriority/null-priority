@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 """Own copy creation and the individual cast of a copy of an already-exiled link."""
 
@@ -36,11 +37,7 @@ class LinkedCopyResolution:
             raise ValueError("Linked copy resolution requires the exact source and ability")
 
     def to_dict(self) -> dict:
-        return {
-            "source": self.source.to_dict(), "pair": self.pair, "actor": self.actor,
-            "parent_ref": self.parent_ref, "parent_stack_id": self.parent_stack_id,
-            "parent_program": self.parent_program,
-        }
+        return _value_record_to_dict(self, __class__, convert={'source': 'record'})
 
     @classmethod
     def from_dict(cls, raw: Mapping) -> LinkedCopyResolution:

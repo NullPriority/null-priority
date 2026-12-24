@@ -1,20 +1,19 @@
 """Verify the original non-Human anthem and Human-damage response."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE, ability_fragment_from_dict, ability_fragment_to_dict,
 )
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.death_return import DeathReturnSpec
 from quorune.event_counter_reference import (
     DAMAGE_DEALER_PERMANENT, DAMAGE_DEALER_PERMANENT_CONTEXT,
@@ -25,7 +24,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhuman_undying_anthem import NONHUMAN_UNDYING_ANTHEM_CAPABILITY
 from quorune.rules.occurrence_object_results import HUMAN_DAMAGE_DEALER_CAPABILITY, damage_dealer_result_condition
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
 
 
 MIKAEUS = "Mikaeus, the Unhallowed"
@@ -179,19 +177,14 @@ class MikaeusCompilerTests(unittest.TestCase):
 
 
 class MikaeusNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "mikaeus-unhallowed.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/damage-dealer-permanent-responses-cards.json",
-            ROOT / "tests/fixtures/mikaeus-unhallowed-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mikaeus linked rules", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="mikaeus-unhallowed.sqlite3",
+        sources=(
+            "damage-dealer-permanent-responses-cards.json",
+            "mikaeus-unhallowed-cards.json",
+        ),
+        deck_name="Mikaeus linked rules",
+    )
 
     @staticmethod
     def current(game, card):
@@ -222,8 +215,7 @@ class MikaeusNativeTests(InheritedNativeFixture, unittest.TestCase):
             for card in (source,borrowed,counted,human,opposing)
         ])
         self.assertEqual({}, borrowed.counters)
-        self.prepare(game, mana={"W":2,"C":2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W":2,"C":2})
         self.cast_for(game,"A",wrath,[])
         self.resolve_top(game)
         waiting, = [item for item in game.state.stack if item.kind == "triggered_ability"]
@@ -246,8 +238,7 @@ class MikaeusNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game,card)
         wrong_recipient.acquired_control_turn_count = -1
         correct_recipient.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         before = game.state.players["C"].life
         self.activate_human_damage(game, wrong_recipient, actor="A", recipient="C")
         self.assertEqual(before-1,game.state.players["C"].life)

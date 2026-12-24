@@ -4,6 +4,7 @@ from _quorune_rules_native import native_ordered_result_roles
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_target_ordered_results import CAPABILITY,OPERATION,opposing_discard
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 @dataclass(frozen=True,slots=True)
 class MixedTargetOrderedResultsChoice:
@@ -27,5 +28,5 @@ class MixedTargetOrderedResultsChoice:
         out.append(opposing_discard(context.actor))
         if damage is not None:out.append({'op':'damage','source':effect['source'],'source_snapshot':effect['source_snapshot'],'target':damage,'amount':3})
         if counters is not None:out.append({'op':'place_counters','card':counters,'counter':'+1/+1','amount':3,'source':effect['source']})
-        return SemanticChoicePreparation(None,FrozenMap(effect),auto_continue=AutoContinue('Resolve each surviving role in printed order.',tuple(FrozenMap(v) for v in out)))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason='Resolve each surviving role in printed order.', prepend_effects=tuple(FrozenMap(v) for v in out))
     def complete(self,continuation,response,query):raise SemanticChoiceError('This result does not add a separate choice')

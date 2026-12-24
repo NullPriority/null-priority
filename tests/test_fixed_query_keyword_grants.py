@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -13,6 +15,7 @@ from common import (
     load_assets,
     make_session,
 )
+from common import minimal_card_record
 from quorune.aerial_blocking import aerial_block_verdict
 from quorune.attachments import attach_objects
 from quorune.card_programs import compile_card_program
@@ -76,6 +79,7 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.tap_state import tap_declared_attackers
+from native_database_fixture import native_database_teardown
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -165,26 +169,13 @@ def _permanent(
     name: str,
     type_line: str = "Enchantment",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{1}",
         mana_value=1.0,
         type_line=type_line,
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -378,7 +369,9 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(parsed)
                 self.assertEqual(("creature",), parsed[1].types_all)
         outlaw = fixed_characteristic_battlefield_query_subject("Outlaws you control")
-        self.assertEqual(("creature",), outlaw[1].types_all)
+        self.assertEqual((), outlaw[1].types_all)
+        outlaw_creatures = fixed_characteristic_battlefield_query_subject("Outlaw creatures you control")
+        self.assertEqual(("creature",), outlaw_creatures[1].types_all)
 
     def test_source_counter_group_anthems_preserve_live_public_query_and_named_counter(self):
         from quorune.compiler.continuous_templates import fixed_power_toughness_anthem_handler
@@ -427,7 +420,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
 
         record=query_record('Creatures you control get +1/+1 for each unity counter on this enchantment.')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='continuous.power_toughness.fixed_anthem').update(
             status='blocked',blockers=['source-counter anthem authority omitted'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw),
@@ -952,6 +945,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
                 "source_controller",
                 False,
                 {
+                    "types_all": [],
                     "subtypes_any": [
                         "assassin",
                         "mercenary",
@@ -1171,10 +1165,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
 
     def test_shared_public_query_dependency_fails_closed_across_consumers(self):
         root = Path(__file__).resolve().parents[1]
-        value = json.loads(
-            (root / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(root / "quorune" / "rules" / "capability-registry.json")
         query = next(
             row
             for row in value["capabilities"]
@@ -1381,8 +1372,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
         denied = session.act('pilot:B', {'action_id': offered['id'], 'pay': 'auto'})
         self.assertFalse(denied.ok)
         self.assertEqual(before, session.state.to_dict())
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         actions.resolve(self, session)
         self.assertIn('menace', engine._combat_keywords(own))
         self.assertIn('menace', engine._combat_keywords(foreign))
@@ -1419,9 +1409,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -1525,9 +1513,8 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
                 self.assertTrue(passed.ok, passed.summary)
             offered = session.packet("pilot:" + seat, full=True)["decision"]["legal_actions"]
             self.assertTrue(any(row["id"] == "cast:" + card.ref for row in offered))
-            accepted = session.act("pilot:" + seat, {"action_id": "cast:" + card.ref,
+            accepted = scenario.accepted_action(self, session.act, "pilot:" + seat, {"action_id": "cast:" + card.ref,
                 "targets": list(targets), "pay": "auto"})
-            self.assertTrue(accepted.ok, accepted.summary)
             actions.resolve(self, session)
 
         cast(aura, "B", (source.ref,))
@@ -2061,7 +2048,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -2070,12 +2057,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
                 "reason": "Verify live typed battlefield queries from checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-battlefield-query"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-battlefield-query")
 
     def test_compiled_grants_feed_haste_vigilance_flying_strike_and_trample_owners(
         self,
@@ -2479,7 +2461,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -2488,13 +2470,8 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
                 "reason": "Verify typed keyword grants from the exact checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-query-keyword-grants"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-query-keyword-grants")
 
 
 class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
@@ -2512,9 +2489,7 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Triggered grant fixture', [DeckEntry('Generic Bound Commander',1,'commander'), DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session = _Witnesses.session
@@ -2545,8 +2520,7 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
         # ends with Bria, while the already-created fixed Prowess result remains.
         if session.state.pending_decision.kind=='trigger.order':
             refs=[item.ref for item in session.state.pending_trigger_batches[0].items]
-            accepted=session.act('pilot:A',{'action_id':'order','triggers':refs})
-            self.assertTrue(accepted.ok,accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'order','triggers':refs})
         for _ in range(8):
             decision=self.resolve(session)
             if decision is None:break
@@ -2576,16 +2550,14 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
         accepted=session.act('pilot:A',{'action_id':action['id'],'targets':[source.ref],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary)
         refs=[item.ref for item in session.state.pending_trigger_batches[0].items]
-        accepted=session.act('pilot:A',{'action_id':'order','triggers':refs})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'order','triggers':refs})
         self.assertTrue(any(item.context.get('granted_prowess_instance') is not None for item in session.state.stack))
         while session.state.pending_decision.kind!='priority':
             self.assertEqual('semantic.target',session.state.pending_decision.kind)
             chosen=session.act('pilot:A',{'action_id':'choose','targets':[source.ref]})
             self.assertTrue(chosen.ok,chosen.summary)
         while session.pending_principals()[0]!='pilot:B':
-            passed=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(passed.ok,passed.summary)
+            passed = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         action=next(row for row in session.packet('pilot:B',full=True)['decision']['ctx']['legal']['actions'] if row.get('card')==response.ref)
         accepted=session.act('pilot:B',{'action_id':action['id'],'targets':[recipient.ref],'pay':'auto'})
         self.assertTrue(accepted.ok,accepted.summary)
@@ -2631,8 +2603,7 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
         # Each Archangel has printed Exalted and receives the other's grant;
         # the ordinary body independently receives both grants.
         self.assertEqual(6,len(triggers))
-        accepted=session.act('pilot:A',{'action_id':'order','triggers':triggers})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'order','triggers':triggers})
         self.resolve(session)
         current=session.state.cards[recipient.object_id]
         self.assertEqual(expected_stats,(engine._numeric_stat(current.object_id,'power'),engine._numeric_stat(current.object_id,'toughness')))
@@ -2661,10 +2632,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Source-counter anthem',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',18)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session
@@ -2710,8 +2678,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         session.state.phase_index=TURN_STEPS.index(('precombat_main','main'))
         action=self.ready(session,source,{'W':5,'U':1,'G':1,'C':6})
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.resolve(session)
         self.assertEqual(1,source.counters.get('blessing',0))
         self.assertEqual(base+1,engine._numeric_stat(body.object_id,'power'),'source counter scaling omitted')
@@ -2725,11 +2692,9 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         for _ in range(16):
             decision=session.state.pending_decision
             if decision is not None and decision.kind!='priority':break
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.replay(session,load=True)
-        accepted=session.act('pilot:A',{'action_id':'choose','objects':[source.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','objects':[source.ref]})
         self.resolve(session)
         self.assertEqual(2,source.counters.get('blessing',0))
         self.assertEqual(base+2,engine._numeric_stat(body.object_id,'power'),'source counter scaling omitted')
@@ -2745,6 +2710,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
@@ -2784,9 +2750,7 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
                 for card in (creatures[0], creatures[3], other):
                     card.counters["+1/+1"] = 1
                 creatures[1].counters["charge"] = 1
-                self.assert_closed(game, source)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana=mana)
                 self.cast(game, "A", source)
                 self.assertIsNone(self.resolve(game))
                 for card, expected in zip((*creatures, other),
@@ -2813,9 +2777,7 @@ class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):
                 body = self.add(engine, "Generic Bound Body")
                 enemy.counters["charge"] = 1
                 ally.counters["charge"] = 1
-                self.assert_closed(game, source)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana=mana)
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action = next(row for row in actions if row.get("card") == source.ref)
                 before = authoritative_state_hash(game.state)

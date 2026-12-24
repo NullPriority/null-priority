@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 608.2c/609.4b: original paid mana selects ordered spell results."""
 
 from pathlib import Path
@@ -16,6 +17,91 @@ from quorune.oracle_ir import compile_oracle_card
 import test_paid_color_entry as controls
 from scripts.build_test_database import build_fixture_database
 from quorune.rules.evidence_storage import read_evidence_document
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown, finish_bound_native_database
+
+
+class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paid colors", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    tearDownClass = native_database_teardown(temporary_attribute=None)
+
+    def test_preflight_validates_both_conditional_branches_in_mixed_deck(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.per_player_query_life import per_player_query_life_program_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        deck = DeckDefinition("Paid colors", [
+            DeckEntry("Plains"), DeckEntry("Batwing Brume"), DeckEntry("Twincast"),
+        ], [])
+        report = semantic_preflight(self.db, deck, registry=registry, collect_source_diagnostics=True)
+        row, = [r for r in report["cards"] if r["name"] == "Batwing Brume"]
+        self.assertEqual("fully_playable", row["status"])
+        self.assertTrue(row["card_program_strict_capability_ready"], row["card_program_runtime_binding"])
+        program, = registry.programs_for_oracle(row["oracle_id"], event="resolve")
+        self.assertTrue(per_player_query_life_program_dependencies(program))
+        white, black = program.effects
+        for bad in ([black, black], [white, {**black, "cast_fact": white["cast_fact"]}],
+                    [white, {**black, "effects": [{**black["effects"][0], "scope": "unknown"}]}]):
+            with self.assertRaises(ValueError):
+                per_player_query_life_program_dependencies(replace(program, effects=bad))
+
+    def test_actual_mana_selects_fog_and_attacker_loss_independently(self):
+        import json
+
+        # 2008-08-01. Generic payment contributes its actual color, and a copy pays neither.
+        for index, colors in enumerate(("WW", "BB", "WB")):
+            with self.subTest(colors=colors):
+                game = self.session(12211401 + index)
+                spell = self.add(game.engine, "Batwing Brume", seat="B", zone="hand")
+                self.assert_closed(game, spell)
+                first = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Hill Giant")
+                first.acquired_control_turn_count = second.acquired_control_turn_count = -1
+                for i, color in enumerate(colors):
+                    self.add(game.engine, "Plains" if color == "W" else "Swamp", seat="B", ref=f"payer-{i}")
+                if colors == "WB":
+                    copy = self.add(game.engine, "Twincast", seat="D", zone="hand")
+                    self.assert_closed(game, copy)
+                    for i in range(2):
+                        self.add(game.engine, "Island", seat="D", ref=f"copy-mana-{i}")
+                scenario.prepare_checkpoint(self, game)
+                self.attack(game, [(first, "B"), (second, "C")])
+                self.priority(game, "B")
+                self.assertNotIn(spell.ref, json.dumps(game.packet("pilot:A", full=True)))
+                offer = self.action(game, "B", spell)
+                price = next(row for row in offer["cost_options"] if row["requirements"].get(colors[0]) == 1)
+                command = {"action_id": offer["id"], "cost_option": price["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:C", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
+                if colors == "WB":
+                    self.cast_for(game, "D", copy, [game.state.stack[-1].ref])
+                    self.resolve_top(game)
+                    self.assertEqual("spell_copy", game.state.stack[-1].kind)
+                    self.resolve_top(game)
+                    self.assertEqual(40, game.state.players["A"].life)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(38 if "B" in colors else 40, game.state.players["A"].life)
+                self.until(game, lambda g: g.state.step == "end_combat")
+                self.assertEqual((40, 40) if "W" in colors else (38, 37),
+                                 (game.state.players["B"].life, game.state.players["C"].life))
+                self.assertEqual(40, game.state.players["D"].life)
+                self.replay(game)
 
 
 class PaidManaResolutionTests(unittest.TestCase):
@@ -37,11 +123,9 @@ class PaidManaResolutionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'paid-mana-resolution.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/paid-mana-resolution-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Actual paid mana results',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Actual paid mana results')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def foods(self,session,seat):
         return [c for c in session.state.cards.values() if c.controller==seat and c.zone=='battlefield'
@@ -77,8 +161,7 @@ class PaidManaResolutionTests(unittest.TestCase):
                     victim = self.add(game.engine, "Generic Bound Body" if index else "Mind Stone", seat="B")
                     payment = {required: 1, extra if paid else "C": generic}
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     self.cast_paid(game, source, payment, [victim.ref])
                     before = len(game.state.players["A"].zones["hand"])
                     game = self.replay(game, load=True)
@@ -106,8 +189,7 @@ class PaidManaResolutionTests(unittest.TestCase):
                     self.assertTrue(self.binding(game, source)["strict_capability_ready"])
                     payment = {color: 1 for color in colors}
                     payment["C"] = count-len(colors)
-                    self.prepare(game, mana=payment)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=payment)
                     action = next(row for row in self.actions(game) if row["id"] == "cast:" + source.ref)
                     option = next(row for row in action["cost_options"] if row["requirements"].get(colors[0]) == 1)
                     result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option["id"],
@@ -318,7 +400,8 @@ class PaidManaResolutionTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         def verified(raw):
@@ -326,7 +409,7 @@ class PaidManaResolutionTests(unittest.TestCase):
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Searing Barrage'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         for cap in ('resolution.effect.paid_mana_condition','casting.payment.mana_unit_counts','resolution.effect.public_condition','resolution.target_controller_information'):
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-result authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-result authority'])
             ir=compile_oracle_card(self.db.lookup('Searing Barrage'),capability_registry=verified(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status)
             blockers=[b for r in ir.material_residuals for b in r.blockers]

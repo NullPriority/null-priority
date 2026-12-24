@@ -1,15 +1,10 @@
-from pathlib import Path
-import tempfile
+import native_database_fixture as native_fixture
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.scalar_effect_amounts import scalar_effect_amount_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _effect_template
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class ScaledPublicCountCompilerTests(unittest.TestCase):
@@ -56,24 +51,13 @@ class ScaledPublicCountRuntimeTests(unittest.TestCase):
     cast = native.CompiledReviewedTriggerConsumerTests.cast
     choose = native.CompiledReviewedTriggerConsumerTests.choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scaled-public-count.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/scaled-public-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Scaled public counts", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='scaled-public-count.sqlite3',
+        sources=('bound-effect-program-cards.json', 'scaled-public-count-cards.json'),
+        deck_name='Scaled public counts',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_twice_the_live_vehicle_count_keeps_its_target_and_source_after_departure(self):
         for index, (other_vehicle, leave, damage) in enumerate(((True, False, 4), (True, True, 2), (False, True, 0))):

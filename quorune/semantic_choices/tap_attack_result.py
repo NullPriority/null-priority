@@ -9,9 +9,9 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.tap_attack_result import DEPENDENCIES, OPERATION, tap_attack_effect
 from ..semantic_runtime.intents import SetPermanentsTappedIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _RETAINED = {"_candidate_incarnations", "_stack_label"}
@@ -94,16 +94,16 @@ class TapAttackResultChoiceHandler:
              if _eligible(row, context.actor, effect["subtype"])),key=lambda row:row.ref,
         )
         if not rows:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="No eligible untapped permanents."))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose how many untapped {effect['subtype'].title()} to tap.",
-                choice=ObjectChoice(field_name="objects",legal_refs=tuple(row.ref for row in rows),
-                    zones=("battlefield",),minimum=0,maximum=len(rows),optional=True),
-                public_context=FrozenMap({"stack":context.stack_ref,
-                    "objects":[{"id":row.ref,"name":row.printed_name} for row in rows]}),
-            ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="No eligible untapped permanents.",
+            )
+        return requested_preparation(
+            prompt=f"Choose how many untapped {effect['subtype'].title()} to tap.",
+            choice=ObjectChoice(field_name="objects",legal_refs=tuple(row.ref for row in rows),
+                zones=("battlefield",),minimum=0,maximum=len(rows),optional=True),
+            public_context=FrozenMap({"stack":context.stack_ref,
+                "objects":[{"id":row.ref,"name":row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({**effect,"_stack_label":context.stack_label,
                 "_candidate_incarnations":{row.ref:row.logical_object_id for row in rows}}),
         )
@@ -124,7 +124,7 @@ class TapAttackResultChoiceHandler:
                 raise SemanticChoiceError("An attack payment object is stale or ineligible")
         if not values:
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(
-            intents=(SetPermanentsTappedIntent(tuple(values),actor,True,effect["_stack_label"]),),
+        return intent_completion(
+            intent=SetPermanentsTappedIntent(tuple(values),actor,True,effect["_stack_label"]),
             prepend_effects=_result_effects(query,source,recipient,len(values)),
         )

@@ -1,19 +1,15 @@
 """Native fixed sacrifice and conjunctive direct control target evidence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,16 +17,11 @@ ORIGINAL = "Ritual of the Machine"
 
 
 class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "nonartifact-nonblack-creature-targets.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/nonartifact-nonblack-creature-targets-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed sacrifice and qualified control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="nonartifact-nonblack-creature-targets.sqlite3",
+        sources=("nonartifact-nonblack-creature-targets-cards.json",),
+        deck_name="Fixed sacrifice and qualified control",
+    )
 
     def programs(self, name):
         original = self.db.lookup(name, fuzzy=False)
@@ -87,8 +78,7 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
         for card in (spell, paid, ordinary, artifact, black, coating):
             if card is not None:
                 self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 2})
         return game, spell, paid, ordinary, artifact, black, coating
 
     def cast_proposal(self, game, spell, target, paid):
@@ -106,8 +96,7 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
             rejected = game.act("pilot:A", self.cast_proposal(game, spell, invalid, paid))
             self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        cast = game.act("pilot:A", self.cast_proposal(game, spell, ordinary, paid))
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", self.cast_proposal(game, spell, ordinary, paid))
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         game = self.replay(game, load=True)
         self.resolve_top(game)
@@ -154,8 +143,7 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
                 self.add(game.engine, "Forest", seat="B")
                 for card in (spell, target, artifact, black, mending):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": cost, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": cost, "B": 1})
                 legal = self.action(game, "A", spell)["target_schema"]["legal_refs"]
                 self.assertIn(target.ref, legal)
                 self.assertNotIn(artifact.ref, legal)
@@ -172,14 +160,11 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
     def test_actual_expunge_retains_its_printed_cycling(self):
         game = self.session(70229061)
         source = self.add(game.engine, "Expunge", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in rows if row["id"].startswith(f"activate:{source.ref}:")]
         before = len(game.state.players["A"].zones["hand"])
-        applied = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         game = self.replay(game, load=True)
         self.resolve_top(game)
@@ -206,14 +191,12 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
                 for card in (source, target, artifact, black, mending):
                     if card is not None:
                         self.assert_closed(game, card)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=mana)
                 offer = self.action(game, "A", source)
                 command = {"action_id": offer["id"], "targets": [], "pay": "auto"}
                 if name == "Shriekmaw":
                     command["cost_option"] = "evoke"
-                cast = game.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.resolve_top(game)
                 if game.state.pending_decision.kind == "trigger.order":
                     rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
@@ -243,16 +226,12 @@ class NonartifactNonblackCreatureTargetsTests(InheritedNativeFixture, unittest.T
                 game = self.session(70020071 + int(mode[-1]))
                 source = self.add(game.engine, "Feast or Famine", zone="hand")
                 target = self.add(game.engine, "Grizzly Bears", seat="B")
-                self.assert_closed(game, source)
-                self.assert_closed(game, target)
-                self.prepare(game, mana={"C": 3, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, target, mana={"C": 3, "B": 1})
                 offer = self.action(game, "A", source)
-                accepted = game.act("pilot:A", {
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {
                     "action_id": offer["id"], "modes": [mode],
                     "targets": [] if mode == "mode_1" else [target.ref], "pay": "auto",
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 game = self.replay(game, load=True)
                 self.resolve_top(game)
                 tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]

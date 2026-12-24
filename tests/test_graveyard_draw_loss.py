@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -6,12 +8,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing import transaction
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_draw_loss import BODY, death_result, dependencies
 from scripts.build_test_database import build_fixture_database
 
@@ -37,10 +36,7 @@ class GraveyardDrawLossTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "death.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Death", [DeckEntry(commander, 1, "commander"),
-                                            DeckEntry("Generic Bound Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Death', land='Generic Bound Plains')
 
     def test_shape_and_withdrawal(self):
         self.assertIsNone(death_result(BODY.replace("creature cards", "cards")))
@@ -59,8 +55,7 @@ class GraveyardDrawLossTests(InheritedNativeFixture, unittest.TestCase):
             kill = self.add(s.engine, "Murder", zone="hand")
             for i in range(2):
                 self.add(s.engine, "Grizzly Bears", zone="graveyard", seat="B", ref=f"bear-{i}")
-            self.prepare(s, mana={"C": 1, "B": 2})
-            self.checkpoint(s)
+            scenario.prepare_checkpoint(self, s, mana={"C": 1, "B": 2})
             self.cast(s, "A", kill, [source.ref])
             self.assertEqual("semantic.target", self.resolve(s).kind)
             self.target(s, "A", [seat])

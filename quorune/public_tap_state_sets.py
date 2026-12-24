@@ -247,7 +247,10 @@ def resolve_public_tap_state_set(
         from .rules.step_mana_retention import current_mana_retention
 
         _, converting = current_mana_retention(host)
-        lost = lose_all_unspent_mana(player, convert_loss=spec.target_controller in converting)
+        lost = lose_all_unspent_mana(
+            player,
+            convert_color=converting.get(spec.target_controller) if isinstance(converting, dict) else ("C" if spec.target_controller in converting else None),
+        )
         if lost:
             host._log(
                 spec.target_controller, "mana.empty", f"{spec.target_controller} lost their unspent mana.",

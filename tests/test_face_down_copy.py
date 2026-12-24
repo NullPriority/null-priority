@@ -4,12 +4,10 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FaceDownCharacteristicVersionTests(unittest.TestCase):
@@ -46,12 +44,9 @@ class FaceDownCopyNativeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/morph-rules-cards.json',ROOT/'tests/fixtures/face-down-method-cards.json',
             ROOT/'tests/fixtures/face-down-copy-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Face-down copy',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Face-down copy')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,session,card):
         program=compile_best_available_card_program(self.db,self.db.by_oracle_id(card.oracle_id),

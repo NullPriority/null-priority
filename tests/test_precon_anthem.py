@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -6,11 +8,8 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.multikicker_entry_return import TEMPLATE
 from scripts.build_test_database import build_fixture_database
 
@@ -23,11 +22,7 @@ class AnthemTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(tmp.name) / "anthem.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/precons-finish-cards.json",
                                 ROOT / "tests/fixtures/multikicker-distinct-target-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        name = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Anthem", [DeckEntry(name, 1, "commander"),
-                                             DeckEntry("Plains", 30)], [name])
+        native_fixture.finish_native_database(cls, path, deck_name='Anthem')
 
     def test_entry(self):
         for count in (0, 1, 2):
@@ -73,7 +68,7 @@ class AnthemTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
         # Other readers reference this authority, so retain its graph identity.
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(entry for entry in raw["capabilities"] if entry["id"] == capability)
         row.update(status="blocked", blockers=["test withdrawal"])
         withheld = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2c/h: later typed quantities observe earlier committed instructions."""
 
@@ -10,13 +11,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_gain_and_get_sets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class OrderedAmountClauseTests(unittest.TestCase):
@@ -42,11 +41,9 @@ class OrderedAmountClauseTests(unittest.TestCase):
             ROOT/'tests/fixtures/gain-and-get-cards.json',ROOT/'tests/fixtures/ordered-amount-clause-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/closed-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ordered amount',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ordered amount')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def history_controls(self,session):
         gain=self.add(session.engine,'Lightning Helix',zone='hand',ref='prior-A-gain')
@@ -197,7 +194,7 @@ class OrderedAmountClauseTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for owner in ('resolution.effect_program.closed_components','quantity_expression.scalar_effect_amount'):

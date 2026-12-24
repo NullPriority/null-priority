@@ -1,7 +1,5 @@
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,16 +7,14 @@ from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.mana_restriction_model import (
     ROOM_CAST_UNLOCK_MANA_CAPABILITY,
     ROOM_CAST_UNLOCK_MANA_RESTRICTION,
     canonical_mana_spend_restriction,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.shared_type_doors import SharedTypeDoors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_room_door_count_token as token_cases
 
@@ -30,21 +26,14 @@ class RoomRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
     new_tokens = token_cases.RoomDoorCountTokenTests.new_tokens
     room = "Kiln Alcove // Rook Loft"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "room-restricted-mana.sqlite"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "room-restricted-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Room mana witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="room-restricted-mana.sqlite",
+        sources=(
+            "bound-effect-program-cards.json",
+            "room-restricted-mana-cards.json",
+        ),
+        deck_name="Room mana witness",
+    )
 
     def test_first_main_mana_pays_for_room_cast_and_unlock_and_replays(self):
         game = self.session(70962701)

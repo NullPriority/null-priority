@@ -1,22 +1,20 @@
 """Native next-turn player protection from an ordinary paid activation."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 import test_next_personal_turn_protection as prior_protection
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.next_personal_turn_protection import (
     ACTIVATED_PROTECTION_CAPABILITY,
     ACTIVATED_PROTECTION_TEMPLATE,
@@ -25,7 +23,6 @@ from quorune.rules.next_personal_turn_protection import (
     next_personal_turn_protection_runtime_dependencies,
 )
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "The Stasis Coffin"
@@ -36,23 +33,17 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
     until_following_turn = prior_protection.NextPersonalTurnProtectionTests.until_following_turn
     reject = prior_protection.NextPersonalTurnProtectionTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "activated-protection.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "next-personal-turn-protection-cards.json",
-            fixtures / "next-spell-cost-reduction-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Activated protection", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="activated-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "next-personal-turn-protection-cards.json",
+            "next-spell-cost-reduction-cards.json",
+            "scryfall-exact-lists.json",
+        ),
+        deck_name="Activated protection",
+        land="Generic Bound Plains",
+    )
 
     def test_the_protection_producer_rejects_other_durations_and_wrong_program_shapes(self):
         source = query_record("{2}, {T}, Exile this artifact: You gain protection from everything until your next turn.")
@@ -105,8 +96,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
                             ("B", ("Plains",) * 6 + ("Mountain",) * 6 + ("Swamp",) * 2)):
             for index, name in enumerate(names):
                 self.add(game.engine, name, seat=seat, ref=f"coffin-mana-{seat}-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until_following_turn(game, game.state.turn_sequence, "B")
         self.until(game, lambda current: current.state.phase == "precombat_main")
         self.priority(game, "A")
@@ -124,8 +114,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         original_identity = current.logical_object_id
         lands_before = {uid for uid, card in game.state.cards.items()
                         if card.zone == "battlefield" and card.controller == "B" and card.tapped}
-        result = game.act("pilot:B", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": activation["id"], "pay": "auto"})
         current = game.state.cards[coffin.object_id]
         self.assertEqual(("A", "exile"), (current.owner, current.zone))
         tapped_for_price = [uid for uid, card in game.state.cards.items()
@@ -191,7 +180,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         test_ids = set(discover_tests(ROOT).values())
         card = self.db.lookup(CARD)
         for dependency in (ACTIVATED_PROTECTION_CAPABILITY, "protection.typed.debt"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test-only withdrawal"])
             registry = CapabilityRegistry(raw)
@@ -209,8 +198,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         def witness():
             game = self.session(603_702_172)
             coffin = self.add(game.engine, CARD)
-            self.prepare(game, mana={"C": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 2})
             result = game.act("pilot:A", {"action_id": f"activate:{coffin.ref}:ab1", "pay": "auto"})
             self.assertTrue(result.ok, result.summary)
             self.resolve_top(game)

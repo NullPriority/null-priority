@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.abilities import ActivatedAbility
 from quorune.carddb import CardDatabase
@@ -48,6 +50,8 @@ from quorune.semantic_runtime.zone_replacement_model import (
 )
 from quorune.semantic_runtime import zone_replacements
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,10 +78,7 @@ class RiotCompilerAndModelTests(unittest.TestCase):
         cls.card = cls.db.lookup("Zhur-Taa Goblin")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_riot_lowers_to_linked_source_spanned_programs(self):
         ir = compile_oracle_card(
@@ -220,7 +221,7 @@ class RiotCompilerAndModelTests(unittest.TestCase):
             "activation.tap_untap_cost.haste",
         ):
             with self.subTest(capability_id=capability_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 capability = next(
                     row
                     for row in value["capabilities"]
@@ -245,10 +246,7 @@ class RiotRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -260,15 +258,7 @@ class RiotRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     def add_card(
         self,
@@ -559,11 +549,7 @@ class RiotRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertTrue(has_effective_haste(engine, card))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "riot-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "riot-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_riot_commit_failure_rolls_back_without_mutation(self):

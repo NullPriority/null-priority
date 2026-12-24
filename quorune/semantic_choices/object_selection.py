@@ -7,7 +7,11 @@ from ..replacement.immutable import FrozenMap
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query, query_objects
 from ..hand_entry_queries import (
-    bind_land_count_permanent_hand_query, decode_hand_entry_queries, hand_entry_matches, hand_entry_query_capabilities,
+    bind_attacking_creature_count_hand_query,
+    bind_land_count_permanent_hand_query,
+    decode_hand_entry_queries,
+    hand_entry_matches,
+    hand_entry_query_capabilities,
 )
 from ..semantic_runtime.intents import (
     LifeChangeIntent,
@@ -16,14 +20,13 @@ from ..semantic_runtime.intents import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,12 +76,9 @@ class PutCardFromHandHandler:
             if self.required_type in row.types
         )
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(
-                    reason=f"no {self.required_type} card in hand"
-                ),
+                reason=f"no {self.required_type} card in hand",
             )
         legal_refs = tuple(row.ref for row in options)
         continuation_effect = FrozenMap(
@@ -89,30 +89,27 @@ class PutCardFromHandHandler:
                 "_stack_label": context.stack_label,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(effect.get("prompt") or self.prompt),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    predicates=FrozenMap({"types": [self.required_type]}),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in options
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(effect.get("prompt") or self.prompt),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+                predicates=FrozenMap({"types": [self.required_type]}),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in options
+                    ],
+                }
             ),
             continuation_effect=continuation_effect,
         )
@@ -276,6 +273,7 @@ class PutTypedCardFromHandHandler:
     ) -> SemanticChoicePreparation:
         try:
             query = bind_land_count_permanent_hand_query(effect.get("query"), context.query, context.actor)
+            query = bind_attacking_creature_count_hand_query(query, context.query, context.actor)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if query is not effect.get("query"):
@@ -289,10 +287,9 @@ class PutTypedCardFromHandHandler:
             )
         )
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no matching card in hand"),
+                reason="no matching card in hand",
             )
         legal_refs = tuple(row.ref for row in options)
         continuation_effect = FrozenMap(
@@ -305,33 +302,30 @@ class PutTypedCardFromHandHandler:
                 "_stack_label": context.stack_label,
             }
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(
-                    effect.get("prompt")
-                    or "You may put a matching card from your hand onto the battlefield."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    minimum=0,
-                    maximum=1,
-                    optional=True,
-                    visibility="actor_private",
-                    owner_relation="actor",
-                    predicates=FrozenMap(effect['query']),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in options
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(
+                effect.get("prompt")
+                or "You may put a matching card from your hand onto the battlefield."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=legal_refs,
+                zones=("hand",),
+                minimum=0,
+                optional=True,
+                visibility="actor_private",
+                owner_relation="actor",
+                predicates=FrozenMap(effect['query']),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in options
+                    ],
+                }
             ),
             continuation_effect=continuation_effect,
         )

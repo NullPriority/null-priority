@@ -16,6 +16,7 @@ from .model import (
     AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceContinuation,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,24 +43,24 @@ class PrivateHandCollectionHandler:
              if object_matches_query(row, spec.query)), key=lambda row: row.ref,
         ))
         if not rows:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no matching hand cards"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="no matching hand cards",
+            )
         maximum = len(rows) if spec.maximum is None else min(spec.maximum, len(rows))
         limits = spec.card_type_limits(rows)
         prompt = (
             "Choose up to one creature card and up to one land card from your hand to put onto the battlefield together."
             if limits else "Choose cards from your hand to put onto the battlefield together."
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ObjectChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows),
-                    zones=("hand",), minimum=0, maximum=maximum, optional=True,
-                    visibility="actor_private", owner_relation="actor", predicates=FrozenMap(spec.query.canonical_dict()),
-                    schema_extras=FrozenMap({"subset_maxima": limits} if limits else {})),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
-                    "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows),
+                zones=("hand",), minimum=0, maximum=maximum, optional=True,
+                visibility="actor_private", owner_relation="actor", predicates=FrozenMap(spec.query.canonical_dict()),
+                schema_extras=FrozenMap({"subset_maxima": limits} if limits else {})),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
             continuation_effect=FrozenMap({**dict(effect), "_choice_actor": context.actor,
                 "_legal_identities": {row.ref: row.logical_object_id for row in rows}}),
         )

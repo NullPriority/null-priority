@@ -1,4 +1,6 @@
 """CR701.9/121 and original rulings: any hand subset, then its draw plus zero/one."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -83,7 +85,7 @@ class VariableSubsetDiscardDrawCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['variable owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         for text,expected in (('Discard any number of cards, then draw that many cards plus one.',False),('Discard up to two cards, then draw that many cards.',True),('Draw a card.',True)):
@@ -132,8 +134,7 @@ class VariableSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestC
             for oid in tuple(session.state.players['A'].zones['hand']):session.engine.move_card(oid,'library',log=False,semantic_events=False)
         source=self.add(session.engine,'Into the Night',zone='hand');private=self.add(session.engine,'Counterspell',seat='C',zone='hand',ref='night-private')
         bound=self.add(session.engine,'Tireless Hauler // Dire-Strain Brawler',zone='hand')
-        self.assert_closed(session,bound)
-        self.assert_closed(session,source);self.prepare(session,mana={'C':10,'G':2,'R':2,'B':2,'U':2});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, bound, source, mana={'C':10,'G':2,'R':2,'B':2,'U':2})
         self.cast(session,'A',bound);self.assertIsNone(self.resolve(session))
         self.assertEqual('day',session.state.day_night)
         self.cast(session,'A',source)

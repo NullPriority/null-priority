@@ -2,16 +2,20 @@ from __future__ import annotations
 
 """Explicit live permanent mana-value bounds; graveyard wire shapes stay separate."""
 
+from .rules.symbol_mana_value import valid_mana_value
+
 PERMANENT_MANA_VALUE_QUERY_CAPABILITY = 'state_query.permanent.mana_value_bound'
 EVEN_MANA_VALUE_BLOCKER_CAPABILITY = "combat.declaration.opponent_even_mana_value_blockers"
 
 
 def is_even_mana_value(value):
-    return type(value) in {int, float} and value >= 0 and value % 2 == 0
+    return valid_mana_value(value) and value % 2 == 0
 
 
 def permanent_mana_value_matches(row, query):
-    return query.permanent_mana_value_max is None or row.mana_value <= query.permanent_mana_value_max
+    return query.permanent_mana_value_max is None or (
+        valid_mana_value(row.mana_value) and row.mana_value <= query.permanent_mana_value_max
+    )
 
 
 def validate_permanent_mana_value_query(query):

@@ -1331,7 +1331,7 @@ four-player privacy, exact replay, keyword-counter projection, and focused
 mutation evidence are isolated in `test_fixed_target_effect_sequences.py`.
 
 Current aggregate corpus counts and remaining blockers are generated in
-[`docs/COMPILER_COVERAGE_STATUS.md`](../COMPILER_COVERAGE_STATUS.md). They
+[`docs/COMPILER_COVERAGE_STATUS.md`](../development/ci-pipeline.md#generated-reports). They
 measure represented behavior against the pinned corpus, not matchup results or
 complete Oracle correctness.
 

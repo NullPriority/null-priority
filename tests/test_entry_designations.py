@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from collections import Counter
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -31,29 +34,20 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import _card_payload, build_fixture_database, compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 
 def composition_record(identity, name, type_line, text, keywords=()):
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:entry-composition:{identity}",
         name=name,
         mana_cost="{U}",
         mana_value=1,
         type_line=type_line,
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -81,10 +75,7 @@ class EntryDesignationTests(unittest.TestCase):
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One", deck_name="Mishra")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina", deck_name="Zimone")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_entry_designation_vocabulary_and_descriptor_are_closed(self):
         for kind in EntryDesignationKind:
@@ -219,7 +210,7 @@ class EntryDesignationTests(unittest.TestCase):
                     capabilities = {cap for face in ir.faces for node in face.nodes for cap in node.capability_dependencies}
                     companion = "mana.triggered.source_chosen_color"
                     self.assertTrue({companion, "continuous.power_toughness.fixed_anthem"} <= capabilities)
-                    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                     next(row for row in raw["capabilities"] if row["id"] == companion).update(
                         status="blocked", blockers=["Withdraw the chosen-color mana companion"],
                     )
@@ -236,7 +227,7 @@ class EntryDesignationTests(unittest.TestCase):
                     self.assertFalse(partial_binding["compatible_ready"])
 
     def test_entry_designation_dependency_and_compiler_mutations_fail_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == "zone.entry.public_designation":
                 row.update(status="blocked", blockers=["mutation removes entry designation owner"])
@@ -360,8 +351,7 @@ class EntryDesignationTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         for _ in range(12):
             if engine.state.pending_decision.kind == "replacement.order":
                 break
@@ -434,8 +424,7 @@ class EntryDesignationTests(unittest.TestCase):
         action_id = f"cast:{source.ref}"
         offered = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertTrue(any(row["id"] == action_id for row in offered))
-        cast = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         decision = reach_entry_choice()
         original_choice = next(row["id"] for row in decision["ctx"]["options"] if row["id"].endswith(":elf"))
         chosen = session.act("pilot:A", {"action_id": "choose", "choices": {"replacement": original_choice}})
@@ -509,8 +498,7 @@ class EntryDesignationTests(unittest.TestCase):
                 self.assertIn(target.ref, action["target_schema"]["legal_refs"])
                 self.assertNotIn(shroud.ref, action["target_schema"]["legal_refs"])
                 command["targets"] = [target.ref]
-            accepted = session.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
             for _ in range(16):
                 if session.state.pending_decision.kind == "replacement.order":
                     break

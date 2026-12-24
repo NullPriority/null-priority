@@ -1,4 +1,5 @@
 """CR613.1: bounded public queries include their completed final layer."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from types import SimpleNamespace
 import json,tempfile,unittest
@@ -17,6 +18,7 @@ from quorune.record_state_provenance import format_state_versions,validate_state
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_static_declarations as controls
+from native_database_fixture import native_database_teardown
 
 
 class CompletedCharacteristicQueryOwnerTests(unittest.TestCase):
@@ -95,8 +97,7 @@ class CompletedCharacteristicQueryNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Completed characteristic queries',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_dryad_counts_the_graveyard_front_and_keeps_historical_view(self):
         for index, (version, real_land, expected) in enumerate(((2, False, 1), (2, True, 3), (1, False, 3))):
@@ -111,8 +112,7 @@ class CompletedCharacteristicQueryNativeTests(unittest.TestCase):
                     self.add(session.engine, 'Generic Bound Plains', zone='graveyard', ref='actual-graveyard-land')
                 for card in (dryad, modal):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={'G': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'G': 1})
                 self.cast_for(session, 'A', dryad, [])
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual((expected, expected), self.stats(session, dryad))
@@ -125,15 +125,11 @@ class CompletedCharacteristicQueryNativeTests(unittest.TestCase):
         session = self.session(712_012_310)
         crucible = self.add(session.engine, 'Crucible of Worlds')
         modal = self.add(session.engine, 'Bala Ged Recovery // Bala Ged Sanctuary', zone='graveyard')
-        self.assert_closed(session, crucible)
-        self.assert_closed(session, modal)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, crucible, modal)
         self.assertEqual('Sorcery', session.engine._effective_card_data(modal)['type_line'])
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         offer = next(row for row in actions if row.get('card') == modal.ref and row.get('action') == 'play_land')
-        result = session.act('pilot:A', {'action_id': offer['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id']})
         current = session.state.cards[modal.object_id]
         self.assertEqual(('battlefield', 'Bala Ged Sanctuary'), (current.zone, current.active_face))
         self.assertEqual('Land', session.engine._effective_card_data(current)['type_line'])

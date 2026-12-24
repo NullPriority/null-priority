@@ -1,5 +1,6 @@
 """The printed Equipment grant uses the exact positive life-gain occurrence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -140,8 +141,7 @@ class LifeGainAmountGrantedSelfStatsTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        moved = game.act("pilot:A", command)
-        self.assertTrue(moved.ok, moved.summary)
+        moved = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(43, game.state.players["A"].life)
         self.assertEqual(foreign.object_id, game.state.cards[pan.object_id].attached_to)
@@ -175,8 +175,7 @@ class LifeGainAmountGrantedSelfStatsTests(InheritedNativeFixture, unittest.TestC
         bear = self.add(engine, "Grizzly Bears")
         gain = self.add(engine, "Revitalize", zone="hand")
         blink = self.add(engine, "Ephemerate", zone="hand")
-        self.prepare(game, mana={"C": 5, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "W": 3})
         self.cast_pan(game, pan, reserve={"C": 3, "W": 2})
         self.activate(game, pan, targets=[bear.ref], reserve={"C": 1, "W": 2})
         self.cast_for(game, "A", gain, reserve={"W": 1})

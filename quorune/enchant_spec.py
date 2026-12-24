@@ -210,7 +210,7 @@ class TypedEnchantSpec:
     public_state: EnchantPublicStateSpec | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {2, 3, 4}:
+        if type(self.schema_version) is not int or self.schema_version not in {2, 3, 4, 5}:
             raise AuraRuleError("Unsupported typed Enchant schema version")
         self._validate_fixed_characteristic()
         if not isinstance(self.subject, AuraEnchantSubject):
@@ -321,7 +321,12 @@ class TypedEnchantSpec:
             raise AuraRuleError('Legacy Enchant versions cannot carry public-state qualification')
         fields = (self.numeric_characteristic is not None,
             self.mana_value_max is not None, bool(self.keywords_none))
-        if self.schema_version == 2:
+        if self.schema_version == 5 and (
+                self.subject is not AuraEnchantSubject.PERMANENT
+                or not isinstance(self.types_all, (tuple, list))
+                or "creature" not in self.types_all or self.characteristic_forms_any):
+            raise AuraRuleError("Tapped conjunction requires a permanent creature")
+        if self.schema_version in {2, 5}:
             if any(fields) or self.keywords_none != ():
                 raise AuraRuleError('Legacy typed Enchant cannot carry fixed characteristic fields')
             return
@@ -398,6 +403,8 @@ class TypedEnchantSpec:
                 schema['keywords_none'] = list(self.keywords_none)
         if self.schema_version == 4:
             schema.update(self.public_state.target_fields())
+        if self.schema_version == 5:
+            schema["tapped"] = True
         return schema
 
     def to_dict(self) -> dict[str, Any]:
@@ -425,6 +432,8 @@ class TypedEnchantSpec:
                 mana_value_max=self.mana_value_max, keywords_none=list(self.keywords_none))
         if self.schema_version == 4:
             value['public_state'] = self.public_state.to_dict()
+        if self.schema_version == 5:
+            value["tapped"] = True
         return value
 
     @classmethod
@@ -449,6 +458,10 @@ class TypedEnchantSpec:
             expected |= {'numeric_characteristic', 'mana_value_max', 'keywords_none'}
         if isinstance(value, Mapping) and value.get('schema_version') == 4:
             expected |= {'public_state'}
+        if isinstance(value, Mapping) and value.get("schema_version") == 5:
+            expected.add("tapped")
+            if value.get("tapped") is not True:
+                raise AuraRuleError("Tapped conjunction requires explicit tapped state")
         if not isinstance(value, Mapping) or set(value) != expected:
             raise AuraRuleError("Typed Enchant values have a closed schema")
         if value['schema_version'] == 3 and not isinstance(value['keywords_none'], (list, tuple)):
@@ -647,6 +660,73 @@ EnchantSpec: TypeAlias = (
 )
 
 
+def intersect_enchant_specs(specs: tuple[EnchantSpec, ...]) -> EnchantSpec | None:
+    """CR 702.5c. Lower conjunctions representable by one existing target group.
+
+    Keep the original fragments intact. Combining two unrelated OR clauses
+    by intersecting their values is unsound for multitype objects.
+    """
+    if not specs:
+        return None
+    if all(spec == specs[0] for spec in specs):
+        return specs[0]
+    subject = None
+    relation = AuraControllerRelation.ANY
+    required: set[str] = set()
+    excluded: set[str] = set()
+    clauses: dict[str, tuple[str, ...]] = {}
+    commander = None
+    tapped = False
+    for spec in specs:
+        if isinstance(spec, SimpleEnchantSpec):
+            schema = spec.target_schema()
+            tapped |= schema.get("tapped") is True
+            spec = TypedEnchantSpec(
+                AuraEnchantSubject.PERMANENT,
+                controller_relation=spec.controller_relation,
+                types_all=tuple(schema.get("types_all", ())),
+                types_any=tuple(schema.get("types_any", ())),
+                types_none=("land",) if schema.get("land") is False else (),
+                colors_any=tuple(schema.get("colors_any", ())),
+            )
+        if (not isinstance(spec, TypedEnchantSpec) or spec.schema_version not in {2, 5}
+                or spec.characteristic_forms_any):
+            return None
+        if subject is not None and spec.subject is not subject:
+            return None
+        tapped |= spec.schema_version == 5
+        subject = spec.subject
+        current = (spec.player_relation if subject is AuraEnchantSubject.PLAYER
+                   else spec.controller_relation)
+        if current is not AuraControllerRelation.ANY:
+            if relation not in (AuraControllerRelation.ANY, current):
+                return None
+            relation = current
+        if spec.commander is not None:
+            if commander is not None and commander != spec.commander:
+                return None
+            commander = spec.commander
+        required.update(spec.types_all)
+        excluded.update(spec.types_none)
+        for field in ("types_any", "colors_any", "subtypes_any", "supertypes_any",
+                      "colors_none", "subtypes_none"):
+            values = getattr(spec, field)
+            if values and clauses.setdefault(field, values) != values:
+                return None
+    if subject is AuraEnchantSubject.PLAYER:
+        return TypedEnchantSpec(subject, player_relation=relation)
+    if subject is None or required & excluded:
+        return None
+    try:
+        return TypedEnchantSpec(
+            subject, controller_relation=relation, commander=commander,
+            types_all=tuple(sorted(required)), types_none=tuple(sorted(excluded)),
+            schema_version=5 if tapped else 2, **clauses,
+        )
+    except AuraRuleError:
+        return None
+
+
 def enchant_spec_to_dict(spec: EnchantSpec) -> dict[str, Any]:
     if isinstance(spec, SimpleEnchantSpec):
         kind = "simple_object"
@@ -689,4 +769,5 @@ __all__ = [
     "TypedEnchantSpec",
     "enchant_spec_from_dict",
     "enchant_spec_to_dict",
+    "intersect_enchant_specs",
 ]

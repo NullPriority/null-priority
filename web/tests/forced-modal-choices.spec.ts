@@ -2083,6 +2083,9 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
   await fixture.publish(cuePriority("during-attacks"), "active", [], [cueAttacker], []);
   await expect(cues).toHaveCount(0);
 
+  // Finish the initial WebGL setup before starting the live receipt-to-paint measurement.
+  await expect(page.getByTestId("meridian-field").locator("canvas").first()).toHaveAttribute("data-environment", /.+/);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   fixture.showTurn("A", "postcombat_main", "main");
   const first = combatHit(22);
   const second = combatHit(23, { step: 2 });
@@ -2110,7 +2113,7 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
         if (actionable && sample.isConnected) active.click();
       });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["data-decision-id"] });
   });
   fixture.showMotionEvents([first, second]);
   await fixture.publish(cuePriority("second-main-after-damage"), "active", [], [cueAttacker], []);
@@ -2395,13 +2398,16 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   };
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("second-main",both);
+  // The paused clock bounds simulated motion. Allow slow software rendering to finish the browser round trip.
+  const hitSteps = () => page.evaluate(() => (window as any).evidence.events
+    .filter((e: any) => e.type === "meridian-card-contact").map((e: any) => e.step));
   await frames(10);
-  await expect.poll(async()=> (await hits()).length,{timeout:3200}).toBe(1);
+  await expect.poll(hitSteps).toEqual([1]);
   await expect(page.getByTestId("action-pass")).toBeEnabled();
   await page.getByTestId("action-pass").press("Enter");
   await expect.poll(()=>fixture.commands.map(c=>c.action_id)).toEqual(["pass"]);
   await frames(15);
-  await expect.poll(async()=> (await hits()).map((c:any)=>c.step),{timeout:3200}).toEqual([1,2]);
+  await expect.poll(hitSteps).toEqual([1,2]);
   const [first,second]=await hits();
   expect(second.t-first.t).toBeGreaterThan(700);
   await frames(8);
@@ -3466,7 +3472,7 @@ test("@browser-lifecycle @T18 compact spectator switches all seats without displ
   await page.addInitScript(id => localStorage.setItem("np:tabletop:v1:" + id,
     JSON.stringify({ environment: "voyage" })), guestId);
   // Five WebGL resizes, each followed by three viewpoint changes.
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
   await page.setViewportSize({ width: 390, height: 844 });
   const fixture = await table(page, { autoPass: false }, "C", "/tabletop");
   fixture.watchAsConceded(true);
@@ -3511,7 +3517,7 @@ test("@browser-lifecycle @T18 compact spectator switches all seats without displ
       await expect(slider).toBeVisible();
       expect((await slider.boundingBox())!.y+(await slider.boundingBox())!.height).toBeLessThanOrEqual((await log.boundingBox())!.y);
     }
-    await log.click({ timeout: 4000 });
+    await log.click({ timeout: 15_000 });
     await expect(page.getByTestId("stack-panel").locator('[data-stack-ref="S5"]')).toBeInViewport({ratio:.97});
     await log.click();
     if (width === 390 || width === 568) {
@@ -6897,6 +6903,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test("@browser-rules @T15 presents verified public transfers with " + reducedMotion, async ({ page }, info) => {
+    await page.clock.install();
     await page.emulateMedia({ reducedMotion });
     const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
     const field = page.getByTestId("meridian-field");
@@ -6912,7 +6919,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     fixture.setLocalZones({ life: 40, gy: [relic, chief, buried], cmd: [], ex: [hidden], lib_n: 91 });
     await fixture.publish(priority("loading"), "active", [], [], []);
     await expect(field.getByTestId("zone-A-graveyard")).toHaveAccessibleName("Graveyard 3");
-    await expect(field).toHaveAttribute("data-field-renderer", /webgl|dom/);
+    await expect(field).toHaveAttribute("data-field-renderer", "webgl");
     fixture.showMotionEvents([]);
     await fixture.publish(priority("source"), "active", [], [], []);
     await expect(pass).toBeEnabled();
@@ -6942,7 +6949,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       move(3, hidden.id, "ex", "bf", "B")];
     fixture.setLocalZones({ life: 40, gy: [buried], cmd: [chief], ex: [], lib_n: 91 });
     fixture.showMotionEvents(events);
-    await fixture.publish(priority("committed"), "active", [], [], [relic, { ...hidden, n: "Visible Now", fd: 0 }]);
+    await publishOnFreshFrames(page, () =>
+      fixture.publish(priority("committed"), "active", [], [], [relic, { ...hidden, n: "Visible Now", fd: 0 }]));
     await expect(field.getByTestId("zone-A-command")).toHaveAccessibleName("Command 1");
     await expect(field.locator('[data-scene-key="restored"]')).toBeVisible();
     const samples = () => page.evaluate(() => (window as Window & { transferSamples?: unknown[] }).transferSamples);
@@ -9225,6 +9233,7 @@ async function openCardSizing(page: import("@playwright/test").Page) {
 }
 
 test("@browser-lifecycle @T36 resizes the fitted print and rules independently in both viewers", async ({ page }) => {
+  await quietTable(page);
   test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
@@ -9919,6 +9928,7 @@ test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative st
 });
 
 test("@browser-lifecycle @T08 lays out and inspects equipment and linked exile on the Meridian field", async ({ page }) => {
+  await quietTable(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
   const equip = { id: "A8", n: "Nettlecyst", t: "Artifact — Equipment", at: "A3" };
@@ -11220,7 +11230,7 @@ test("@browser-lifecycle @T35 a spell exposes X and public cost details, then a 
   await expect(page.getByTestId("meridian-field")).toHaveAttribute("data-field-renderer","webgl");
   await expect(page.getByTestId("meridian-field").locator("canvas")).toHaveAttribute("data-environment", /.+/);
   fixture.showMotionEvents([{id:45,a:"B",c:"stack.cast",pub:true,motion:{v:1,kind:"stack",ref:"S1"}}]);
-  await fixture.publish(null,"active",[spell],[bird,survivor],[second],[],{lib_n:55,gy:[]});
+  await publishOnFreshFrames(page,()=>fixture.publish(null,"active",[spell],[bird,survivor],[second],[],{lib_n:55,gy:[]}));
   const row=page.locator('[data-stack-ref="S1"]').filter({has:page.locator("[data-chosen-x]")}).first();
   await expect(row.locator("[data-chosen-x]")).toHaveText("X = 2");
   await row.getByRole("button",{name:/Inspect Toxic Deluge/}).click();

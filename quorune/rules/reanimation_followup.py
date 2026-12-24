@@ -24,11 +24,27 @@ REANIMATION_SACRIFICE_ONLY_VERSION = 8
 REANIMATION_FINALITY_HASTE_VERSION = 66
 QUALITY_VERSION = 107
 QUALITY_CAPABILITY = "zone.reanimate.returned_creature_quality"
+CONDITIONAL_ELF_WARRIORS_VERSION = 108
+REANIMATION_FINALITY_SPIRIT_VERSION = 109
 REANIMATION_FOLLOWUP_VERSIONS = (
     QUALITY_VERSION,
+    CONDITIONAL_ELF_WARRIORS_VERSION,
+    REANIMATION_FINALITY_SPIRIT_VERSION,
     REANIMATION_FOLLOWUP_VERSION, REANIMATION_EXILE_REPLACEMENT_VERSION, REANIMATION_SACRIFICE_ONLY_VERSION,
     REANIMATION_FINALITY_HASTE_VERSION,
 )
+FINALITY_SPIRIT_TARGET_SCHEMA = {
+    "zones": ["graveyard"],
+    "categories": ["card"],
+    "owner_relation": "you",
+    "characteristic_forms_any": [
+        {"types_all": ["artifact"], "subtypes_any": [], "supertypes_any": []},
+        {"types_all": ["creature"], "subtypes_any": [], "supertypes_any": []},
+        {"types_all": ["enchantment"], "subtypes_any": [], "supertypes_any": [], "subtypes_none": ["aura"]},
+    ],
+    "mana_value_max": 3,
+    "up_to": 1,
+}
 LINKED_DEPARTURE_VERSION = 3
 
 DEPARTURE_DESTINATIONS = {"exile": "exile", "sacrifice": "graveyard", "bounce": "hand", "command": "command"}
@@ -135,6 +151,42 @@ class ReanimationFinalityHaste:
         return (EffectEntryCounter("finality", 1, controller, stack_ref, "122.6a"),)
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedFinalitySpirit:
+    """Excava-style finality counter + 1/1 Spirit creature + flying."""
+
+    haste_duration = "zone_object"
+    power_boost = 0
+    exile_on_leave = False
+
+    @staticmethod
+    def to_dict():
+        return {
+            "entry_counter": {"counter_name": "finality", "amount": 1},
+            "base_stats": [1, 1],
+            "subtype": "spirit",
+            "keyword": "Flying",
+        }
+
+    @classmethod
+    def from_dict(cls, value):
+        from ..replacement.immutable import FrozenMap
+
+        if (
+            not isinstance(value, Mapping)
+            or FrozenMap(value) != FrozenMap(cls.to_dict())
+            or type(value["entry_counter"]["amount"]) is not int
+            or any(type(v) is not int for v in value["base_stats"])
+        ):
+            raise ValueError("Finality Spirit entry requires its exact counter, stats, subtype, and keyword")
+        return cls()
+
+    @staticmethod
+    def entry_counters(controller, stack_ref):
+        from ..entry_counter_model import EffectEntryCounter
+        return (EffectEntryCounter("finality", 1, controller, stack_ref, "122.6a"),)
+
+
 def saga_reanimation_target_schema(mana_value):
     return {
         "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "count": 1,
@@ -148,6 +200,25 @@ class ReturnedCreatureQuality:
     power_boost = 0
     haste_duration = "zone_object"
     exile_on_leave = False
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureSubtypeTokens:
+    subtype: str = "elf"
+
+    def to_dict(self):
+        return {"subtype": self.subtype, "tokens": "elf_warrior_1_1_green", "count": 2}
+
+    @classmethod
+    def from_dict(cls, value):
+        spec = cls()
+        if (
+            not isinstance(value, Mapping)
+            or dict(value) != spec.to_dict()
+            or type(value.get("count")) is not int
+        ):
+            raise ValueError("Returned creature subtype token rider requires its exact closed descriptor")
+        return spec
 
 
 def validate_reanimation_followup(effect, *, materialized=False):
@@ -171,6 +242,14 @@ def validate_reanimation_followup(effect, *, materialized=False):
                 or value["quality"] not in ("haste", "indestructible_own_turn_scry")):
             raise ValueError("Expected a closed untapped creature return with a permanent keyword")
         return ReturnedCreatureQuality(value["quality"])
+    if effect["schema_version"] == CONDITIONAL_ELF_WARRIORS_VERSION:
+        if effect["tapped"] or not materialized and effect["controller"] != "$controller":
+            raise ValueError("Conditional subtype token return requires the exact untapped return under the controller")
+        return ReturnedCreatureSubtypeTokens.from_dict(effect["followup"])
+    if effect["schema_version"] == REANIMATION_FINALITY_SPIRIT_VERSION:
+        if effect["tapped"] or not materialized and effect["controller"] != "$controller":
+            raise ValueError("Finality Spirit return requires the exact untapped return under the controller")
+        return ReturnedFinalitySpirit.from_dict(effect["followup"])
     if effect["schema_version"] == REANIMATION_FINALITY_HASTE_VERSION:
         if effect["tapped"] or not materialized and effect["controller"] != "$controller":
             raise ValueError("Finality and haste require the original untapped return under the controller")
@@ -230,6 +309,13 @@ def linked_departure_intent(effect, *, actor, reason):
 
 
 def battlefield_entry_followup_capabilities(followup):
+    if isinstance(followup, ReturnedFinalitySpirit):
+        return (
+            "counter.producer.effect_entry",
+            "counter.rule.finality",
+            "zone.reanimate.entry_counters",
+            "continuous.resolution.fixed_keyword_zone_object",
+        )
     if isinstance(followup, ReanimationFinalityHaste):
         return ("counter.producer.effect_entry", "counter.rule.finality", "zone.reanimate.entry_counters",
                 "combat.attack.haste", "activation.tap_untap_cost.haste",
@@ -359,6 +445,62 @@ def reanimation_entry_handler(effect):
     return reanimation_death_occurrence_owner(effect)
 
 
+def apply_finality_spirit_reanimation(host, effect, *, actor, source, followup, reason):
+    from ..continuous_effect_state import (
+        ContinuousEffectDuration,
+        ContinuousOperation,
+        Layer,
+        ResolutionContinuousComponent,
+        create_resolution_continuous_effect_components,
+    )
+    from ..errors import GameRuleError
+    from ..zone_transitions import ZoneTransitionOwner
+
+    subject = effect["target_snapshot"]
+    if effect["controller"] != actor:
+        raise GameRuleError("Finality Spirit entry requires its resolving controller")
+    card = current_linked_subject(host, subject, zone="graveyard")
+    if card is None:
+        return None
+    moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+        [(card.object_id, "battlefield")],
+        reason=reason,
+        destination_controllers={card.object_id: actor},
+        putting_players={card.object_id: actor},
+        effect_entry_counters={card.object_id: followup.entry_counters(actor, source.stack_ref)},
+        replacement_selections=tuple(effect.get("_replacement_selections", ())),
+    )
+    entered = next((entrant for entrant in moved if entrant.zone == "battlefield"), None)
+    if entered is not None and not entered.phased_out and entered.zone_change_counter == subject["zone_change_counter"] + 1:
+        create_resolution_continuous_effect_components(
+            host,
+            source=source,
+            targets=(entered,),
+            components=(
+                ResolutionContinuousComponent(
+                    Layer.TYPE,
+                    "4",
+                    (
+                        ContinuousOperation("add_types", ("Creature",), field="card_types"),
+                        ContinuousOperation("add_types", ("Spirit",), field="subtypes"),
+                    ),
+                ),
+                ResolutionContinuousComponent(
+                    Layer.ABILITY,
+                    "6",
+                    (ContinuousOperation("add_ability", "Flying"),),
+                ),
+                ResolutionContinuousComponent(
+                    Layer.POWER_TOUGHNESS,
+                    "7b",
+                    (ContinuousOperation("set_power_toughness", (1, 1)),),
+                ),
+            ),
+            duration=ContinuousEffectDuration("zone_object"),
+        )
+    return entered
+
+
 def apply_saga_finality_haste(host, effect, *, actor, source, followup, reason):
     from ..errors import GameRuleError
     from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
@@ -406,6 +548,26 @@ def _commit_reanimation_entry_modifiers(host, card, source, followup, *, keyword
 def commit_battlefield_entry_followup(
     host, card, *, previous_zone_counter, actor, source, followup, schedule_without_arrival=False,
 ):
+    if isinstance(followup, ReturnedCreatureSubtypeTokens):
+        from ..compiler.token_templates import fixed_token_creation_effect_template
+        from ..replacement.immutable import FrozenMap
+        from .committed_quantity_followups import CommittedQuantityFollowup
+
+        entered = (
+            card is not None
+            and card.zone == "battlefield"
+            and not card.phased_out
+            and card.zone_change_counter == previous_zone_counter + 1
+        )
+        if not entered:
+            return CommittedQuantityFollowup(())
+        _, subtypes, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+        if followup.subtype not in subtypes:
+            return CommittedQuantityFollowup(())
+        token = fixed_token_creation_effect_template("Create two 1/1 green Elf Warrior creature tokens.")
+        if token is None:
+            raise ValueError("Missing fixed Elf Warrior token definition")
+        return CommittedQuantityFollowup((FrozenMap({**token.effect, "controller": actor}),))
     if isinstance(followup, ReturnedCreatureQuality):
         from ..native_rules import native
 

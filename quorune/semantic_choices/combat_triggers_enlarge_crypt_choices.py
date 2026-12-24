@@ -1,0 +1,186 @@
+"""Stage B semantic choice handlers for P2 Batch 6 ``p2-sb-283``
+(``p2-b6-43``).
+
+1. ``EnlargeChoiceHandler`` — Targets any creature on the battlefield; grants
+   +7/+7, trample, and a "must be blocked this turn if able" requirement until
+   end of turn.
+2. ``CryptRatsChoiceHandler`` — Chooses X (spend only black mana on X); deals
+   X damage to each creature and each player.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from ..replacement.immutable import FrozenMap
+from ..semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
+    CRYPT_RATS_CAPABILITY,
+    CRYPT_RATS_HANDLER_ID,
+    CRYPT_RATS_NAME,
+    CRYPT_RATS_OP,
+    ENLARGE_CAPABILITY,
+    ENLARGE_HANDLER_ID,
+    ENLARGE_NAME,
+    ENLARGE_OP,
+    CryptRatsIntent,
+    EnlargeIntent,
+    _current_turn_sequence,
+    available_black_mana,
+    legal_enlarge_targets,
+)
+from .model import prepare_choice_request
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
+from .model import automatic_preparation, intent_completion
+
+
+from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
+
+
+def _extract_x_value(response: Any) -> int:
+    raw: Any = response
+    if isinstance(response, Mapping):
+        for key in ("x_value", "x", "value", "choice"):
+            if key in response:
+                raw = response[key]
+                break
+        else:
+            raise SemanticChoiceError(f"Missing x_value in response: {dict(response)}")
+    if isinstance(raw, bool):
+        raise SemanticChoiceError(f"Invalid boolean X value for Crypt Rats: {raw!r}")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.strip().isdigit():
+        return int(raw.strip())
+    raise SemanticChoiceError(f"Unsupported X value for Crypt Rats: {raw!r}")
+
+
+@dataclass(frozen=True)
+class EnlargeChoiceHandler:
+    handler_id: str = ENLARGE_HANDLER_ID
+    operation: str = ENLARGE_OP
+    capability: str = ENLARGE_CAPABILITY
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 509.1c", "CR 608.2", "CR 613.1f", "CR 613.4c", "CR 702.19")
+    capability_dependencies: tuple[str, ...] = (ENLARGE_CAPABILITY,)
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        targets = legal_enlarge_targets(host_or_query)
+        if not targets:
+            return automatic_preparation(
+                reason="no_legal_targets",
+            )
+        return prepare_choice_request(effect,
+            prompt=f"{ENLARGE_NAME}: Choose target creature.",
+            choice=ObjectChoice(
+                field_name="target_ref",
+                legal_refs=targets,
+                zones=("battlefield",),
+                maximum=min(1, len(targets)),
+            ),
+            public_context=capability_choice_context(
+                ENLARGE_NAME, self.capability, controller, source_ref,
+            ),
+        )
+
+    def complete(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> SemanticChoiceCompletion:
+        controller, source_ref = choice_source_binding(effect, item)
+        target_ref = _extract_single_ref(response, "target_ref")
+        legal = set(legal_enlarge_targets(host_or_query))
+        if target_ref not in legal:
+            raise SemanticChoiceError(f"Illegal Enlarge target: {target_ref}")
+        turn_seq = _current_turn_sequence(host_or_query)
+        intent = EnlargeIntent(
+            controller=controller,
+            source_ref=source_ref,
+            target_ref=target_ref,
+            turn_sequence=turn_seq,
+        )
+        return intent_completion(intent=intent)
+
+
+@dataclass(frozen=True)
+class CryptRatsChoiceHandler:
+    handler_id: str = CRYPT_RATS_HANDLER_ID
+    operation: str = CRYPT_RATS_OP
+    capability: str = CRYPT_RATS_CAPABILITY
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("CR 107.3a", "CR 120.3", "CR 602.2", "CR 608.2h")
+    capability_dependencies: tuple[str, ...] = (CRYPT_RATS_CAPABILITY,)
+
+    def prepare(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+    ) -> SemanticChoicePreparation:
+        controller, source_ref = choice_source_binding(effect, item)
+        max_x = available_black_mana(host_or_query, controller)
+        legal_values = tuple(str(i) for i in range(max_x + 1))
+        return prepare_choice_request(effect,
+            prompt=f"{CRYPT_RATS_NAME}: Choose X (spend only black mana on X).",
+            choice=ScalarChoice(
+                field_name="x_value",
+                legal_values=legal_values,
+            ),
+            public_context=FrozenMap(
+                {
+                    "card_name": CRYPT_RATS_NAME,
+                    "capability": self.capability,
+                    "controller": controller,
+                    "source_ref": source_ref,
+                    "available_black_mana": max_x,
+                }
+            ),
+        )
+
+    def complete(
+        self,
+        host_or_query: Any,
+        item: Any,
+        effect: Mapping[str, Any],
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> SemanticChoiceCompletion:
+        controller, source_ref = choice_source_binding(effect, item)
+        x_value = _extract_x_value(response)
+        max_x = available_black_mana(host_or_query, controller)
+        if x_value < 0 or x_value > max_x:
+            raise SemanticChoiceError(
+                f"Illegal X={x_value} for Crypt Rats: only {max_x} black mana available"
+            )
+        intent = CryptRatsIntent(
+            controller=controller,
+            source_ref=source_ref,
+            x_value=x_value,
+            pay_mana=True,
+        )
+        return intent_completion(intent=intent)
+
+
+P2_B6_43_CHOICE_HANDLERS: tuple[Any, ...] = (
+    EnlargeChoiceHandler(),
+    CryptRatsChoiceHandler(),
+)

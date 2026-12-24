@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -9,11 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAME = 'Warren Soultrader'
@@ -70,15 +69,9 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         path = Path(cls.temp.name)/'predefined-token-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/predefined-token-view-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Predefined token views', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Predefined token views')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_original_normally_binds_complete_predefined_result_and_full_price(self):
         from quorune.card_programs.activation_view_equivalence import shadowed_reviewed_activation_view_keys as shadow
@@ -139,8 +132,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         artifact = self.add(s.engine,'Sol Ring')
         alarm = self.add(s.engine,'Raise the Alarm',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,mana={'C':3,'B':1,'W':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':3,'B':1,'W':1})
         self.cast(s,source,payment={'C':2,'B':1}); self.assertIsNone(self.resolve(s))
         self.cast(s,alarm,payment={'C':1,'W':1}); self.assertIsNone(self.resolve(s))
         soldiers = [c for c in s.state.cards.values() if c.zone == 'battlefield' and c.is_token and c.controller == 'A']
@@ -172,8 +164,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
             command['mana_choice'] = color
             self.reject(s,command,seat='D')
             before = len(s.state.stack)
-            result = s.act('pilot:A',command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:A',command)
             self.assertEqual(before,len(s.state.stack))
             self.assertEqual(1,s.state.players['A'].mana_pool[color])
             self.assertNotEqual('battlefield',s.state.cards[token.object_id].zone)
@@ -191,8 +182,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         s.state.players['B'].mana_pool['U'] = 2
-        self.prepare(s,mana={'C':2,'B':1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C':2,'B':1})
         self.cast(s,source,payment={'C':2,'B':1}); self.assertIsNone(self.resolve(s))
         self.activate(s,source,costs=[prices[0]])
         self.assertEqual(39,s.state.players['A'].life)
@@ -218,8 +208,7 @@ class PredefinedTokenViewEquivalenceTests(unittest.TestCase):
         steal = self.add(s.engine,'Control Magic',seat='B',zone='hand')
         bounce = self.add(s.engine,'Unsummon',seat='B',zone='hand')
         private = self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(s,actor='B',active='B',mana={'C':2,'U':3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, actor='B', active='B', mana={'C':2,'U':3})
         self.cast(s,steal,[source.ref],seat='B',payment={'C':2,'U':2}); self.assertIsNone(self.resolve(s))
         self.assertEqual(('A','B'),(s.state.cards[source.object_id].owner,s.state.cards[source.object_id].controller))
         self.reject(s,self.activation_command(s,source,costs=[foreign],seat='B'),seat='B')

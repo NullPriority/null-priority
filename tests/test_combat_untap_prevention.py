@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -115,12 +117,10 @@ class CombatUntapPreventionTests(InheritedNativeFixture, unittest.TestCase):
     def attack_with(self, game, *attackers):
         for attacker in attackers:
             attacker.acquired_control_turn_count = -1
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
-        accepted = game.act("pilot:B", {"action_id": "attack",
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack",
             "attackers": {attacker.ref: "A" for attacker in attackers}})
-        self.assertTrue(accepted.ok, accepted.summary)
 
     def targeted_offer(self, game, source):
         self.priority(game, "A")
@@ -243,15 +243,12 @@ class CombatUntapPreventionTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_shadow_maze_colorless_sibling_is_immediate_and_separate(self):
         game = self.session(50761414)
         maze = self.add(game.engine, "Maze of Shadows")
-        self.assert_closed(game, maze)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, maze)
         ability, = [a for a in game.engine._activated_abilities(maze) if a.mana_ability]
         action_id = f"activate:{maze.ref}:{ability.ability_id}"
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertTrue(any(row["id"] == action_id for row in actions))
-        paid = game.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertEqual(1, game.state.players["A"].mana_pool.get("C"))
         self.assertFalse(game.state.stack)
         self.assertFalse(game.state.damage_prevention_shields)
@@ -275,8 +272,7 @@ class CombatUntapPreventionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(legal[key] for key in ("cast", "lands", "abilities")))
         actions = legal["actions"]
         offer, = [row for row in actions if row["id"].startswith("suspend:" + ith.ref + ":")]
-        paid = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         suspended = game.state.cards[ith.object_id]
         self.assertEqual(("exile", 4, False),
             (suspended.zone, suspended.counters.get("time"), suspended.face_down))
@@ -297,7 +293,7 @@ class CombatUntapPreventionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         evidence = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

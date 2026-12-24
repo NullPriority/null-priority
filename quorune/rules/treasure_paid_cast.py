@@ -6,9 +6,8 @@ from ..class_levels import CLASS_LIFECYCLE_CAPABILITY_ID
 from ..native_rules import native
 from ..replacement.immutable import FrozenMap
 from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC, ScalarAmountOrigin, ScalarEffectAmountSpec
+from ..source_entry_cast_information import TREASURE_PAID_CAST_CAPABILITY as CAPABILITY
 
-
-CAPABILITY = "trigger.condition.cast_paid_with_treasure_mana"
 FIELD = "cast_paid_with_treasure_mana"
 TEMPLATE = "class-treasure-paid-cast-value-damage-v1"
 MECHANICS = ("cr-120-damage", SCALAR_AMOUNT_MECHANIC, CAST_MANA_VALUE_MECHANIC)
@@ -41,6 +40,14 @@ def treasure_cast_dependencies(program, subscriptions=None):
     is_draw_loss = DRAW_LOSS_CAPABILITY in program.capability_dependencies
     if not (is_draw_loss or CAPABILITY in program.capability_dependencies
             or native.paid_cast_mentions_field(program.event_condition, FIELD)):
+        return ()
+    from ..source_entry_cast_information import PAID_TREASURE_CONDITION_MECHANIC
+    if (
+        not is_draw_loss
+        and program.event == "permanent.enter.self"
+        and PAID_TREASURE_CONDITION_MECHANIC in getattr(program, "coverage", ())
+        and not native.paid_cast_mentions_field(program.event_condition, FIELD)
+    ):
         return ()
     mechanics = DRAW_LOSS_MECHANICS if is_draw_loss else MECHANICS
     if not native.paid_cast_common_scope(

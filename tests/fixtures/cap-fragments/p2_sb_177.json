@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-177",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b4_57.json",
+  "capabilities": [
+    "spell.alliance_of_arms.join_forces_soldier_tokens",
+    "spell.death_mutation.destroy_nonblack_no_regen_saproling_tokens"
+  ],
+  "cards": [
+    {
+      "name": "Alliance of Arms",
+      "oracle_id": "be2a4595-4378-4af8-8368-e3b2bb3cb5bb",
+      "capabilities": [
+        "spell.alliance_of_arms.join_forces_soldier_tokens"
+      ]
+    },
+    {
+      "name": "Death Mutation",
+      "oracle_id": "6f705338-b00b-4a6d-924f-443e7c5670b7",
+      "capabilities": [
+        "spell.death_mutation.destroy_nonblack_no_regen_saproling_tokens"
+      ]
+    }
+  ]
+}

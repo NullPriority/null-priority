@@ -1,42 +1,33 @@
 """Native ordered draw, spell counter prohibition and resolution-set color hexproof."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_hexproof import TURN_COLOR_SPELL_PROTECTION_CAPABILITY, TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "veil-color-protection.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "veil-color-spell-protection-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Turn color protection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="veil-color-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "veil-color-spell-protection-cards.json",
+        ),
+        deck_name="Turn color protection",
+    )
 
     def _ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
@@ -44,8 +35,7 @@ class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"B": 1, "C": 3, "R": 1, "U": 6, "W": 1})
         game.state.players["C"].mana_pool.update({"U": 2})
-        self.prepare(game, mana={"C": 5, "U": 2, "G": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2, "G": 3, "R": 2})
 
     def _spell(self, game, card):
         return next(item for item in game.state.stack if item.card_object_id == card.object_id)
@@ -181,8 +171,7 @@ class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": loam.ref}
         self._denied(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[loam.object_id].zone)
         self.assertIn("hexproof from blue", self._keywords(game, stays))
@@ -228,7 +217,7 @@ class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
         ):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
             self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == TURN_COLOR_SPELL_PROTECTION_CAPABILITY)
         row.update(status="blocked", blockers=["turn color protection authority withdrawn"])
         self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)

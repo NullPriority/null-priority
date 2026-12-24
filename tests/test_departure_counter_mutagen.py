@@ -1,34 +1,25 @@
 """Create stock Mutagens from the last-known +1/+1 counters of a qualifying creature."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.departure_counter_copy import DEPARTURE_MUTAGEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "departure-counter-mutagen.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "departure-counter-mutagen-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ooze", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="departure-counter-mutagen.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "departure-counter-mutagen-cards.json",
+        ),
+        deck_name="Ooze",
+    )
 
     def test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures(self):
         for lethal in (False, True):
@@ -43,19 +34,15 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(session, source)
                 if lethal:
                     removal = self.add(session.engine, "Black Sun's Zenith", zone="hand")
-                    self.assert_closed(session, removal)
-                    self.prepare(session, mana={"C": 5, "B": 2})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, removal, mana={"C": 5, "B": 2})
                     self.priority(session, "A")
-                    result = session.act("pilot:A", {
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {
                         "action_id": "cast:" + removal.ref, "x": 5, "pay": "auto",
                     })
-                    self.assertTrue(result.ok, result.summary)
                 else:
                     removal = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                     self.add(session.engine, "Island", seat="B", ref="ooze-unsummon-mana")
-                    self.prepare(session, mana={"C": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, mana={"C": 1})
                     self.cast_for(session, "B", removal, [counted.ref])
                 self.resolve_top(session)
                 self.assertEqual("graveyard" if lethal else "hand", session.state.cards[counted.object_id].zone)
@@ -78,6 +65,49 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                     self.resolve_top(session)
                     self.assertEqual(1, session.state.cards[plain.object_id].counters["+1/+1"])
                 self.replay(session, load=True)
+
+    def test_another_controlled_permanent_with_counters_leaving_triggers_investigate(self):
+        from quorune.carddb import CardRecord
+        from quorune.compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+        from quorune.oracle_ir import compile_oracle_card
+
+        text = (
+            "Flying\n"
+            "Whenever another permanent you control leaves the battlefield, "
+            "if it had counters on it, investigate."
+        )
+        binding = fixed_counter_trigger_binding(text.splitlines()[1], card_name="Angelic Sleuth")
+        self.assertIsNotNone(binding)
+        self.assertEqual("permanent.leave", binding.event.value)
+        self.assertEqual(
+            {
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "card", "op": "ne", "value": "$source.ref"},
+                    {"field": "counter_names", "op": "truthy"},
+                ]
+            },
+            binding.public_condition,
+        )
+        card = minimal_card_record(
+            oracle_id="test-angelic-sleuth-oracle",
+            name="Angelic Sleuth",
+            mana_cost="{2}{W}",
+            mana_value=3.0,
+            type_line="Creature — Angel Advisor",
+            oracle_text=text,
+            power="2",
+            toughness="3",
+            colors=("W",),
+            color_identity=("W",),
+            keywords=("Flying",),
+            released_at="2022-04-29",
+        )
+        compiled = compile_oracle_card(
+            card, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", compiled.status)
+        self.assertEqual((), tuple(r for f in compiled.faces for r in f.residuals))
 
     def test_ooze_requires_the_exact_departure_effect_dependency(self):
         self.assert_requires_capability("82a6fa6f-13c2-4ea3-bec2-c51b56b2783b", DEPARTURE_MUTAGEN_CAPABILITY)

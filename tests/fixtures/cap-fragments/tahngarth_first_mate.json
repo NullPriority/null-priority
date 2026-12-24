@@ -1,0 +1,96 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "battles (oracle text specifies a player or planeswalker only)",
+          "attacking opponent who has left the game (CR 800.4a)",
+          "untapped source permanent at trigger time or resolution time (CR 603.4)",
+          "source permanent that left the battlefield, phased out, or changed logical incarnation"
+        ],
+        "inputs": [
+          "player.attacks event declared by an opponent with one or more creatures while source is tapped on the battlefield",
+          "controller decision to lend control of source until end of combat",
+          "chosen live player or planeswalker currently attacked by that opponent (auto-selected when 1, skipped when 0)"
+        ],
+        "outputs": [
+          "Layer 2 continuous control change until end of combat via canonical control_effects journal (without untapping)",
+          "atomic CR 508.4 attacking placement against the chosen player or planeswalker without firing attack triggers or checking attack-declaration restrictions"
+        ],
+        "summary": "Tahngarth, First Mate triggered ability: whenever an opponent attacks with one or more creatures while Tahngarth is tapped, its controller may give that opponent control of Tahngarth until end of combat and choose a player or planeswalker that opponent is attacking for Tahngarth to attack."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.declaration.typed_components",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Fails closed when the attacking opponent has left the game, Tahngarth is untapped/departed/phased-out at trigger or resolution time, wrong actor responds, or an invalid recipient is selected.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.combat.tapped_opponent_attack_lend_attacking_until_eoc",
+      "implementation_components": [
+        "quorune.semantic_runtime.tahngarth_first_mate.execute_tahngarth_first_mate_intent",
+        "quorune.semantic_runtime.tahngarth_first_mate.bind_tahngarth_first_mate_effect",
+        "quorune.semantic_runtime.tahngarth_first_mate.opponent_attacked_players_and_planeswalkers",
+        "quorune.semantic_runtime.tahngarth_first_mate.tahngarth_intervening_if_holds",
+        "quorune.semantic_choices.tahngarth_first_mate.TahngarthFirstMateHandoffChoiceHandler",
+        "quorune.semantic_choices.tahngarth_first_mate.TahngarthFirstMateRecipientChoiceHandler",
+        "quorune.compiler.p2_wire_specs.tahngarth_first_mate"
+      ],
+      "implementation_mutation_rationale": "Dedicated strict unittest suite covers intervening-if at trigger and resolution, control change expiry at end of combat and early combat end, opponent left game, multiplayer player vs planeswalker choices, no-recipient control-only handoff, Propaganda/defender bypass, zero attack triggers fired, menace+max-1-blocker, commander damage persistence, wrong-actor rejection, and fragment-cap compilation exactness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_no_attack_triggers_fired_and_ignores_defender_and_propaganda",
+        "test_control_change_expires_at_end_of_combat_without_untapping",
+        "test_menace_plus_max_one_blocker_prevents_all_blocks",
+        "test_early_combat_end_expires_control_change"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_player_and_planeswalker_recipient_filtering",
+        "test_planeswalker_only_attack_excludes_its_controller",
+        "test_can_attack_owner_and_commander_damage_persists"
+      ],
+      "negative_tests": [
+        "test_intervening_if_untapped_at_trigger_does_not_trigger",
+        "test_intervening_if_untapped_at_resolution_fizzles",
+        "test_attacking_opponent_left_game_fails_closed",
+        "test_wrong_actor_and_invalid_recipient_rejected",
+        "test_all_attackers_removed_before_resolution_gives_control_not_attacking"
+      ],
+      "official_rules": [
+        "508.3",
+        "508.4",
+        "511.2",
+        "603.4",
+        "613.1b",
+        "800.4a"
+      ],
+      "positive_tests": [
+        "test_compile_exact_under_fragment_cap",
+        "test_decline_leaves_control_and_combat_unchanged",
+        "test_single_recipient_auto_selects_and_enters_attacking",
+        "test_multiplayer_choice_picks_chosen_recipient"
+      ],
+      "privacy_tests": [
+        "test_choice_prompt_exposes_only_public_combat_facts"
+      ],
+      "replay_tests": [
+        "test_tahngarth_engine_trigger_resolution_and_eoc_expiry"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

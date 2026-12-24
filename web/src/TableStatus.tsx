@@ -1,5 +1,6 @@
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import { ManaText } from "./ManaText";
+export { SeatManaPool } from "./SeatManaPool";
 
 
 function asRecord(value: JsonValue): Record<string, JsonValue> {

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 """Immutable unlocked designations for a split permanent with a shared type line."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Mapping
 
 
@@ -63,11 +64,31 @@ class SharedTypeDoors:
         return tuple(face for face in self.faces if face not in self.unlocked)
 
     def unlock(self, face: str) -> SharedTypeDoors:
-        if face not in self.locked:
-            raise ValueError("The selected door is unavailable to unlock")
-        return SharedTypeDoors(self.faces, tuple(
-            name for name in self.faces if name == face or name in self.unlocked
-        ), self.printed)
+        return self.apply(DoorInstruction.UNLOCK, face)
+
+    def lock(self, face: str) -> SharedTypeDoors:
+        return self.apply(DoorInstruction.LOCK, face)
+
+    def eligible(self, instruction: DoorInstruction) -> tuple[str, ...]:
+        if instruction is DoorInstruction.LOCK:
+            return self.unlocked
+        if instruction in (DoorInstruction.UNLOCK, DoorInstruction.UNLOCK_ALL):
+            return self.locked
+        raise ValueError("Unknown Room instruction")
+
+    def apply(self, instruction: DoorInstruction, face: str | None) -> SharedTypeDoors:
+        eligible = self.eligible(instruction)
+        if instruction is DoorInstruction.UNLOCK_ALL:
+            if face is not None or not eligible:
+                raise ValueError("Expected all remaining locked doors")
+            return SharedTypeDoors(self.faces, self.faces, self.printed)
+        if type(face) is not str or face not in eligible:
+            raise ValueError(f"The selected door is unavailable to {instruction.value}")
+        if instruction is DoorInstruction.LOCK:
+            opened = tuple(name for name in self.unlocked if name != face)
+        else:
+            opened = tuple(name for name in self.faces if name == face or name in self.unlocked)
+        return SharedTypeDoors(self.faces, opened, self.printed)
 
     def rebind(self, faces: tuple[str, str]) -> SharedTypeDoors:
         return SharedTypeDoors(faces, tuple(
@@ -87,6 +108,58 @@ class SharedTypeDoors:
                 or type(value["faces"]) is not list or type(value["unlocked"]) is not list):
             raise ValueError("Shared type door designation fields are malformed")
         return cls(tuple(value["faces"]), tuple(value["unlocked"]), value["printed"])
+
+
+class DoorInstruction(Enum):
+    LOCK = "lock"
+    UNLOCK = "unlock"
+    UNLOCK_ALL = "unlock_all"
+
+
+@dataclass(frozen=True, slots=True)
+class RoomEffect:
+    """A resolving single-target clause, bound after ordinary target validation."""
+
+    stack_id: str
+    actor: str
+    target_ref: str
+    logical_object_id: str
+    instruction: DoorInstruction
+
+    def __post_init__(self) -> None:
+        if any(type(value) is not str or not value for value in (
+            self.stack_id, self.actor, self.target_ref, self.logical_object_id,
+        )) or type(self.instruction) is not DoorInstruction:
+            raise ValueError("Invalid Room effect binding")
+
+
+@dataclass(frozen=True, slots=True)
+class DoorChange:
+    """A single resolution choice, valid only for the observed permanent."""
+
+    object_id: str
+    logical_object_id: str
+    revision: int
+    actor: str
+    instruction: DoorInstruction
+    face: str | None
+    before: SharedTypeDoors
+    controller: str
+    source: RoomEffect | None = None
+    after: SharedTypeDoors = field(init=False)
+
+    def __post_init__(self) -> None:
+        if any(type(value) is not str or not value for value in (
+            self.object_id, self.logical_object_id, self.actor, self.controller
+        )) or type(self.revision) is not int:
+            raise ValueError("Missing Room choice identity")
+        if self.source is not None and (
+            type(self.source) is not RoomEffect or self.source.actor != self.actor
+            or self.source.logical_object_id != self.logical_object_id
+            or self.source.instruction is not self.instruction
+        ):
+            raise ValueError("Room choice disagrees with its resolving clause")
+        object.__setattr__(self, "after", self.before.apply(self.instruction, self.face))
 
 
 def printed_shared_type_faces(record: Any) -> tuple[Mapping[str, Any], ...]:

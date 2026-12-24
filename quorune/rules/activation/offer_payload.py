@@ -75,6 +75,20 @@ def activation_offer_cost_hint(host, seat, source, ability, *, selected=None):
             option.compact()
             for option in payable_activation_mana_options(host, seat, source, ability)
         ]
+    else:
+        from ..casting.optional_life_costs import payable_black_life_activation_options
+        from .x_costs import activation_requirements
+
+        try:
+            requirements, _ = activation_requirements(host, seat, source, ability)
+            black_options = payable_black_life_activation_options(
+                host, seat, source, ability, requirements,
+                exclude_sources={source.object_id} if ability.tap_source else (),
+            )
+        except ValueError:
+            black_options = ()
+        if black_options:
+            hint['mana_options'] = [option.compact() for option in black_options]
     activation_cost_choice_hints(
         host, seat, source, ability, hint, selected=ability if selected is None else selected,
     )

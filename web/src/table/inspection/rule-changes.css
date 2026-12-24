@@ -58,3 +58,6 @@
 .card-inspector-marked-damage { display: inline-flex; gap: .5em; flex-wrap: wrap; }
 .card-inspector-marked-damage [tabindex] { cursor: help; color: #ffaaa1; font-weight: 650; }
 [data-field-renderer] [data-effect-source]:not([data-effect-projected]) { outline: 2px solid #ffe19a; outline-offset: 2px; }
+.rule-modifiers { margin-top: .45em; }
+.rule-modifiers:first-child { margin-top: 0; }
+.rule-modifier-duration { color: #afc5c8; font-size: .92em; }

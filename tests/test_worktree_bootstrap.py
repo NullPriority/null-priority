@@ -103,10 +103,26 @@ def _write_launcher(root: Path) -> Path:
 
 
 def _write_snapshot(root: Path, snapshot: dict[str, str] = SNAPSHOT) -> None:
-    coverage = root / "coverage"
-    coverage.mkdir(parents=True, exist_ok=True)
-    (coverage / "oracle-coverage.json").write_text(
-        json.dumps({"card_data_snapshot": snapshot}),
+    rules = root / "rules"
+    rules.mkdir(parents=True, exist_ok=True)
+    (rules / "manifest.json").write_text(
+        json.dumps(
+            {
+                "card_data_snapshot": {
+                    "database_schema_version": snapshot["schema_version"],
+                    "oracle_bulk": {
+                        "sha256": snapshot["oracle_source_sha256"],
+                        "oracle_id_count": int(snapshot["card_count"]),
+                        "updated_at": snapshot["scryfall_oracle_updated_at"],
+                    },
+                    "rulings_bulk": {
+                        "sha256": snapshot["rulings_source_sha256"],
+                        "ruling_count": int(snapshot["ruling_count"]),
+                        "updated_at": snapshot["scryfall_rulings_updated_at"],
+                    },
+                }
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -337,6 +353,7 @@ class WorktreeBootstrapTests(unittest.TestCase):
                 set(SNAPSHOT_FIELDS),
                 set(SNAPSHOT),
             )
+            self.assertFalse((root / "coverage" / "oracle-coverage.json").exists())
 
     def test_foreign_repository_hook_policy_is_preserved(self):
         with tempfile.TemporaryDirectory() as temporary:

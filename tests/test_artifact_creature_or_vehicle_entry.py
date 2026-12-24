@@ -1,33 +1,22 @@
 """Observe one permanent arrival under the printed artifact creature or Vehicle union."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class ArtifactCreatureOrVehicleEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "artifact-creature-or-vehicle-entry.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "artifact-creature-or-vehicle-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Artifact or Vehicle entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="artifact-creature-or-vehicle-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "artifact-creature-or-vehicle-entry-cards.json",
+        ),
+        deck_name="Artifact or Vehicle entry",
+    )
 
     def test_canoptek_draws_once_for_another_nontoken_artifact_creature_or_vehicle(self):
         game = self.session(60367720)
@@ -40,10 +29,7 @@ class ArtifactCreatureOrVehicleEntryTests(InheritedNativeFixture, unittest.TestC
             (self.add(game.engine, "Grizzly Bears", zone="hand"), False),
             (servo_spell, False),
         ]
-        self.assert_closed(game, source)
-        self.assert_closed(game, servo_spell)
-        self.prepare(game, mana={"C": 9, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, servo_spell, mana={"C": 9, "G": 1, "W": 1})
         self.cast_for(game, "A", source, reserve={"G": 1, "W": 1})
         self.resolve_top(game)
         self.assertEqual(0, self.trigger_count(game, source))

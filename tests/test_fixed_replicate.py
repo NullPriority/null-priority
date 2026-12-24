@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.56: repeated additional payments and one copy trigger."""
 
@@ -16,7 +18,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.replicate_model import FixedManaReplicateSpec, REPLICATE_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.util import mana_cost_to_vector
@@ -24,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-replicate-cards.json'
@@ -79,7 +81,7 @@ class FixedReplicateModelCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', self.compile(self.record(cost=cost)).status)
         self.assertNotEqual('exact', self.compile(self.record(body='Invent an unrepresented sibling.')).status)
         self.assertNotEqual('exact', self.compile(self.record(type_line='Creature — Wizard', power='1', toughness='1')).status)
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (REPLICATE_CAPABILITY, 'target.revalidate_resolution', 'trigger.placement.apnap'):
             changed = deepcopy(value)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['Replicate dependency withdrawn'])
@@ -108,15 +110,9 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'replicate.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Replicate witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Replicate witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def replicated_cast(self, session, source, count, targets=(), *, cost_base=None, **payment):
         for _ in range(16):
@@ -221,9 +217,8 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                     self.reject(session, 'cast:' + source.ref, replicate_count=1, cost_option='without_mana_cost', pay='auto')
                     self.replicated_cast(session, source, count, cost_base='without_mana_cost')
                 else:
-                    result = session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'cast:' + source.ref,
                         'cost_option': 'without_mana_cost', 'replicate_count': 0, 'pay': 'auto'})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual(1, len(session.state.stack))
                 self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 session = self.replay(session, load=True)
@@ -247,8 +242,7 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         bounce = self.add(engine, 'Unsummon', seat='B', zone='hand', ref='replicate-stale-bounce')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session, mana={'U': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 3})
         self.replicated_cast(session, source, 2, [first.ref])
         pending = self.resolve(session)
         self.assertEqual('semantic.storm', pending.kind)
@@ -266,7 +260,12 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
 
     def test_original_replicate_cards_require_complete_normal_admission(self):
         expected = {'Lose Focus', 'Super Combo', 'Train of Thought', 'Pyromatics', 'Gigadrowse',
-            'Leap of Flame', 'Vacuumelt', 'Shattering Spree','Consign to Memory','Thunderheads'}
+            'Leap of Flame', 'Vacuumelt', 'Shattering Spree','Consign to Memory','Thunderheads',
+            'Exterminate!', 'Hatchery Sliver'}
+        # Psionic Ritual has trusted capability declarations in shard-02, so an empty
+        # SemanticRegistry binds it capability_closed, while register_generated_programs
+        # keeps spell:front provisional until a closed effect proof recognizes p2_b3_41.
+        capability_only_promoted = {'Psionic Ritual'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
             if 'Replicate' in r.get('keywords', ())]
         self.assertEqual(19, len(rows))
@@ -276,6 +275,20 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                 program = compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(),
                     capability_registry=self.registry, capability_profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
+                if row['name'] in capability_only_promoted:
+                    self.assertTrue(binding['strict_capability_ready'], binding)
+                    session = self.session(70256007)
+                    source = self.add(session.engine, row['name'], zone='hand', ref='replicate-original-table')
+                    session_prog = compile_best_available_card_program(self.db, record,
+                        semantic_registry=session.engine.semantics, capability_registry=self.registry,
+                        capability_profile='commander_review')
+                    session_binding = bind_card_program_runtime(session_prog, capability_registry=self.registry,
+                        profile='commander_review')
+                    self.assertFalse(session_binding['strict_capability_ready'], session_binding)
+                    self.assertIn('trust_basis:unresolved', session_binding['blockers'])
+                    continue
+                if row['name'] == 'Changing Loyalty':
+                    self.assertIn('trust_basis:unresolved', binding['blockers'])
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
                 if row['name'] in expected:
                     session = self.session(70256007)

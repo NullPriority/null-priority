@@ -1,4 +1,6 @@
 """Native source redirection, original target slots, and paid activation evidence."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -68,8 +70,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
         for card in programs:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update(response_mana)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _entry_redirect(self, game, source, target):
         self.cast(game, "B", source)
@@ -88,8 +89,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
         action = self._activation_offer(game, source, "B")
         option = next(row for row in action["cost_options"] if bool(row.get("life_payment")) == life)
         command = {"action_id": action["id"], "cost_option": option["id"], "targets": [target.ref], "pay": "auto"}
-        response = game.act("pilot:B", command)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:B", command)
 
     def _choices(self, game):
         pending = self.resolve(game)
@@ -100,8 +100,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
         return tuple(offered["choice_schema"]["legal_values"])
 
     def _choose(self, game, value):
-        response = game.act("pilot:B", {"action_id": "choose", "choice": value})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": value})
 
     def test_meddler_can_replace_one_grouped_target_or_decline_after_reload(self):
         game = self.session(115_701_01)
@@ -214,8 +213,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         self.assertEqual("ward_counter_unless_pay", pending.payload_by_actor["A"]["operation"])
         game = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id":"choose", "pay":False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose", "pay":False})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, game.state.cards[first.object_id].marked_damage)
         self.assertEqual(0, game.state.cards[source.object_id].marked_damage)
@@ -233,7 +231,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
             spec = SourceDirectedRedirectSpec(optional)
             self.assertEqual(spec.effects, node.effects)
             self.assertEqual(spec.target_schema, node.target_schema)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SOURCE_DIRECTED_REDIRECT_CAPABILITY)
         row.update(status="blocked", blockers=["Source-directed redirect authority withdrawn."])
         registry = CapabilityRegistry(raw)
@@ -358,8 +356,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
         for targets in ([], [aura_ref], [repeated_ref], [ability_ref], [untargeted_ref], [spell_ref, copy.ref]):
             self.assertFalse(game.act("pilot:B", {"action_id": "choose", "targets": targets}).ok, targets)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", {"action_id": "choose", "targets": [copy.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": [copy.ref]})
         self.assertEqual(("slot:0", "decline"), self._choices(game))
         self._choose(game, "slot:0")
         by_ref = {item.ref: item for item in game.state.stack}

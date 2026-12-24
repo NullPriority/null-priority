@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..discover_model import (
-    DISCOVER_CAPABILITY, DISCOVER_OPERATION, DISCOVER_STEP_OPERATION, NONLAND_SCAN_OPERATION, NONLAND_SCAN_STEP_OPERATION,
+    DISCOVER_FINISH_OPERATION, DISCOVER_CAPABILITY, DISCOVER_OPERATION, DISCOVER_STEP_OPERATION, NONLAND_SCAN_OPERATION, NONLAND_SCAN_STEP_OPERATION,
     QUALIFIED_SCAN_CAPABILITY, QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_STEP_OPERATION,
     QUALIFIED_SCAN_CAST_OPERATION, QUALIFIED_SCAN_FINISH_OPERATION,
     DISCOVER_TREASURE_DIFFERENCE_VERSION, ExileCastProgress, RecordedDiscoverCard,
-    discover_spell_qualifies, discover_zone_counter,
+    discover_card_qualifies, discover_zone_counter,
     require_current_discover_cards, validate_discover_effect, validate_nonland_scan_effect, validate_qualified_scan_effect,
 )
 from ..replacement.immutable import FrozenMap
@@ -18,6 +18,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .discover_cast import DiscoverCastChoiceHandler
 from .model import AutoContinue,SemanticChoiceError,SemanticChoicePreparation
+from .model import automatic_preparation
 
 
 def _identity(row):
@@ -25,9 +26,12 @@ def _identity(row):
 
 
 def _automatic(effect, follow=None, intents=(), *, reason='Continue the current Discover procedure.'):
-    return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-        preparation_intents=tuple(intents),auto_continue=AutoContinue(
-            reason=reason, prepend_effects=(FrozenMap(follow),) if follow is not None else ()))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=tuple(intents),
+        reason=reason,
+        prepend_effects=(FrozenMap(follow),) if follow is not None else (),
+    )
 
 
 def _after_pending(progress,pending,query,actor):
@@ -51,10 +55,10 @@ def _after_pending(progress,pending,query,actor):
         candidate = ("instant" in row.types or "sorcery" in row.types) and (
             progress.exclusive_mana_value is None or row.mana_value < progress.exclusive_mana_value
         )
+    elif progress.amount is None:
+        candidate = 'land' not in row.types
     else:
-        candidate = 'land' not in row.types and (
-            progress.amount is None or discover_spell_qualifies(progress.amount, mana_value=row.mana_value)
-        )
+        candidate = discover_card_qualifies(progress.amount, types=row.types, mana_value=row.mana_value)
     recorded = RecordedDiscoverCard.from_public_value(row.mana_value) if progress.recorded_card is not None else None
     return replace(progress, exiled=(*progress.exiled, _identity(row)),
                    candidate_ref=row.ref if candidate else None, recorded_card=recorded)
@@ -82,6 +86,12 @@ def _scan(effect,context,progress):
     if not refs:
         if nonland:
             return _automatic(effect, reason='The exile scan found no nonland card.')
+        if (progress.finish_operation == DISCOVER_FINISH_OPERATION and progress.exiled
+                and progress.recorded_card is None):
+            last = context.query.object(progress.exiled[-1].ref, zones=('exile',))
+            if last is None or last.mana_value is None:
+                raise SemanticChoiceError('Discover lost the final public exile value')
+            progress = replace(progress, exhausted_value=last.mana_value)
         return _automatic(effect,{'op':progress.finish_operation,'player':context.actor,
             'progress':progress.to_dict()})
     row=context.query.object(refs[0],zones=('library',))
@@ -117,6 +127,12 @@ class DiscoverScanHandler:
     def prepare(self,effect,context):
         try:
             cross_controller = self.operation in {NAME_SCAN_OPERATION, NAME_SCAN_STEP_OPERATION}
+            if self.operation in {DISCOVER_OPERATION, DISCOVER_STEP_OPERATION} and context.actor != context.stack_controller:
+                from ..rules.zoyowas_justice import matches_owner_discover
+
+                amount = (effect.get("amount") if self.operation == DISCOVER_OPERATION
+                          else ExileCastProgress.from_dict(effect["progress"]).amount)
+                cross_controller = matches_owner_discover(context.query, context.stack_ref, context.actor, amount)
             if (effect.get('op')!=self.operation or effect.get('player')!=context.actor
                     or (not cross_controller and context.actor != context.stack_controller)
                     or context.actor not in context.query.active_seats):
@@ -127,13 +143,20 @@ class DiscoverScanHandler:
                 progress = ExileCastProgress(effect['amount'], (), None, recorded_card=recorded)
             elif self.operation == NONLAND_SCAN_OPERATION:
                 validate_nonland_scan_effect(effect, resolved=True)
-                from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION
+                from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION, SOURCE_POWER_NONLAND_SCAN_VERSION
 
                 if effect["schema_version"] == SHUFFLED_NONLAND_REVEAL_VERSION:
                     from .shuffled_nonland_reveal import prepare_shuffle
 
                     return prepare_shuffle(effect, context)
-                progress = ExileCastProgress(None, (), None, nonland_cast_limit=effect.get("nonland_cast_limit"))
+                if effect["schema_version"] == SOURCE_POWER_NONLAND_SCAN_VERSION:
+                    stack = context.query.stack_object(context.stack_ref)
+                    source_ref = getattr(stack, "source_ref", None) if stack is not None else None
+                    source_row = context.query.object(source_ref, zones=("battlefield",)) if source_ref else None
+                    power = source_row.effective_power if (source_row is not None and type(source_row.effective_power) is int) else 0
+                    progress = ExileCastProgress(None, (), None, nonland_cast_limit=power, bottom_random=True)
+                else:
+                    progress = ExileCastProgress(None, (), None, nonland_cast_limit=effect.get("nonland_cast_limit"))
             elif self.operation == QUALIFIED_SCAN_OPERATION:
                 validate_qualified_scan_effect(effect, resolved=True)
                 if effect['supplier'] not in context.query.active_seats:

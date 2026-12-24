@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 
@@ -21,6 +19,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class CommanderDamageIdentityTests(unittest.TestCase):
@@ -30,9 +30,7 @@ class CommanderDamageIdentityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int = 903_100_001):
         session = make_session(
@@ -362,11 +360,7 @@ class CommanderDamageIdentityTests(unittest.TestCase):
             self.assertEqual({commander.commander_designation_id: 4}, receiver.commander_damage_received)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "commander-identity-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "commander-identity-record")
         self.assertEqual(1, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

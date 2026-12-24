@@ -10,14 +10,13 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime import PlaceCountersIntent, RecordChoiceIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _EFFECT_FIELDS = {"op", "player", "amount"}
@@ -164,39 +163,34 @@ class FixedBolsterChoiceHandler:
             }
         )
         if not creatures:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="the Bolster player controls no creatures"
-                ),
+                reason="the Bolster player controls no creatures",
             )
         legal = _least_toughness_creatures(creatures)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a creature you control tied for least toughness "
-                    f"to bolster {amount}."
-                ),
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=tuple(row.ref for row in legal),
-                    zones=("battlefield",),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": tuple(
-                            {
-                                "id": row.ref,
-                                "name": row.printed_name,
-                                "toughness": row.effective_toughness,
-                            }
-                            for row in legal
-                        ),
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose a creature you control tied for least toughness "
+                f"to bolster {amount}."
+            ),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=tuple(row.ref for row in legal),
+                zones=("battlefield",),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": tuple(
+                        {
+                            "id": row.ref,
+                            "name": row.printed_name,
+                            "toughness": row.effective_toughness,
+                        }
+                        for row in legal
+                    ),
+                }
             ),
             continuation_effect=continuation,
         )

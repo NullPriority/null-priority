@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,
     STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION,
-    SOURCE_CHARGE_WIN_CAPABILITY,SOURCE_CHARGE_WIN_VERSION)
+    SOURCE_CHARGE_WIN_CAPABILITY,SOURCE_CHARGE_WIN_VERSION,NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
 from ..source_maintenance import SourceMaintenanceSpec
+from ..state_trigger_model import PAGE_EXILE_VERSION
+from .page_counter_cost import PAGE_CAPABILITY, page_exile_effect
 
 
 def source_counter_state_exile_effect():
@@ -18,10 +20,15 @@ def source_charge_state_win_effect():
 
 
 def state_trigger_capabilities(spec):
+    if spec.schema_version == PAGE_EXILE_VERSION:
+        return tuple(sorted({*spec.capabilities, PAGE_CAPABILITY, "life.gain.fixed_public_scope",
+                             "permanent.exile.effect", "zone.change.destination_replacement"}))
     if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
         from .upkeep_game_win import PLAYER_WIN_CAPABILITY
 
         return tuple(sorted({*spec.capabilities, SOURCE_CHARGE_WIN_CAPABILITY, PLAYER_WIN_CAPABILITY}))
+    if spec.schema_version == NO_LEGENDARY_VAMPIRE_EXILE_VERSION:
+        return tuple(sorted({*spec.capabilities, "permanent.exile.effect"}))
     result = ({SOURCE_COUNTER_EXILE_CAPABILITY, "permanent.exile.effect"}
               if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION else set(SourceMaintenanceSpec().capabilities))
     return tuple(sorted({*spec.capabilities, *result}))
@@ -33,12 +40,18 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
+    if spec.schema_version == PAGE_EXILE_VERSION:
+        expected = page_exile_effect()
+        if (program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or len(program.effects) != 1 or type(program.effects[0].get("page_exile_version")) is not int):
+            raise ValueError("Expected the original page counter state trigger")
+    elif spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
         expected = source_charge_state_win_effect()
         if program.handlers or program.cost_schema is not None or program.trigger_limit is not None:
             raise ValueError("Source counter win requires an ordinary unconditional resolving trigger")
     else:
-        expected = (source_counter_state_exile_effect() if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION
+        expected = (source_counter_state_exile_effect()
+                    if spec.schema_version in (SOURCE_COUNTER_EXILE_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
                     else SourceMaintenanceSpec().effect())
     if program.active_zone != 'battlefield' or program.target_schema is not None or tuple(program.effects) != (expected,):
         raise ValueError('State trigger requires its exact original battlefield result')
@@ -51,6 +64,16 @@ def _same_occurrence(value,source,program):
 
 
 def state_trigger_available(host,source,program,trigger_batch=None):
+    # This gate runs on selected face programs before creating stack items.
+    # A granted trigger already on the stack does not revisit this gate.
+    if program.event == "step.begin":
+        from ..permanent_designations import effective_infinity_programs
+        from ..errors import GameRuleError
+
+        try:
+            return bool(effective_infinity_programs(source, (program,)))
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
     if program.event!=STATE_TRIGGER_EVENT:return True
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
     if source.zone!='battlefield' or source.phased_out:return False

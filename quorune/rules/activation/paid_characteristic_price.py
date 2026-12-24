@@ -40,7 +40,7 @@ def source_sacrifice_power_price_is_closed(cost):
     return source_tap_sacrifice_price_is_closed(cost, with_mana=True)
 
 
-def activation_creature_sacrifice_choice(cost, *, card_type="creature"):
+def activation_creature_sacrifice_choice(cost, *, card_type="creature", allow_life_payment=False):
     if not isinstance(cost, Mapping):
         choices = getattr(cost, 'choices', None)
         if not isinstance(choices, (tuple, list)) or any(not isinstance(c, CostChoice) for c in choices):
@@ -58,7 +58,13 @@ def activation_creature_sacrifice_choice(cost, *, card_type="creature"):
         return None
     if any(cost.get(k) is not False for k in ('discard_source', 'sacrifice_source', 'exile_source', 'untap_source')):
         return None
-    if any(cost.get(k) for k in ('life_payment', 'energy_payment', 'source_counter_removal_cost', 'loyalty_delta',
+    life_payment = cost.get('life_payment')
+    if allow_life_payment:
+        if life_payment is not None and (type(life_payment) is not int or life_payment < 0):
+            return None
+    elif life_payment:
+        return None
+    if any(cost.get(k) for k in ('energy_payment', 'source_counter_removal_cost', 'loyalty_delta',
             'waterbend', 'random_discard_payment', 'announced_x_symbols')):
         return None
     choices = cost.get('choices')

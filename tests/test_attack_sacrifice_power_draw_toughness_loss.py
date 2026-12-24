@@ -1,21 +1,17 @@
 """Native evidence for turn life loss and a two-stat sacrifice result."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ ORIGINAL = "Greven, Predator Captain"
 
 
 class AttackSacrificePowerDrawToughnessLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "attack-sacrifice-power-draw-toughness-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attack-sacrifice-power-draw-toughness-loss-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack sacrifice separate stats", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attack-sacrifice-power-draw-toughness-loss.sqlite3",
+        sources=("attack-sacrifice-power-draw-toughness-loss-cards.json",),
+        deck_name="Attack sacrifice separate stats",
+    )
 
     def programs(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -122,8 +113,7 @@ class AttackSacrificePowerDrawToughnessLossTests(InheritedNativeFixture, unittes
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         last_event = game.state.event_sequence
-        submitted = game.act("pilot:A", {"action_id": "choose", "cards": [spider.ref]})
-        self.assertTrue(submitted.ok, submitted.summary)
+        submitted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [spider.ref]})
         self.assertIsNone(self.resolve(game))
         drawn = set(game.state.players["A"].zones["hand"]) - old_hand
         self.assertEqual(5, len(drawn))
@@ -143,10 +133,7 @@ class AttackSacrificePowerDrawToughnessLossTests(InheritedNativeFixture, unittes
         source = self.add(game.engine, ORIGINAL)
         source.acquired_control_turn_count = -1
         wall = self.add(game.engine, "Wall of Wood")
-        self.assert_closed(game, source)
-        self.assert_closed(game, wall)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, wall)
         self.attack(game, [(source, "B")])
         initial_hand = set(game.state.players["A"].zones["hand"])
         self.assertEqual("choice.apnap", self.resolve(game).kind)
@@ -170,8 +157,7 @@ class AttackSacrificePowerDrawToughnessLossTests(InheritedNativeFixture, unittes
         blank = self.add(game.engine, "Lignify", zone="hand")
         for card in (source, blood, donate, blank):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 2, "G": 1})
         self.cast_for(game, "A", blood, ["B"], reserve={"C": 3, "U": 1, "G": 1})
         self.resolve_top(game)
         self.assertEqual(38, game.state.players["B"].life)

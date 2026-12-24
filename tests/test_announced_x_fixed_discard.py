@@ -1,4 +1,6 @@
 """CR 107.3a, 602.2b, 701.9a: X does not change fixed discard costs."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -78,7 +80,7 @@ class AnnouncedXDiscardModelTests(unittest.TestCase):
             missing=replace(node,capability_dependencies=tuple(c for c in node.capability_dependencies if c!=cap))
             with self.assertRaisesRegex(TargetEffectAssuranceError,'lost required capabilities'):
                 TargetEffectCorpusCollector().observe(card,replace(ir,faces=(replace(ir.faces[0],nodes=(missing,)),)))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['X fixed discard withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -220,8 +222,7 @@ class AnnouncedXDiscardNativeTests(InheritedNativeFixture,unittest.TestCase):
         game = self.session(20210170)
         greel = self.add(game.engine, "Greel, Mind Raker")
         greel.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in actions if row["id"].startswith("activate:" + greel.ref + ":")
                    and row.get("choice_schema", {}).get("x")]

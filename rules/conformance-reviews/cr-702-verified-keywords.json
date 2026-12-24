@@ -1,0 +1,1319 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 702 keyword ability behavior",
+  "cases": [
+    {
+      "rule_id": "702.17a",
+      "rule_text_sha256": "99354a7070a675254ec98f6c7e7457e37d8b127fb485dd5bf7fbb2317fa680b0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.aerial_blocking.aerial_block_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_aerial_blocking.AerialBlockingTests.test_flying_attacker_requires_flying_or_reach_blocker",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_ground_attacker_is_outside_aerial_restriction",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_current_keywords_are_case_insensitive_and_redundant",
+        "tests.test_aerial_blocking.AerialBlockingIntegrationTests.test_current_flying_and_reach_share_offer_and_command_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Reach applies continuously to the current blocker snapshot, including changes between declaration and submission."
+      ]
+    },
+    {
+      "rule_id": "702.17b",
+      "rule_text_sha256": "235ade45b15934aba11548aa58efd08a31a31cd5661dc7dc3e9228f30a7a678b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.aerial_blocking.aerial_block_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_aerial_blocking.AerialBlockingTests.test_flying_attacker_requires_flying_or_reach_blocker",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_ground_attacker_is_outside_aerial_restriction",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_current_keywords_are_case_insensitive_and_redundant",
+        "tests.test_aerial_blocking.AerialBlockingIntegrationTests.test_current_flying_and_reach_share_offer_and_command_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A flying attacker excludes ground-only blockers but permits flying and reach. A ground attacker does not impose the restriction. Illegal submissions preserve state and other seats receive no block decision."
+      ]
+    },
+    {
+      "rule_id": "702.17c",
+      "rule_text_sha256": "b3c91811855d531f79e8405ae6ed09610d5febac279383eccd32833f58d8679d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.keyword_abilities.normalized_characteristic_keywords",
+        "quorune.aerial_blocking.aerial_block_verdict"
+      ],
+      "executable_test_ids": [
+        "tests.test_aerial_blocking.AerialBlockingTests.test_flying_attacker_requires_flying_or_reach_blocker",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_ground_attacker_is_outside_aerial_restriction",
+        "tests.test_aerial_blocking.AerialBlockingTests.test_current_keywords_are_case_insensitive_and_redundant",
+        "tests.test_aerial_blocking.AerialBlockingIntegrationTests.test_current_flying_and_reach_share_offer_and_command_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Mixed-case duplicate Reach entries allow the same flying block as a singleton. Removing both leaves the ground blocker ineligible."
+      ]
+    },
+    {
+      "rule_id": "702.20a",
+      "rule_text_sha256": "66c92ab2337b3e1e1597069b7676516725618e785e0ae698c40d5ee666b180f8",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.tap_state.tap_declared_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_uses_current_effective_keywords",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_fails_closed_before_batch_mutation",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_is_defender_independent_in_four_player_combat"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Declaration samples live Vigilance before batch tapping and rejects invalid participants without a partial write."
+      ]
+    },
+    {
+      "rule_id": "702.20b",
+      "rule_text_sha256": "c528ae5f2faeb5c2710c268859c1c9e0495109434f905d2b891fb311be1c803a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.tap_state.tap_declared_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_uses_current_effective_keywords",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_fails_closed_before_batch_mutation",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_is_defender_independent_in_four_player_combat"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Ordinary attackers tap while vigilant attackers stay untapped independently of the defending seat."
+      ]
+    },
+    {
+      "rule_id": "702.20c",
+      "rule_text_sha256": "46631b3a04d9bdc72966c9e4ff4c7a6424f7deced90576a5d9c64761fea34cb6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.tap_state.tap_declared_attackers"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_attackers_tap_except_vigilance_then_active_player_gets_priority",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_uses_current_effective_keywords",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_tap_owner_fails_closed_before_batch_mutation",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_vigilance_is_defender_independent_in_four_player_combat"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A duplicate Vigilance pair omits exactly the vigilant attacker from the tap batch, matching single instances across three defenders."
+      ]
+    },
+    {
+      "rule_id": "702.23a",
+      "rule_text_sha256": "efe6b21bb7c9342030c6b1a40ce9be2a369b4e28da425e142de19401de27e2ca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rampage",
+        "quorune.rampage.rampage_resolution_bonus"
+      ],
+      "executable_test_ids": [
+        "tests.test_rampage_rules.RampageModelTests.test_rampage_derives_per_instance_only_when_attacking_and_samples_current_blockers",
+        "tests.test_rampage_rules.RampageActionTests.test_original_craw_giant_samples_blockers_at_resolution_and_retains_bonus_after",
+        "tests.test_rampage_rules.RampageActionTests.test_original_horrible_hordes_one_blocker_has_zero_bonus_and_source_blink_is_stale",
+        "tests.test_rampage_rules.RampageActionTests.test_original_rampage_removed_before_blocks_produces_no_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only a blocked attacker with the ability triggers. One remaining blocker gives no increase and two give exactly one increment."
+      ]
+    },
+    {
+      "rule_id": "702.23b",
+      "rule_text_sha256": "036a25fb981e1a3020435e803293738e9239e2ceb0fbecb22b26d2f96b392e8e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rampage",
+        "quorune.rampage.rampage_resolution_bonus"
+      ],
+      "executable_test_ids": [
+        "tests.test_rampage_rules.RampageModelTests.test_rampage_derives_per_instance_only_when_attacking_and_samples_current_blockers",
+        "tests.test_rampage_rules.RampageActionTests.test_original_craw_giant_samples_blockers_at_resolution_and_retains_bonus_after",
+        "tests.test_rampage_rules.RampageActionTests.test_original_horrible_hordes_one_blocker_has_zero_bonus_and_source_blink_is_stale",
+        "tests.test_rampage_rules.RampageActionTests.test_original_rampage_removed_before_blocks_produces_no_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Removing a blocker before resolution reduces the bonus. Removing another afterward leaves the sampled power unchanged through damage."
+      ]
+    },
+    {
+      "rule_id": "702.23c",
+      "rule_text_sha256": "194edc4f9d23920960e10ba8a08da1dea727f7db41cfbecc99d73df133b3d2b5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rampage",
+        "quorune.rampage.rampage_resolution_bonus"
+      ],
+      "executable_test_ids": [
+        "tests.test_rampage_rules.RampageModelTests.test_rampage_derives_per_instance_only_when_attacking_and_samples_current_blockers",
+        "tests.test_rampage_rules.RampageActionTests.test_original_craw_giant_samples_blockers_at_resolution_and_retains_bonus_after",
+        "tests.test_rampage_rules.RampageActionTests.test_original_horrible_hordes_one_blocker_has_zero_bonus_and_source_blink_is_stale",
+        "tests.test_rampage_rules.RampageActionTests.test_original_rampage_removed_before_blocks_produces_no_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Separate amounts produce two occurrences and independent bonuses of two and four for three blockers. Both drop to zero with one blocker."
+      ]
+    },
+    {
+      "rule_id": "702.38a",
+      "rule_text_sha256": "2c79599288ce46fc070dfc724d6ed338218967185287787ba6473ec562675e80",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.amplify_nodes",
+        "quorune.replacement.amplify",
+        "quorune.rules.amplify"
+      ],
+      "executable_test_ids": [
+        "tests.test_amplify.AmplifyReplacementTests.test_amplify_uses_prospective_types_and_excludes_simultaneous_entrants",
+        "tests.test_amplify.AmplifyRuntimeTests.test_simultaneous_original_entries_exclude_both_hand_entrants",
+        "tests.test_amplify.AmplifyRuntimeTests.test_decline_and_empty_selection_preserve_hidden_hand_across_replay",
+        "tests.test_amplify.AmplifyRuntimeTests.test_actual_warhawk_privately_reveals_only_selected_cards_and_combines_counters",
+        "tests.test_amplify.AmplifyRuntimeTests.test_copied_amplify_uses_the_copier_controller_and_current_types"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The prospective type set filters private hand choices and excludes simultaneous entrants. Declining discloses nothing. Revealing eligible cards adds counters to the entering creature under its current controller."
+      ]
+    },
+    {
+      "rule_id": "702.38b",
+      "rule_text_sha256": "219c40956ad0e2c5259c30dedee582c6602225ec129ac540179669526c86f5b3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.amplify_nodes",
+        "quorune.replacement.amplify",
+        "quorune.rules.amplify"
+      ],
+      "executable_test_ids": [
+        "tests.test_amplify.AmplifyCompilerTests.test_fixed_amplify_spans_and_repeated_instances",
+        "tests.test_amplify.AmplifyReplacementTests.test_independent_amplify_instances_share_the_entry_counter_occurrence",
+        "tests.test_amplify.AmplifyReplacementTests.test_all_amplify_contributions_precede_nested_quantity_replacement",
+        "tests.test_amplify.AmplifyReplacementTests.test_amplify_uses_prospective_types_and_excludes_simultaneous_entrants",
+        "tests.test_amplify.AmplifyRuntimeTests.test_simultaneous_original_entries_exclude_both_hand_entrants",
+        "tests.test_amplify.AmplifyRuntimeTests.test_decline_and_empty_selection_preserve_hidden_hand_across_replay",
+        "tests.test_amplify.AmplifyRuntimeTests.test_actual_warhawk_privately_reveals_only_selected_cards_and_combines_counters",
+        "tests.test_amplify.AmplifyRuntimeTests.test_copied_amplify_uses_the_copier_controller_and_current_types"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Distinct Amplify 1 and 2 selections can reuse an eligible card. Their weighted contributions combine before quantity replacement, while empty reveals produce no counter child."
+      ]
+    },
+    {
+      "rule_id": "702.46a",
+      "rule_text_sha256": "afeefeedb7f395d48feee11c3e3d3e864016fb204c279b6779d50cbd44742b38",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes",
+        "quorune.compiler.repeated_keyword_event_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_five_mana_cast_death_and_two_distinct_returns_preserve_principal_and_replay",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_two_instances_can_choose_same_target_and_second_fizzles",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_independent_optional_results_allow_declining_only_one_instance",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_stifle_counters_one_instance_and_leaves_the_other_independent",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_graveyard_exile_response_invalidates_both_targets_without_optional_choices",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_return_fault_restores_pending_choice_zone_events_and_retries_once"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Death allows an optional return from the controller graveyard. Foreign, non-Spirit and over-limit cards are excluded and revalidation prevents moving an exiled target."
+      ]
+    },
+    {
+      "rule_id": "702.46b",
+      "rule_text_sha256": "24416aab29fb520a4f99a345cf9f8ab0e34330b1e7c6dfbd596a54aa42a389e3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.keyword_event_effect_nodes",
+        "quorune.compiler.repeated_keyword_event_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_five_mana_cast_death_and_two_distinct_returns_preserve_principal_and_replay",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_two_instances_can_choose_same_target_and_second_fizzles",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_independent_optional_results_allow_declining_only_one_instance",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_stifle_counters_one_instance_and_leaves_the_other_independent",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_graveyard_exile_response_invalidates_both_targets_without_optional_choices",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_actual_return_fault_restores_pending_choice_zone_events_and_retries_once",
+        "tests.test_repeated_keyword_event_nodes.RepeatedNumericKeywordNativeTests.test_fresh_native_registration_identity_collapse_is_killed_before_two_trigger_gameplay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Two Soulshift registrations order independently. One may be declined or countered, and a shared target returned once leaves the second trigger without a legal target."
+      ]
+    },
+    {
+      "rule_id": "702.48a",
+      "rule_text_sha256": "87c0c6963ca6169de4d34d092140232ebbead3425cf2018457d4cd60c1bb7221",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.offering_model.reduce_offering_total",
+        "quorune.rules.casting.offering_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_exact_source_and_offering_mana_reduction_boundaries",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_off_turn_offering_locks_color_reduction_and_precedes_counter_response",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_normal_main_phase_cast_keeps_the_fox"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "An off-turn response is legal with a qualifying Fox and its cost credit after tax. Normal timing keeps the Fox. Other subtypes and opponents’ creatures cannot pay."
+      ]
+    },
+    {
+      "rule_id": "702.48b",
+      "rule_text_sha256": "e0e5b7c3bc60d6374857dc49b0117a0b392c34eb384a6af9626a205ae16b60fa",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.offering_model.reduce_offering_total",
+        "quorune.rules.casting.offering_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_exact_source_and_offering_mana_reduction_boundaries",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_off_turn_offering_locks_color_reduction_and_precedes_counter_response",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_normal_main_phase_cast_keeps_the_fox"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The announced option determines one sacrifice. Substituting a different eligible Fox is atomic rejection. Payment moves only the chosen Fox before a response can counter the spell."
+      ]
+    },
+    {
+      "rule_id": "702.48c",
+      "rule_text_sha256": "415fc5cd07f79010a47d98e71602bd0ae56a4cac0a04d729ef66aeeff3e948f1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.offering_model.reduce_offering_total",
+        "quorune.rules.casting.offering_costs"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_exact_source_and_offering_mana_reduction_boundaries",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_off_turn_offering_locks_color_reduction_and_precedes_counter_response",
+        "tests.test_fixed_emerge.OfferingNativeTests.test_patron_normal_main_phase_cast_keeps_the_fox"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Generic credit reduces generic requirements. Matching white is consumed first, with excess white and unmatched red or colorless reducing generic. Hybrid alternatives are separate vectors."
+      ]
+    },
+    {
+      "rule_id": "702.61a",
+      "rule_text_sha256": "c08e39c59763bbc30a0964ae26746cacbdb1d939fa3fb14c03e3d1b9491de2f9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.static_cast_rules.split_second_is_active",
+        "quorune.compiler.stack_static_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_actual_sudden_shock_blocks_casts_and_nonmana_abilities_but_allows_mana",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_cast_trigger_resolves_above_split_second_without_unlocking_priority",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_split_second_copy_restricts_until_last_spell_copy_leaves",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_only_trusted_stack_spell_sources_publish_the_restriction",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_actual_morph_face_up_special_action_remains_legal_during_split_second"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only a current stack spell imposes the restriction. Cast and nonmana submissions fail without mutation until the last such spell leaves, including when a copy remains."
+      ]
+    },
+    {
+      "rule_id": "702.61b",
+      "rule_text_sha256": "a74c76535a154fb211feac9d697d1b61abc8e9d6530422468b279487c3328272",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.semantic_runtime.static_cast_rules.split_second_is_active",
+        "quorune.compiler.stack_static_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_actual_sudden_shock_blocks_casts_and_nonmana_abilities_but_allows_mana",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_cast_trigger_resolves_above_split_second_without_unlocking_priority",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_split_second_copy_restricts_until_last_spell_copy_leaves",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_only_trusted_stack_spell_sources_publish_the_restriction",
+        "tests.test_split_second_rules.SplitSecondRuntimeTests.test_actual_morph_face_up_special_action_remains_legal_during_split_second"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Mana activation and the face-up special action remain legal. A normal cast trigger resolves above the spell without releasing the prohibition on ordinary responses."
+      ]
+    },
+    {
+      "rule_id": "702.95a",
+      "rule_text_sha256": "2b7f2f93aa69ac6c57b791cb991a050a697a955eed1d3b4c36ee39df729f75a3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.soulbond_state.opportunity_candidates",
+        "quorune.soulbond_state.commit_soulbond_pair"
+      ],
+      "executable_test_ids": [
+        "tests.test_soulbond.SoulbondPairModelTests.test_self_entry_and_other_entry_have_distinct_untargeted_candidates",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_other_entry_only_offers_the_entered_creature_and_decline_does_not_pair",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_controller_change_before_resolution_invalidates_the_original_pairing_controller",
+        "tests.test_soulbond.SoulbondStateOwnerTests.test_choice_snapshot_decline_and_pinned_intent_use_the_same_candidates",
+        "tests.test_soulbond.SoulbondStateOwnerTests.test_choice_rejects_stale_source_or_entered_identity_without_initializing_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Self entry may pair with another eligible creature. Other entry offers only the entrant and decline, control change or stale identities prevent pairing."
+      ]
+    },
+    {
+      "rule_id": "702.95b",
+      "rule_text_sha256": "9516ed33702e67a01181d3aaa223792e4b4614f1b0b1032e8969229822630860",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.soulbond_state.paired_object_identity",
+        "quorune.semantic_runtime.soulbond.SoulbondPairedGrantHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_soulbond.SoulbondPairModelTests.test_pair_codec_and_symmetric_membership_are_closed",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_donna_and_her_partner_create_separate_lethal_damage_triggers_and_replay",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_own_entry_offers_optional_untargeted_pair_and_grants_both_flying",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_zone_departure_immediately_unpairs_both_and_removes_flying_from_survivor",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_public_pair_projection_exposes_references_without_private_hands_or_identities",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_token_copy_does_not_copy_pair_relation_and_can_form_its_own_pair"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both partners gain the relationship and corresponding benefits. A copy starts unpaired and public references disclose no private hands."
+      ]
+    },
+    {
+      "rule_id": "702.95d",
+      "rule_text_sha256": "e4172c67dd588bcea22bc1134125cf6f0a810ef0417fe9d3cfba8a0edf31d967",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.soulbond_state.opportunity_candidates",
+        "quorune.soulbond_state.commit_soulbond_pair"
+      ],
+      "executable_test_ids": [
+        "tests.test_soulbond.SoulbondPairModelTests.test_live_pair_cannot_be_replaced_and_other_unpaired_objects_remain_available",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_simultaneous_creature_entries_queue_opportunities_then_only_one_pair_forms",
+        "tests.test_soulbond.SoulbondStateOwnerTests.test_invalid_pair_and_conflicting_proposal_leave_all_authority_unchanged"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Competing simultaneous opportunities form just one pair. Neither member may replace its live partner and conflicting commits leave state unchanged."
+      ]
+    },
+    {
+      "rule_id": "702.95e",
+      "rule_text_sha256": "d89c9541d968c5202eb352aebc4f49c5eaf0e641d9644b9e517f340f3a05988a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.soulbond_state.reconcile_soulbond_pairs",
+        "quorune.soulbond_state.end_pairs_containing"
+      ],
+      "executable_test_ids": [
+        "tests.test_soulbond.SoulbondPairModelTests.test_control_and_phase_epochs_prevent_restoration_but_untapping_does_not_unpair",
+        "tests.test_soulbond.SoulbondPairModelTests.test_departure_control_type_phase_and_new_incarnation_expire_both_endpoints",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_zone_departure_immediately_unpairs_both_and_removes_flying_from_survivor",
+        "tests.test_soulbond.SoulbondRuntimeTests.test_creature_type_loss_ends_pair_and_restoring_type_does_not_repair",
+        "tests.test_soulbond.SoulbondStateOwnerTests.test_real_control_continuity_expires_pair_after_control_is_restored"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Departure, control change and type loss expire both endpoints. Restoring the condition does not restore the pair and untapping alone preserves it."
+      ]
+    },
+    {
+      "rule_id": "702.102a",
+      "rule_text_sha256": "d5e63bae782e58f6bf72101d208f94db8e6aeea2b6b7604f43d2fd673dd13105",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.fuse.fuse_cast_view",
+        "quorune.rules.fuse.commit_fuse_cast",
+        "quorune.rules.fuse.revalidate_fuse_cast",
+        "quorune.rules.fuse.fuse_characteristic_values",
+        "quorune.semantic_runtime.fuse.FuseAbilityHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_actual_alive_well_observes_created_token",
+        "tests.test_fuse_rules.FuseTests.test_fuse_method_rejects_nonhand_origins_single_faces_and_unrelated_cards",
+        "tests.test_fuse_rules.FuseTests.test_fresh_method_target_and_order_omissions_are_killed",
+        "tests.test_fuse_rules.FuseTests.test_actual_alive_and_well_can_each_be_cast_alone",
+        "tests.test_fuse_rules.FuseTests.test_actual_impulse_permission_allows_each_half_from_exile_but_cannot_fuse",
+        "tests.test_fuse_rules.FuseTests.test_missing_fused_executable_keeps_all_three_casts_unavailable"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Choose a half or one fused spell before stack commitment. Impulse permission from exile permits either single half only."
+      ]
+    },
+    {
+      "rule_id": "702.102b",
+      "rule_text_sha256": "9ef93197741c308a39ff9fb003bf3a67637e0f04e8c00fdaa18c61b74cda0930",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.fuse.fuse_cast_view",
+        "quorune.rules.fuse.commit_fuse_cast",
+        "quorune.rules.fuse.revalidate_fuse_cast",
+        "quorune.rules.fuse.fuse_characteristic_values",
+        "quorune.semantic_runtime.fuse.FuseAbilityHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_closed_fuse_model_and_unsupported_sources",
+        "tests.test_fuse_rules.FuseTests.test_actual_alive_well_observes_created_token",
+        "tests.test_fuse_rules.FuseTests.test_actual_fused_copy_retains_combined_characteristics_and_target_roles",
+        "tests.test_fuse_rules.FuseTests.test_fuse_method_rejects_nonhand_origins_single_faces_and_unrelated_cards",
+        "tests.test_fuse_rules.FuseTests.test_composition_and_independent_runtime_minima_reject_tampering"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fused stack identity and its copy retain combined characteristics and target roles. Single faces cannot use the fused method."
+      ]
+    },
+    {
+      "rule_id": "702.102c",
+      "rule_text_sha256": "8f49ca9eeca9d9daddff1730c4f266dff3f6adb95b8f407495d2d7039503caf2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.fuse.fuse_cast_view",
+        "quorune.rules.fuse.commit_fuse_cast",
+        "quorune.rules.fuse.revalidate_fuse_cast",
+        "quorune.rules.fuse.fuse_characteristic_values",
+        "quorune.semantic_runtime.fuse.FuseAbilityHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_actual_alive_well_observes_created_token",
+        "tests.test_fuse_rules.FuseTests.test_actual_free_and_wubrg_prices_combine_with_fuse_and_one_tax",
+        "tests.test_fuse_rules.FuseTests.test_actual_reduction_applies_once_to_combined_printed_cost",
+        "tests.test_fuse_rules.FuseTests.test_fuse_method_rejects_nonhand_origins_single_faces_and_unrelated_cards",
+        "tests.test_fuse_rules.FuseTests.test_fresh_method_target_and_order_omissions_are_killed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both printed costs combine before one tax or reduction. Alternative prices exercise the same fused method."
+      ]
+    },
+    {
+      "rule_id": "702.102d",
+      "rule_text_sha256": "27bc42183766264e10e616d1408c7c7af733f0bb1bd21f34636accf97542ba95",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.fuse.fuse_cast_view",
+        "quorune.rules.fuse.commit_fuse_cast",
+        "quorune.rules.fuse.revalidate_fuse_cast",
+        "quorune.rules.fuse.fuse_characteristic_values",
+        "quorune.semantic_runtime.fuse.FuseAbilityHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_actual_alive_well_observes_created_token",
+        "tests.test_fuse_rules.FuseTests.test_actual_toil_trouble_draws_privately_before_damage",
+        "tests.test_fuse_rules.FuseTests.test_actual_toil_and_trouble_keep_different_player_roles",
+        "tests.test_fuse_rules.FuseTests.test_actual_down_discard_resumes_before_dirty_returns_own_card",
+        "tests.test_fuse_rules.FuseTests.test_actual_far_bounces_before_away_selects_remaining_creature",
+        "tests.test_fuse_rules.FuseTests.test_actual_fused_halves_have_no_state_based_actions_between_them",
+        "tests.test_fuse_rules.FuseTests.test_actual_target_revalidation_preserves_legal_half_and_fizzles_all_illegal",
+        "tests.test_fuse_rules.FuseTests.test_actual_left_destruction_does_not_reuse_departed_right_target",
+        "tests.test_fuse_rules.FuseTests.test_fresh_method_target_and_order_omissions_are_killed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Resolve left then right even across a discard choice. Earlier draws affect later damage and a departed target cannot be reused. No intervening state-based actions."
+      ]
+    },
+    {
+      "rule_id": "702.125a",
+      "rule_text_sha256": "a64e21052dbb157ec20bd13b145f98e4e7067c43cffec24b38d37f93c478f1c0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.cast_cost_modifier_templates.self_spell_cost_reduction_handler",
+        "quorune.self_cast_reductions.cast_reduction_multiplier",
+        "quorune.semantic_runtime.cast_costs.SelfSpellCostReductionHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_undaunted.UndauntedCompilerTests.test_keyword_instances_and_equivalent_text_keep_exact_spans_and_independent_terms",
+        "tests.test_undaunted.UndauntedCompilerTests.test_closed_opponent_metric_excludes_caster_and_eliminated_seats_without_mutation",
+        "tests.test_undaunted.UndauntedCompilerTests.test_modified_keyword_and_withdrawn_cost_owner_remain_residual",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_curtains_call_advertises_and_accepts_reduced_cost_with_two_targets",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_elimination_updates_next_cast_price_and_never_reprices_paid_stack_spell",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_coastal_breach_preserves_lands_returns_to_owners_and_private_views",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_native_self_reduction_omission_is_killed",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_native_generic_floor_repeated_instances_and_kicker_total_preserve_private_draws"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Curtains Call prices each live opponent once. Elimination changes the next quote only, and the reduction stops at generic zero."
+      ]
+    },
+    {
+      "rule_id": "702.125b",
+      "rule_text_sha256": "edc130053f18a80e3e1e218d632b507c9fa2d88f79d06f71197c6233a48729f3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.cast_cost_modifier_templates.self_spell_cost_reduction_handler",
+        "quorune.self_cast_reductions.cast_reduction_multiplier",
+        "quorune.semantic_runtime.cast_costs.SelfSpellCostReductionHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_undaunted.UndauntedCompilerTests.test_closed_opponent_metric_excludes_caster_and_eliminated_seats_without_mutation",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_curtains_call_advertises_and_accepts_reduced_cost_with_two_targets",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_elimination_updates_next_cast_price_and_never_reprices_paid_stack_spell",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_coastal_breach_preserves_lands_returns_to_owners_and_private_views"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Exclude caster and eliminated seats on the next quote while preserving the amount already paid on stack."
+      ]
+    },
+    {
+      "rule_id": "702.125c",
+      "rule_text_sha256": "d839f2cbe62c666abc789ee971dec1e3b2d76103bb86a4c989df8dbdc84c1f0d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.cast_cost_modifier_templates.self_spell_cost_reduction_handler",
+        "quorune.self_cast_reductions.cast_reduction_multiplier",
+        "quorune.semantic_runtime.cast_costs.SelfSpellCostReductionHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_undaunted.UndauntedCompilerTests.test_keyword_instances_and_equivalent_text_keep_exact_spans_and_independent_terms",
+        "tests.test_undaunted.UndauntedCompilerTests.test_modified_keyword_and_withdrawn_cost_owner_remain_residual",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_actual_curtains_call_advertises_and_accepts_reduced_cost_with_two_targets",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_native_self_reduction_omission_is_killed",
+        "tests.test_undaunted.UndauntedRuntimeTests.test_native_generic_floor_repeated_instances_and_kicker_total_preserve_private_draws"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Distinct printed instances supply independent reductions against a kicked total without waiving colored mana or exposing private draws."
+      ]
+    },
+    {
+      "rule_id": "702.178a",
+      "rule_text_sha256": "08ee0963d9474929e2ff63aee38e11badbdfe00ae9e842e66309df5fa5f0cf2d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.static_component_scope.StaticComponentApplicabilitySpec",
+        "quorune.continuous_conditions.FixedPublicStateConditionSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_graveyard_ability_is_offered_only_at_four_and_replays",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_mana_mode_and_fixed_keyword_follow_controller_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_damage_replacement_is_inactive_below_four"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Graveyard, mana and vigilance grants depend on current controller speed. The damage replacement is inactive at three and active at four."
+      ]
+    },
+    {
+      "rule_id": "702.178b",
+      "rule_text_sha256": "99466e4090468ae9483edf5ecb551d755652dc6a34a65f8ffaf5e32651e168aa",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.static_component_scope.StaticComponentApplicabilitySpec",
+        "quorune.continuous_conditions.FixedPublicStateConditionSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedCompilerTests.test_max_speed_graveyard_and_mana_children_have_live_parent_condition",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_graveyard_ability_is_offered_only_at_four_and_replays",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_mana_mode_and_fixed_keyword_follow_controller_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The graveyard child remains available from its stated zone at four only. Battlefield mana modes independently follow the same live condition."
+      ]
+    },
+    {
+      "rule_id": "702.179a",
+      "rule_text_sha256": "a2d0283a6e8eab62840596f8bec3549d087a5b5a10e826dd484788abb4a4dc37",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.player_speed_state.start_player_speeds"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_start_once_per_controller_across_duplicate_and_phased_markers",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_speed_uses_control_before_simultaneous_owner_departure",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_start_and_damage_trigger_increment_only_once_own_turn_and_replay",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_control_change_starts_new_controller_without_moving_old_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The state action starts each eligible controller once despite duplicate markers, ignores phased markers and starts a new controller without moving existing speed."
+      ]
+    },
+    {
+      "rule_id": "702.179b",
+      "rule_text_sha256": "3a8ba718626436a11294567ceb20b1a98a19c929484587e354ff3bc242ea948e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.player_speed_model.player_speed",
+        "quorune.rules.player_speed_state.start_player_speeds"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_control_change_starts_new_controller_without_moving_old_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_new_own_turn_can_trigger_again_while_absent_speed_still_cannot",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_zero_resolved_loss_does_not_trigger_and_direct_increase_creates_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "A player without speed cannot trigger an increase from loss. Control of a starter or a direct increase establishes a numeric value."
+      ]
+    },
+    {
+      "rule_id": "702.179d",
+      "rule_text_sha256": "c002e77a2c4314667b8990f415600cd39e05f180d0ee18b47f5174570ba8b713",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.player_speed_state.queue_speed_loss_trigger",
+        "quorune.rules.player_speed_state.commit_speed_increase"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_start_and_damage_trigger_increment_only_once_own_turn_and_replay",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_source_bounce_keeps_speed_and_later_damage_still_triggers",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_countered_inherent_trigger_consumes_turn_usage_and_pending_reload_replays",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_other_turn_and_self_loss_do_not_trigger_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_damage_replacement_is_inactive_below_four",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_simultaneous_opponent_losses_produce_one_inherent_trigger",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_new_own_turn_can_trigger_again_while_absent_speed_still_cannot",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_zero_resolved_loss_does_not_trigger_and_direct_increase_creates_speed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The active player controls one sourceless trigger across simultaneous opponent losses. Countering consumes the turn allowance. Absence, self loss, no loss and the wrong turn do not qualify."
+      ]
+    },
+    {
+      "rule_id": "702.179e",
+      "rule_text_sha256": "747a37fb9c24f8f057efa4e448b769e6e2288d7ab664a17cd8e96733e098679b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.static_component_scope.StaticComponentApplicabilitySpec",
+        "quorune.continuous_conditions.FixedPublicStateConditionSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_graveyard_ability_is_offered_only_at_four_and_replays",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_mana_mode_and_fixed_keyword_follow_controller_speed",
+        "tests.test_player_speed.PlayerSpeedRuntimeTests.test_actual_max_speed_damage_replacement_is_inactive_below_four"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The max speed condition gates the graveyard offer, additional mana mode and damage replacement at exactly four. Three fails the damage check."
+      ]
+    }
+  ]
+}

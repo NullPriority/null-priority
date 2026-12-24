@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 701.23/701.24: choose searched zones before opening a hidden library."""
 
@@ -21,9 +23,10 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_attachment_followup_bindings as attachment_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
-EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Chandra's Flame Wave", "Dovin's Dismissal",
+EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Dovin's Dismissal",
             "Elspeth, Undaunted Hero", "Grand Master of Flowers")
 FIXTURE = ROOT / "tests/fixtures/named-zone-search-cards.json"
 
@@ -144,7 +147,7 @@ class NamedZoneSearchCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for missing in ("library.search.named_library_graveyard", "library.search.restriction.static",
                         "zone.change.destination_replacement"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == missing).update(status="blocked", blockers=["named search owner withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
@@ -196,12 +199,9 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "named-zone-search.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named search witnesses", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Named search witnesses")
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, source="Ashiok's Forerunner", named="Ashiok, Sculptor of Fears", *,
               library=True, graveyard=True, controls=(), response=None):
@@ -223,8 +223,7 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
         self.choose_zone(session, choice)
 
     def choose_zone(self, session, choice):
-        result = session.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choice})
         return result
 
     def take(self, session, refs):
@@ -237,8 +236,7 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
 
     def reject(self, session, principal, response):
         before = authoritative_state_hash(session.state)
-        result = session.act(principal, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, principal, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_graveyard_only_and_decline_never_open_or_shuffle_the_library(self):
@@ -437,8 +435,7 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
         action = next(row for row in self.actions(session, "B") if row["id"] == "cast:" + control.ref)
         command = {"action_id": action["id"], "targets": [spell.ref], "pay": "auto"}
         if action.get("cost_options"):command["cost_option"] = action["cost_options"][0]["id"]
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual("B", session.state.cards[spell.object_id].controller)
         self.assertEqual(["pilot:A"], session.pending_principals())
@@ -520,7 +517,7 @@ class CastXZoneSearchModelTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_card(card).status)
         for missing in ("quantity_expression.declared_effect_amount", "library.search.restriction.static",
                         "zone.change.destination_replacement"):
-            source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in source["capabilities"] if row["id"] == missing).update(
                 status="blocked", blockers=["search dependency withdrawn"])
             withdrawn = CapabilityRegistry(source)
@@ -559,17 +556,9 @@ class CastXZoneSearchRuntimeTests(unittest.TestCase):
             [ROOT / "tests/fixtures/bound-effect-program-cards.json",
              ROOT / "tests/fixtures/scryfall-exact-lists.json", restricted_fixture], database,
         )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Search witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Search witnesses")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def open_spell(self, seed, *, x, restricted=False):
         game = self.session(seed)
@@ -589,8 +578,7 @@ class CastXZoneSearchRuntimeTests(unittest.TestCase):
         self.checkpoint(game)
         action = "cast:" + spell.ref
         self.assertIn(action, {row["id"] for row in self.actions(game)})
-        result = game.act("pilot:A", {"action_id": action, "x": x, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "x": x, "pay": "auto"})
         self.assertEqual(x, game.state.stack[-1].x_value)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual("semantic.choice", self.resolve(game).kind)

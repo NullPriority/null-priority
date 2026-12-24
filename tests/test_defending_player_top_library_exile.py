@@ -1,20 +1,16 @@
 """One actual attack supplies its own original defending library."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.defending_player_library_exile import DEFENDING_PLAYER_EXILE_CAPABILITY, validate_defending_player_exile
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,17 +18,11 @@ PROFILE = "commander_review"
 
 
 class DefendingPlayerTopLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "defending-player-top-library-exile.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/defending-player-top-library-exile-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Defending player exile", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="defending-player-top-library-exile.sqlite3",
+        sources=("defending-player-top-library-exile-cards.json",),
+        deck_name="Defending player exile",
+    )
 
     def libraries(self, game, seats="ABCD"):
         return {seat: tuple(game.state.players[seat].zones["library"]) for seat in seats}
@@ -58,8 +48,7 @@ class DefendingPlayerTopLibraryExileTests(InheritedNativeFixture, unittest.TestC
                 game.engine.move_card(object_id, "graveyard", reason="Prepare a short defending library")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, destination), (other, "C")])
         self.assertEqual(1, self.trigger_count(game, source))
         ability = game.state.stack[-1]

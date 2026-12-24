@@ -1,10 +1,12 @@
 """Pinned CR702.24: whole repeated object costs after committed age counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
 from quorune.cumulative_object_upkeep import CumulativeObjectUpkeepSpec,compile_cumulative_object_upkeep
 from quorune.rules.cumulative_object_upkeep import CONTROLLER_UPKEEP,cumulative_object_upkeep_runtime_dependencies
+from native_database_fixture import native_database_teardown
 
 class CumulativeObjectUpkeepModelTests(unittest.TestCase):
     def test_closed_costs_roundtrip_and_keep_historical_wrapper_versions_rejected(self):
@@ -61,7 +63,10 @@ class CumulativeObjectUpkeepModelTests(unittest.TestCase):
         from quorune.fixed_effect_payment import FixedEffectPaymentSpec
         from quorune.object_predicate import ObjectQuerySpec
         base=FixedEffectPaymentSpec('sacrifice',predicate=ObjectQuerySpec(zones=('battlefield',),controller='A',types_all=('creature',)))
-        with self.assertRaises(ValueError):replace(base,amount=2)
+        # schema_version=2 sacrifice now allows bounded amounts 1..5 (batch1_commit21_unlocks);
+        # 0 and >5 remain rejected, and explicit schema_version=12 carries repeated upkeep costs.
+        self.assertEqual(2, replace(base, amount=2).amount)
+        with self.assertRaises(ValueError):replace(base, amount=6)
         repeated=replace(base,schema_version=12,amount=3)
         self.assertEqual(repeated,FixedEffectPaymentSpec.from_dict(repeated.to_dict()))
         self.assertIn('cost.object.repeated_resolution',repeated.capabilities)
@@ -81,8 +86,7 @@ class CumulativeObjectUpkeepCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'cumulative-objects-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-object-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_three_full_originals_close_normally_with_unannotated_runtime_minimum(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs
@@ -110,7 +114,7 @@ class CumulativeObjectUpkeepCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_cumulative_upkeep_counter_placement import cumulative_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('counter.producer.cumulative_upkeep_fixed_objects','cost.object.repeated_resolution'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['object upkeep owner withdrawn'])
             registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

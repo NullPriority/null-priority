@@ -6,6 +6,8 @@ from ..pawprint_modes import (
     PAWPRINT_FIELD, PAWPRINT_MECHANIC, PawprintModeBudget,
     REPEATABLE_MODE_FIELD, REPEATABLE_MODE_MECHANIC, FixedRepeatableModeChoices,
 )
+from . import regex_working_set as re
+from .fixed_numbers import fixed_number
 from .modal_templates import FixedNonrepeatingModalTemplate, fixed_nonrepeating_modal_template
 
 
@@ -30,7 +32,12 @@ def fixed_pawprint_mode_template(material_rows, *, compile_effect):
     if len(material_rows) != 4:
         return None
     first = material_rows[0]
-    if first[1].casefold() != "choose up to five {p} worth of modes. you may choose the same mode more than once.":
+    header = re.fullmatch(
+        r"choose up to (one|two|three|four|five|[1-5]) [{]p[}] worth of modes[.] "
+        r"you may choose the same mode more than once[.]",
+        first[1].casefold(),
+    )
+    if header is None:
         return None
     rows = [(first[0], "Choose one or more —", first[2])]
     for count, (raw, material, span) in enumerate(material_rows[1:], 1):
@@ -41,7 +48,9 @@ def fixed_pawprint_mode_template(material_rows, *, compile_effect):
     body = fixed_nonrepeating_modal_template(rows, compile_effect=compile_effect)
     if body is None or body.context_prefix:
         return None
-    return FixedRepeatableModalTemplate(body, PawprintModeBudget())
+    limit = fixed_number(header[1])
+    budget = PawprintModeBudget(schema_version=1 if limit == 5 else 2, printed_limit=limit)
+    return FixedRepeatableModalTemplate(body, budget)
 
 
 def fixed_repeatable_mode_template(material_rows, *, compile_effect):

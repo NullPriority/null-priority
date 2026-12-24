@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,12 +8,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Wizard's Staff"
@@ -30,11 +29,7 @@ class EquippedCreatureTriggerMultiplierTests(InheritedNativeFixture, unittest.Te
             "attached-destruction-set-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped creature trigger multiplier", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Equipped creature trigger multiplier")
 
     def equip(self, game, staff, card, cost, forbidden=None):
         self.priority(game, "A")
@@ -71,9 +66,7 @@ class EquippedCreatureTriggerMultiplierTests(InheritedNativeFixture, unittest.Te
         hidden = self.add(game.engine, "Island", seat="D", zone="hand", ref="staff-private")
         for number in range(2):
             self.add(game.engine, "Plains", seat="B", ref=f"staff-removal-mana-{number}")
-        self.assert_closed(game, staff)
-        self.prepare(game, mana={"C": 5, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, staff, mana={"C": 5, "U": 1, "R": 1})
         self.cast(game, "A", staff)
         self.assertIsNone(self.resolve(game))
         self.equip(game, staff, wizard, 1, forbidden=other)
@@ -102,10 +95,7 @@ class EquippedCreatureTriggerMultiplierTests(InheritedNativeFixture, unittest.Te
         murderer = self.add(game.engine, "Murder", seat="B", zone="hand")
         for number in range(3):
             self.add(game.engine, "Swamp", seat="B", ref=f"staff-black-mana-{number}")
-        self.assert_closed(game, staff)
-        self.assert_closed(game, traveler)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, staff, traveler, mana={"C": 3})
         self.equip(game, staff, traveler, 3)
         self.cast(game, "B", murderer, [traveler.ref])
         self.resolve_top(game)

@@ -1,5 +1,6 @@
 """Actual spell origin selects exactly one fixed result before existing owners act."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import GRAVEYARD_CAST_REPLACEMENT_VERSION
@@ -24,16 +26,11 @@ ORIGINALS = ("Increasing Ambition", "Increasing Devotion", "Increasing Savagery"
 
 
 class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-cast-replacement.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/graveyard-cast-replacement-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Actual casting zones", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="graveyard-cast-replacement.sqlite3",
+        sources=("graveyard-cast-replacement-cards.json",),
+        deck_name="Actual casting zones",
+    )
 
     def test_complete_originals_retain_flashback_and_reject_unowned_shapes(self):
         for name in ORIGINALS:
@@ -69,11 +66,10 @@ class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
                    if row["id"] == FLASHBACK_CAST_OPTION_ID) if flashback else (
                        row for row in offer["cost_options"] if row.get("permission_source")
                    )
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "from": "graveyard", "cost_option": option["id"],
             "pay": "auto", "targets": list(targets),
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", game.state.stack[-1].context["cast_origin"])
         return game.state.stack[-1].ref
 
@@ -91,9 +87,7 @@ class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_devotion_hand_creates_five_and_flashback_creates_ten_more(self):
         game = self.session(61415001)
         spell = self.add(game.engine, "Increasing Devotion", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 10, "W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 10, "W": 4})
         self.cast_for(game, "A", spell, reserve={"C": 7, "W": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(5, self.human_tokens(game, "A"))
@@ -174,9 +168,7 @@ class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Increasing Savagery", zone="hand")
         first = self.add(game.engine, "Grizzly Bears", seat="B", ref="savagery-first")
         second = self.add(game.engine, "Grizzly Bears", ref="savagery-second")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 7, "G": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 7, "G": 4})
         self.cast_for(game, "A", spell, [first.ref], reserve={"C": 5, "G": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(5, game.state.cards[first.object_id].counters["+1/+1"])
@@ -306,8 +298,7 @@ class OriginGuardNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(ORIGIN_GUARD_NAME, json.dumps(game.packet("pilot:C", full=True)))
                     game = self.replay(game, load=True)
                     advance_fixture_turn(game.engine)
-                    self.prepare(game, mana={"W": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"W": 1})
                     accepted = game.act("pilot:A", {"action_id": "cast:" + source.ref, "cost_option": "foretell", "pay": "auto"})
                     self.assertTrue(accepted.ok, accepted.summary)
                 else:

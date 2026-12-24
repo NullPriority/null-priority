@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -23,6 +21,8 @@ from quorune.state_based_execution import (
     StateBasedExecutionError,
 )
 from quorune.tap_state import TapStateError, untap_permanent
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class CounterRemovalTransactionTests(unittest.TestCase):
@@ -209,9 +209,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def engine(self, seed: int):
         session = make_session(
@@ -328,6 +326,52 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
             left_plan.counter_removals.maximums,
             right_plan.counter_removals.maximums,
         )
+
+    def test_same_live_endpoint_cannot_move_a_counter(self):
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.counter_movement import execute_counter_movement
+        from quorune.semantic_runtime.counter_movement_intent import MoveCountersIntent
+
+        engine = self.engine(1225001)
+        card = self.counter_token(engine, "A", "Same endpoint", {"charge": 2})
+        intent = MoveCountersIntent("A", card.ref, card.logical_object_id,
+                                    card.ref, card.logical_object_id, "charge", 1, "same endpoint")
+        before = authoritative_state_hash(engine.state)
+        with patch("quorune.rules.counter_movement.prepare_counter_placements") as placement:
+            self.assertEqual((), execute_counter_movement(engine, intent))
+            placement.assert_not_called()
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+    def test_zone_change_clears_counters_without_removal_occurrences(self):
+        from quorune import counter_removal_events as events
+
+        engine = self.engine(1222001)
+        card = next(c for c in engine.state.cards.values()
+                    if c.owner == "A" and c.printed_name == "Sol Ring")
+        engine.move_card(card.object_id, "battlefield", controller="A", reason="counter fixture")
+        card = engine.state.cards[card.object_id]
+        card.counters["charge"] = 4
+        with patch.object(events, "capture_counter_removal_events",
+                          wraps=events.capture_counter_removal_events) as capture:
+            plan = plan_counter_removals(engine, (CounterRemoval(card.object_id, "charge", 1),))
+            commit_counter_removals(engine, plan)
+            capture.assert_called_once()
+            self.assertEqual(3, card.counters["charge"])
+            capture.reset_mock()
+            for destination in ("graveyard", "exile", "hand"):
+                with self.subTest(destination=destination):
+                    card.counters.update({"charge": 3, "stun": 2})
+                    previous = card.logical_object_id
+                    with patch.object(engine, "_dispatch_semantic_event",
+                                      wraps=engine._dispatch_semantic_event) as dispatch:
+                        engine.move_card(card.object_id, destination, reason="counter reset", semantic_events=True)
+                    capture.assert_not_called()
+                    self.assertFalse(any(call.args[:1] == (events.COUNTER_REMOVAL_EVENT,)
+                                         for call in dispatch.call_args_list))
+                    card = engine.state.cards[card.object_id]
+                    self.assertEqual(destination, card.zone)
+                    self.assertNotEqual(previous, card.logical_object_id)
+                    self.assertEqual({}, card.counters)
 
     def test_moving_permanent_skips_redundant_counter_removal(self):
         engine = self.engine(7045103)
@@ -448,11 +492,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
 
         self.assertEqual({"+1/+1": 1}, card.counters)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "opposing-counter-removal-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "opposing-counter-removal-record")
 
 
 if __name__ == "__main__":

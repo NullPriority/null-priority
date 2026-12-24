@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -11,15 +13,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.ability_resolution_ordinal import ABILITY_RESOLVED_HISTORY, validate_second_ability_scry_replacement
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap, thaw_value
 from quorune.rules.ability_resolution_ordinal_shapes import (
     OTHER_CONTROLLED_CREATURE_ENTRY, SECOND_ABILITY_SCRY_CAPABILITY, second_ability_scry_replacement_runtime_dependencies,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -54,10 +53,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "second-creature-entry-scry.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Second creature entry", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Second creature entry')
 
     def test_complete_trigger_and_both_branch_shapes_fail_closed(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -100,12 +96,10 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 8, "W": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 8})
 
     def act_ok(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def order(self, game):
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
@@ -169,7 +163,8 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([], self.observed(game))
 
         top = self.open_scry(game)
-        self.assertEqual(1, len(self.observed(game)))
+        # A suspended scry choice has not completed resolution yet.
+        self.assertEqual([], self.observed(game))
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
         for seat, top_refs in (("B", [top.ref]), ("A", [top.ref, top.ref])):
@@ -177,6 +172,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(rejected.ok, rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.choose_scry(game, top, bottom=True)
+        self.assertEqual(1, len(self.observed(game)))
         self.assertEqual(top.object_id, game.state.players["A"].zones["library"][0])
         drawn = self.top(game)
         self.assertIsNone(self.resolve(game))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +26,8 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.util import stable_json
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _card(
@@ -202,10 +205,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             ],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int) -> CommanderSession:
         session = CommanderSession.create(
@@ -225,8 +225,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in list(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         return session
 
     @staticmethod
@@ -478,7 +477,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             and action.get("card") == commander.ref
         )
         self.assertIn("The Sackville-Bagginses", projected_cast["label"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -487,7 +486,6 @@ class BasicLandTypeManaTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", commander.zone)
         self.assertTrue(citadel.tapped)
         self.assertTrue(agadeem.tapped)
@@ -509,7 +507,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -518,13 +516,8 @@ class BasicLandTypeManaTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(citadel.tapped)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "urborg-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "urborg-replay")
 
     def test_urborg_granted_black_mana_can_be_manually_undone(self):
         session = self.session(3056006)
@@ -545,8 +538,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             if action.get("source") == citadel.ref
             and action.get("ability") == "intrinsic_swamp"
         )
-        result = session.act("pilot:A", {"action_id": activate["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate["id"]})
         self.assertTrue(citadel.tapped)
         self.assertEqual(1, engine.state.players["A"].mana_pool["B"])
 
@@ -556,8 +548,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             for action in legal["actions"]
             if action.get("action") == "undo_mana"
         )
-        result = session.act("pilot:A", {"action_id": undo["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo["id"]})
         self.assertFalse(citadel.tapped)
         self.assertEqual(0, engine.state.players["A"].mana_pool["B"])
 
@@ -580,10 +571,9 @@ class BasicLandTypeManaTests(unittest.TestCase):
             if action.get("source") == swamp.ref
             and action.get("mana_ability") is True
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": activate["id"]}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(swamp.tapped)
         self.assertEqual(1, engine.state.players["A"].mana_pool["B"])
 
@@ -593,16 +583,11 @@ class BasicLandTypeManaTests(unittest.TestCase):
             for action in legal["actions"]
             if action.get("action") == "undo_mana"
         )
-        result = session.act("pilot:A", {"action_id": undo["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": undo["id"]})
         self.assertFalse(swamp.tapped)
         self.assertEqual(0, engine.state.players["A"].mana_pool["B"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mana-undo-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mana-undo-replay")
         self.assertEqual(2, replay["commands"])
 
 

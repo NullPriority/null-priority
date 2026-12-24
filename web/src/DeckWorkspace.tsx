@@ -1,3 +1,4 @@
+import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
 import { DeckTabs } from "./DeckTabs";
 import { type RefObject, useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -21,6 +22,7 @@ import { CodexDeckTools } from "./CodexDeckTools";
 import { DeckComboPanel } from "./DeckComboPanel";
 import { blankPrimer, DeckPrimerEditor } from "./DeckPrimer";
 import { artworkPath, savedDeckPath, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { preconProvenanceLabel } from "./preconFilters";
 import "./deck-workspace.css";
 import "./deck-discovery.css";
 
@@ -125,7 +127,8 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
   const archived = Boolean(revision?.archived);
   const localKey = "quorune:deck-draft:v1:" + guestId + ":" + (initial?.summary.id ?? "new");
   const [restored] = useState(() => archived ? undefined : readLocalDraft(localKey));
-  const defaultPublic = !initial && !meridian;
+  const defaultPublic = !initial;
+  const [confirmSave, setConfirmSave] = useState<"save" | "submit" | "leave">();
   const [publicDraft, setPublicDraft] = useState(restored?.public ?? initial?.summary.public ?? defaultPublic);
   const artSession = useArtworkSession();
   const [bracket, setBracket] = useState<DeckBracket | null>(() => restored ? restored.bracket : initial?.summary.bracket ?? null);
@@ -304,7 +307,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     return () => controller.abort();
   }, [importCheck, snapshot]);
 
-  async function save() {
+  async function save(isPublic = publicDraft) {
     if (revision && !editsDirty) return revision;
     // An early save can win the race with the initial artwork read. Never
     // mistake an unresolved selection for the user choosing original prints.
@@ -313,7 +316,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
       ? (await readDeckArtworkRows(artworkDeckId, new AbortController().signal)).selection : undefined;
     const { deck, definition, artwork_carry } = await api.saveDeckDraft({
       ...draft,
-      ...(!revision || visibilityDirty ? { public: publicDraft } : {}),
+      ...(!revision || visibilityDirty ? { public: isPublic } : {}),
       ...(publicationDirty ? { publication } : {}),
       ...(bracketDirty ? { bracket } : {}),
       ...(primerDirty ? { primer } : {}),
@@ -343,15 +346,19 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     setSavedPrimer(committedPrimer);
     if (primerDirty) setPrimerVersion((value) => value + 1);
     setBracket(deck.bracket ?? null);
-    setPublicDraft(deck.public ?? publicDraft);
+    setPublicDraft(deck.public ?? isPublic);
     setPublicationDraft(deck.publication ?? { kind: null, note: "" });
     setExcludedArtwork(undefined);
     setStatus(message);
     return deck;
   }
 
-  async function perform(action: "save" | "check" | "submit") {
+  async function perform(action: "save" | "check" | "submit", isPublic?: boolean) {
     if (running.current || locked || !valid || (transferDirty && action !== "check")) return;
+    if (action !== "check" && (!revision || visibilityDirty) && isPublic === undefined) {
+      setConfirmSave(action);
+      return;
+    }
     running.current = true;
     setBusy(action);
     setStatus("");
@@ -364,7 +371,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
         setOpenedCheck({ snapshot, result });
         setStatus("Deck checks updated.");
       } else {
-        const deck = await save();
+        const deck = await save(isPublic);
         if (action === "submit") {
           if (revision?.id !== deck.id) navigate(savedDeckPath(deck.id), true);
           await onSubmit(deck);
@@ -431,16 +438,20 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
     }
   }
 
-  async function settleLeave(action: "save" | "discard" | "keep") {
+  async function settleLeave(action: "save" | "discard" | "keep", isPublic?: boolean) {
     if (!leave || running.current) return;
     if (action === "keep" && localFailure) return;
     if (action === "save" && dirty) {
       if (!valid || archived || transferDirty) return;
+      if ((!revision || visibilityDirty) && isPublic === undefined) {
+        setConfirmSave("leave");
+        return;
+      }
       running.current = true;
       setBusy("save");
       setProblem("");
       try {
-        const deck = await save();
+        const deck = await save(isPublic);
         setLeave(undefined);
         leave(savedDeckPath(deck.id));
       } catch (caught) {
@@ -514,6 +525,11 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
             {archived && " · Read only"}
             {dirty && (revision ? " · Unsaved changes" : "Unsaved changes")}
           </span>}
+          {revision?.precon_source && (
+            <span className="precon-provenance-chip" data-testid="precon-provenance-chip">
+              {preconProvenanceLabel(revision.precon_source)}
+            </span>
+          )}
         </div>
         {revision && !archived && <DeckActivity deck={activity?.id === revision.id ? activity : revision} />}
         {!meridian && <div className="deck-workspace-heading-actions">
@@ -553,7 +569,7 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
               {meridian ? "List publicly in Discover" : "List in Public decks"}
             </label>
             <span id={visibilityDescription} className="deck-workspace-visibility-desc">
-              {meridian && !publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Discover shows your list and selected artwork. Visitors can copy the list."}
+              {!publicDraft ? "Only you can browse this deck. Read-only links stay active until revoked." : "Discover shows your list and selected artwork. Visitors can copy the list."}
             </span>
             {(!meridian || publicDraft) && <label className="deck-workspace-listing">Discover label
               <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
@@ -594,6 +610,12 @@ export function DeckWorkspace({ meridian = false, sharing = false, activity, ini
           setRulesFocus({ index, snapshot });
           setView("visual");
         }} />}
+    {confirmSave && <SaveVisibilityDialog kind="deck" onCancel={() => setConfirmSave(undefined)}
+      onSave={(isPublic) => {
+        setConfirmSave(undefined);
+        if (confirmSave === "leave") void settleLeave("save", isPublic);
+        else void perform(confirmSave, isPublic);
+      }} />}
     <dialog ref={removalDialog} className="deck-removal-dialog" aria-labelledby={removalTitle}
       aria-describedby={removalDescription} onClose={() => removalTrigger.current?.focus()}
       onCancel={(event) => { if (running.current) event.preventDefault(); }}>

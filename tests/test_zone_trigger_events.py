@@ -12,6 +12,7 @@ from quorune.zone_trigger_events import (
     normalized_library_position,
     normalized_zone_trigger_events,
 )
+from native_database_fixture import native_database_teardown
 
 
 def occurrence(**changes) -> ZoneChangeOccurrence:
@@ -400,9 +401,7 @@ class ZoneTriggerIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_live_entry_keeps_permanent_artifact_and_creature_observations_in_order(self):
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=6036002)

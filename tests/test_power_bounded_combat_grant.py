@@ -1,4 +1,6 @@
 """Native evidence for a power-bounded trample and combat draw grant."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -93,7 +95,7 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(mutated).status)
         self.assertEqual("exact", self.compile(replace(record, oracle_text=mana.text)).status)
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         row = next(row for row in raw["capabilities"] if row["id"] == POWER_BOUNDED_COMBAT_DRAW_CAPABILITY)
         row.update(status="blocked", blockers=["Scoped owner withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -126,17 +128,14 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
     def begin(self, game, heirloom, *, active="A", mana=None):
         self.assert_closed(game, heirloom)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, mana=mana)
 
     def submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def keywords(self, game, card):

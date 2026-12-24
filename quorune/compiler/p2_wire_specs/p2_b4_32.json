@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-32-bounty-of-the-luxa",
+      "card_name": "Bounty of the Luxa",
+      "face_name": "Bounty of the Luxa",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your first main phase, remove all flood counters from this enchantment. If no counters were removed this way, put a flood counter on this enchantment and draw a card. Otherwise, add {C}{G}{U}."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "beginning_of_first_main_phase",
+          "template_id": "p2-b4-32-bounty-of-the-luxa-trigger-v1",
+          "effects": [
+            {
+              "op": "p2_b4_32_bounty_of_the_luxa_trigger",
+              "p2_b4_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-32",
+            "cr-106-1a",
+            "cr-121-1",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-603-4"
+          ],
+          "capability_deps": [
+            "trigger.bounty_of_the_luxa.first_main_phase_flood_toggle"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BountyOfTheLuxaTriggerChoiceHandler and BountyOfTheLuxaTriggerIntent: removes all flood counters from Bounty of the Luxa at the beginning of your first main phase; if none were removed, puts a flood counter on it and draws a card, otherwise adds {C}{G}{U}."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-32-from-under-the-floorboards",
+      "card_name": "From Under the Floorboards",
+      "face_name": "From Under the Floorboards",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Madness {X}{B}{B}"
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "hand",
+          "event": "discard",
+          "template_id": "p2-b4-32-from-under-the-floorboards-madness-v1",
+          "effects": [
+            {
+              "op": "p2_b4_32_from_under_the_floorboards_madness",
+              "p2_b4_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-32",
+            "cr-107-3a",
+            "cr-702-35a",
+            "cr-702-35b"
+          ],
+          "capability_deps": [
+            "keyword.from_under_the_floorboards.madness_xbb"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FromUnderTheFloorboardsMadnessChoiceHandler and FromUnderTheFloorboardsMadnessIntent: handles CR 702.35 discard-to-exile replacement and prompts to cast for {X}{B}{B} or move to graveyard."
+        },
+        {
+          "match": {
+            "exact_material": "Create three tapped 2/2 black Zombie creature tokens and you gain 3 life. If this spell's madness cost was paid, instead create X of those tokens and you gain X life."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-32-from-under-the-floorboards-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b4_32_from_under_the_floorboards_resolve",
+              "p2_b4_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-32",
+            "cr-107-3a",
+            "cr-111-1",
+            "cr-119-1",
+            "cr-702-35a"
+          ],
+          "capability_deps": [
+            "spell.from_under_the_floorboards.zombies_and_life_madness_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FromUnderTheFloorboardsResolveChoiceHandler and FromUnderTheFloorboardsResolveIntent: creates three tapped 2/2 black Zombie tokens and gains 3 life, or X tokens and X life when its madness cost was paid."
+        }
+      ]
+    }
+  ]
+}

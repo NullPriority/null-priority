@@ -1,26 +1,22 @@
 """Anvil's current all-player cleanup rule retains its independent draw-step trigger."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import (
     MaximumHandSizeError, NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID,
     NO_MAXIMUM_HAND_SIZE_HANDLER_ID, NoMaximumHandSizeSpec, effective_maximum_hand_size,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,16 +26,11 @@ PROFILE = "commander_review"
 
 
 class GlobalUnboundedCleanupLimitTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "global-cleanup-limit.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/global-unbounded-cleanup-limit-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("All current cleanup seats", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="global-cleanup-limit.sqlite3",
+        sources=("global-unbounded-cleanup-limit-cards.json",),
+        deck_name="All current cleanup seats",
+    )
 
     def original_programs(self):
         record = self.db.lookup(NAME, fuzzy=False)
@@ -143,8 +134,7 @@ class GlobalUnboundedCleanupLimitTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", discard).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", discard)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", discard)
         self.assertEqual("graveyard", game.state.cards[extra.object_id].zone)
 
         self.until(game, lambda current: current.state.active_player != "B"
@@ -167,8 +157,7 @@ class GlobalUnboundedCleanupLimitTests(InheritedNativeFixture, unittest.TestCase
         context = game.packet("pilot:B", full=True)["decision"]["ctx"]
         self.assertEqual(initial - 6, context["count"])
         chosen = [row["id"] for row in context["hand"][:context["count"]]]
-        accepted = game.act("pilot:B", {"a": "discard", "cards": chosen})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"a": "discard", "cards": chosen})
         self.assertEqual(6, len(game.state.players["B"].zones["hand"]))
         self.replay(game, load=True)
 

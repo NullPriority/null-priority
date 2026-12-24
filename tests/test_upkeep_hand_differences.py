@@ -1,4 +1,5 @@
 """Pinned CR107.1b/120.8/608.2h: current public hand count at resolution."""
+import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError,replace
 from copy import deepcopy
 from types import SimpleNamespace as Row
@@ -360,16 +361,17 @@ class UpkeepHandDifferenceGameplayTests(InheritedNativeFixture,unittest.TestCase
         self.assertEqual(40,s.state.players['B'].life);self.replay(s,load=True)
 
     def test_actual_post_damage_event_fault_rolls_back_quantity_result_and_retries(self):
+        from quorune import damage as damage_module
         from quorune.errors import GameRuleError
         s,_,_,_=self.scene('Wheel of Torture',0,934146);s=self.replay(s,load=True)
-        original=s.engine._dispatch_semantic_event;observed=[];failed=None
-        def fault(event,context,**kwargs):
-            result=original(event,context,**kwargs)
-            if event=='damage.dealt':
-                observed.append(s.state.players['B'].life)
-                raise GameRuleError('Injected upkeep hand-difference post-damage event failure')
-            return result
-        with patch.object(s.engine,'_dispatch_semantic_event',side_effect=fault):
+        original=damage_module.dispatch_life_loss_records;observed=[];failed=None
+        def fault(*args,**kwargs):
+            result=original(*args,**kwargs)
+            # CR 120.4b dispatches damage.dealt before life commits; life-loss
+            # result dispatch runs immediately after commit inside the transaction.
+            observed.append(s.state.players['B'].life)
+            raise GameRuleError('Injected upkeep hand-difference post-damage event failure')
+        with patch.object(damage_module,'dispatch_life_loss_records',side_effect=fault):
             for _ in range(8):
                 self.assertEqual('priority',s.state.pending_decision.kind)
                 principal=s.pending_principals()[0];before=authoritative_state_hash(s.state)
@@ -401,8 +403,7 @@ class UpkeepHandDifferenceGameplayTests(InheritedNativeFixture,unittest.TestCase
         self.fill(game, "A", hand_at_trigger - 1)
         self.lands(game, "A", "Island" if response == "Opportunity" else "Plains",
                    6 if response == "Opportunity" else 2)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_closed(game, "A", source)
         self.upkeep(game, "B")
         self.assertFalse(any(entry.source_object_id == source.object_id for entry in game.state.stack))

@@ -157,6 +157,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/fixed-draw-hand-putback-cards.json'
 CANDIDATES=('Sawtooth Loon','Amass the Components','See Beyond','Dream Cache')
@@ -199,10 +200,8 @@ class FixedPutbackGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'fixed-putback.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Fixed private putback',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Fixed private putback')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card)
         self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']))

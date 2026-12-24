@@ -1,0 +1,394 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-w04-vault-12-the-necropolis",
+      "card_name": "Vault 12: The Necropolis",
+      "face_name": "Vault 12: The Necropolis",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "II — Create X 2/2 black Zombie Mutant creature tokens, where X is the total number of rad counters among players."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b1-w04-vault-12-chapter-2-v1",
+          "effects": [
+            {
+              "op": "create_token",
+              "controller": "$controller",
+              "quantity": 0,
+              "name": "Zombie Mutant",
+              "characteristics": {
+                "type_line": "Token Creature — Zombie Mutant",
+                "colors": [
+                  "B"
+                ],
+                "power": "2",
+                "toughness": "2",
+                "keywords": []
+              },
+              "total_rad_counters_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-vault-12-the-necropolis",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-729-rad-counters",
+            "cr-107-1b-dynamic-x",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "saga.chapter.tokens_equal_total_player_rad_counters",
+            "counter.producer.saga_lore",
+            "token.creation.fixed_definition",
+            "variant.rad.inherent_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Vault 12 chapter II creates X 2/2 black Zombie Mutant tokens using live total_rad_counters_for_state(state) at resolution (CR 107.1b, 729.1)."
+        },
+        {
+          "match": {
+            "exact_material": "III — Put two +1/+1 counters on each creature you control that's a Zombie or Mutant."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b1-w04-vault-12-chapter-3-v1",
+          "effects": [
+            {
+              "op": "place_counters_on_set",
+              "source": "$source",
+              "counter": "+1/+1",
+              "amount": 2,
+              "set": {
+                "controller_relation": "actor",
+                "target_controller": null,
+                "exclude_source": false,
+                "query": {
+                  "zones": [
+                    "battlefield"
+                  ],
+                  "owner": null,
+                  "controller": null,
+                  "types_all": [
+                    "creature"
+                  ],
+                  "types_any": [],
+                  "excluded_types": [],
+                  "subtypes_all": [],
+                  "supertypes_all": [],
+                  "colors_all": [],
+                  "colors_any": [],
+                  "keywords_all": [],
+                  "token": null,
+                  "tapped": null,
+                  "include_phased_out": false,
+                  "known_to_actor": null,
+                  "exclude_ref": null,
+                  "subtypes_any": [
+                    "mutant",
+                    "zombie"
+                  ],
+                  "excluded_subtypes": [],
+                  "colorless": null,
+                  "state_predicate": null
+                }
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-vault-12-the-necropolis",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "counter.producer.saga_lore",
+            "counter.producer.fixed_permanent_set_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Vault 12 chapter III lowers directly to place_counters_on_set with canonical subtypes_any=['mutant', 'zombie'] (two counters even when both)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w04-vault-13-dwellers-journey",
+      "card_name": "Vault 13: Dweller's Journey",
+      "face_name": "Vault 13: Dweller's Journey",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — For each player, exile up to one other target enchantment or creature that player controls until this Saga leaves the battlefield."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b1-w04-vault-13-chapter-1-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w04_vault_13_chapter_1",
+              "per_player_up_to": 1,
+              "exclude_source": true,
+              "types_any": [
+                "enchantment",
+                "creature"
+              ],
+              "duration": "until_source_leaves_battlefield",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-vault-13-dwellers-journey",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-610-3-exile-until-leaves"
+          ],
+          "capability_deps": [
+            "saga.chapter.per_player_exile_other_enchantment_or_creature_until_leave",
+            "counter.producer.saga_lore",
+            "zone.move.fixed_public_set",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Vault 13 chapter I requires per-player optional other-target exile-until-source-leaves binding (no exile if source leaves first)."
+        },
+        {
+          "match": {
+            "exact_material": "III — Return two cards exiled with this Saga to the battlefield under their owners' control and put the rest on the bottom of their owners' libraries."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b1-w04-vault-13-chapter-3-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w04_vault_13_chapter_3",
+              "return_count": 2,
+              "return_destination": "battlefield_under_owner_control",
+              "rest_destination": "bottom_of_owner_library_owner_order",
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-vault-13-dwellers-journey",
+            "trigger-event-saga-chapter",
+            "cr-714-sagas",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "saga.chapter.return_two_linked_exiled_rest_bottom_owner_order",
+            "counter.producer.saga_lore",
+            "zone.move.fixed_public_set",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Vault 13 chapter III requires linked-exile partition choice returning two cards under owners' control and bottoming the rest in owner-chosen order."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w04-watchful-radstag",
+      "card_name": "Watchful Radstag",
+      "face_name": "Watchful Radstag",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature evolves, create a token that's a copy of it."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.evolved",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b1-w04-watchful-radstag-evolve-copy-v1",
+          "effects": [
+            {
+              "op": "create_token",
+              "controller": "$controller",
+              "quantity": 1,
+              "copy_spec": {
+                "schema_version": 1,
+                "origin": "source",
+                "exception": {
+                  "schema_version": 1,
+                  "remove_legendary": false,
+                  "add_card_types": [],
+                  "add_subtypes": [],
+                  "creature_subtypes": null,
+                  "colors": null,
+                  "add_keywords": [],
+                  "power": null,
+                  "toughness": null,
+                  "add_ability_fragments": []
+                },
+                "cleanup": "none",
+                "temporary_keywords": [],
+                "keyword_duration": "zone_object"
+              }
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-watchful-radstag",
+            "evolve",
+            "cr-111-tokens",
+            "fixed-token-production",
+            "fixed-token-copy",
+            "cr-702-100b-evolves",
+            "cr-707-2-copiable-values",
+            "cr-707-copying-objects",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "counter.producer.evolve",
+            "counter.producer.fixed_effect",
+            "token.creation.fixed_copy",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Watchful Radstag wires creature.evolved directly to create_token with TokenCopyRecipeSpec('source') using copiable values and LKI."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w04-showdown-of-the-skalds",
+      "card_name": "Showdown of the Skalds",
+      "face_name": "Showdown of the Skalds",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "II, III — Whenever you cast a spell this turn, put a +1/+1 counter on target creature you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b1-w04-showdown-of-the-skalds-ch2-v1",
+          "effects": [
+            {
+              "op": "delayed_trigger",
+              "controller": "$controller",
+              "same_turn_spell_cast_counter": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-showdown-of-the-skalds",
+            "trigger-event-saga-chapter",
+            "same-turn-spell-cast-counter",
+            "cr-714-2b-multi-chapter",
+            "cr-603-7-delayed-triggers",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "saga.chapter.multi_delayed_cast_plus1_counter_target",
+            "counter.producer.saga_lore",
+            "counter.producer.fixed_effect",
+            "trigger.event.normalized_spell_cast",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Showdown of the Skalds chapter II schedules a repeatable turn-scoped spell.cast delayed trigger placing a +1/+1 counter on target creature you control."
+        },
+        {
+          "match": {
+            "exact_material": "II, III — Whenever you cast a spell this turn, put a +1/+1 counter on target creature you control."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b1-w04-showdown-of-the-skalds-ch3-v1",
+          "effects": [
+            {
+              "op": "delayed_trigger",
+              "controller": "$controller",
+              "same_turn_spell_cast_counter": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-showdown-of-the-skalds",
+            "trigger-event-saga-chapter",
+            "same-turn-spell-cast-counter",
+            "cr-714-2b-multi-chapter",
+            "cr-603-7-delayed-triggers",
+            "cr-122-counters"
+          ],
+          "capability_deps": [
+            "saga.chapter.multi_delayed_cast_plus1_counter_target",
+            "counter.producer.saga_lore",
+            "counter.producer.fixed_effect",
+            "trigger.event.normalized_spell_cast",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Showdown of the Skalds chapter III schedules a repeatable turn-scoped spell.cast delayed trigger placing a +1/+1 counter on target creature you control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-w04-danny-pink",
+      "card_name": "Danny Pink",
+      "face_name": "Danny Pink",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Creatures you control have \"Whenever one or more counters are put on this creature for the first time each turn, draw a card.\""
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-w04-danny-pink-counter-draw-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b1_w04_danny_pink_grant_counter_draw",
+              "scope": "creatures_you_control",
+              "trigger_event": "counters.put_on_self",
+              "limit": "first_time_each_turn_per_creature",
+              "draw_count": 1,
+              "version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b1-w04-danny-pink",
+            "cr-613-1f-layer-6-abilities",
+            "cr-122-6-counters-placed",
+            "cr-603-2c-trigger-per-batch"
+          ],
+          "capability_deps": [
+            "static.grant.creatures_first_counter_each_turn_draw",
+            "library.draw.current_turn_settlement",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Danny Pink requires a Layer 6 continuous grant giving controlled creatures a per-creature once-each-turn trigger on any counter placement to draw a card."
+        }
+      ]
+    }
+  ]
+}

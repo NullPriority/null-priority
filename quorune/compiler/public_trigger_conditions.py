@@ -379,7 +379,12 @@ def _departure_fact_binding(match, *, card_name, compile_binding):
     from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
     from .qualified_zone_event_bindings import public_binding_from_spec
 
-    fact = native_departure_predicate(match["condition"].casefold())
+    condition_text = match["condition"].casefold()
+    fact = (
+        {"field": "counter_names", "op": "truthy"}
+        if condition_text == "it had counters on it"
+        else native_departure_predicate(condition_text)
+    )
     if not fact:
         return None
     prefix = match["prefix"].casefold()
@@ -387,7 +392,11 @@ def _departure_fact_binding(match, *, card_name, compile_binding):
         event = "creature.dies"
         subject = {"field": "card", "op": "eq", "value": "$source.ref"}
         capabilities = ()
-    elif prefix.endswith(("creature you control dies", "creature you control leaves the battlefield")):
+    elif prefix.endswith((
+        "creature you control dies",
+        "creature you control leaves the battlefield",
+        "permanent you control leaves the battlefield",
+    )):
         base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
         if (base is None or base.event.value not in {"creature.dies", "permanent.leave"}
                 or base.active_zone != "battlefield" or not base.event_condition or base.public_state_condition is not None):
@@ -441,10 +450,12 @@ def _entrant_land_advantage_binding(match, *, card_name, compile_binding):
 
 
 def _opponent_other_land_arrival_binding(match):
-    if tuple(match[field].casefold().replace("’", "'") for field in ("prefix", "condition", "body")) != (
-        "whenever a land enters under an opponent's control",
-        "that player had another land enter the battlefield under their control this turn",
-        "this creature deals 3 damage to that player.",
+    prefix, condition, body = (match[field].casefold().replace("’", "'") for field in ("prefix", "condition", "body"))
+    if condition != "that player had another land enter the battlefield under their control this turn":
+        return None
+    if (prefix, body) not in (
+        ("whenever a land enters under an opponent's control", "this creature deals 3 damage to that player."),
+        ("whenever a land an opponent controls enters", "they return a land they control to its owner's hand."),
     ):
         return None
     from ..land_entry_condition_model import (
@@ -679,6 +690,85 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     )
 
 
+def _madness_discard_binding(match):
+    if (match["prefix"].casefold() != "whenever you discard a card"
+            or match["condition"].casefold() != "it has madness"):
+        return None
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec, _all_conditions
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        "card.discarded",
+        "controller_discards_madness_card",
+        match["body"],
+        "fixed-counter-public-zone-trigger-v1",
+        "trigger-event-normalized-zone-change",
+        condition=_all_conditions(
+            {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "keywords", "op": "contains_any", "value": ["madness"]},
+        ),
+    )
+    return public_binding_from_spec(
+        spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
+def _no_colored_mana_cast_binding(match, *, card_name, compile_binding):
+    if (match["prefix"].casefold() != "whenever a player casts a spell"
+            or match["condition"].casefold() != "no colored mana was spent to cast it"):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or base.event.value != "spell.cast":
+        return None
+    from ..rules.spell_cast_events import NO_COLORED_MANA_SPENT_FIELD
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        "spell.cast",
+        "player_casts_no_colored_mana_spell",
+        match["body"],
+        "fixed-cast-event-counter-v1",
+        "trigger-event-normalized-spell-cast",
+        condition={"field": NO_COLORED_MANA_SPENT_FIELD, "op": "eq", "value": True},
+    )
+    return public_binding_from_spec(
+        spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
+def _attachment_death_subtype_binding(match, *, card_name, compile_binding):
+    if match["prefix"].casefold() != "when enchanted creature dies":
+        return None
+    clause = re.fullmatch(
+        r"that creature was (?P<article>a|an) (?P<subtype>[A-Za-z][A-Za-z'-]*)",
+        match["condition"],
+        re.IGNORECASE,
+    )
+    if clause is None:
+        return None
+    from ..creature_subtypes import canonical_creature_subtype
+
+    subtype = canonical_creature_subtype(clause["subtype"])
+    if subtype is None:
+        return None
+    expected_article = "an" if subtype[0] in "aeiou" else "a"
+    if clause["article"].casefold() != expected_article:
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or base.variant != "enchanted_creature_dies" or base.event_condition is None:
+        return None
+    condition = {
+        "all": [
+            base.event_condition,
+            {"field": "subtypes", "op": "contains_any", "value": [subtype]},
+        ]
+    }
+    return replace(base, public_condition=condition)
+
+
 def _self_death_return_intervening_binding(match, *, card_name):
     blocking = native.native_death_blocking_draw(match.string)
     if blocking is not None:
@@ -809,9 +899,22 @@ def _loyalty_absence_binding(match):
     )
 
 
-def _controller_end_step_hand_refill_binding(match, *, card_name, compile_binding):
-    if (match["prefix"].casefold() != "at the beginning of your end step"
-            or match["body"].casefold() != "draw cards equal to the difference."):
+def _controller_step_hand_refill_binding(match, *, card_name, compile_binding):
+    prefix = match["prefix"].casefold()
+    if match["body"].casefold() != "draw cards equal to the difference.":
+        return None
+    from ..rules.controller_step_hand_refill import END_STEP_HAND_REFILL, UPKEEP_HAND_REFILL
+
+    if prefix == "at the beginning of your end step":
+        profile = END_STEP_HAND_REFILL
+        schedule_ok = is_controller_end_step_schedule
+    elif prefix == "at the beginning of your upkeep":
+        profile = UPKEEP_HAND_REFILL
+        schedule_ok = lambda cond: cond == {"all": [
+            {"field": "player", "op": "eq", "value": "$source.controller"},
+            {"field": "step", "op": "eq", "value": "upkeep"},
+        ]}
+    else:
         return None
     threshold = re.fullmatch(
         rf"you have fewer than (?P<limit>{FIXED_COUNT_PATTERN}) (?P<cards>cards?) in hand",
@@ -819,18 +922,16 @@ def _controller_end_step_hand_refill_binding(match, *, card_name, compile_bindin
     )
     if threshold is None:
         return None
-    from ..rules.controller_end_step_hand_refill import hand_condition
-
     try:
         limit = fixed_number(threshold["limit"])
-        condition = hand_condition(limit)
+        condition = profile.hand_condition(limit)
     except ValueError:
         return None
     if (threshold["cards"].casefold() == "card") != (limit == 1):
         return None
     base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
     if (base is None or (base.event.value, base.active_zone) != ("step.begin", "battlefield")
-            or not is_controller_end_step_schedule(base.event_condition)):
+            or not schedule_ok(base.event_condition)):
         return None
     return replace(base, public_state_condition=condition)
 
@@ -840,7 +941,7 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
 
     if equipped := equipped_first_combat_intervening_binding(match, card_name=card_name, compile_binding=compile_binding):
         return equipped
-    if refill := _controller_end_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
+    if refill := _controller_step_hand_refill_binding(match, card_name=card_name, compile_binding=compile_binding):
         return refill
     if loyalty_absence := _loyalty_absence_binding(match):
         return loyalty_absence
@@ -862,10 +963,18 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return entry_combat
     if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
         return land_combat
+    if madness := _madness_discard_binding(match):
+        return madness
+    if no_colored := _no_colored_mana_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return no_colored
+    if death := _attachment_death_subtype_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return death
     if death := _self_death_return_intervening_binding(match, card_name=card_name):
         return death
     if death := _creature_death_negative_counter_binding(match, card_name=card_name, compile_binding=compile_binding):
         return death
+    if counter_binding := _counter_movement_intervening_binding(match, card_name=card_name):
+        return counter_binding
     if departure := _departure_fact_binding(match, card_name=card_name, compile_binding=compile_binding):
         return departure
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
@@ -878,8 +987,6 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
 
         if binding := _public_trigger_binding(match.string, card_name=card_name):
             return binding
-    if counter_binding := _counter_movement_intervening_binding(match, card_name=card_name):
-        return counter_binding
     phase = _source_entered_end_step_phase_binding(
         match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
     )
@@ -938,14 +1045,43 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
     if power is not None and _DECLARED_POWER_PREFIX.fullmatch(match["prefix"]) is not None:
         base = compile_binding(f"Whenever this creature attacks, {match['body']}", card_name=card_name)
         return None if base is None else replace(base, minimum_declared_attack_power=int(power["minimum"]))
+    if match["prefix"].casefold() in {"when enchanted creature dies", "whenever equipped creature dies"}:
+        subtype_match = re.fullmatch(r"it was (?:a|an) (?P<subtype>[A-Za-z]+)", match["condition"], re.I)
+        subtype = canonical_creature_subtype(subtype_match["subtype"]) if subtype_match is not None else None
+        if subtype is not None:
+            base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+            if base is not None and base.event.value == "creature.dies":
+                return replace(
+                    base,
+                    public_condition={"all": [
+                        base.public_condition,
+                        {"field": "subtypes", "op": "contains_any", "value": [subtype]},
+                    ]},
+                )
+        return None
     if match["condition"].casefold() == "this card is in your graveyard":
         return _graveyard_source_intervening_binding(match, card_name=card_name, compile_binding=compile_binding)
+    if match["prefix"].casefold() == "when enchanted creature dies":
+        subtype_match = re.fullmatch(r"that creature was an? (?P<subtype>[A-Za-z][A-Za-z'-]*)", match["condition"], re.I)
+        subtype = canonical_creature_subtype(subtype_match["subtype"]) if subtype_match else None
+        if subtype is not None:
+            from ..attachment_source_return_model import compile_attachment_source_return_body
+            from ..rules.attachment_source_return import attachment_death_subtype_condition
+
+            if compile_attachment_source_return_body(match["body"]) is not None:
+                base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+                if base is not None and base.variant == "enchanted_creature_dies":
+                    return replace(base, public_condition=attachment_death_subtype_condition(subtype.casefold()))
     return _bind_public_state_trigger(
         match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
     )
 
 
 def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_source_binding):
+    # "it" refers to the turned-face-up permanent, not the trigger source.
+    if (match["prefix"].casefold() == "whenever a permanent you control is turned face up"
+            and match["condition"].replace("’", "'").casefold() == "it's a creature"):
+        return None
     token_absence = _each_upkeep_creature_token_absence(match['prefix'], match['condition'])
     keyword_absence = _controller_end_step_creature_keyword_absence(match['prefix'], match['condition'])
     death_absence = _death_keyword_absence(match['prefix'], match['condition'])
@@ -970,12 +1106,20 @@ def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_sou
         and match["prefix"].casefold() in {"at the beginning of the end step", "at the beginning of each end step"}
         and match["body"].casefold().rstrip(".") == "you may flip it"
     )
+    is_zero_counter_return = (
+        isinstance(condition, FixedPublicStateConditionSpec)
+        and condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST
+        and condition.amount == 0
+        and match["prefix"].casefold() == "at the beginning of your upkeep"
+        and re.fullmatch(r"return it to its owner['’]s hand\.?", match["body"], re.I) is not None
+    )
     from .optional_effect_templates import is_opposing_graveyard_quest_text
 
     graveyard_quest = is_opposing_graveyard_quest_text(match, condition)
-    if not is_counter_flip and not graveyard_quest and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
+    if not is_counter_flip and not is_zero_counter_return and not graveyard_quest and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
         FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
         FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+        FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
         FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY,
     } for leaf in condition.leaf_conditions()):
         return None
@@ -986,6 +1130,16 @@ def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_sou
     elif (match["condition"].casefold() == "this permanent is a creature"
             and re.fullmatch(r"it becomes an enchantment\.?", body, re.I)):
         body = "This permanent becomes an enchantment."
+    elif (isinstance(condition, FixedPublicStateConditionSpec)
+            and condition.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST
+            and condition.amount == 0
+            and re.fullmatch(r"return it to its owner['’]s hand\.?", body, re.I)):
+        source_noun = re.match(
+            r"this (artifact|battle|creature|enchantment|equipment|land|permanent|planeswalker|token)\b",
+            match["condition"], re.I,
+        )
+        if source_noun is not None:
+            body = f"return this {source_noun.group(1).casefold()} to its owner's hand."
     if (
         isinstance(condition, FixedPublicStateConditionSpec)
         and condition.fact is FixedPublicStateFact.CONTROLLER_BELOW_STARTING_LIFE

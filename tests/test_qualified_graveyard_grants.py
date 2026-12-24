@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -7,11 +8,8 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import TurnHistory
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import (
     TurnCastGrantSpec,TURN_CAST_MILL_HANDLER,TURN_CAST_LIBRARY_SHARED_HANDLER,
     TURN_CAST_MILL_CAPABILITY as MILL,TURN_CAST_LIBRARY_SHARED_CAPABILITY as SHARED,
@@ -19,6 +17,7 @@ from quorune.rules.turn_cast_grant_model import (
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Raul, Trouble Shooter','Kagha, Shadow Archdruid')
 HISTORY='zone.mill.graveyard_arrival_history'
@@ -47,11 +46,9 @@ class QualifiedGraveyardGrantTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'qualified-graveyard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/qualified-graveyard-grant-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Qualified current graveyard permissions',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Qualified current graveyard permissions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def top(self,s,name,ref,seat='A'):
         card=self.add(s.engine,name,seat=seat,zone='library',ref=ref)
@@ -241,7 +238,7 @@ class QualifiedGraveyardGrantTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for name,capability in ((NAMES[0],HISTORY),(NAMES[0],MILL),(NAMES[1],SHARED)):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn current provenance'],dependency_fail_closed_status='not_run')

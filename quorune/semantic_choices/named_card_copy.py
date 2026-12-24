@@ -8,6 +8,7 @@ from .model import (
     AutoContinue, CastOrDeclineChoice, IntentResultObjects, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _fields(effect, actor, *, with_offer=False):
@@ -43,32 +44,39 @@ def prepare_named_copy(effect, context):
     if stage is None:
         choices = context.query.remaining_named_copy_choices()
         if not choices:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                                             auto_continue=AutoContinue("All the source's names have been chosen."))
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest("Choose an unused card name.", ScalarChoice("card_name", legal_values=choices),
-                                  public_context=FrozenMap({"stack": context.stack_ref})),
-            FrozenMap(effect),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="All the source's names have been chosen.",
+            )
+        return requested_preparation(
+            prompt="Choose an unused card name.",
+            choice=ScalarChoice("card_name", legal_values=choices),
+            public_context=FrozenMap({"stack": context.stack_ref}),
+            continuation_effect=FrozenMap(effect),
         )
     if stage == "create":
         create = CreateNamedCardCopyIntent(actor, context.stack_ref, effect["name"])
         offer = FrozenMap({**instruction(actor), "stage": "offer", "cards": []})
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=(create,),
-            auto_continue=AutoContinue("Create the committed named copy outside the game.",
-                                       prepend_effects=(offer,), objects_from_result=IntentResultObjects(0, 0)),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=create,
+            reason="Create the committed named copy outside the game.",
+            prepend_effects=(offer,),
+            objects_from_result=IntentResultObjects(0, 0),
         )
     ref = offer_copy_ref(effect)
     options = tuple(context.query.authorized_cast_options())
     if not options:
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=(SettleNamedCardCopyIntent(actor, context.stack_ref, ref),),
-            auto_continue=AutoContinue("The named copy cannot be cast."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=SettleNamedCardCopyIntent(actor, context.stack_ref, ref),
+            reason="The named copy cannot be cast.",
         )
-    return SemanticChoicePreparation(
-        SemanticChoiceRequest("Cast the named copy and pay its costs, or decline?", CastOrDeclineChoice(options),
-                              public_context=FrozenMap({"stack": context.stack_ref, "cast_options": options})),
-        FrozenMap({**effect, "options_fingerprint": discover_options_fingerprint(options)}),
+    return requested_preparation(
+        prompt="Cast the named copy and pay its costs, or decline?",
+        choice=CastOrDeclineChoice(options),
+        public_context=FrozenMap({"stack": context.stack_ref, "cast_options": options}),
+        continuation_effect=FrozenMap({**effect, "options_fingerprint": discover_options_fingerprint(options)}),
     )
 
 
@@ -99,7 +107,9 @@ def complete_named_copy(continuation, response, query):
     submitted = _submitted_cast(response)
     ref = offer_copy_ref(effect)
     if submitted is None:
-        return SemanticChoiceCompletion(intents=(SettleNamedCardCopyIntent(actor, continuation.stack_ref, ref),))
-    return SemanticChoiceCompletion(intents=(SettleNamedCardCopyIntent(
-        actor, continuation.stack_ref, ref, effect["options_fingerprint"], submitted,
-    ),))
+        return intent_completion(intent=SettleNamedCardCopyIntent(actor, continuation.stack_ref, ref))
+    return intent_completion(
+        intent=SettleNamedCardCopyIntent(
+            actor, continuation.stack_ref, ref, effect["options_fingerprint"], submitted,
+        ),
+    )

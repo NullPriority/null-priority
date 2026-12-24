@@ -226,6 +226,66 @@ def fixed_cast_lifecycle_keyword_node(
         oracle_line=line,
         line_index=span.line - 1,
     )
+    if spec is None and mechanics == (FixedCastLifecycleKind.SUSPEND.value,):
+        from ..rules.variable_suspend import (
+            compile_variable_suspend,
+            VARIABLE_SUSPEND_DEPENDENCIES,
+            VARIABLE_SUSPEND_TEMPLATE_ID,
+        )
+        var_spec = compile_variable_suspend(
+            material_line=material_line,
+            oracle_line=line,
+            line_index=span.line - 1,
+        )
+        if var_spec is not None:
+            face_blocker = _lifecycle_face_blocker(record, face_id, var_spec_proxy := type("_P", (), {"kind": FixedCastLifecycleKind.SUSPEND, "mana_cost": None})())
+            del var_spec_proxy
+            if face_blocker is not None:
+                return _residual_lifecycle_node(
+                    node_id=node_id,
+                    line=line,
+                    span=span,
+                    mechanics=mechanics,
+                    residuals=residuals,
+                    reason=face_blocker[0],
+                    blockers=(face_blocker[1],),
+                )
+            gate = explicit_capabilities_gate(
+                VARIABLE_SUSPEND_DEPENDENCIES,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            residual_ids = (
+                gate.blocked_residuals(
+                    residuals,
+                    text=line,
+                    span=span,
+                    reason="Variable Suspend X lacks trusted capability closure",
+                )
+            )
+            return OracleNode(
+                node_id=node_id,
+                kind="keyword_ability",
+                text=line,
+                span=span,
+                active_zone="all",
+                event=FIXED_CAST_LIFECYCLE_RUNTIME_EVENT,
+                lowerable=False,
+                exact=not residual_ids,
+                template_id=VARIABLE_SUSPEND_TEMPLATE_ID,
+                handlers=(var_spec.handler_descriptor(),),
+                runtime_coverage=(
+                    "requires_effect_lowering", "hand_timing_special_action",
+                    "variable_x_exile_time_counters",
+                    "owner_upkeep_counter_removal",
+                    "last_counter_optional_free_cast",
+                    "identity_pinned_control_duration_haste",
+                    CURRENT_ABILITY_FRAGMENT_COVERAGE,
+                ),
+                mechanics=mechanics,
+                residual_ids=residual_ids,
+                **gate.node_capabilities(closure_is_not_none=True),
+            )
     if spec is None:
         return _residual_lifecycle_node(
             node_id=node_id,
@@ -300,18 +360,12 @@ def fixed_cast_lifecycle_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Fixed casting lifecycle lacks trusted capability closure",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="Fixed casting lifecycle lacks trusted capability closure",
         )
-        if gate.blockers
-        else ()
     )
     coverage = (*_lifecycle_runtime_coverage(spec), CURRENT_ABILITY_FRAGMENT_COVERAGE)
     return OracleNode(
@@ -334,16 +388,7 @@ def fixed_cast_lifecycle_keyword_node(
         runtime_coverage=coverage,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -361,7 +406,9 @@ def reject_repeated_suspend_nodes(
             lifecycle = handler.get("lifecycle")
             if isinstance(lifecycle, dict):
                 kind = str(lifecycle.get("kind") or "")
-                if kind:
+                # CR 702.88c retains both source spans. The trusted
+                # collector validates distinct IDs before selecting one receipt.
+                if kind and kind != FixedCastLifecycleKind.REBOUND.value:
                     by_kind.setdefault(kind, []).append(index)
     positions = sorted(
         index

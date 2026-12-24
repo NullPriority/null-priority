@@ -85,7 +85,36 @@ def cast_creature_discover_dependencies(program, subscriptions):
     return cast_creature_discover_capabilities()
 
 
+def _is_fixed_resolution_mana_prefix(effects) -> bool:
+    return bool(effects) and all(
+        isinstance(effect, Mapping)
+        and set(effect) == {"op", "player", "color", "amount", "source"}
+        and effect.get("op") == "mana"
+        and effect.get("player") == "$controller"
+        and effect.get("source") == "$source"
+        and type(effect.get("color")) is str
+        and effect["color"] in "WUBRGC"
+        and type(effect.get("amount")) is int
+        and 1 <= effect["amount"] <= 10
+        for effect in effects
+    )
+
+
 def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if (
+        len(effects) >= 2
+        and target_schema is None
+        and {"fixed-resolution-mana", CHOSEN_IMPULSE_MECHANIC}.issubset(mechanic_ids)
+        and isinstance(effects[-1], Mapping)
+        and effects[-1].get("op") == FIXED_TOP_EXILE_OPERATION
+        and effects[-1].get("scope") == CHOSEN_IMPULSE_SCOPE
+        and _is_fixed_resolution_mana_prefix(effects[:-1])
+    ):
+        try:
+            required = discover_payload_dependencies(effects[-1])
+        except (TypeError, ValueError, KeyError):
+            return ()
+        return ("mana.production.fixed_resolution", *required)
     if len(effects) != 1 or not isinstance(effects[0], Mapping):
         return ()
     from . import opponent_nonland_permission as targeted_nonland
@@ -129,12 +158,21 @@ def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def is_closed_discover_program(program):
+    from .zoyowas_justice import CAPABILITY as OWNER_DISCOVER, owner_discover_program
+
+    if OWNER_DISCOVER in program.capability_dependencies:
+        return owner_discover_program(program)
     required=discover_node_capabilities(effects=program.effects,target_schema=program.target_schema,
         mechanic_ids=program.coverage)
     return bool(required) and set(required)<=set(program.capability_dependencies)
 
 
 def validate_exile_scan_program_scope(program, values, dependencies):
+    from .zoyowas_justice import CAPABILITY as OWNER_DISCOVER, MARKER_FIELD, owner_discover_program
+
+    if (OWNER_DISCOVER in program.capability_dependencies or any(MARKER_FIELD in e for e in program.effects)):
+        if not owner_discover_program(program):
+            raise ValueError("Owner Discover requires the exact shuffle target and resolution")
     if FIXED_TOP_EXILE_CAPABILITY in dependencies:
         validate_fixed_top_exile_program_scope(program, values)
     if DISCOVER_TREASURE_DIFFERENCE_CAPABILITY in dependencies:
@@ -147,11 +185,27 @@ def validate_exile_scan_program_scope(program, values, dependencies):
                 or program.effects[0].get("op") != NONLAND_SCAN_OPERATION
                 or program.effects[0].get("schema_version") != SHUFFLED_NONLAND_REVEAL_VERSION):
             raise ValueError("The shuffled nonland reveal requires one complete untargeted resolving spell")
-    from ..discover_model import uses_capped_nonland_scan
+    from ..discover_model import uses_capped_nonland_scan, uses_source_power_nonland_scan
     from .effect_shape_walkers import nested_effects
 
     if any(uses_capped_nonland_scan(effect) for effect in nested_effects(values)):
         validate_capped_nonland_entry_program(program)
+    if any(uses_source_power_nonland_scan(effect) for effect in nested_effects(values)):
+        validate_source_power_nonland_attack_program(program)
+
+
+def validate_source_power_nonland_attack_program(program):
+    from ..discover_model import uses_source_power_nonland_scan, validate_nonland_scan_effect
+
+    if (
+        (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+        or FrozenMap(program.event_condition or {}) != FrozenMap({"field": "card", "op": "eq", "value": "$source.ref"})
+        or program.handlers or program.target_schema is not None
+        or program.cost_schema is not None or program.trigger_limit is not None
+        or len(program.effects) != 1 or not uses_source_power_nonland_scan(program.effects[0])
+    ):
+        raise ValueError("The source-power first-nonland scan requires its original self-attack trigger")
+    validate_nonland_scan_effect(program.effects[0])
 
 
 def validate_capped_nonland_entry_program(program):
@@ -262,6 +316,11 @@ def validate_fixed_top_exile_program_scope(program, values):
     if len(legacy) != 1 or len(program.effects) != 1 or legacy[0] != program.effects[0]:
         raise ValueError("Fixed top exile requires a single closed instruction")
     scope = validate_fixed_top_exile(legacy[0])
+    from .wand_of_wonder import CAST_SCOPE, validate_activation
+
+    if scope == CAST_SCOPE:
+        validate_activation(program)
+        return
     from . import opponent_nonland_permission as targeted_nonland
     from ..fixed_top_exile import ANNOUNCED_SUBSET
 

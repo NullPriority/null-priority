@@ -1,5 +1,6 @@
 """CR 107.1b and 603.4 for public creature power thresholds."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from pathlib import Path
 import tempfile
@@ -8,10 +9,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.continuous_conditions import FixedPublicStateConditionError, FixedPublicStateConditionSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_characteristic_aggregate_model import (
     DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY, PUBLIC_POWER_THRESHOLD_CAPABILITY,
@@ -21,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
+from native_database_fixture import finish_bound_native_database
 
 
 _COVEN = "you control three or more creatures with different powers"
@@ -116,12 +116,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
             "state-based-destination-cards", "public-power-threshold-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public power thresholds", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public power thresholds")
 
     def test_actual_coven_counts_signed_values_and_rechecks_after_response(self):
         for index, mode in enumerate(("duplicate", "signed", "response")):
@@ -172,9 +167,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                 enemy = self.add(engine, "Grizzly Bears", seat="B", ref="formidable-enemy")
                 self.add(engine, "Island", seat="B")
                 response = self.add(engine, "Unsummon", seat="B", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.attack(session, [(attacker, "C")])
                 if mode == "below":
                     self.assertEqual(0, self.trigger_count(session, source))
@@ -231,8 +224,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                     before = authoritative_state_hash(session.state)
                     self.assertFalse(session.act("pilot:C", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    accepted = session.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.cast_for(session, "B", weaken, [wall.ref])
                     self.resolve_top(session)
                     self.assertEqual(-2, engine._numeric_stat(wall.object_id, "power"))
@@ -295,9 +287,7 @@ class PublicPowerThresholdNativeTests(InheritedNativeFixture, unittest.TestCase)
                 self.add(engine, "Grizzly Bears", ref="might-bear-two")
                 giant = self.add(engine, "Hill Giant")
                 source = self.add(engine, "Might of the Old Ways", zone="hand")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 1, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "G": 1})
                 before = len(session.state.players["A"].zones["hand"])
                 target = first if choose_duplicate else giant
                 self.cast(session, "A", source, [target.ref])

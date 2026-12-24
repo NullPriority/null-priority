@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -9,10 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.keyword_counters import (
     KeywordCounterError, FIXED_KEYWORD_COUNTER_CHOICE_CAPABILITY,
     FIXED_KEYWORD_COUNTER_CHOICE_HANDLER, KeywordCounterEntryChoiceSpec,
@@ -24,6 +24,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = 'This creature enters with your choice of a flying counter or a first strike counter on it.'
@@ -77,7 +78,7 @@ class EntryKeywordCounterChoiceCompilerTests(unittest.TestCase):
                     self.assertEqual(('flying', 'first-strike'), node.mechanics)
                     self.assertIn('combat.block.flying', node.capability_dependencies)
                     self.assertIn('combat.damage.participation.strike_steps', node.capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (FIXED_KEYWORD_COUNTER_CHOICE_CAPABILITY, 'counter.characteristic.keyword',
                            'counter.placement.quantity_replacement'):
             changed = deepcopy(raw)
@@ -117,26 +118,17 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/counter-replacement-cards.json',
             ROOT/'tests/fixtures/token-entry-boundary-cards.json',
             ROOT/'tests/fixtures/entry-keyword-counter-choice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Entry keyword choice witness',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entry keyword choice witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_to_choice(self, session, source, mana):
         self.assert_closed(session, source)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         action = next(r for r in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                       if r['id'] == 'cast:'+source.ref)
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual('replacement.order', decision.kind)
@@ -239,8 +231,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         for card in (spell, source):
             self.assert_closed(session, card)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'C': 6, 'W': 1, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 6, 'W': 1, 'G': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+spell.ref, 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
@@ -253,8 +244,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         action = 'turn-face-up:'+session.state.cards[source.object_id].ref+':manifest'
         offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         self.assertIn(action, [row['id'] for row in offered])
-        result = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
         self.assertFalse(session.state.cards[source.object_id].face_down)
         self.assertEqual({}, session.state.cards[source.object_id].counters)
         self.assertEqual([], session.state.stack)
@@ -266,8 +256,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         self.add(session.engine, 'Humility', ref='choice-humility')
         self.assert_closed(session, source)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'C': 2, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'W': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+source.ref, 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
@@ -286,8 +275,7 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         for card in (original, spell):
             self.assert_closed(session, card)
         session.state.config.semantic_policy = 'trusted_only'
-        self.prepare(session, mana={'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 1})
         result = session.act('pilot:A', {'action_id': 'cast:'+spell.ref, 'targets': [original.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('replacement.order', self.resolve(session).kind)
@@ -339,9 +327,9 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         session.engine.move_card(source.object_id, 'hand', log=False, semantic_events=False)
         current = session.state.cards[source.object_id]
         identity = current.logical_object_id
-        result = session.act('pilot:A', {'action_id': 'choose',
+        result = scenario.rejected_action(self, session.act, 'pilot:A', {'action_id': 'choose',
             'choices': {'replacement': decision['ctx']['options'][0]['id']}})
-        self.assertTrue(result.ok, result.summary)
+        self.assertIn('Entry replacement no longer matches its original object', result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual('hand', current.zone)
         self.assertEqual(identity, current.logical_object_id)

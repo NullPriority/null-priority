@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.29d: a cycling discard is one occurrence for the combined wording."""
 
@@ -13,13 +15,13 @@ from common import ROOT
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/cycle-or-discard-event-cards.json'
@@ -70,7 +72,7 @@ class CycleOrDiscardCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', self.compile(text).status)
         text = 'Whenever you cycle or discard a card, draw a card.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (CAPABILITY, 'trigger.event.normalized_zone_change', 'trigger.placement.apnap'):
             changed = json.loads(json.dumps(raw))
             next(r for r in changed['capabilities'] if r['id'] == capability).update(status='blocked', blockers=['owner omitted'])
@@ -94,15 +96,9 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'cycle-discard.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Cycle/discard witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Cycle/discard witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def finish(self, session):
         for _ in range(80):
@@ -112,9 +108,8 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
             self.assertEqual('trigger.order', decision.kind)
             principal = session.pending_principals()[0]
             packet = session.packet(principal, full=True)['decision']
-            result = session.act(principal,
+            result = scenario.accepted_action(self, session.act, principal,
                 {'action_id': 'order', 'triggers': [row['id'] for row in packet['ctx']['triggers']]})
-            self.assertTrue(result.ok, result.summary)
         self.fail('Combined discard triggers did not finish')
 
     @staticmethod
@@ -137,8 +132,7 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         self.reject(session, offered['id'], 'D')
         self.assertNotIn(private.ref, json.dumps(session.packet('pilot:B', full=True)))
-        accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
         self.assertEqual('graveyard', source.zone)
         self.assertEqual(draws['A'], len(session.state.players['A'].draw_history))
         self.assertEqual(2, len(session.state.stack))
@@ -201,17 +195,14 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
                 source = self.add(engine, 'Curator of Mysteries', zone='hand', ref='temporal-cycle-card')
                 response = self.add(engine, 'Humble' if removed_before_cycle else 'Unsummon',
                     zone='hand', ref='temporal-discard-response')
-                self.assert_closed(session, observer)
-                self.prepare(session, mana={'C': 1, 'W': 1, 'U': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, observer, mana={'C': 1, 'W': 1, 'U': 2})
                 if removed_before_cycle:
                     self.cast(session, 'A', response, [observer.ref])
                     self.finish(session)
                     self.assertEqual((0, 1), self.stats(engine, observer))
                 action = 'activate:' + source.ref + ':ab3'
                 self.assertIn(action, [row['id'] for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']])
-                result = session.act('pilot:A', {'action_id': action, 'pay': 'auto'})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
                 self.assertEqual(1 if removed_before_cycle else 2, len(session.state.stack))
                 if not removed_before_cycle:
                     self.cast(session, 'A', response, [observer.ref])
@@ -228,9 +219,7 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
         observer = self.add(engine, 'Hekma Sentinels', ref='replaced-discard-observer')
         source = self.add(engine, 'Curator of Mysteries', zone='hand', ref='replaced-cycle-card')
         self.add(engine, 'Dauthi Voidwalker', seat='B', ref='discard-exile-replacement')
-        self.assert_closed(session, observer)
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, observer, mana={'U': 1})
         result = session.act('pilot:A', {'action_id': 'activate:' + source.ref + ':ab3', 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('exile', source.zone)
@@ -247,9 +236,7 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
         observer = self.add(engine, 'Archfiend of Ifnir', ref='discard-counter-observer')
         source = self.add(engine, 'Curator of Mysteries', zone='hand', ref='discard-counter-cycle')
         others = [self.add(engine, 'Hekma Sentinels', seat=seat, ref='discard-counter-' + seat) for seat in 'BCD']
-        self.assert_closed(session, observer)
-        self.prepare(session, mana={'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, observer, mana={'U': 1})
         result = session.act('pilot:A', {'action_id': 'activate:' + source.ref + ':ab3', 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, len(session.state.stack))
@@ -281,8 +268,7 @@ class CycleOrDiscardRuntimeTests(unittest.TestCase):
                     self.assertIsNone(session.packet('pilot:' + seat, full=True)['decision'])
                 session = self.replay(session, load=True)
                 self.reject(session, 'choose', 'B', pay=True)
-                result = session.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 self.finish(session)
                 self.assertEqual(life['A'] + (2 if pay else 0), session.state.players['A'].life)
                 for seat in 'BCD':

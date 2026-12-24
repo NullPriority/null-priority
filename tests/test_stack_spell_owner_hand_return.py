@@ -1,5 +1,6 @@
 """A revalidated spell leaves the stack ordinarily before one private draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,12 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.adapters import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine, TURN_STEPS
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, TurnEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -34,22 +35,15 @@ PROFILE = "commander_review"
 
 
 class StackSpellOwnerHandReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "stack-spell-owner-hand-return.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "mixed-stack-counter-cards.json",
-            fixtures / "stack-spell-owner-hand-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Stack spell owner-hand return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="stack-spell-owner-hand-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mixed-stack-counter-cards.json",
+            "stack-spell-owner-hand-return-cards.json",
+        ),
+        deck_name="Stack spell owner-hand return",
+    )
 
     def start(self, game, source, *, b_mana):
         self.assert_closed(game, source)
@@ -153,8 +147,7 @@ class StackSpellOwnerHandReturnTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         command, = (option["id"] for option in options if not option.get("decline"))
-        result = game.act("pilot:B", {"action_id": "choose", "replacement": command})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "replacement": command})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("command", game.state.cards[commander_id].zone)
         self.assertEqual(["A"], self.recent_drawers(game, sequence))
@@ -307,8 +300,7 @@ class OriginalMixedOrdinalLibraryReturnTests(unittest.TestCase):
         return session, cards, a_order, b_order
 
     def _act(self, session, seat, command):
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def _until(self, session, predicate):
         for _ in range(34):

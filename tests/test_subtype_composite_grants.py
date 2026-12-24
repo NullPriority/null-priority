@@ -1,4 +1,7 @@
 """Pinned CR205.3d and 613.6: subtype additions coupled to exact quote children."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -12,8 +15,6 @@ from unittest.mock import patch
 from common import ROOT
 from test_qualified_zone_event_queries import query_record
 import test_restricted_mana_grants as native
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -21,6 +22,7 @@ from quorune.semantic_runtime.subtype_composite_grants import (
     FixedSubtypeCompositeGrantHandler, SUBTYPE_COMPOSITE_GRANT_CAPABILITY as CAPABILITY,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 DISMISS = 'Each creature your opponents control is an Illusion in addition to its other types and has "When this creature becomes the target of a spell or ability, sacrifice it."'
@@ -77,7 +79,7 @@ class SubtypeCompositeGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner in (CAPABILITY, 'continuous.ability.fixed_composite_grant', 'continuous.ability.fixed_query_grant'):
@@ -132,12 +134,9 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         supplement.write_text(json.dumps(extra), encoding="utf-8")
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/subtype-composite-grant-cards.json', supplement], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Subtype grants', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, path, deck_name='Subtype grants', land='Generic Bound Plains')
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def parts(self, session, card):
         return tuple(set(part) for part in session.engine._type_parts(session.engine._effective_card_data(session.state.cards[card.object_id])['type_line']))
@@ -190,8 +189,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         initial_life = session.state.players["C"].life
-        paid = session.act("pilot:C", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:C", command)
         self.assertEqual("graveyard", session.state.cards[opposing.object_id].zone)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(initial_life + 3, session.state.players["C"].life)
@@ -209,8 +207,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         clone = self.add(engine, "Clone", zone="hand", ref="FOOD-COPY")
         for card in (source, root_maze, clone):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "U": 1})
 
         self.cast(session, "A", clone)
         decision = self.resolve(session)
@@ -237,9 +234,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
                 food = self.add(engine, "Trial Cooked Meal", ref="FOOD-WARD-ARTIFACT")
                 enemy = self.add(engine, "Grizzly Bears", seat="C", ref="FOOD-WARD-ENEMY")
                 spell = self.add(engine, "Trial Ward Mark", zone="hand", ref="FOOD-WARD-SPELL")
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"G": 1})
 
                 self.cast(session, "A", spell, [source.ref])
                 self.assertIsNotNone(self.resolve(session))
@@ -303,7 +298,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         self.assertIn("capability:undeclared_runtime_dependency:" + OTHER_CREATURES_FOOD_GRANT_CAPABILITY, result["blockers"])
 
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for cap in (OTHER_CREATURES_FOOD_GRANT_CAPABILITY, CAPABILITY, "continuous.ability.fixed_query_grant"):
             with self.subTest(capability=cap):
                 blocked = deepcopy(raw)

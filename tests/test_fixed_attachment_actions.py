@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,8 +11,11 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.ability_fragments import (
     ProtectionQualityKind,
     ProtectionSpec,
@@ -33,6 +39,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.rules.attachment_action_capability_shapes import is_closed_fixed_source_equipment_activation_program
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -40,26 +47,17 @@ PRINTED_FIXTURE = ROOT / "tests" / "fixtures" / "printed-source-attachment-cards
 
 
 class EventCounterThresholdTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "event-counter-threshold.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attached-occurrence-cards.json",
-            ROOT / "tests/fixtures/manifest-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Event counter threshold", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="event-counter-threshold.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "attached-occurrence-cards.json",
+            "manifest-cards.json",
+        ),
+        deck_name="Event counter threshold",
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_attached_event_counter_threshold_is_closed_and_keeps_departed_incarnation(self):
         from quorune.card_programs import bind_semantic_program_runtime
@@ -144,9 +142,7 @@ class EventCounterThresholdTests(InheritedNativeFixture, unittest.TestCase):
                 if scenario == "attacker_removed":
                     bounce = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                     self.add(session.engine, "Island", seat="B")
-                self.assert_closed(session, aura)
-                self.prepare(session, mana={"C": 1, "U": 1})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, aura, mana={"C": 1, "U": 1})
                 hand = len(session.state.players["A"].zones["hand"]) - 1
                 self.cast_for(session, "A", aura, [attacker.ref])
                 self.assertIsNone(self.resolve(session))
@@ -172,8 +168,7 @@ class EventCounterThresholdTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(session.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                     session = self.replay(session, load=True)
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario_fixture.accepted_action(self, session.act, "pilot:A", command)
                     self.assertEqual("replacement.order", session.state.pending_decision.kind)
                     self.assertEqual(5, session.state.cards[attacker.object_id].counters["+1/+1"])
                     self.assertEqual("battlefield", session.state.cards[aura.object_id].zone)
@@ -200,20 +195,14 @@ ENTRY_EQUIPMENT_ORIGINALS = (
 
 
 class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entry-equipment-attachment.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/entry-equipment-attachment-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry equipment attachment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="entry-equipment-attachment.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "entry-equipment-attachment-cards.json",
+        ),
+        deck_name="Entry equipment attachment",
+    )
 
     def test_entry_equipment_originals_bind(self):
         for index, name in enumerate(ENTRY_EQUIPMENT_ORIGINALS):
@@ -230,9 +219,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
                 entrant = self.add(session.engine, "Invisible Stalker", seat="B", zone="hand")
                 self.add(session.engine, "Island", seat="B", ref="entry-attachment-blue")
                 self.add(session.engine, "Generic Bound Plains", seat="B", ref="entry-attachment-generic")
-                self.assert_closed(session, equipment)
-                self.prepare(session, mana={"C": 3})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, equipment, mana={"C": 3})
                 rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 equip, = [row for row in rows if row["id"].startswith("activate:" + equipment.ref + ":")]
                 result = session.act("pilot:A", {"action_id": equip["id"], "targets": [old_bearer.ref], "pay": "auto"})
@@ -252,8 +239,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario_fixture.accepted_action(self, session.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(session))
                 current = session.state.cards[equipment.object_id]
                 self.assertEqual(entrant.object_id if apply else old_bearer.object_id, current.attached_to)
@@ -264,9 +250,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(70103014)
         equipment = self.add(session.engine, "Stormrider Rig")
         entrant = self.add(session.engine, "Tel-Jilad Chosen", zone="hand")
-        self.assert_closed(session, equipment)
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, equipment, mana={"C": 1, "G": 1})
         self.cast_for(session, "A", entrant)
         self.resolve_top(session)
         self.assertEqual(equipment.object_id, session.state.stack[-1].source_object_id)
@@ -278,9 +262,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         session = self.session(70103015)
         equipment = self.add(session.engine, "Ronin Warclub")
         entrant = self.add(session.engine, "Grizzly Bears", zone="hand")
-        self.assert_closed(session, equipment)
-        self.prepare(session, mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, equipment, mana={"C": 1, "G": 1})
         self.cast_for(session, "A", entrant)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(entrant.object_id, session.state.cards[equipment.object_id].attached_to)
@@ -299,10 +281,7 @@ class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
         entrant = self.add(session.engine, "Grizzly Bears", zone="graveyard")
         revive = self.add(session.engine, "Zombify", zone="hand")
         blink = self.add(session.engine, "Ephemerate", zone="hand")
-        self.assert_closed(session, equipment)
-        self.assert_closed(session, revive)
-        self.prepare(session, mana={"C": 3, "B": 1, "W": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, equipment, revive, mana={"C": 3, "B": 1, "W": 1})
         self.cast_for(session, "A", revive, [entrant.ref], reserve={"W": 1})
         self.resolve_top(session)
         self.assertEqual(equipment.object_id, session.state.stack[-1].source_object_id)
@@ -387,26 +366,14 @@ def record(
     type_line: str = "Artifact \N{EM DASH} Equipment",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"fixture:{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="{2}",
         mana_value=2.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -772,7 +739,7 @@ class FixedAttachmentActionCompilerTests(unittest.TestCase):
         self.assertTrue(all(sum(o['requirements'].values()) == 1
             and o['life_payment'] == o['snow_payment'] == 0 for o in options))
         self.assertIn('activation.mana_cost.fixed_complex', node.capability_dependencies)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('activation.mana_cost.fixed_complex', 'attachment.equip.fixed_restricted'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == cap).update(
@@ -819,25 +786,20 @@ class FixedAttachmentActionCompilerTests(unittest.TestCase):
 
 
 class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests" / "fixtures"
-        database = Path(cls.temporary.name) / "printed-source-attachment.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "changeling-characteristics-cards.json",
-            fixtures / "classic-flash-cards.json",
-            fixtures / "attached-exile-activation-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-            fixtures / "nonmodal-face-mana-value-cards.json",
-            fixtures / "precons-finish-cards.json",
-            PRINTED_FIXTURE,
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Printed attachment", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='printed-source-attachment.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'changeling-characteristics-cards.json',
+            'classic-flash-cards.json',
+            'attached-exile-activation-cards.json',
+            'additional-conditional-modifier-cards.json',
+            'nonmodal-face-mana-value-cards.json',
+            'precons-finish-cards.json',
+            'printed-source-attachment-cards.json',
+        ),
+        deck_name='Printed attachment',
+    )
 
     def attachment_offers(self, session, source):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -863,8 +825,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:" + seat, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario_fixture.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def choose_attachment_targets(self, session, equipment=None, recipient=None):
         self.until(session, lambda current: current.state.pending_decision is not None
@@ -914,8 +875,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + TARGETED_EQUIPMENT_CAPABILITY, binding["blockers"])
         session.state.players["B"].mana_pool["R"] = 1
-        self.prepare(session, mana={"C": 1, "W": 1, "R": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 1, "W": 1, "R": 1})
 
         offer, = self.attachment_offers(session, squire)
         wrong = {"action_id": offer["id"], "pay": "auto",
@@ -956,9 +916,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
             source = self.add(game.engine, "Armory Automaton", zone="hand")
             tools = [self.add(game.engine, "Cranial Plating", seat=seat, ref="set-" + seat)
                      for seat in ("A", "B")]
-            self.assert_closed(game, source)
-            self.prepare(game, mana={"C": 3})
-            self.checkpoint(game)
+            scenario_fixture.prepare_checkpoint(self, game, source, mana={"C": 3})
             self.cast_attachment_witness(game, source, {"C": 3})
             self.until(game, lambda g: g.state.pending_decision is not None
                        and g.state.pending_decision.kind == "semantic.target")
@@ -1010,8 +968,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         self.attach(session, equipment, old)
         for card in (kemba, cat, outfitter, blink):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "W": 4})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 3, "W": 4})
 
         self.cast_attachment_witness(session, kemba, {"C": 1, "W": 1})
         self.choose_attachment_targets(session)
@@ -1057,9 +1014,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         recipient = self.add(engine, "Generic Bound Body", ref="vendor-new-recipient")
         land = self.add(engine, "Generic Bound Plains", ref="vendor-payment-land")
         self.attach(session, equipment, old)
-        self.assert_closed(session, vendor)
-        self.prepare(session, mana={"C": 3, "W": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, vendor, mana={"C": 3, "W": 1})
         self.cast_attachment_witness(session, vendor, {"C": 3, "W": 1})
         self.assertIsNone(self.resolve(session))
         self.assertFalse(session.state.cards[land.object_id].tapped)
@@ -1073,8 +1028,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        paid = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertTrue(session.state.cards[land.object_id].tapped)
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
         self.assertEqual(parent.ref, session.state.stack[-1].context["reflexive_parent"])
@@ -1100,8 +1054,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
                     for card in (theft, flash):
                         self.assert_closed(session, card)
                     session.state.players["B"].mana_pool.update({"C": 8, "U": 4})
-                self.prepare(session, active="B", mana={"B": 2})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, active="B", mana={"B": 2})
                 self.priority(session, "A")
                 self.assertEqual("B", session.state.active_player)
                 offer, = self.attachment_offers(session, plating)
@@ -1130,9 +1083,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
                 second = self.add(engine, "Generic Bound Body", seat="C", ref="blade-second-recipient")
                 own = self.add(engine, "Generic Bound Body", ref="blade-controller-creature")
                 self.attach(session, blade, first)
-                self.assert_closed(session, blade)
-                self.prepare(session, active=active, mana={"C": 2})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, blade, active=active, mana={"C": 2})
                 self.priority(session, "A")
                 offers = self.attachment_offers(session, blade)
                 if active == "B":
@@ -1197,8 +1148,7 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         self.attach(session, forebear, dying)
         for card in (forebear, hylderblade, murder):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 6, "B": 4})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 6, "B": 4})
         self.cast(session, "A", murder, [dying.ref])
         decision = self.resolve(session)
         self.assertEqual("semantic.target", decision.kind)
@@ -1218,17 +1168,11 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
     attach = PrintedSourceAttachmentNativeTests.attach
     assert_attached = PrintedSourceAttachmentNativeTests.assert_attached
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-aura-equipment.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controlled-aura-equipment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Controlled attachment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="controlled-aura-equipment.sqlite3",
+        sources=("controlled-aura-equipment-cards.json",),
+        deck_name="Controlled attachment",
+    )
 
     def source(self, game):
         card = self.add(game.engine, "Codsworth, Handy Helper", ref="codsworth")
@@ -1238,8 +1182,7 @@ class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana=mana)
 
     def actions(self, game):
         return game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -1425,13 +1368,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "attachment-damage-cards.json",
             fixtures / "empty-permanent-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Created attachment choices",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Created attachment choices")
 
     def _open_entry_trigger(self, session, equipment):
         self.cast(session, "A", equipment)
@@ -1472,9 +1409,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(session.engine, "Grip of Phyresis", zone="hand")
                 equipment = self.add(session.engine, name, seat="B")
                 body = self.add(session.engine, "Generic Bound Body", seat="B")
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"C": 2, "U": 1})
-                self.checkpoint(session)
+                scenario_fixture.prepare_checkpoint(self, session, spell, mana={"C": 2, "U": 1})
                 self.priority(session, "A")
                 before = authoritative_state_hash(session.state)
                 bad = session.act("pilot:A", {"action_id": "cast:" + spell.ref,
@@ -1548,9 +1483,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
         session.state.config.semantic_policy = "trusted_only"
         source = self.add(session.engine, "Flayer Husk", zone="hand")
         self.add(session.engine, "Parallel Lives")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, source, mana={"C": 1})
         self.cast(session, "A", source)
         choice = self.resolve(session)
         self.assertEqual("semantic.choice", choice.kind)
@@ -1595,8 +1528,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
         doubling = self.add(session.engine, "Parallel Lives")
         for card in (source, doubling):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1, "W": 1})
-        self.checkpoint(session)
+        scenario_fixture.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
 
         self._open_entry_trigger(session, source)
         choice = self.resolve(session)
@@ -1690,16 +1622,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -1801,11 +1724,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         self.assertEqual("semantic.target", engine.state.pending_decision.kind)
-        selected = session.act(
+        selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.resolve_top(engine)
         self.assertEqual(target.object_id, source.attached_to)
         self.assertEqual(
@@ -1833,11 +1755,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         stale_engine._stabilize()
-        chosen = stale.act(
+        chosen = scenario_fixture.accepted_action(self, stale.act,
             "pilot:A",
             {"action_id": "choose", "targets": [stale_target.ref]},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         stale_engine.move_card(stale_target.object_id, "graveyard", log=False)
         self.resolve_top(stale_engine)
         self.assertIsNone(stale_source.attached_to)
@@ -1868,11 +1789,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        selected = session.act(
+        selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.resolve_top(engine)
         self.assertEqual(target.object_id, source.attached_to)
 
@@ -1912,11 +1832,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        selected = session.act(
+        selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.resolve_top(engine)
 
         active = engine._effective_card_data(target)
@@ -1952,11 +1871,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             semantic_events=True,
         )
         engine._stabilize()
-        selected = session.act(
+        selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.resolve_top(engine)
         self.assertEqual(target.object_id, source.attached_to)
         self.assertIn("Trample", engine._effective_card_data(target)["keywords"])
@@ -2061,11 +1979,10 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         )
         engine._stabilize()
         old_identity = source.logical_object_id
-        chosen = session.act(
+        chosen = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.move_card(
             source.object_id,
@@ -2415,14 +2332,13 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["U"] = 3
         engine._issue_priority("A")
 
-        activated = session.act(
+        activated = scenario_fixture.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{aura.ref}:ab3",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("A", engine.state.stack[-1].controller)
         engine.change_control(aura.object_id, "B", reason="resolution witness")
         self.assertEqual("B", aura.controller)
@@ -2490,14 +2406,13 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         engine._issue_priority("A")
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario_fixture.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{aura.ref}:ab3",
                 "targets": [target.ref],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("target", rejected.summary.casefold())
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(first.object_id, aura.attached_to)
@@ -2798,19 +2713,14 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.pass_until_empty(session)
         self.assertEqual(target.object_id, source.attached_to)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "attachment-replay"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attachment-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_four_player_restricted_equip_projection_and_replay(self):
@@ -2843,14 +2753,13 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario_fixture.accepted_action(self, session.act,
             "pilot:C",
             {
                 "action_id": f"activate:{source.ref}:ab2",
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.pass_until_empty(session)
         self.assertEqual(target.object_id, source.attached_to)
         for seat in ("A", "B", "C", "D"):
@@ -2859,11 +2768,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             )
             self.assertNotIn(source.object_id, json.dumps(packet, sort_keys=True))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "restricted-equip-replay"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "restricted-equip-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_four_player_token_attachment_triggers_replay(self):
@@ -3001,28 +2906,20 @@ class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase
     hammer = "Hammer of Nazahn"
     aid = "Sigarda's Aid"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entering-equipment-attachment.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "entering-equipment-attachment-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Entering Equipment attachment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="entering-equipment-attachment.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "entering-equipment-attachment-cards.json",
+        ),
+        deck_name="Entering Equipment attachment",
+    )
 
     def choose_attachment(self, game, choice):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         command = {"action_id": "choose", "choice": choice}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
 
     def choose_creature(self, game, creature, *, illegal=None):
         self.assertEqual("semantic.target", self.resolve(game).kind)
@@ -3034,8 +2931,7 @@ class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase
                 "pilot:A", {**command, "targets": [illegal.ref]},
             ).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
 
     def test_hammer_targets_each_simultaneous_controlled_equipment_including_itself(self):
         game = self.session(301_501)
@@ -3048,8 +2944,7 @@ class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase
         theirs = self.add(game.engine, "Grizzly Bears", seat="B", ref="hammer-opponent")
         for card in (spell, hammer, sword, ring, foreign):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
 
         self.cast(game, "A", spell)
         self.assertEqual("trigger.order", self.resolve(game).kind)
@@ -3121,10 +3016,7 @@ class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase
                 creature = self.add(game.engine, "Grizzly Bears")
                 land = self.add(game.engine, "Island")
                 flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
-                self.assert_closed(game, aid)
-                self.assert_closed(game, flicker)
-                self.prepare(game, mana={"C": 3, "U": 1})
-                self.checkpoint(game)
+                scenario_fixture.prepare_checkpoint(self, game, aid, flicker, mana={"C": 3, "U": 1})
                 self.cast(game, "A", sword)
                 self.choose_creature(game, creature)
                 original, = game.state.stack

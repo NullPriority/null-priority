@@ -1,4 +1,5 @@
 """Modal target player and graveyard cards retain their owner relation."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -35,8 +36,7 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
         game = self.session(929302)
         spell = self.add(game.engine, "Memory's Journey", zone="graveyard")
         target = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         action = self.action(game, "A", spell)
         option, = action["cost_options"]
         before = len(game.state.players["A"].zones["hand"])
@@ -63,8 +63,7 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
                 self.add(game.engine, "Mountain")
                 self.add(game.engine, "Island")
                 self.add(game.engine, "Generic Bound Plains", ref="grant-mana")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 if index:
                     self.attack(game, [(source, "B")])
                 else:
@@ -102,9 +101,7 @@ class QuandrixCommandC9Tests(InheritedNativeFixture,unittest.TestCase):
                     own = [self.add(s.engine, "Generic Bound Body", seat="B", zone="graveyard",
                                     ref=f"grave-{i}") for i in range(limit + 1)]
                     foreign = self.add(s.engine, "Generic Bound Body", seat="C", zone="graveyard", ref="other-grave")
-                    self.assert_closed(s, spell)
-                    self.prepare(s, mana=payment)
-                    self.checkpoint(s)
+                    scenario.prepare_checkpoint(self, s, spell, mana=payment)
                     command = {"action_id": self.action(s, "A", spell)["id"], "pay": "auto"}
                     actor = "pilot:A"
                     before = authoritative_state_hash(s.state)

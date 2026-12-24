@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,14 +10,15 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_counter_controller_effect_sequences import (
     fixed_counter_controller_effect_sequence_template,
 )
 from quorune.compiler.fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_counter_reference import EVENT_ENTRY_OBJECT
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -31,6 +34,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -59,7 +63,7 @@ class FixedCounterControllerEffectSequenceCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.capabilities = load_default_capability_registry()
-        cls.base = CardRecord(
+        cls.base = minimal_card_record(
             oracle_id="fixture:fixed-counter-controller-sequence",
             name="Fixed Counter Controller Sequence",
             mana_cost="{1}{U}",
@@ -68,19 +72,8 @@ class FixedCounterControllerEffectSequenceCompilerTests(unittest.TestCase):
             oracle_text=(
                 "Put a +1/+1 counter on target creature. You gain 1 life."
             ),
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def fixture(
@@ -207,7 +200,7 @@ class FixedCounterControllerEffectSequenceCompilerTests(unittest.TestCase):
                 )
                 self.assertNotIn(SEQUENCE_CAPABILITY, dependencies)
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         record = self.fixture(
             "{2}{U}: Draw a card, then put a +1/+1 counter on this creature.",
             type_line="Creature — Sphinx",
@@ -306,30 +299,20 @@ class FixedCounterControllerEffectSequenceCompilerTests(unittest.TestCase):
 
 
 class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-counter-draw.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database(
-            [
-                fixtures / "bound-effect-program-cards.json",
-                fixtures / "source-attack-alone-cards.json",
-                fixtures / "aggregated-zone-event-triggers.json",
-                fixtures / "counter-replacement-cards.json",
-                fixtures / "fixed-counter-controller-sequences.json",
-                fixtures / "precons-wave3-cards.json",
-                fixtures / "entrant-counter-draw-cards.json",
-            ],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Entrant counter and draw",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="entrant-counter-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "source-attack-alone-cards.json",
+            "aggregated-zone-event-triggers.json",
+            "counter-replacement-cards.json",
+            "fixed-counter-controller-sequences.json",
+            "precons-wave3-cards.json",
+            "entrant-counter-draw-cards.json",
+        ),
+        deck_name="Entrant counter and draw",
+        land="Generic Bound Plains",
+    )
 
     def henge(self, session, *, zone="battlefield"):
         source = self.add(session.engine, "The Great Henge", zone=zone)
@@ -344,8 +327,7 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.henge(session, zone="hand")
                 self.add(session.engine, "Sphinx of Magosi")
                 self.add(session.engine, "Ancient Brontodon", seat="B")
-                self.prepare(session, mana={"C": 2, "G": green})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": green})
                 if green == 1:
                     before = authoritative_state_hash(session.state)
                     result = session.act("pilot:A", {"action_id": f"cast:{source.ref}", "pay": "auto"})
@@ -362,8 +344,7 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 mana, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
                 self.assertTrue(mana["mana_ability"])
                 life = session.state.players["A"].life
-                result = session.act("pilot:A", {"action_id": mana["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": mana["id"]})
                 self.assertFalse(session.state.stack)
                 self.assertTrue(session.state.cards[source.object_id].tapped)
                 self.assertEqual(2, session.state.players["A"].mana_pool["G"])
@@ -460,7 +441,7 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         text = ("Whenever another creature you control enters, put a +1/+1 counter on that creature "
                 "and a +1/+1 counter on this creature.")
         for owner in (ENTRY_COUNTER_CAPABILITY, "counter.producer.fixed_public_source_event"):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             next(c for c in raw["capabilities"] if c["id"] == owner).update(status="blocked", blockers=["withdrawn"])
             ir = compile_oracle_card(record(text, "Creature — Ranger"), capability_registry=CapabilityRegistry(raw),
                                      capability_profile="commander_review")
@@ -541,10 +522,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -619,8 +597,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
             ]["legal"]["actions"]
         }
         self.assertIn(action_id, offered)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
     def choose_replacements(self, session, *, expect_success: bool = True):
         for _ in range(12):
@@ -698,11 +675,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         self.choose_replacements(session)
         self.assertGreater(source.counters["+1/+1"], 1)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-controller-sequence"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-controller-sequence")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_departure_skips_counter_but_preserves_draw(self):
@@ -718,6 +691,8 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
             "graveyard",
             reason="source departure witness",
         )
+        session.engine.permissions.invalidate_current()
+        session.state.pending_decision = None
         session.engine._begin_resolve_item(
             item,
             [dict(effect) for effect in program.effects],
@@ -768,7 +743,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         source = self.stage_sphinx(session, replacements=False)
         with self.assertRaises(AssertionError):
             with patch(
-                "quorune.semantic_choices.intent_host.place_counters_on_refs",
+                "quorune.semantic_choices.counter_intent_host.place_counters_on_refs",
                 return_value=(),
             ):
                 self.activate_sphinx(session, source)
@@ -813,20 +788,18 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertNotIn(illegal.ref, action["target_schema"]["legal_refs"])
         hand_before = len(session.state.players["A"].zones["hand"])
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [illegal.ref]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         source = session.state.cards[source.object_id]
         legal = session.state.cards[legal.object_id]
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "targets": [legal.ref]},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", source.zone)
         self.pass_until(
             session,

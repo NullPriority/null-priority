@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Printed grants: CR 113.7a, 604.1, 611.3 and 613.1f establish expectations."""
 
@@ -28,6 +30,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
@@ -72,7 +75,7 @@ class TemporaryQuotedGrantCompilerTests(unittest.TestCase):
         from test_bound_effect_programs import record
         text = "Until end of turn, target creature gains \"{T}: Return target nonland permanent to its owner's hand.\""
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(c for c in raw['capabilities'] if c['id'] == 'permanent.return.owner_hand')
         row.update(status='blocked', blockers=['Independent quoted-child boundary mutation'])
         altered = CapabilityRegistry(raw)
@@ -170,14 +173,9 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'temporary-grant.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Temporary grant', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Temporary grant')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -280,8 +278,7 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
         foreign = self.add(engine, 'Generic Bound Plains', seat='C', ref='foreign-growth-land')
         action = self.ready(session, spell, {'G': 1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         session = self.replay(session, load=True)
         engine = session.engine
@@ -536,10 +533,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
@@ -665,7 +659,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
             bad["modifier"]["add_ability_fragments"] = fragments
             with self.assertRaises(SemanticNodeError):
                 handler.validate(bad)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Deliberately unavailable owner"])
         blocked = compile_oracle_card(record, capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -695,11 +689,9 @@ class TypedGrantCarrierTests(unittest.TestCase):
         action_id = f"activate:{land.ref}:{ability.ability_id}"
         self.assertTrue(any(a["id"] == action_id for a in actions))
         before = authoritative_state_hash(session.state)
-        wrong = session.act("pilot:B", {"action_id": action_id})
-        self.assertFalse(wrong.ok)
+        wrong = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": action_id})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        activated = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         self.assertTrue(land.tapped)
         self.assertFalse(aura.tapped)
         self.cast(session, destroy, targets=(aura.ref,))
@@ -741,8 +733,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
         ability = next(a for a in session.engine._activated_abilities(source) if a.builtin_semantic_key and "ability:granted" in a.builtin_semantic_key)
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         self.assertTrue(any(a["id"] == action_id for a in self.priority(session, "A")))
-        result = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.cast(session, destroy, targets=(aura.ref,))
         self.resolve(session)
         self.assertFalse(any(a.builtin_semantic_key == ability.builtin_semantic_key for a in session.engine._activated_abilities(source)))
@@ -858,11 +849,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         native.write_text(json.dumps(data), encoding="utf-8")
         db_path = folder / "comet.sqlite3"
         build_fixture_database([native_primary, native], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed controller resolution grant", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db_path, deck_name="Fixed controller resolution grant")
 
     def save_replay(self, game, name):
         import hashlib
@@ -991,9 +978,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Grizzly Bears", seat="B", ref="comet-foretell-enemy")
         for index in range(3):
             self.add(game.engine, "Mountain", ref=f"comet-foretell-mountain-{index}")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2})
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in legal if row.get("action") == "stage_cast_lifecycle" and row.get("card") == spell.ref]
         self.send(game, "A", {"action_id": offer["id"], "pay": "auto"})

@@ -19,6 +19,20 @@ from .dependency_gate import explicit_capability_gate
 from .ir_model import append_residual, OracleNode, OracleResidual, SourceSpan
 
 
+def crew_prohibition_handler(text: str):
+    """Exact source-local restriction. Granting other objects remains distinct."""
+    if not re.fullmatch(r"This creature can['\u2019]t crew Vehicles\.?", text, re.IGNORECASE):
+        return None
+    from ..crew import CREW_PROHIBITION_HANDLER, CREW_PROHIBITION_CAPABILITY, CrewProhibitionSpec
+
+    return "cant-crew-vehicles-v1", {
+        "handler_id": CREW_PROHIBITION_HANDLER,
+        "schema_version": 1,
+        "event": "characteristics.evaluate",
+        "fragment": ability_fragment_to_dict(CrewProhibitionSpec()),
+    }, CREW_PROHIBITION_CAPABILITY
+
+
 def crew_power_bonus_handler(text: str):
     """Compile a complete fixed self-relative Crew or Crew-and-Saddle clause."""
     match = re.fullmatch(
@@ -60,6 +74,16 @@ def crew_toughness_handler(text: str):
         },
         spec.capability_id,
     )
+
+
+def self_vehicle_animation_template(text):
+    """Lower a self-Vehicle animation line to the shared additive type result."""
+    if re.fullmatch(r"This Vehicle becomes an artifact creature until end of turn\.?", text, re.IGNORECASE) is None:
+        return None
+    from ..rules.crew_capability_shapes import SELF_VEHICLE_ANIMATION_MECHANIC, self_vehicle_animation_effect
+
+    return ("self-vehicle-animation-v1", (self_vehicle_animation_effect(),), None,
+            (SELF_VEHICLE_ANIMATION_MECHANIC, "cr-611-continuous-effects"))
 
 
 def targeted_vehicle_animation_template(text):
@@ -192,18 +216,12 @@ def ordinary_crew_keyword_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="ordinary Crew lacks trusted capability closure",
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason="ordinary Crew lacks trusted capability closure",
         )
-        if gate.blockers
-        else ()
     )
     return OracleNode(
         node_id=node_id,
@@ -226,16 +244,7 @@ def ordinary_crew_keyword_node(
         handlers=(ordinary_crew_handler_descriptor(spec),),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -292,9 +301,8 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
 
     gate = explicit_capabilities_gate((*FIRST_CREW_DRAW_CAPABILITIES, *child.capability_dependencies),
                                       capability_registry=capability_registry, capability_profile=capability_profile)
-    missing = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                  reason="The first Crew result requires its actual payment history and complete temporary granted ability",
-                  blockers=gate.blockers),) if gate.blockers else ()
+    missing = gate.blocked_residuals(residuals, text=line, span=span,
+                  reason="The first Crew result requires its actual payment history and complete temporary granted ability",)
     closure = gate.closure
     outer = OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event=RESOLVED_CREW_EVENT, lowerable=True, exact=not missing,
@@ -302,8 +310,7 @@ def first_crew_combat_draw_nodes(*, record, face_id, node_id, line, material_lin
         effects=(first_crew_draw_grant(plan.fragment),),
         mechanics=("cr-603-handling-triggered-abilities", "cr-611-continuous-effects"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=missing,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)
     return outer, replace(child, kind=plan.node_kind, text=quoted, span=child_span)
 
 

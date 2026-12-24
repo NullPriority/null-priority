@@ -1,24 +1,20 @@
 """Authenticated combat damage and announced opponent library play witnesses."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_top_exile import ANNOUNCED_OPPONENT_FREE_PLAY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.rules.announced_hand_discard import ANNOUNCED_HAND_DISCARD_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_optional_draw_shapes import DAMAGE_DEALER_LIFE_DRAW_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -28,22 +24,16 @@ FIXTURES = ROOT / "tests/fixtures"
 
 
 class AnnouncedOpponentResolvingPlayTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-opponent-play.sqlite3"
-        build_fixture_database([
-            FIXTURES / "announced-opponent-resolving-play-card.json",
-            FIXTURES / "committed-damage-dealer-optional-draw-cards.json",
-            FIXTURES / "targeted-opponent-library-top-exile-cards.json",
-            FIXTURES / "bounded-hand-cast-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced opponent library play", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='announced-opponent-play.sqlite3',
+        sources=(
+            'announced-opponent-resolving-play-card.json',
+            'committed-damage-dealer-optional-draw-cards.json',
+            'targeted-opponent-library-top-exile-cards.json',
+            'bounded-hand-cast-cards.json',
+        ),
+        deck_name='Announced opponent library play',
+    )
 
     def effect_programs(self):
         rec = self.db.lookup(GIX, fuzzy=False)
@@ -104,8 +94,7 @@ class AnnouncedOpponentResolvingPlayTests(InheritedNativeFixture, unittest.TestC
         for index in range(2):
             self.add(game.engine, "Island", seat="D", ref=f"gix-bounce-mana-{index}")
         game.state.players["C"].life = life
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         self.command(game, "B", {"action_id": "attack", "attackers": {attacker.ref: victim}})
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")

@@ -1,4 +1,6 @@
 """CR608.2c: fixed life gain is independent of damage actually dealt."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
@@ -19,6 +21,7 @@ from quorune.compiler.fixed_damage_life_sequences import fixed_damage_life_claus
 from quorune.compiler.fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='resolution.effect_sequence.fixed_clauses'
 NAMES=('Lavabelly Sliver','Fear of Lost Teeth','Ill-Gotten Inheritance','Snapdax, Apex of the Hunt',
@@ -93,8 +96,7 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Independent fixed life gain',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,name,before=None,*,zone='hand'):
         s=self.session(2021038+len(name));source=self.add(s.engine,name,zone=zone)
@@ -128,7 +130,7 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['sequence owner withdrawn'])
         withheld=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -480,8 +482,7 @@ class CombatDealerCharacteristicsTests(InheritedNativeFixture, unittest.TestCase
         self.add(game.engine, 'Generic Bound Plains', seat='B', ref='combat-bounce-mana')
         for card in (source, excluded, attacker, pump, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         initial = {seat: player.life for seat, player in game.state.players.items()}
         self.attack(game, [(attacker, 'B')])
         self.until(game, lambda s: self.trigger_count(s, source) == 1)
@@ -580,7 +581,7 @@ class EquippedAttackerPowerDamageTests(InheritedNativeFixture, unittest.TestCase
         self.assertIsNone(node.target_schema)
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != EQUIPPED_ATTACK_POWER_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -621,8 +622,7 @@ class EquippedAttackerPowerDamageTests(InheritedNativeFixture, unittest.TestCase
         attach_objects(game.state.cards,equipment,attacker,source_timestamp=equipment.zone_timestamp,players=game.state.players)
         for card in (equipment,attacker,walker,pump,move,retreat):
             self.assert_closed(game,card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         target = walker.ref if case in {'walker','walker-removed','walker-reentered'} else 'B'
         self.attack(game,[(attacker,target)])
         self.assertEqual(1,self.trigger_count(game,equipment))

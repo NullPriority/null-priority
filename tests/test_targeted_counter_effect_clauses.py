@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -29,6 +31,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -147,7 +150,7 @@ class StackControllerPaymentCompilerTests(unittest.TestCase):
         import json
         from quorune.rules.capabilities import CapabilityRegistry
 
-        payload = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in payload["capabilities"]:
             if capability["id"] == "stack.counter.controller_payment":
                 capability["status"] = "blocked"
@@ -342,10 +345,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             DeckEntry("Generic Payment Island", 15),
         ], ["Generic Payment Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         from copy import deepcopy
@@ -400,8 +400,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             if session.engine.state.priority_player == "A":
                 break
             principal = session.pending_principals()[0]
-            result = session.act(principal, {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id":"pass"})
         action_id = "cast:"+source.ref
         if activated:
             ability = session.engine._activated_abilities(source)[0]
@@ -417,8 +416,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             command["targets"] = [target]
         if x is not None:
             command["x"] = x
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         return target
 
     def setup(self, seed, *, source_name="Generic Fixed Controller Payment", x=None,
@@ -450,8 +448,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         command = {"action_id":action["id"], "pay":"auto"}
         if victim_x is not None:
             command["x"] = victim_x
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         if current_payer is not None:
             # Minimal-state owner diagnostic, not a claimed implementation of
             # an unsupported stack-control-changing spell. Replay starts
@@ -478,16 +475,14 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
                 continue
             self.assertTrue(session.state.stack, "No pending payment was produced")
-            result = session.act(session.pending_principals()[0], {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id":"pass"})
         self.fail("Payment did not reach the canonical choice owner")
 
     def resolve_all(self, session):
         for _ in range(20):
             if not session.state.stack:
                 return
-            result = session.act(session.pending_principals()[0], {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id":"pass"})
         self.fail("Generic stack did not resolve")
 
     def replay(self, session):
@@ -520,8 +515,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                     ("pilot:C", {"action_id":"choose", "pay":True}),
                     ("pilot:B", {"action_id":"choose", "pay":"false"}),
                 ):
-                    rejected = session.act(principal, command)
-                    self.assertFalse(rejected.ok)
+                    rejected = scenario.rejected_action_without_message(self, session.act, principal, command)
                     self.assertEqual(before, authoritative_state_hash(session.state))
                 self.replay(session)
                 for viewer in "ACD":
@@ -529,8 +523,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                     public = json.dumps(StateProjector(self.db, session.state)._snapshot("pilot:"+viewer))
                     for object_id in session.state.players["B"].zones["hand"]:
                         self.assertNotIn(session.state.cards[object_id].ref, public)
-                result = session.act("pilot:B", {"action_id":"choose", "pay":paid})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":paid})
                 self.assertEqual(0 if paid else 3, session.state.players["B"].mana_pool["C"])
                 self.assertEqual("graveyard", self.current(session, source).zone)
                 if not paid:
@@ -553,8 +546,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 payload = session.packet("pilot:B", full=True)["decision"]
                 self.assertEqual(x, payload["ctx"]["cost"]["GENERIC"])
                 self.assertEqual([True, False], payload["legal_actions"][0]["choice_schema"]["legal_values"])
-                result = session.act("pilot:B", {"action_id":"choose", "pay":True})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":True})
                 self.assertEqual(0, session.state.players["B"].mana_pool["C"])
                 self.resolve_all(session)
                 self.assertEqual("battlefield", self.current(session, victim).zone)
@@ -563,8 +555,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         self.until_choice(session)
         payload = session.packet("pilot:B", full=True)["decision"]
         self.assertEqual([True, False], payload["legal_actions"][0]["choice_schema"]["legal_values"])
-        result = session.act("pilot:B", {"action_id":"choose", "pay":True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":True})
         self.assertTrue(all(session.state.cards[object_id].tapped
             for object_id in session.state.players["B"].zones["battlefield"]
             if session.state.cards[object_id].ref.startswith("PAYER-MANA-")))
@@ -584,8 +575,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         self.assertIn("payable", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session.state.players["B"].mana_pool["C"] = 3
-        result = session.act("pilot:B", {"action_id":"choose", "pay":False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
         self.assertEqual(before_hand+1, len(session.state.players["A"].zones["hand"]))
         self.assertEqual("graveyard", self.current(session, victim).zone)
         self.assertFalse(session.state.stack)
@@ -598,8 +588,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             source_name="Generic Activated Controller Payment", resources=1, activated=True)
         self.until_choice(session)
         self.assertTrue(self.current(session, source).tapped)
-        result = session.act("pilot:B", {"action_id":"choose", "pay":False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
         self.assertEqual("battlefield", self.current(session, source).zone)
         self.assertEqual("graveyard", self.current(session, victim).zone)
         self.replay(session)
@@ -608,8 +597,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             victim_name="Generic Payment Victim Instant")
         self.until_choice(session, trigger_target=target)
         self.assertEqual("battlefield", self.current(session, source).zone)
-        result = session.act("pilot:B", {"action_id":"choose", "pay":False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
         self.assertEqual("graveyard", self.current(session, victim).zone)
         self.replay(session)
 
@@ -617,8 +605,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session, source, victim, target = self.setup(24200040,
             victim_name="Generic Uncounterable Payment Victim")
         self.until_choice(session)
-        result = session.act("pilot:B", {"action_id":"choose", "pay":False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
         self.assertTrue([item for item in session.state.stack if item.ref==target])
         before_hand = len(session.state.players["B"].zones["hand"])
         self.resolve_all(session)
@@ -631,8 +618,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session, source, victim, target = self.setup(24200050, current_payer="C")
         self.until_choice(session)
         self.assertEqual(["pilot:C"], session.pending_principals())
-        result = session.act("pilot:C", {"action_id":"choose", "pay":True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:C", {"action_id":"choose", "pay":True})
         self.assertEqual(0, session.state.players["C"].mana_pool["C"])
         self.assertEqual(3, session.state.players["B"].mana_pool["C"])
         self.resolve_all(session)
@@ -663,11 +649,9 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session.decisions.clear()
         self.until_choice(session)
         self.assertEqual(3, session.packet("pilot:B", full=True)["decision"]["ctx"]["cost"]["GENERIC"])
-        paid = session.act("pilot:B", {"action_id":"choose", "pay":True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":True})
         self.until_choice(session)
-        declined = session.act("pilot:B", {"action_id":"choose", "pay":False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
         self.assertEqual(3, session.state.players["B"].mana_pool["C"])
         self.assertEqual("graveyard", self.current(session, victim).zone)
         self.replay(session)
@@ -730,8 +714,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                     self.assertIsNone(session.packet("pilot:C", full=True)["decision"])
                     self.replay(session)
                 self.assertEqual([True, False], offer["legal_actions"][0]["choice_schema"]["legal_values"])
-                result = session.act("pilot:B", {"action_id": "choose", "pay": False})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": False})
                 self.assertEqual("graveyard", self.current(session, victim).zone)
                 self.assertEqual("graveyard", self.current(session, source).zone)
                 counter = next(event for event in session.state.events
@@ -750,8 +733,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:C", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.replay(session)
-        result = session.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": True})
         self.assertEqual("graveyard", session.state.cards["stack-payment:QUANTITY-1"].zone)
         self.assertEqual(0, session.state.players["B"].mana_pool["C"])
         payment = next(event for event in session.state.events
@@ -768,8 +750,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                     resources=0, controller_generic=1)
                 offer = self._expect_quantity_price(session, 0)
                 self.assertEqual([True, False], offer["legal_actions"][0]["choice_schema"]["legal_values"])
-                result = session.act("pilot:B", {"action_id": "choose", "pay": paid})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": paid})
                 self.resolve_all(session)
                 self.assertEqual("battlefield" if paid else "graveyard", self.current(session, victim).zone)
                 self.replay(session)
@@ -811,8 +792,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session, source, victim, target = self.setup(242_858_161, source_name="Countervailing Winds",
             resources=8, controller_generic=2, arrange=self._arrange_quantity_cards(graveyards))
         self._expect_quantity_price(session, 2)
-        result = session.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertEqual("graveyard", self.current(session, source).zone)
         self.assertEqual("graveyard", self.current(session, victim).zone)
         counter = next(event for event in session.state.events
@@ -838,8 +818,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         before = len(session.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"]})
         self.assertEqual("graveyard", self.current(session, source).zone)
         self.assertEqual(before - 1, len(session.state.players["A"].zones["hand"]))
         self.resolve_all(session)
@@ -921,8 +900,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 self.assertEqual(price,offer["ctx"]["cost"]["GENERIC"])
                 if name=="No More Lies":
                     self.replay(session)
-                result = session.act("pilot:B",{"action_id":"choose","pay":paid})
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B",{"action_id":"choose","pay":paid})
                 self.resolve_all(session)
                 self.assertEqual("battlefield" if paid else "exile",self.current(session,victim).zone)
                 if not paid:
@@ -974,8 +952,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 self.assertFalse(session.act("pilot:C",command).ok)
                 self.assertEqual(before,authoritative_state_hash(session.state))
                 self.replay(session)
-                result = session.act("pilot:B",command)
-                self.assertTrue(result.ok,result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B",command)
                 self.resolve_all(session)
                 self.assertEqual("library" if decline else "command",self.current(session,victim).zone)
                 if decline:
@@ -1025,8 +1002,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B",{"action_id":offered["id"]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B",{"action_id":offered["id"]})
         ability = session.state.stack[-1]
         self.assertEqual("activated_ability",ability.kind)
         self.respond(session,source,cycler,modes=("mode_2",),target_stack=ability.ref)
@@ -1062,8 +1038,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
     def _finish_counter_payment(self, session, *, paid):
         self.until_choice(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
-        result = session.act("pilot:B", {"action_id": "choose", "pay": paid})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "pay": paid})
 
     def test_original_counter_prices_use_current_controlled_birds_or_flying(self):
         for index, (name, bird, grant, expected) in enumerate((
@@ -1094,8 +1069,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                 self.assertEqual(["pilot:B"], session.pending_principals())
                 offer = session.packet("pilot:B", full=True)["decision"]
                 self.assertEqual(expected, offer["ctx"]["cost"]["GENERIC"])
-                result = session.act("pilot:B", {"action_id":"choose", "pay":False})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":False})
                 self.resolve_all(session)
                 self.assertEqual("graveyard", self.current(session, victim).zone)
                 if bird or grant:
@@ -1152,8 +1126,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                                      session.state.pending_decision.continuation["effect"]["schema_version"])
                     life_a = session.state.players["A"].life
                     life_b = session.state.players["B"].life
-                    result = session.act("pilot:B", {"action_id":"choose", "pay":paid})
-                    self.assertTrue(result.ok,result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id":"choose", "pay":paid})
                     if name == "Frightful Delusion":
                         self.assertEqual("choice.apnap", session.state.pending_decision.kind)
                         self.assertEqual(["pilot:B"],session.pending_principals())
@@ -1163,8 +1136,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                         command = {"action_id":"choose","cards":["PRIVATE-DISCARD"]}
                         self.assertFalse(session.act("pilot:A",command).ok)
                         self.assertEqual(before,authoritative_state_hash(session.state))
-                        result=session.act("pilot:B",command)
-                        self.assertTrue(result.ok,result.summary)
+                        result = scenario.accepted_action(self, session.act, "pilot:B",command)
                         self.assertEqual("graveyard",session.state.cards["stack-payment:PRIVATE-DISCARD"].zone)
                     self.resolve_all(session)
                     self.assertEqual("battlefield" if paid else "graveyard", self.current(session,victim).zone)
@@ -1213,8 +1185,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
                     self.assertFalse(session.act("pilot:B",command).ok)
                     self.assertEqual(before,authoritative_state_hash(session.state))
                     self.replay(session)
-                    result=session.act("pilot:A",command)
-                    self.assertTrue(result.ok,result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A",command)
                 self.resolve_all(session)
                 self.assertEqual(before_graveyard+1+int(paid),len(session.state.players["A"].zones["graveyard"]))
                 self.assertEqual("battlefield" if paid else "graveyard", self.current(session,victim).zone)
@@ -1377,10 +1348,7 @@ class TargetedCounterCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Counterspell")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(
@@ -1644,7 +1612,7 @@ class FixedManaValueCounterCompilerTests(unittest.TestCase):
                      "Counter target activated ability with mana value 2.",
                      "Counter target spell with mana value 2, then draw that many cards."):
             self.assertNotEqual("exact", self.compile(text).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "stack.counter.effect").update(
             status="blocked", blockers=["stack counter authority unavailable"])
         blocked = compile_oracle_card(StackControllerPaymentCompilerTests.record("Counter target spell with mana value 4 or greater."),
@@ -1674,10 +1642,7 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Fixed stack mana value", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session

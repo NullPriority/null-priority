@@ -1,24 +1,22 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 class RepeatableObjectActionCompilerTests(unittest.TestCase):
@@ -58,7 +56,7 @@ class RepeatableObjectActionCompilerTests(unittest.TestCase):
         text='Whenever you sacrifice another permanent, put a +1/+1 counter on this creature.'
         record=query_record(text)
         registry=load_default_capability_registry()
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in ('trigger.event.normalized_zone_change','counter.producer.fixed_event_trigger'):
             value=json.loads(json.dumps(raw))
             next(c for c in value['capabilities'] if c['id']==capability).update(
@@ -69,20 +67,13 @@ class RepeatableObjectActionCompilerTests(unittest.TestCase):
 
 
 class RepeatableObjectActionRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory()
-        path=Path(cls.temporary.name)/'actions.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/repeatable-object-action-triggers.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Repeatable object actions',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='actions.sqlite3',
+        sources=('bound-effect-program-cards.json', 'repeatable-object-action-triggers.json'),
+        deck_name='Repeatable object actions',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add

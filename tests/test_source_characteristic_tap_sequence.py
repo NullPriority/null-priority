@@ -1,4 +1,5 @@
 """CR400.7/608.2c/701.26a: a source characteristic precedes its tap instruction."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -58,7 +59,7 @@ class SourceCharacteristicTapCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        original = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for cap in (COMPOSITION,SOURCE,TAP):

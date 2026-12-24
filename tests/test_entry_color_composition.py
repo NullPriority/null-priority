@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614/616: finite entry choices compose with unconditional tapped entry."""
 
@@ -10,11 +12,8 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_designation_templates import entry_designation_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.zone_replacements import default_zone_change_replacement_registry
@@ -23,6 +22,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_chosen_color_mana as mana_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'zone.entry.color_designation_composition'
@@ -72,7 +72,7 @@ class EntryColorCompositionCompilerTests(unittest.TestCase):
 
     def test_excluded_descriptor_dependency_and_value_validation_fail_closed(self):
         text = 'As this land enters, choose a color other than white.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'zone.entry.public_designation'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(
@@ -139,21 +139,14 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/chosen-color-mana-cards.json',
             ROOT / 'tests/fixtures/entry-color-composition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Entry color witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entry color witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def play(self, session, source):
         offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action = next(row['id'] for row in offered if row['id'] == 'play-land:' + source.ref)
-        result = session.act('pilot:A', {'action_id': action})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action})
         self.assertEqual('replacement.order', session.state.pending_decision.kind)
 
     def options(self, session):
@@ -173,9 +166,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Citadel Gate', zone='hand', ref='entry-original-gate')
         untap = [self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='entry-gate-untap-' + str(i)) for i in range(2)]
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='entry-gate-private')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.play(session, source)
         options = self.options(session)
         colors = {row['id'].rsplit(':', 1)[-1] for row in options} & set('WUBRG')
@@ -211,9 +202,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
             with self.subTest(tap_first=tap_first):
                 session = self.session(415010 + tap_first)
                 source = self.add(session.engine, 'Thriving Isle', zone='hand', ref='entry-original-thriving')
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.play(session, source)
                 options = self.options(session)
                 self.assertFalse(any(row['id'].endswith(':U') for row in options))
@@ -237,10 +226,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         sink = self.add(session.engine, 'Generic Entry Land Sink', ref='entry-land-spending-sink')
         untap = self.add(session.engine, 'Generic Chosen Mana Untap', zone='hand', ref='entry-sunken-untap')
         spell = self.add(session.engine, 'Generic Chosen Red Spell', zone='hand', ref='entry-restricted-spell')
-        self.assert_closed(session, source)
-        self.assert_closed(session, sink)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, sink)
         self.play(session, source)
         self.finish_color(session, 'R')
         if session.state.pending_decision.kind == 'replacement.order':
@@ -258,8 +244,7 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         self.assertNotIn('cast:' + spell.ref, {row['id'] for row in offered})
         self.reject(session, 'cast:' + spell.ref, pay='auto')
         action = self.action(session, sink, 'ab1')
-        result = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.resolve(session)
         self.assertEqual(41, session.state.players['A'].life)

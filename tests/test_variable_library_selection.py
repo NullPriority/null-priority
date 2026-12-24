@@ -1,4 +1,6 @@
 """Pinned CR609.3/701.20 count boundaries before any library inspection."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -14,6 +16,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.variable_library_selection_model import (
     ALL_LOOKED,fixed_selection_for_resolved_count,validate_variable_library_selection,
 )
+from native_database_fixture import native_database_teardown
 
 
 class VariableLibrarySelectionValueTests(unittest.TestCase):
@@ -128,7 +131,7 @@ class VariableLibrarySelectionValueTests(unittest.TestCase):
         registry=load_default_capability_registry()
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,[(row.kind,row.reason,row.blockers) for row in ir.material_residuals])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.select.variable_controller','library.select.fixed_controller'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn by focused mutation']
@@ -157,8 +160,7 @@ class VariableLibrarySelectionNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Variable inspection',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,card):
         from quorune.card_programs import bind_card_program_runtime
@@ -336,9 +338,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         first = self.add(game.engine, "Generic Bound Plains", zone="library", ref="flame-first-land")
         lands = [self.add(game.engine, name, ref=f"duelist-mana-{index}")
                  for index, name in enumerate(("Mountain", "Mountain", "Wastes", "Wastes"))]
-        self.assert_closed(game, spark)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spark)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         self.send(game, "A", {"action_id": "attack", "attackers": {source.ref: "B", unblocked.ref: "C"}})
         self.priority(game, "A")
@@ -459,8 +459,7 @@ class BlockedDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         top_land = self.add(game.engine, "Generic Bound Plains", zone="library", ref="vault-key-land")
         self.assert_closed(game, key)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 2})
         self.cast(game, "A", key)
         self.assertIsNone(self.resolve(game))
         equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[key.object_id])

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,15 +8,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.private_opponent_library_cast_model import (
     DAMAGE_LIBRARY_CAST_CAPABILITY, damage_library_cast_selection, has_private_opponent_library_cast_access,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
@@ -29,11 +28,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             "damage-death-exile-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private combat-damage library cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Private combat-damage library cast")
 
     def top(self, game, name, index, seat="B"):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=f"thief-window-{seat}-{index}")
@@ -42,9 +37,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def pending(self, game, source, reply=None):
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.until(game, lambda session: bool(self.trigger_count(session, source)))
         if reply is not None:
@@ -54,8 +47,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
 
     def rejected(self, game, principal, refs):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, {"action_id": "choose", "cards": refs})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, {"action_id": "choose", "cards": refs})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_combat_private_choice_owner_order_and_paid_foreign_card_replay(self):
@@ -81,8 +73,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         self.rejected(game, "pilot:A", [])
         game = self.replay(game, load=True)
 
-        choose = game.act("pilot:A", {"action_id": "choose", "cards": [selected.ref]})
-        self.assertTrue(choose.ok, choose.summary)
+        choose = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [selected.ref]})
         pending = game.state.pending_decision
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
         view = game.packet("pilot:B", full=True)
@@ -122,8 +113,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
         land = self.top(game, "Mountain", 1)
         choice = self.pending(game, source)
         self.assertEqual("semantic.choice", choice.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [land.ref]})
         self.assertEqual(("exile", True), (game.state.cards[land.object_id].zone, game.state.cards[land.object_id].face_down))
         self.until(game, lambda session: session.state.phase == "postcombat_main" and session.state.priority_player == "A")
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

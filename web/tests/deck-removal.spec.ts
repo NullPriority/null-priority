@@ -23,6 +23,7 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   const save = workspace.getByRole("button", { name: "Save draft", exact: true });
   await save.click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(workspace.getByText("Saved draft · revision 1")).toBeVisible();
   await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
   await name.fill("Current saved revision");

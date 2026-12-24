@@ -1,18 +1,17 @@
 """Native retained-color entry, triggered targeting, and copy history evidence."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
-from quorune.carddb import CardDatabase
 from quorune.rules.copied_flip_faces import COPIED_FLIP_FACES, FLIPPED_STATUS
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import COPIABLE_FACE_FIELD, COPIABLE_ORACLE_FIELD
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
 from quorune.oracle_ir import compile_oracle_card
@@ -21,7 +20,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.color_retaining_copy import RETAINED_COLOR_COPY_CAPABILITY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -33,28 +31,19 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
     flip_normal = "Trial Sprout Keeper"
     flip_alternative = "Trial Grove Elder"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "retained-color-copy.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "retained-color-copy-cards.json",
-            fixtures / "copiable-entry-ability-grant-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Retained color copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="retained-color-copy.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "retained-color-copy-cards.json",
+            "copiable-entry-ability-grant-cards.json",
+        ),
+        deck_name="Retained color copy",
+    )
 
     def _entry(self, game, model=None, *, source_name=None):
         source = self.add(game.engine, source_name or self.source_name, zone="hand", ref="COLOR-COPY-SOURCE")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 2})
         self.cast(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
@@ -64,11 +53,9 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
                     else not row.get("decline") and row["id"].endswith(":" + model.ref))]
         before = authoritative_state_hash(game.state)
         command = {"action_id": "choose", "replacement": option["id"]}
-        foreign = game.act("pilot:C", command)
-        self.assertFalse(foreign.ok, foreign.summary)
+        foreign = scenario.rejected_action(self, game.act, "pilot:C", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        response = game.act("pilot:A", command)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game.state.cards[source.object_id]
 
@@ -88,8 +75,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("offer_optional_effect", context["operation"])
 
     def _copy_or_decline(self, game, choice):
-        supplied = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(supplied.ok, supplied.summary)
+        supplied = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
         self.assertIsNone(self.resolve(game))
 
     def _grants(self, game, card):
@@ -175,8 +161,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         pending = self._upkeep(game)
         self.assertEqual(("trigger.order", ["A"]), (pending.kind, pending.actors))
         low, high = reversed(pending.continuation["trigger_refs"])
-        ordered = game.act("pilot:A", {"action_id": "order", "triggers": [low, high]})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": [low, high]})
         for target in (first, second):
             pending = game.state.pending_decision
             self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
@@ -188,8 +173,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual(top_target, bottom_target)
         self.assertIsNotNone(self.resolve(game))
         game = self.replay(game, load=True)
-        response = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
         self.assertEqual(self.first if top_target == first.ref else self.second,
                          game.engine.display_name(source.object_id))
         self.assertIsNotNone(self.resolve(game))
@@ -204,8 +188,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, self.second, seat="C", ref="DEPARTING-MODEL")
         source = self._entry(game, first)
         self.assertIsNotNone(self._upkeep(game))
-        target = game.act("pilot:A", {"action_id": "choose", "targets": [second.ref]})
-        self.assertTrue(target.ok, target.summary)
+        target = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [second.ref]})
         game.engine.move_card(second.object_id, "graveyard")
         self.checkpoint(game)
         game = self.replay(game, load=True)
@@ -260,7 +243,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("intrinsic-entry-copy-v14", parent.template_id)
         self.assertEqual("step.begin", quoted.event)
         self.assertEqual(1, quoted.target_schema["count"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == RETAINED_COLOR_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Retained color copy authority withdrawn."])
         withdrawn = CapabilityRegistry(raw)

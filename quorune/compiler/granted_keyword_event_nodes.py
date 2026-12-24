@@ -19,7 +19,7 @@ from .oracle_source_text import without_ability_word_label
 
 
 GRANTED_KEYWORD_EVENT_CAPABILITY = 'continuous.ability.fixed_keyword_event_grant'
-_KEYWORD = re.compile(r'\b(?:Afflict|Annihilator|Firebending|Mobilize|Soulshift) [1-9]\d*\b'
+_KEYWORD = re.compile(r'\b(?:Afflict|Annihilator|Frenzy|Poisonous|Firebending|Mobilize|Soulshift) [1-9]\d*\b'
                       r'|\b(?:Ingest|Exploit|Provoke|Persist|Undying)\b', re.I)
 _NONHUMAN_UNDYING_ANTHEM = re.compile(
     r'(Other non-Human creatures you control) get \+1/\+1 and have undying\.', re.I,
@@ -186,6 +186,48 @@ def _keyword_inner_node(spec, **values):
 
 
 def compile_granted_keyword_event_nodes(*, record, face_id, node_id, line, material_line, span,
+        source_name, trusted_mechanics, capability_registry, capability_profile, residuals,
+        effect_template, trigger_effect_template, material_line_for):
+    arguments = dict(record=record, face_id=face_id, line=line, span=span,
+        source_name=source_name, trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        effect_template=effect_template, trigger_effect_template=trigger_effect_template,
+        material_line_for=material_line_for)
+    # Split only a bare grant. Repeating an anthem, cost or conditional
+    # modifier alongside every trigger would duplicate unrelated effects.
+    grant = re.fullmatch(
+        r"((?:Other )?(?:(?:Artifact|Black|Blue|Colorless|Green|Land|Legendary|Nontoken|Red|Token|White) )?creatures you control have "
+        r"|(?:Other )?creature tokens you control have "
+        r"|Equipped creature has "
+        r"|Enchanted creature has "
+        r"|(?:All )?creatures have )([^.]+)\.?",
+        material_line, re.I,
+    )
+    if grant and re.search(r"[,;]| and ", grant[2], re.I):
+        from .repeated_keyword_event_nodes import numeric_keyword_clause_parts
+
+        clauses = numeric_keyword_clause_parts(
+            re.sub(r",\s+and\s+|\s+and\s+", ", ", grant[2], flags=re.I),
+        )
+        if not clauses or len({spec.keyword for _, _, _, spec in clauses}) != 1:
+            return None
+        nodes = []
+        staged = list(residuals)
+        for slot, (keyword, _, _, _) in enumerate(clauses, 1):
+            # The normal quoted-child slot is part of the fragment's
+            # runtime trigger identity, even with byte-identical clauses.
+            pair = _compile_keyword_grant(**arguments, node_id=f"{node_id}:quoted-ability:{slot}",
+                material_line=grant[1] + keyword + ".", residuals=staged)
+            if pair is None:
+                return None
+            nodes.extend(pair)
+        residuals.extend(staged[len(residuals):])
+        return tuple(nodes)
+    return _compile_keyword_grant(**arguments, node_id=node_id, material_line=material_line,
+                                  residuals=residuals)
+
+
+def _compile_keyword_grant(*, record, face_id, node_id, line, material_line, span,
         source_name, trusted_mechanics, capability_registry, capability_profile, residuals,
         effect_template, trigger_effect_template, material_line_for):
     compound = _NONHUMAN_UNDYING_ANTHEM.fullmatch(material_line)

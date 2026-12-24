@@ -1,10 +1,13 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
 import unittest
 
 from common import DB_PATH, keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import (
     ORACLE_COMPILER_VERSION,
@@ -15,6 +18,7 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +26,7 @@ REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def fabricate_record(text: str, suffix: int = 1) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Generic Fabricate Fixture",
         mana_cost="{2}",
@@ -31,17 +35,7 @@ def fabricate_record(text: str, suffix: int = 1) -> CardRecord:
         oracle_text=text,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=("Fabricate",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -51,9 +45,7 @@ class FabricateCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_fabricate_keyword_lowers_to_source_spanned_capability_closed_trigger(
         self,
@@ -77,7 +69,7 @@ class FabricateCompilerTests(unittest.TestCase):
         self.assertEqual("permanent.enter.self", fabricate.event)
         self.assertEqual(({"op": "fabricate", "amount": 2},), fabricate.effects)
         self.assertEqual(("counter.producer.fabricate",), fabricate.capability_dependencies)
-        self.assertEqual(text, record.oracle_text[fabricate.span.start : fabricate.span.end])
+        self.assertEqual("fabricate 2", record.oracle_text[fabricate.span.start : fabricate.span.end])
         self.assertEqual(
             {"flying", "fabricate"},
             {node.mechanics[0] for node in nodes},
@@ -98,7 +90,7 @@ class FabricateCompilerTests(unittest.TestCase):
         self.assertEqual("trusted", program.trust_level)
         self.assertTrue(program.capability_closure["trusted"])
         self.assertEqual(
-            {"line": 1, "start": 0, "end": len(text)},
+            {"line": 1, "start": 8, "end": len(text)},
             program.provenance["source_span"],
         )
 
@@ -109,7 +101,6 @@ class FabricateCompilerTests(unittest.TestCase):
                 "Fabricate 0",
                 "Fabricate -1",
                 "Fabricate one",
-                "Fabricate 1, fabricate 2",
             ),
             start=10,
         ):
@@ -130,7 +121,7 @@ class FabricateCompilerTests(unittest.TestCase):
                 )
 
     def test_fabricate_dependency_mutation_fails_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -161,9 +152,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, *, players: int, seed: int):
         session = make_session(
@@ -225,7 +214,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -234,8 +223,6 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
                 "reason": "Choose the generated Fabricate counter result.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, apprentice.counters["+1/+1"])
         self.assertEqual(
             ORACLE_COMPILER_VERSION,

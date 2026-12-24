@@ -19,6 +19,10 @@ def registered_component_capabilities(descriptor,registered):
     if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
         return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
 
+    from ..semantic_runtime.sunburst import SUNBURST_HANDLER_ID, SunburstEntryCounterHandler
+    if descriptor.get("handler_id") == SUNBURST_HANDLER_ID:
+        return SunburstEntryCounterHandler().required_capabilities(descriptor)
+
     from ..semantic_runtime.global_alternative_costs import GLOBAL_ALTERNATIVE_HANDLER, GlobalAlternativeCostHandler
     if descriptor.get("handler_id") == GLOBAL_ALTERNATIVE_HANDLER:
         return GlobalAlternativeCostHandler().required_capabilities(descriptor)
@@ -188,6 +192,9 @@ def _granted_evolve_dependencies(program):
 
 def keyword_runtime_dependencies(program):
     from ..cipher_model import CIPHER_CAPABILITY
+    from ..semantic_runtime.sunburst import SunburstValue
+
+    SunburstValue.validate_entry_program(program)
     required = set(attached_keyword_runtime_dependencies(program))
     from .graveyard_mobilize import program_dependencies as graveyard_mobilize_dependencies
 

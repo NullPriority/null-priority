@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "trench-gorger",
+      "card_name": "Trench Gorger",
+      "face_name": "Trench Gorger",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Trample"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "preserve_fields": [
+            "mechanics"
+          ],
+          "template_id": "trench-gorger-trample-v1",
+          "effects": [],
+          "mechanics": [
+            "trench-gorger",
+            "trample",
+            "cr-702-19-trample"
+          ],
+          "capability_deps": [
+            "combat.damage.assignment.trample"
+          ],
+          "lowerable": true,
+          "reason": "Trample keyword ability backed by trusted combat capability."
+        },
+        {
+          "match": {
+            "exact_material": "When this creature enters, you may search your library for any number of land cards, exile them, then shuffle. If you do, this creature has base power and base toughness each equal to the number of cards exiled this way."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "trench-gorger-etb-land-exile-pt-v1",
+          "effects": [
+            {
+              "op": "trench_gorger_etb_land_exile",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "trench-gorger",
+            "library-search",
+            "exile-linked",
+            "shuffle",
+            "layer-7b-base-pt",
+            "cr-400-7",
+            "cr-603-5",
+            "cr-607-2a",
+            "cr-613-4b",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "trigger.etb.trench_gorger_exile_any_lands_set_base_pt"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via TrenchGorgerChoiceHandler: optional ETB search of controller's library for any number of land cards (including 0), exile them linked to Trench Gorger, shuffle, and if searched set Trench Gorger's base P/T (Layer 7b) to the number of cards actually exiled this way (LKI-safe if source left the battlefield)."
+        }
+      ]
+    }
+  ]
+}

@@ -4,22 +4,17 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
-from ..fixed_mana_abilities import MANA_COST_KEYS
+from .rdup_5_common import (
+    fixed_mana_upkeep_node_capabilities,
+    match_single_upkeep_effect,
+)
 
-
-def _is_controller_upkeep(
-    event_condition: Mapping[str, Any] | None,
-) -> bool:
-    return dict(event_condition or {}) == {
-        "all": [
-            {
-                "field": "player",
-                "op": "eq",
-                "value": "$source.controller",
-            },
-            {"field": "step", "op": "eq", "value": "upkeep"},
-        ]
-    }
+_CONTROLLER_UPKEEP_CONDITION: dict[str, Any] = {
+    "all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+    ]
+}
 
 
 def fixed_mana_cumulative_upkeep_node_capabilities(
@@ -31,25 +26,12 @@ def fixed_mana_cumulative_upkeep_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership only for one fixed-mana cumulative-upkeep trigger."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if "cumulative upkeep" not in mechanics or len(effects) != 1:
-        return ()
-    effect = effects[0]
-    cost = effect.get("cost_per_counter")
-    if (
-        target_schema is not None
-        or set(effect) != {"op", "player", "source", "cost_per_counter"}
-        or effect.get("op") != "cumulative_upkeep"
-        or effect.get("player") != "$controller"
-        or effect.get("source") != "$source"
-        or not isinstance(cost, Mapping)
-        or set(cost) != set(MANA_COST_KEYS)
-        or any(type(amount) is not int or amount < 0 for amount in cost.values())
-        or not any(cost.values())
-        or not _is_controller_upkeep(event_condition)
-    ):
-        return ()
-    return ("counter.producer.cumulative_upkeep_fixed_mana",)
+    return fixed_mana_upkeep_node_capabilities(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic="cumulative upkeep", op="cumulative_upkeep", cost_key="cost_per_counter",
+        expected_condition=_CONTROLLER_UPKEEP_CONDITION,
+        capability="counter.producer.cumulative_upkeep_fixed_mana", require_nonzero=True,
+    )
 
 
 def fixed_life_cumulative_upkeep_node_capabilities(
@@ -61,19 +43,18 @@ def fixed_life_cumulative_upkeep_node_capabilities(
 ) -> tuple[str, ...]:
     """Return ownership only for one fixed-life cumulative-upkeep trigger."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    if "cumulative upkeep" not in mechanics or len(effects) != 1:
-        return ()
-    effect = effects[0]
+    effect = match_single_upkeep_effect(
+        effects, event_condition, target_schema, mechanic_ids,
+        mechanic="cumulative upkeep", expected_condition=_CONTROLLER_UPKEEP_CONDITION,
+    )
     if (
-        target_schema is not None
+        effect is None
         or set(effect) != {"op", "player", "source", "life_per_counter"}
         or effect.get("op") != "cumulative_upkeep_life"
         or effect.get("player") != "$controller"
         or effect.get("source") != "$source"
         or type(effect.get("life_per_counter")) is not int
         or effect["life_per_counter"] <= 0
-        or not _is_controller_upkeep(event_condition)
     ):
         return ()
     return ("counter.producer.cumulative_upkeep_fixed_life",)

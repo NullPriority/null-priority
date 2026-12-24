@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "dragon-reveal-entry-scaleguard-sentinels",
+      "card_name": "Scaleguard Sentinels",
+      "face_name": "Scaleguard Sentinels",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may reveal a Dragon card from your hand."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "scaleguard-sentinels-dragon-reveal-cost-v1",
+          "effects": [
+            {
+              "op": "scaleguard_sentinels_dragon_reveal_cost",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "dragon-reveal",
+            "additional-cost",
+            "cr-118-8",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "permanent.enters_with_counter.dragon_reveal_or_control"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ScaleguardSentinelsRevealCostHandler: optional additional cost to reveal a Dragon card from hand when casting Scaleguard Sentinels."
+        },
+        {
+          "match": {
+            "exact_material": "This creature enters with a +1/+1 counter on it if you revealed a Dragon card or controlled a Dragon as you cast this spell."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "scaleguard-sentinels-dragon-reveal-entry-counter-v1",
+          "effects": [
+            {
+              "op": "scaleguard_sentinels_dragon_reveal_entry_counter",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "dragon-reveal",
+            "entry-counter",
+            "plus-one-counter",
+            "cr-118-8",
+            "cr-122-1a",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-614-1c",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "permanent.enters_with_counter.dragon_reveal_or_control"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ScaleguardSentinelsChoiceHandler: enters with a single +1/+1 counter if a Dragon card was revealed as an additional cost or (when not a copy) controller controlled a Dragon as casting finished."
+        }
+      ]
+    },
+    {
+      "handler_id": "dragon-reveal-counter-silumgars-scorn",
+      "card_name": "Silumgar's Scorn",
+      "face_name": "Silumgar's Scorn",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may reveal a Dragon card from your hand.\nCounter target spell unless its controller pays {1}. If you revealed a Dragon card or controlled a Dragon as you cast this spell, counter that spell instead."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "silumgars-scorn-dragon-reveal-counter-v1",
+          "effects": [
+            {
+              "op": "silumgars_scorn_dragon_reveal_counter",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "dragon-reveal",
+            "counterspell",
+            "tax-payment",
+            "cr-115-1a",
+            "cr-118-8",
+            "cr-118-12",
+            "cr-601-2b",
+            "cr-601-2h",
+            "cr-701-5a",
+            "cr-701-20a",
+            "cr-707-10"
+          ],
+          "capability_deps": [
+            "spell.counter.unless_pay_or_dragon_reveal_hard_counter"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SilumgarsScornChoiceHandler: counters target spell unless its controller pays {1}; if a Dragon card was revealed as an additional cost or (when not a copy) controller controlled a Dragon as casting finished, hard-counters it instead."
+        }
+      ]
+    }
+  ]
+}

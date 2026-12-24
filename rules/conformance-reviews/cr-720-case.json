@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 720 — Case Cards",
+  "cases": [
+    {
+      "rule_id": "720",
+      "rule_text_sha256": "4632c65095b3b7015e7663f181de5f3c8520828b4e686a65c9b102c19a9eb4c1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_exact_pair_and_residuals"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 720 Case Cards."
+      ]
+    },
+    {
+      "rule_id": "720.1",
+      "rule_text_sha256": "56997cc0b7d906c3f188de909eb48971db92abf5c9d3893732c16e3b6b964533",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_exact_pair_and_residuals"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical layout definition for Case cards."
+      ]
+    },
+    {
+      "rule_id": "720.2",
+      "rule_text_sha256": "136c4770ddd2aeaa0fd96044832085eaa394e8df10917cbc6a5bedd273e75e88",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_exact_pair_and_residuals"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "States that the Case frame has no additional rules meaning."
+      ]
+    },
+    {
+      "rule_id": "720.3",
+      "rule_text_sha256": "981eb6514e892bd3114d22e25485b2efbd80d9d66f6aba238d1649bf648d902f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_exact_pair_and_residuals"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory rule for the To solve and Solved abilities on Case cards."
+      ]
+    },
+    {
+      "rule_id": "720.3a",
+      "rule_text_sha256": "4b47a31b693c850323a408a5aeafa4d96d631ca18577d5f4a89c32a9bb82bc71",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_intervening_condition_and_incarnation",
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_reload_original_controller_and_all_children"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "'To solve' checks its intervening condition at the beginning of controller's end step if not yet solved."
+      ]
+    },
+    {
+      "rule_id": "720.3b",
+      "rule_text_sha256": "ac006f829bf67ac6ba917a2d829bc64a07e27b754514744e82777e4830129b4f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_phasing_departure_copy_and_reload",
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_face_down_resolves_pending_without_exposing_child"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Solved is a non-copiable designation persisting on the permanent until it leaves the battlefield."
+      ]
+    },
+    {
+      "rule_id": "720.3c",
+      "rule_text_sha256": "ad82838775a78195933ca2454f76e64cd50ad84f1e0e657100a9cc2e414efa5d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.permanent_designations",
+        "quorune.compiler.case_context_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_exact_pair_and_residuals",
+        "tests.test_case_lifecycle.CaseLifecycleTests.test_reload_original_controller_and_all_children",
+        "tests.test_wave_b1d_case_gift_transform.WaveB1dCaseLifecycleTests.test_case_face_down_resolves_pending_without_exposing_child"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "'Solved — [Ability]' functions only while the Case permanent has the solved designation."
+      ]
+    }
+  ]
+}

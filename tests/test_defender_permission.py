@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 import json
@@ -7,8 +9,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
@@ -23,6 +24,8 @@ from quorune.compiler.defender_permission_templates import static_defender_permi
 from quorune.compiler.defender_permission_templates import temporary_defender_permission_template
 from quorune.semantic_runtime.conditional_continuous import ConditionalDefenderPermissionHandler
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 class DefenderPermissionCompilerTests(unittest.TestCase):
@@ -104,7 +107,7 @@ class DefenderPermissionCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node
         from quorune.oracle_ir import compile_oracle_card
         from test_qualified_zone_event_queries import query_record
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='combat.attack.defender':row.update(status='blocked',blockers=['independent owner unavailable'])
         blocked=CapabilityRegistry(value)
@@ -140,7 +143,7 @@ class DefenderPermissionCompilerTests(unittest.TestCase):
         self.assertEqual((), temporary_defender_permission_capabilities(
             effects=(malformed,), target_schema=None, mechanic_ids=node.mechanics,
         ))
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in value["capabilities"]:
             if row["id"] == DEFENDER_RULE_CAPABILITY:
                 row.update(status="blocked", blockers=["Independent declaration journal unavailable"])
@@ -171,11 +174,9 @@ class DefenderPermissionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'defender.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/defender-permission-cards.json',ROOT/'tests/fixtures/static-characteristic-setting-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Defender permission witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Defender permission witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -514,24 +515,17 @@ class DefenderPermissionRuntimeTests(unittest.TestCase):
 
 
 class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "current-defender-rules.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/defender-permission-cards.json",
-            ROOT / "tests/fixtures/activated-self-transform-cards.json",
-            ROOT / "tests/fixtures/ability-kind-cost-modifier-cards.json",
-            ROOT / "tests/fixtures/entry-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Current Defender rules",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = bound_native_database_setup(
+        filename="current-defender-rules.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "defender-permission-cards.json",
+            "activated-self-transform-cards.json",
+            "ability-kind-cost-modifier-cards.json",
+            "entry-copy-cards.json",
+        ),
+        deck_name="Current Defender rules",
+    )
 
     def activate(self, session, source, *, cost_cards=(), targets=()):
         self.priority(session, "A")
@@ -542,8 +536,7 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
             command["cost_cards"] = [card.ref for card in cost_cards]
         if targets:
             command["targets"] = [card.ref for card in targets]
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_actual_wakestone_admits_a_later_controlled_defender_and_keeps_sickness(self):
         from quorune.card_programs import bind_semantic_program_runtime
@@ -567,8 +560,7 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(incomplete, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + DEFENDER_RULE_CAPABILITY, binding["blockers"])
-        self.prepare(session, mana={"C": 4, "R": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "R": 1, "W": 1})
         self.activate(session, gargoyle)
         self.activate(session, altar, cost_cards=(gargoyle,))
         self.assertIsNone(self.resolve(session))
@@ -607,9 +599,7 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
         engine = session.engine
         keep = self.add(engine, "Roving Keep")
         keep.acquired_control_turn_count = -1
-        self.assert_closed(session, keep)
-        self.prepare(session, mana={"C": 7})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, keep, mana={"C": 7})
         power = engine._numeric_stat(keep.object_id, "power")
         self.activate(session, keep)
         self.assertIsNone(self.resolve(session))
@@ -646,8 +636,7 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
             card.acquired_control_turn_count = -1
         for card in (novice, chariot, sword, aura, wall):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 8})
 
         def prohibited(card):
             data = engine._effective_card_data(card)

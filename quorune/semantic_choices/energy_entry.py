@@ -9,6 +9,7 @@ from ..semantic_runtime.energy_payment import ENERGY_PAYMENT_CAPABILITY
 from ..semantic_runtime.resolved_energy_cost import positive_energy_choice
 from .model import (AutoContinue, OptionalVariableManaChoice, SemanticChoiceCompletion,
                     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 SCAN = "trigger.entry.energy_nonland_cast"
 PULSE = "trigger.entry.energy_reflexive_damage"
@@ -88,14 +89,20 @@ def prepare(effect, context):
         raise SemanticChoiceError("Changed energy entry choice")
     if mode == SCAN:
         scan = FrozenMap({"op": NONLAND_SCAN_OPERATION, "schema_version": 1, "player": actor})
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("Check original hand cast.", prepend_effects=(scan,) if enabled else ()))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Check original hand cast.",
+            prepend_effects=(scan,) if enabled else (),
+        )
     balance = context.query.player_counter(actor, "energy")
     if not enabled or not balance:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No payable energy."))
-    return SemanticChoicePreparation(SemanticChoiceRequest(
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No payable energy.")
+    return requested_preparation(
         prompt="Pay one or more energy to deal that much damage to each other creature?",
-        choice=EnergyChoice(balance), public_context=FrozenMap({"stack": context.stack_ref})), FrozenMap(effect))
+        choice=EnergyChoice(balance),
+        public_context=FrozenMap({"stack": context.stack_ref}),
+        continuation_effect=FrozenMap(effect),
+    )
 
 
 def child(amount):

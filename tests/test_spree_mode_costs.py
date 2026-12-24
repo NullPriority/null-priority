@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.172/601.2: selected Spree mode costs join the total casting cost."""
 
@@ -21,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'casting.additional_cost.spree_fixed_modes'
@@ -123,7 +126,7 @@ class SpreeModeCostCompilerTests(unittest.TestCase):
             cost['spree']['mode_costs'].update(change)
             self.assertFalse(capability_dependencies_for_node(effects=node.effects, target_schema=node.target_schema,
                 mechanic_ids=node.mechanics, cost_schema=cost))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'choice.modal.fixed_nonrepeating'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Spree owner withdrawn'])
@@ -151,15 +154,9 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'spree-mode-costs.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/spree-mode-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Spree witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Spree witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, session, action, actor='A', **response):
         before = authoritative_state_hash(session.state)
@@ -167,8 +164,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def surprise_act(self, session, seat, action, **choices):
-        result = session.act("pilot:" + seat, {"action_id": action, **choices})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, {"action_id": action, **choices})
 
     def surprise_mill_cards(self, session, cards, *, short=False):
         if short:
@@ -267,8 +263,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
                 if replacement:
                     for name, seat in (("Rest in Peace", "C"), ("Leyline of the Void", "D")):
                         self.assert_closed(session, self.add(session.engine, name, seat=seat))
-                self.prepare(session, mana={"C": 2, "G": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "G": 1})
                 self.surprise_act(session, "A", "cast:" + source.ref, modes=["mode_1"], pay="auto")
                 pending = self.resolve(session)
                 if replacement:
@@ -310,8 +305,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Smuggler's Surprise", zone="hand")
         candidate = self.add(session.engine, "Rumbling Baloth", zone="hand", ref="declined-private-creature")
         fixed = self.add(session.engine, "Rumbling Baloth", ref="unprotected-large-creature")
-        self.prepare(session, mana={"C": 4, "G": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "G": 2})
         self.surprise_act(session, "A", "cast:" + source.ref, modes=["mode_2"], pay="auto")
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.surprise_act(session, "A", "choose", cards=[])
@@ -344,9 +338,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Generic Spree Creature Sweep", zone="hand")
         chosen = self.add(session.engine, "Generic Bound Body", ref="sweep-own")
         opposing = self.add(session.engine, "Rumbling Baloth", seat="B", ref="sweep-opponent")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "W": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "W": 3})
         self.surprise_act(session, "A", "cast:" + source.ref,
                           modes=["mode_3", "mode_2", "mode_1"], targets=[], pay="auto")
         self.assertEqual(("mode_1", "mode_2", "mode_3"), tuple(session.state.stack[-1].modes))
@@ -369,9 +361,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         enchantment = self.add(session.engine, 'Generic Spree Enchantment', seat='C', ref='spree-enchantment-target')
         untouched = self.add(session.engine, 'Generic Bound Body', seat='D', ref='spree-unselected-recipient')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='spree-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 1})
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                        if row['id'] == 'cast:' + source.ref)
         targets = [artifact.ref, enchantment.ref]
@@ -404,8 +394,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         enchantment = self.add(session.engine, 'Generic Spree Enchantment', seat='C', ref='spree-reduced-enchantment')
         for card in (source, reducer):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                        if row['id'] == 'cast:' + source.ref)
         accepted = session.act('pilot:A', {'action_id': offered['id'], 'modes': ['mode_1', 'mode_2'],
@@ -439,9 +428,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
             card.acquired_control_turn_count = -1
         for index in range(7):
             self.add(game.engine, "Mountain", ref=f"heist-mountain-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         H.attack(self, game, [(first, "B"), (second, "C")])
         self.assertTrue(game.state.cards[first.object_id].tapped)
         offer = self._heist_offer(game, source)
@@ -523,10 +510,7 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
                 )
                 if prevented:
                     self.add(game.engine, "Forest", seat="B")
-                self.assert_closed(game, source)
-                self.assert_closed(game, response)
-                self.prepare(game, mana={"C": 2, "R": 2, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, response, mana={"C": 2, "R": 2, "W": 1})
                 offer = self._heist_offer(game, source)
                 result = game.act("pilot:A", {"action_id": offer["id"], "modes": ["mode_2", "mode_3"],
                                               "targets": ["B"], "pay": "manual", "payment": {"C": 2, "R": 2}})
@@ -535,9 +519,8 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
                 self.assertEqual(3, game.engine._numeric_stat(attacker.object_id, "power"))
                 if not prevented:
                     incarnation = attacker.logical_object_id
-                    blink = game.act("pilot:A", {"action_id": "cast:" + response.ref,
+                    blink = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + response.ref,
                                                 "targets": [attacker.ref], "pay": "auto"})
-                    self.assertTrue(blink.ok, blink.summary)
                     self.assertIsNone(self.resolve(game))
                     attacker = game.state.cards[attacker.object_id]
                     self.assertNotEqual(incarnation, attacker.logical_object_id)
@@ -587,11 +570,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
             "global-alternative-cost-cards.json", "fixed-main-phase-cast-results-cards.json",
             "temporary-target-interaction-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Single priced mode", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Single priced mode")
 
     def action(self, game, card, seat="A"):
         context = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
@@ -608,8 +587,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
             self.assertEqual("priority", decision.kind)
             if decision.actors == [seat]:
                 return
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         self.fail("Requested player did not receive priority")
 
     def protects(self, game, card):
@@ -631,9 +609,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
                 target = self.add(game.engine, "Generic Spree Artifact", seat="B", ref="tiered-target")
                 late = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="tiered-late-land")
                 private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="tiered-private")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 2, "C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 2, "C": 3})
                 action = self.action(game, source)
                 offers = {tuple(row["target_schema"]["legal_modes"]): row for row in action["cost_options"]}
                 self.assertEqual({(key,) for key, _, _, _ in payments}, set(offers))
@@ -664,8 +640,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
                 self.assertEqual(mode == "mode_3", self.protects(game, ally))
                 self.assertEqual(mode == "mode_3", self.protects(game, land))
                 self.priority(game, "A")
-                entry = game.act("pilot:A", {"action_id": f"play-land:{late.ref}"})
-                self.assertTrue(entry.ok, entry.summary)
+                entry = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{late.ref}"})
                 self.assertFalse(self.protects(game, late))
                 for seat in "ABD":
                     self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
@@ -678,8 +653,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="tiered-bounce")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="tiered-cura-private")
         game.state.players["B"].mana_pool["U"] = 1
-        self.prepare(game, mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1})
         self.cast(game, source, modes=["mode_2"], targets=[target.ref], pay="auto")
         self.priority(game, "B")
         self.cast(game, bounce, "B", targets=[target.ref], pay="auto")
@@ -696,9 +670,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
         game = self.session(70218311)
         source = self.add(game.engine, "Restoration Magic", zone="hand", ref="tiered-free-magic")
         giver = self.add(game.engine, "Omniscience", ref="tiered-free-giver")
-        self.assert_closed(game, giver)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, giver, mana={"W": 1, "C": 3})
         action = self.action(game, source)
         grant = next(row for row in action["cost_options"] if row["id"].startswith("battlefield-alternative:")
                      and row["target_schema"]["legal_modes"] == ["mode_3"])
@@ -721,8 +693,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
         other = self.add(game.engine, "Generic Bound Plains", seat="B", ref="tiered-copy-land")
         self.assert_closed(game, twin)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"W": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2, "C": 3})
         self.cast(game, source, modes=["mode_3"], targets=[], pay="auto")
         original = game.state.stack[-1].ref
         self.priority(game, "B")
@@ -730,8 +701,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
         for _ in range(12):
             if game.state.stack and game.state.stack[-1].kind == "spell_copy":
                 break
-            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], {"action_id": "pass"})
         copied = game.state.stack[-1]
         self.assertEqual(("spell_copy", "B", ["mode_3"], []),
                          (copied.kind, copied.controller, copied.modes, copied.targets))

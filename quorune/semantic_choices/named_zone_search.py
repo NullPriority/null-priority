@@ -9,9 +9,9 @@ from ..named_search_model import (
 from ..replacement.immutable import FrozenMap
 from ..rules.library_search_rules import library_graveyard_search_choices
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,11 +36,12 @@ class NamedZoneSearchChoiceHandler:
             options = library_graveyard_search_choices(context.query.library_search_allowed(context.actor))
             if spec.optional:
                 options += ("decline",)
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(prompt=f"Choose where to search for {spec.name}.",
-                    choice=ScalarChoice(field_name="choice", legal_values=options),
-                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation})),
-                continuation_effect=FrozenMap({**dict(effect), "_choice_actor": context.actor, "_zone_options": options}))
+            return requested_preparation(
+                prompt=f"Choose where to search for {spec.name}.",
+                choice=ScalarChoice(field_name="choice", legal_values=options),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+                continuation_effect=FrozenMap({**dict(effect), "_choice_actor": context.actor, "_zone_options": options}),
+            )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
 

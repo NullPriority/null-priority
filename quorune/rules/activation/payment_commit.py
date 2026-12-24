@@ -8,6 +8,31 @@ from ...paid_activation_card_types import has_bounded_sacrifice
 from ..action_proposals import thaw_json
 
 
+def _record_usage(host, source, ability, maximum, incarnation):
+    # A source moved by its own cost is now a different object.
+    if source.logical_object_id != incarnation:
+        return
+    try:
+        commit_activation_usage(
+            source,
+            ability_id=ability.ability_id,
+            limit=ability.activation_limit,
+            turn_sequence=host.state.turn_sequence,
+            maximum=maximum,
+        )
+        if maximum == 1 and ability.activation_limit not in {None, ActivationLimit.TWICE_PER_TURN} and activation_usage_verdict(
+            source,
+            ability_id=ability.ability_id,
+            limit=ability.activation_limit,
+            turn_sequence=host.state.turn_sequence,
+        ).available:
+            raise ActivationUsageError(
+                "Activation usage commit did not consume the typed limit"
+            )
+    except ActivationUsageError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
     from .commit import _commit_symbol_costs, _pay_object_and_mana_costs, _commit_activation_resource_costs
 
@@ -16,12 +41,23 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
     from ..selected_untap_price import selected_untap_choice
 
     maximum = maximum_boast_activations(host, proposal.seat, ability, source)
+    incarnation = source.logical_object_id
+    try:
+        verdict = activation_usage_verdict(
+            source, ability_id=ability.ability_id, limit=ability.activation_limit,
+            turn_sequence=host.state.turn_sequence, maximum=maximum,
+        )
+    except ActivationUsageError as exc:
+        raise GameRuleError(str(exc)) from exc
+    if not verdict.available:
+        raise GameRuleError(verdict.reason or "Activation limit already consumed")
     if selected_untap_choice(ability) is None:
         _commit_symbol_costs(host, proposal, source, ability)
     if is_whole_hand_mana_ability(ability):
         from .whole_hand_mana_costs import commit_whole_hand_mana_cost
 
         commit_whole_hand_mana_cost(host, proposal.seat, source, ability, response)
+        _record_usage(host, source, ability, maximum, incarnation)
         return [], [], {}, None
     if ability.mill_library_cost:
         from .mill_library_cost import pay_mill_library_activation_cost
@@ -66,31 +102,13 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import pay_source_counter_placement
 
-        pay_source_counter_placement(host, proposal, source, response)
+        pay_source_counter_placement(host, proposal, source, response, cost=ability.source_counter_placement_cost)
     if ability.granting_attachment_payment is not None:
         from .granting_attachment import pay_granting_attachment
         equipment_id = pay_granting_attachment(host, actor=proposal.seat, source=source,
                                                 payment=ability.granting_attachment_payment, response=response)
         paid_objects = [*paid_objects, equipment_id]
-    try:
-        commit_activation_usage(
-            source,
-            ability_id=ability.ability_id,
-            limit=ability.activation_limit,
-            turn_sequence=host.state.turn_sequence,
-            maximum=maximum,
-        )
-        if maximum == 1 and ability.activation_limit not in {None, ActivationLimit.TWICE_PER_TURN} and activation_usage_verdict(
-            source,
-            ability_id=ability.ability_id,
-            limit=ability.activation_limit,
-            turn_sequence=host.state.turn_sequence,
-        ).available:
-            raise ActivationUsageError(
-                "Activation usage commit did not consume the typed limit"
-            )
-    except ActivationUsageError as exc:
-        raise GameRuleError(str(exc)) from exc
+    _record_usage(host, source, ability, maximum, incarnation)
     from ..noted_mana import capture_noted_mana_payment
 
     special_cost_context = capture_noted_mana_payment(host.semantics.get(proposal.semantic_key), spent, special_cost_context)
@@ -107,7 +125,12 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
     """
     program=host.semantics.get(proposal.semantic_key)
     from ...ability_source_information import complete_ability_source_information
-    if ability.mana_ability or not (ability.target_schema or getattr(program,'target_schema',None)
+    from ...combat_entry_activations import (
+        FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND, announce_ninjutsu_reveal,
+    )
+    combat_return = any(choice.kind == FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND
+                        for choice in getattr(ability, "choices", ()))
+    if ability.mana_ability or not (combat_return or ability.target_schema or getattr(program,'target_schema',None)
             or complete_ability_source_information(host.state)):return None
     from .commit import _activation_stack_item
     from ...target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
@@ -115,5 +138,22 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
     targeting_source = prepared_source if prepared_source is not None else capture_targeting_source(host, source).to_dict()
     frame=_activation_stack_item(host,proposal,source,source.logical_object_id,ability,response,(),attachment_snapshot,None,
         {**dict(source_context or {}),TARGETING_SOURCE_CONTEXT:targeting_source})
+    continuous = combat_return and announce_ninjutsu_reveal(host, source, frame, ability)
+    if source.zone == "hand" and not continuous:
+        from ..revealed_hand_zone_move import CAPABILITY
+        from .revealed_hand_land_entry import reveal_activated_hand_land_entry_source
+
+        if CAPABILITY in getattr(program, "capability_dependencies", ()):
+            reveal_activated_hand_land_entry_source(host, proposal, source, frame)
+        elif not ability.forecast and complete_ability_source_information(host.state):
+            # A one-time announcement confers knowledge. Continuous reveals
+            # (including ninjutsu) retain their own expiry and prior audience.
+            from ...effect_runtime.hand_inspection import commit_selected_hand_reveal
+
+            commit_selected_hand_reveal(host, {
+                "object_id": source.object_id, "logical_object_id": source.logical_object_id,
+                "player": proposal.seat, "ref": source.ref, "oracle_id": source.oracle_id,
+                "name": host.display_name(source.object_id),
+            }, source_ref=source.ref, summary="The activating card was revealed from hand.")
     host.state.stack.append(frame)
     return frame

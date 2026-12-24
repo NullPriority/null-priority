@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
 from dataclasses import FrozenInstanceError
@@ -9,13 +10,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope
@@ -39,6 +39,7 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -60,10 +61,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(
         self,
@@ -91,14 +89,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def permanent(engine, seat: str, *, card_type: str = "creature"):
@@ -374,7 +365,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -383,10 +374,9 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -395,7 +385,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
 
         committed_target = engine.state.cards[target.object_id]
@@ -475,7 +464,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         stale, stale_source, stale_target, stale_action = setup(701_091_001)
         stale_target.tapped = False
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A",
             {
                 "action_id": stale_action["id"],
@@ -484,7 +473,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
         self.assertEqual("hand", stale_source.zone)
 
@@ -492,7 +480,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -501,7 +489,6 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
                 "payment": {"C": 1, "U": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.pass_stack(session)
         self.assertEqual("hand", target.zone)
         self.assertEqual("B", target.owner)
@@ -530,10 +517,18 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(engine.state))
 
         assert_stale_rejected()
-        with patch.object(
-            return_module,
-            "validate_return_to_hand_plan",
-            lambda _host, _plan: None,
+        from quorune.rules import single_object_zone_transition as transition_module
+        with (
+            patch.object(
+                return_module,
+                "validate_return_to_hand_plan",
+                lambda _host, _plan: None,
+            ),
+            patch.object(
+                transition_module,
+                "validate_single_object_zone_transition_plan",
+                lambda _host, _plan: None,
+            ),
         ):
             with self.assertRaises(AssertionError):
                 assert_stale_rejected()
@@ -561,10 +556,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
         path = root / "arrival-return.sqlite3"
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Synthetic recovery", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Synthetic recovery")
 
     def _scene(self, seed):
         game = self.session(seed)
@@ -582,9 +574,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         for card in (wanted, wrong, foreign):
             game.engine.move_card(card.object_id, "graveyard", reason="Fixture current-turn destination", semantic_events=True)
         source = self.add(game.engine, "Canal Reclaimer", ref="after-arrival-source")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{source.ref}:"))
         return game, source, wanted, (old, wrong, foreign), offer["id"]

@@ -13,7 +13,7 @@ from ..ability_fragments import (
     ability_fragment_to_dict,
     parse_protection_line,
 )
-from ..aura import parse_enchant_line
+from ..aura.grammar import parse_enchant_lines
 from ..cast_timing import CastTimingPermission, PRINTED_FLASH_MECHANIC
 from ..renown import RENOWN_MECHANIC_ID, RenownSpec
 from ..trigger_participation import WARD_EXPERIENCE_HANDLER_ID, WARD_MANA_AND_LIFE_VERSION
@@ -43,6 +43,8 @@ def attacking_creature_count_bushido_handler(text, *, source_name):
 def _lower_fixed_public_ward(
     material_line: str,
     mechanics: tuple[str, ...],
+    *,
+    source_name: str | None = None,
 ) -> AbilityKeywordFragmentLowering | None:
     if "ward" not in mechanics:
         return None
@@ -51,7 +53,7 @@ def _lower_fixed_public_ward(
         for part in _keyword_parts(material_line)
         if part.casefold().startswith("ward")
     )
-    specs = tuple(fixed_ward_spec(part) for part in ward_parts)
+    specs = tuple(fixed_ward_spec(part, source_name=source_name) for part in ward_parts)
     if (
         len(ward_parts) != mechanics.count("ward")
         or not ward_parts
@@ -188,9 +190,9 @@ def _lower_storm_fragment(
 
 
 def _lower_enchant_fragment(
-    material_line: str,
+    material_line: str, mechanics: tuple[str, ...] = ("enchant",),
 ) -> AbilityKeywordFragmentLowering:
-    enchant_spec = parse_enchant_line(material_line)
+    enchant_spec = parse_enchant_lines(material_line.splitlines(), mechanics)
     if enchant_spec is None:
         return AbilityKeywordFragmentLowering(
             residual_kind="unsupported_enchant_restriction",
@@ -218,6 +220,8 @@ def _lower_enchant_fragment(
 def lower_ability_keyword_fragments(
     material_line: str,
     mechanics: tuple[str, ...],
+    *,
+    source_name: str | None = None,
 ) -> AbilityKeywordFragmentLowering:
     """Lower closed keyword grammar to typed executable fragments."""
 
@@ -233,8 +237,8 @@ def lower_ability_keyword_fragments(
             )
         )
 
-    if mechanics == ("enchant",):
-        return _lower_enchant_fragment(material_line)
+    if mechanics and all(mechanic == "enchant" for mechanic in mechanics):
+        return _lower_enchant_fragment(material_line, mechanics)
     if mechanics == (TOXIC_ABILITY_FRAGMENT_KIND,):
         return _lower_toxic_fragment(material_line)
     cascade = _lower_cascade_fragment(material_line, mechanics)
@@ -271,7 +275,7 @@ def lower_ability_keyword_fragments(
                 },
             )
         )
-    ward = _lower_fixed_public_ward(material_line, mechanics)
+    ward = _lower_fixed_public_ward(material_line, mechanics, source_name=source_name)
     if ward is not None and ward.residual_kind is not None:
         return ward
     if mechanics == (RENOWN_MECHANIC_ID,):

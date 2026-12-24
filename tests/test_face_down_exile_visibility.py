@@ -1,22 +1,18 @@
 """Explicit look permission governs face-down exile in every view."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.impulse_access import grant_temporary_cast_permission
 from quorune.impulse_access_model import ImpulseAccessDuration, TemporaryCastPermissionGrant
 from quorune.private_opponent_library_cast_model import private_opponent_library_cast_permission
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 SEATS = ("A", "B", "C", "D")
@@ -24,19 +20,11 @@ PRINCIPALS = (*("pilot:" + seat for seat in SEATS), "spectator")
 
 
 class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "face-down-exile-visibility.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/linked-library-imprint-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Face-down exile visibility fixture",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
-            [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="face-down-exile-visibility.sqlite3",
+        sources=("linked-library-imprint-cards.json",),
+        deck_name="Face-down exile visibility fixture",
+    )
 
     def staged_card(self, seed, *, viewers=()):
         game = self.session(seed)
@@ -76,7 +64,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
 
     def test_legacy_pending_offer_is_private_and_reconnect_keeps_exact_state(self):
-        game, card = self.staged_card(406300001)
+        game, card = self.staged_card(406300001, viewers=("B",))
         self.grant_cast(game, card, "B")
         self.prepare(game, actor="B", active="B", mana={"C": 1})
         action = "cast:" + card.ref
@@ -84,6 +72,8 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(card.ref, retained["legal"]["cast"])
         offer, = (row for row in retained["legal"]["actions"] if row["id"] == action)
         self.assertIn(card.printed_name, offer["label"])
+        # Simulate a legacy pending decision retained after look permission is absent.
+        card.known_to = []
         self.checkpoint(game)
         state_hash = authoritative_state_hash(game.state)
 
@@ -106,8 +96,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
             {"a": "x", "src": card.ref},
         ):
             with self.subTest(command=command):
-                rejected = reopened.act("pilot:B", command)
-                self.assertFalse(rejected.ok, rejected.summary)
+                rejected = scenario.rejected_action(self, reopened.act, "pilot:B", command)
                 message = "Unknown or stale action_id" if "action_id" in command else "Could not find "
                 self.assertTrue(rejected.summary.startswith(message), rejected.summary)
                 self.assertEqual(state_hash, authoritative_state_hash(reopened.state))
@@ -116,23 +105,25 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
     def test_legacy_accepted_engine_command_still_replays(self):
         game, card = self.staged_card(406300005)
         self.grant_cast(game, card, "B")
-        self.prepare(game, actor="B", active="B", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 1})
         command = {"a": "c", "crd": card.ref, "from": "exile", "pay": "auto"}
-        with patch.object(type(game), "_reject_concealed_exile_source", return_value=None):
-            accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
-        self.assertEqual("stack", game.state.cards[card.object_id].zone)
-        reopened = self.replay(game, load=True)
+        with patch.object(type(game), "_reject_concealed_exile_source", return_value=None), \
+             patch("quorune.rules.casting.proposal.current_exile_view_allowed", return_value=True), \
+             patch("quorune.rules.casting.disturb_costs.current_exile_view_allowed", return_value=True):
+            accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
+            self.assertEqual("stack", game.state.cards[card.object_id].zone)
+            reopened = self.replay(game, load=True)
         self.assertEqual(authoritative_state_hash(game.state), authoritative_state_hash(reopened.state))
 
     def test_retained_diagnostics_and_choice_card_stay_private(self):
-        game, card = self.staged_card(406300006)
+        game, card = self.staged_card(406300006, viewers=("B",))
         self.grant_cast(game, card, "B")
         self.prepare(game, actor="B", active="B", mana={})
         payload = game.state.pending_decision.payload_by_actor["B"]
         self.assertIn(card.ref, {row.get("card") for row in payload["legal"]["diagnostic"]["unpayable"]})
         payload["objects"] = [{"id": card.ref, "name": card.printed_name, "cid": card.oracle_id[:8]}]
+        # Simulate a legacy retained diagnostic and choice payload after look permission is absent.
+        card.known_to = []
         self.checkpoint(game)
         retained = deepcopy(payload)
 
@@ -146,8 +137,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
     def test_explicit_a_only_look_and_authenticated_cast_keep_owner_and_replay(self):
         game, card = self.staged_card(406300002, viewers=("A",))
         self.grant_cast(game, card, "A")
-        self.prepare(game, actor="A", active="A", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1})
 
         reopened = self.replay(game, load=True)
         card = reopened.state.cards[card.object_id]
@@ -156,11 +146,9 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(action, [row["id"] for row in self.actions(reopened, "A")])
         command = {"action_id": action, "pay": "auto"}
         state_hash = authoritative_state_hash(reopened.state)
-        rejected = reopened.act("pilot:B", command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, reopened.act, "pilot:B", command)
         self.assertEqual(state_hash, authoritative_state_hash(reopened.state))
-        accepted = reopened.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, reopened.act, "pilot:A", command)
         card = reopened.state.cards[card.object_id]
         self.assertEqual(("stack", "B", "A", False), (card.zone, card.owner, card.controller, card.face_down))
         self.replay(reopened, load=True)
@@ -168,8 +156,7 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
     def test_explicit_revealed_viewer_can_look_without_granting_the_owner_access(self):
         game, card = self.staged_card(406300003)
         card.revealed_to = ["C"]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         reopened = self.replay(game, load=True)
         self.assert_visible_only_to(reopened, reopened.state.cards[card.object_id], "C")
 
@@ -178,11 +165,9 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         card.annotations["temporary_play_permission"] = private_opponent_library_cast_permission(
             card, actor="A", source_stack_ref="privacy-entry",
         )
-        self.prepare(game, actor="A", active="A", mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 1})
         self.assert_visible_only_to(game, card, "A")
-        result = game.act("pilot:A", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["A"].in_game)
         card = game.state.cards[card.object_id]
         self.assertTrue(card.face_down)
@@ -196,7 +181,6 @@ class FaceDownExileVisibilityTests(InheritedNativeFixture, unittest.TestCase):
         card.face_down = True
         card.known_to = []
         card.revealed_to = []
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assert_visible_only_to(game, card, "A", seat="A", zone="bf")
         self.replay(game, load=True)

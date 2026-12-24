@@ -1,0 +1,50 @@
+{
+  "delayed_draw_templates": {
+    "constants": {
+      "FIXED_NEXT_TURN_DRAW_MECHANIC": "fixed-next-turn-upkeep-draw",
+      "FIXED_NEXT_TURN_DRAW_CAPABILITY": "trigger.delayed.fixed_next_turn_draw",
+      "FIXED_NEXT_TURN_DRAW_TEMPLATE": "draw-controller-next-turn-upkeep-v1",
+      "_LABEL": "Draw at the beginning of the next turn's upkeep"
+    },
+    "patterns": {
+      "watched_combat_damage_draw": "Choose target creature you control\\. Whenever that creature deals combat damage to a player or planeswalker this turn, draw that many cards\\.",
+      "controlled_player_damage_token": "Choose target opponent\\. Whenever a creature you control deals combat damage to that player this turn, create a tapped Treasure token\\.",
+      "fixed_next_turn_draw": "Draw a card at the beginning of the next turn's upkeep\\.?"
+    },
+    "effect": {
+      "op": "delayed_trigger",
+      "controller": "$controller",
+      "label": "Draw at the beginning of the next turn's upkeep",
+      "event": "step.begin",
+      "condition": {
+        "phase": "beginning",
+        "step": "upkeep",
+        "next_turn_after_sequence": "$turn_sequence"
+      },
+      "stack": {
+        "label": "Draw at the beginning of the next turn's upkeep",
+        "context": {
+          "dynamic_effects": [
+            {
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            }
+          ]
+        }
+      },
+      "once": true
+    }
+  },
+  "graveyard_copy_cast_templates": {
+    "patterns": {
+      "_ONE": "Exile target instant or sorcery card from (?P<graveyard>a|an opponent['\u2019]s) graveyard\\. Copy that card(?P<three> three times)?\\. You may cast (?P<result>the copy without paying its mana cost|the copies without paying their mana costs)\\.",
+      "_PAIRED": "Exile target instant or sorcery card from your graveyard and target instant or sorcery card from an opponent['\u2019]s graveyard\\. Copy those cards\\. Cast the copies if able without paying their mana costs\\.",
+      "_EACH": "Exile (?P<subject>target|each) card that['\u2019]s an instant or sorcery from your graveyard\\. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost\\.",
+      "_OWN_RELATIVE": "Exile target instant or sorcery card with mana value less than or equal to (?P<source>.+?)['\u2019]s power from your graveyard\\. Copy that card\\. You may cast the copy without paying its mana cost\\.",
+      "_PUBLIC_RELATIVE": "Exile target noncreature, nonland card with mana value less than (?P<source>.+?)['\u2019]s power from a graveyard and copy it\\. You may cast the copy without paying its mana cost\\.",
+      "_MILL_RANDOM_COPY": "Mill two cards, then exile a nonland card at random from your graveyard\\. Copy it\\. You may cast the copy without paying its mana cost\\."
+    }
+  }
+}

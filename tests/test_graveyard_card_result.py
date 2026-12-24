@@ -1,4 +1,6 @@
 """Pinned targeted-card conditional result: both material consequences remain."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json
 import unittest
@@ -264,6 +266,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -512,7 +515,7 @@ class GraveyardCardCounterLifeNativeTests(InheritedNativeFixture, unittest.TestC
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
         from quorune.graveyard_card_result_model import GRAVEYARD_CARD_COUNTER_LIFE_CAPABILITY as cap
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         def ready(name, registry):
             card = self.db.lookup(name); sem = SemanticRegistry()
@@ -581,18 +584,11 @@ class GraveyardPermanentCardCounterContractTests(unittest.TestCase):
 
 
 class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'graveyard-permanent-source-counter.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/graveyard-permanent-source-counter-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            'Targeted permanent card source counter',
-            [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Plains', 30)],
-            ['Isamaru, Hound of Konda'],
-        )
+    setUpClass = native_database_setup(
+        filename="graveyard-permanent-source-counter.sqlite3",
+        sources=("graveyard-permanent-source-counter-cards.json",),
+        deck_name="Targeted permanent card source counter",
+    )
 
     def prepare_sash(self, seed, *, in_hand=False):
         game = self.session(seed)
@@ -608,8 +604,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def submit(self, game, seat, command):
-        result = game.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:' + seat, command)
 
     def action_for(self, game, sash, *, reconfigure=None):
         self.priority(game, 'A')
@@ -647,8 +642,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         ir = compile_oracle_card(self.db.lookup('Lion Sash'), capability_registry=self.registry,
             capability_profile='commander_review')
         self.assertEqual('exact', ir.status, ir.material_residuals)
-        self.prepare(game, mana={'C': 5, 'W': 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 5, 'W': 4})
         self.cast_for(game, 'A', sash)
         self.assertIsNone(self.resolve(game))
 
@@ -737,7 +731,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         original = self.db.lookup('Lion Sash', fuzzy=False)

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 109.5/611.3: conditional declaration grants follow the current query."""
 
@@ -9,9 +11,7 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.declaration_nodes import fixed_static_declaration_grant_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -25,6 +25,7 @@ import test_ascend_city_blessing as ascend_actions
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'combat.declaration.bound_static_rules'
@@ -68,7 +69,7 @@ class ConditionalQueryDeclarationCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for capability in (OWNER, 'combat.declaration.typed_components',
                            'continuous.characteristics.fixed_public_state', 'player.designation.citys_blessing'):
@@ -122,16 +123,9 @@ class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/ascend-city-blessing-cards.json',
             ROOT / 'tests/fixtures/conditional-query-declaration-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional declaration witness', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional declaration witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_detective_cast_late_recipient_and_block_offer_commit_agree(self):
         for city in (False, True):
@@ -147,9 +141,7 @@ class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
                 first = self.add(engine, 'Generic Bound Body', seat='B', ref='query-first-blocker')
                 second = self.add(engine, 'Generic Bound Body', seat='B', ref='query-second-blocker')
                 private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='query-private')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
                 self.cast(session, 'A', source)
                 self.resolve(session)
                 self.assertEqual(city, self.blessed(session))
@@ -202,9 +194,7 @@ class ConditionalQueryDeclarationRuntimeTests(unittest.TestCase):
                 blocker = self.add(engine, 'Generic Bound Body', seat='B', ref='query-current-controller-blocker')
                 control = self.add(engine, 'Generic Event Subject Control', seat='D', zone='hand', ref='query-real-source-control')
                 bounce = self.add(engine, 'Generic Skulk Bounce', zone='hand', ref='query-real-source-departure')
-                self.assert_closed(session, source)
-                self.prepare(session, actor='D', active='D', mana={'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, actor='D', active='D', mana={'W': 1})
                 self.assertTrue(self.blessed(session))
                 self.assertFalse(self.blessed(session, 'D'))
                 self.assertFalse(engine._can_block(old, blocker)[0])

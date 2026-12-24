@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -20,6 +21,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class PermanentAdditionalCostCompilerTests(unittest.TestCase):
@@ -64,7 +66,7 @@ class PermanentAdditionalCostCompilerTests(unittest.TestCase):
             path=Path(directory)/'prices.sqlite3'
             build_fixture_database([ROOT/'tests/fixtures/permanent-additional-costs.json'],path)
             with CardDatabase(path) as db:
-                raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 for name,capability in (('Makeshift Mauler','casting.additional_cost.zone_change.fixed_exile'),
                     ('Goremand','casting.additional_cost.fixed_sacrifice'),('Bayou Groff','casting.additional_cost.fixed_alternative')):
                     value=deepcopy(raw);row=next(r for r in value['capabilities'] if r['id']==capability)
@@ -130,9 +132,7 @@ class PermanentAdditionalCostActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Permanent price deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {s: deepcopy(self.deck) for s in 'ABCD'}, first_player='A', seed=seed,

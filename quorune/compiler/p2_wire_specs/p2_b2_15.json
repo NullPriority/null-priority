@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-15-rassilon-the-war-president",
+      "card_name": "Rassilon, the War President",
+      "face_name": "Rassilon, the War President",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, you lose 2 life and exile the top card of your library. You may play that card for as long as it remains exiled."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b2-15-rassilon-upkeep-life-exile-play-v1",
+          "effects": [
+            {
+              "op": "p2_b2_15_rassilon_upkeep",
+              "p2_b2_15_version": 1,
+              "life_loss": 2,
+              "count": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-15",
+            "cr-119-life",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-13-exile"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.lose_life_exile_top_play_while_exiled",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RassilonUpkeepHandler and ImpulseAccessDuration.UNTIL_USED temporary_play_permission; awaiting trust promotion of trigger.upkeep.lose_life_exile_top_play_while_exiled."
+        },
+        {
+          "match": {
+            "exact_material": "Each noncreature spell you cast from exile has conspire."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-15-rassilon-exile-noncreature-conspire-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-15",
+            "cr-601-2-casting-spells",
+            "cr-702-78-conspire"
+          ],
+          "capability_deps": [
+            "static.cast_from_exile.noncreature_spells_have_conspire",
+            "casting.additional_cost.conspire_fixed_tap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via rassilon_conspire_specs in conspire_costs and conspire_trigger_items; awaiting trust promotion of static.cast_from_exile.noncreature_spells_have_conspire."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-15-renegade-silent",
+      "card_name": "Renegade Silent",
+      "face_name": "Renegade Silent",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your end step, goad up to one target creature you don't control and put a +1/+1 counter on this creature. This creature phases out."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          },
+          "template_id": "p2-b2-15-renegade-silent-end-step-goad-counter-phase-v1",
+          "effects": [
+            {
+              "op": "p2_b2_15_renegade_silent_end_step",
+              "p2_b2_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-15",
+            "cr-122-counters",
+            "cr-603-handling-triggered-abilities",
+            "cr-608-2b-illegal-targets",
+            "cr-701-15-goad",
+            "cr-702-26-phasing"
+          ],
+          "capability_deps": [
+            "trigger.end_step.goad_up_to_one_counter_phase_out",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RenegadeSilentEndStepChoiceHandler, RenegadeSilentEndStepApplyHandler, _apply_goad, PlaceCountersIntent, and phase_out_permanent; awaiting trust promotion of trigger.end_step.goad_up_to_one_counter_phase_out."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-15-return-the-past",
+      "card_name": "Return the Past",
+      "face_name": "Return the Past",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "During your turn, each instant and sorcery card in your graveyard has flashback. Its flashback cost is equal to its mana cost."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-15-return-the-past-graveyard-flashback-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-15",
+            "cr-601-2-casting-spells",
+            "cr-702-34-flashback"
+          ],
+          "capability_deps": [
+            "static.own_turn.graveyard_instants_sorceries_have_flashback"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via return_the_past_flashback_grants in flashback_grants; awaiting trust promotion of static.own_turn.graveyard_instants_sorceries_have_flashback."
+        }
+      ]
+    }
+  ]
+}

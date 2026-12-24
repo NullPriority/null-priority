@@ -55,6 +55,13 @@ def _history(card: Any) -> SourceContinuitySnapshot | None:
     return history.snapshot()
 
 
+def _owned_emblem_identity(card: Any, player: str) -> RingObjectIdentity:
+    if (card.object_kind != 'emblem' or card.zone != 'command'
+            or card.owner != player or card.controller != player):
+        raise RingStateError('Ring state does not match its owned command-zone emblem')
+    return _identity(card)
+
+
 def _retained_source(host: RingStateHost, player: str) -> tuple[Any, RingEmblemState] | None:
     _active_player(host, player)
     found = []
@@ -65,9 +72,8 @@ def _retained_source(host: RingStateHost, player: str) -> tuple[Any, RingEmblemS
         if RING_STATE_ANNOTATION not in card.annotations:
             continue
         state = RingEmblemState.from_dict(card.annotations[RING_STATE_ANNOTATION])
-        if (card.object_kind != 'emblem' or card.zone != 'command'
-                or card.owner != player or card.controller != player
-                or state.player != player or state.emblem != _identity(card)):
+        if (card.object_id != object_id or state.player != player
+                or state.emblem != _owned_emblem_identity(card, player)):
             raise RingStateError('Ring state does not match its owned command-zone emblem')
         found.append((card, state))
     if len(found) > 1:
@@ -94,6 +100,32 @@ def current_ring_state(host: RingStateHost, player: str) -> RingEmblemState | No
     """Return immutable current facts, suppressing an expired old designation."""
     source = _retained_source(host, player)
     return _current_state(host, source[1]) if source is not None else None
+
+
+def player_controls_ring_bearer(state: Any, player: str) -> bool:
+    """Return whether ``player`` currently controls a continuous Ring-bearer."""
+    if type(player) is not str or player not in state.players:
+        return False
+    for object_id in state.players[player].zones['command']:
+        card = state.cards.get(object_id)
+        if card is None or RING_STATE_ANNOTATION not in card.annotations:
+            continue
+        ring = RingEmblemState.from_dict(card.annotations[RING_STATE_ANNOTATION])
+        if (card.object_id != object_id or ring.player != player
+                or ring.emblem != _owned_emblem_identity(card, player)):
+            raise RingStateError('Ring state does not match its owned command-zone emblem')
+        bearer = ring.bearer
+        if bearer is None:
+            return False
+        target = state.cards.get(bearer.identity.object_id)
+        if (target is None or target.zone != 'battlefield' or target.controller != player
+                or _identity(target) != bearer.identity):
+            return False
+        history = _history(target)
+        if history is None:
+            raise RingStateError('A retained bearer has no control continuity facts')
+        return bearer.control_is_continuous(history)
+    return False
 
 
 def current_ring_rule_views(host: RingStateHost) -> tuple[RingRuleView, ...]:
@@ -163,10 +195,7 @@ def prepare_ring_temptation(
         if len(created) != 1:
             raise RingStateError('Emblem creation did not return one command-zone object')
         emblem = created[0]
-        if (emblem.object_kind != 'emblem' or emblem.zone != 'command'
-                or emblem.owner != player or emblem.controller != player):
-            raise RingStateError('Emblem creation returned the wrong public object')
-        state = RingEmblemState(player, _identity(emblem), 1)
+        state = RingEmblemState(player, _owned_emblem_identity(emblem, player), 1)
     else:
         emblem = source[0]
         state = previous.tempted_again()

@@ -68,7 +68,7 @@ _RESULT_FIELDS = {
     SEQUENTIAL_INVESTIGATE_OPERATION: ('count',),
     "damage": ("amount",), "damage_each_opponent": ("amount",), "damage_fixed_set": ("amount",),
     "draw": ("count",), "draw_each_player": ("count",),
-    "mill": ("count",), "scry": ("count",),
+    "mill": ("count",), "scry": ("count",), "surveil": ("count",),
     "discard_random_cards": ("count",),
     "life": ("delta",), "lose_life": ("amount",),
     "lose_life_each_opponent": ("amount",), "create_token": ("quantity",),
@@ -77,6 +77,7 @@ _RESULT_FIELDS = {
     "apply_source_characteristics_until_end_of_turn": ("power", "toughness"),
     "place_counters": ("amount",),
     "place_counters_on_set": ("amount",),
+    "amass": ("amount",),
 }
 
 
@@ -156,7 +157,7 @@ def _announced_graveyard_set_template(text, compile_fixed):
 def declared_effect_amount_template(
     text: str, *, source_name: str, compile_fixed: EffectCompiler,
     cast_x_available: bool = False, forbid_public_x: bool = False, cast_event_counter_targets: bool = False,
-    attack_history: bool = False,
+    attack_history: bool = False, being_attacked: bool = False,
 ) -> CompiledEffectTemplate | None:
     """Vary only result slots; prove the entire fixed schema stays invariant."""
     if type(cast_x_available) is not bool or type(forbid_public_x) is not bool:
@@ -198,7 +199,12 @@ def declared_effect_amount_template(
         # This definition belongs to one instruction, not arbitrary statements.
         if "." in body or len(re.findall(r"\bwhere X\b", normalized, re.I)) != 1:
             return None
-        if attack_history:
+        if being_attacked:
+            from ..rules.opponents_attacked import OpponentsBeingAttacked
+            if definition["quantity"].casefold() != "the number of opponents being attacked":
+                return None
+            quantity = OpponentsBeingAttacked()
+        elif attack_history:
             from ..rules.opponents_attacked import OpponentsAttacked
             if definition["quantity"].casefold() != "the number of opponents you attacked this turn":
                 return None
@@ -539,7 +545,9 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
 
         selected = _announced_x_spell_compiler(selected)
         from .bounded_hand_cast_templates import announced_x_damage_hand_cast_spell_compiler
+        from .hand_entry_templates import cast_x_draw_then_hand_entry_spell_compiler
         selected = announced_x_damage_hand_cast_spell_compiler(selected)
+        selected = cast_x_draw_then_hand_entry_spell_compiler(selected)
         selected = paired_token_spell_compiler(selected)
         from .created_token_counters import announced_x_token_wipe_spell_compiler
         selected = announced_x_token_wipe_spell_compiler(selected)
@@ -564,7 +572,9 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
         if 'X' not in symbols:
             selected = _cast_locked_draw_life_compiler(selected)
     if is_spell:
+        from .legendary_sorcery_damage import legendary_sorcery_reanimate_destroy_compiler
         from .ordered_graveyard_reanimation_templates import compile_ordered_graveyard_reanimation
+        selected = legendary_sorcery_reanimate_destroy_compiler(selected, record=record)
         selected = partial(compile_ordered_graveyard_reanimation, fallback=selected)
     from .spell_self_exile import terminal_spell_move_effect_compiler
     matched_face = any(face.get('name') == face_name and re.search(r'\b(?:Instant|Sorcery)\b',str(face.get('type_line',''))) for face in record.faces)
@@ -684,7 +694,7 @@ def declared_amount_dependencies(
         for field in ("count", "delta", "amount", "power", "toughness"):
             raw = effect.get(field)
             if (isinstance(raw, Mapping) and isinstance(raw.get("quantity"), Mapping)
-                    and raw["quantity"].get("kind") == "opponents_attacked_this_turn"):
+                    and raw["quantity"].get("kind") in {"opponents_attacked_this_turn", "opponents_being_attacked"}):
                 dependencies.update(public_query_amount_runtime_dependencies(raw))
         for field in ("delta", "amount"):
             value = effect.get(field)

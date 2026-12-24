@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-204",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b5_24.json",
+  "capabilities": [
+    "spell.thwip.pump_flying_spider_gain_life",
+    "spell.timeline_inquiry.teamwork_draw_three_or_discard"
+  ],
+  "cards": [
+    {
+      "name": "Thwip!",
+      "oracle_id": "f7d11254-b48a-4016-a035-c0d6642fdfae",
+      "capabilities": [
+        "spell.thwip.pump_flying_spider_gain_life"
+      ]
+    },
+    {
+      "name": "Timeline Inquiry",
+      "oracle_id": "74a478c8-7498-43a6-ae0b-3964c5815b3d",
+      "capabilities": [
+        "spell.timeline_inquiry.teamwork_draw_three_or_discard"
+      ]
+    }
+  ]
+}

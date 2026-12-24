@@ -1,4 +1,4 @@
-"""Resolve a single surveilled noncreature, nonland card from its actual arrival."""
+"""Resolve one Surveil instruction from its committed graveyard arrivals."""
 
 from collections.abc import Mapping
 
@@ -70,26 +70,29 @@ def is_closed_recovery_surveil_program(program):
 
 
 def graveyard_recovery_effects(host, intent, result):
-    """Use only the selected card that actually arrived in its original graveyard."""
-    selected = intent.arrangement.graveyard_refs
+    """Bind each selected incarnation once, in committed partition order."""
+    looked = {row.ref: row for row in intent.arrangement.looked}
+    selected = tuple(looked[ref] for ref in intent.arrangement.graveyard_refs)
     if (not isinstance(result, SurveilResult) or result.player != intent.player or intent.player != intent.actor
             or result.requested_count != intent.requested_count or result.requested_count != 1
-            or tuple(row.identity.ref for row in result.cards) != selected):
+            or result.looked_count != len(looked)
+            or tuple(row.identity for row in result.cards) != selected):
         raise ValueError("Surveil recovery lost the committed selected-card result")
-    if not result.cards:
-        return ()
-    moved, = result.cards
-    if moved.destination != "graveyard":
-        return ()
-    card = host.state.cards.get(moved.identity.object_id)
-    if (card is None or card.zone != "graveyard" or card.owner != intent.actor
-            or card.logical_object_id != moved.destination_logical_object_id or not card.is_card_object):
-        return ()
-    types = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
-    if types.intersection({"creature", "land"}):
-        return ()
-    return (FrozenMap({
-        "op": "return_graveyard_card_to_owner_hand", "card": card.ref,
-        "target_snapshot": {"ref": card.ref, "object_id": card.object_id,
-                            "zone_change_counter": card.zone_change_counter},
-    }),)
+    effects = []
+    for moved in result.cards:
+        if moved.destination != "graveyard":
+            continue
+        card = host.state.cards.get(moved.identity.object_id)
+        if (card is None or card.zone != "graveyard" or card.owner != intent.actor
+                or card.ref != moved.identity.ref or card.object_id != moved.identity.object_id
+                or card.logical_object_id != moved.destination_logical_object_id or not card.is_card_object):
+            continue
+        types = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
+        if not types or types.intersection({"creature", "land"}):
+            continue
+        effects.append(FrozenMap({
+            "op": "return_graveyard_card_to_owner_hand", "card": card.ref,
+            "target_snapshot": {"ref": card.ref, "object_id": card.object_id,
+                                "zone_change_counter": card.zone_change_counter},
+        }))
+    return tuple(effects)

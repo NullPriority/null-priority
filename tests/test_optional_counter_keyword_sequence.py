@@ -1,4 +1,6 @@
 """Native evidence for the fixed counter and keyword sequence over one optional target."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -142,8 +144,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         offer, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{rex.ref}:")]
         command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2, "G": 1}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[rex.object_id].zone)
 
     def _choose(self, game, chosen, expected, rejected=()):
@@ -156,8 +157,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
             wrong = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": targets})
             self.assertFalse(wrong.ok)
             self.assertEqual(digest, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": list(chosen)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": list(chosen)})
         self.assertEqual(("activated_ability", "triggered_ability"),
                          tuple(item.kind for item in game.state.stack[-2:]))
 
@@ -170,8 +170,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         vehicle = self.add(game.engine, VEHICLE)
         pilot = self.add(game.engine, CREATURE)
         invalid = self.add(game.engine, "Sol Ring", seat="B")
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self.assertNotIn("Creature", game.engine._effective_card_data(vehicle)["type_line"])
         self.assertFalse(KEYWORDS & self._keywords(game, vehicle))
@@ -207,8 +206,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         rex = self.add(game.engine, REX, zone="hand")
         subject = self.add(game.engine, CREATURE)
         self.add(game.engine, "Solemnity", seat="B")
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self._cycle(game, rex)
         self._choose(game, [subject.ref], [subject.ref])
@@ -224,8 +222,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         game = self.session(77159030)
         rex = self.add(game.engine, REX, zone="hand")
         subject = self.add(game.engine, CREATURE)
-        self.prepare(game, mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
         before = self._hand(game)
         self._cycle(game, rex)
         self._choose(game, [], [subject.ref])
@@ -282,8 +279,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="surrak-private")
         for card in (source, token_spell, solemnity):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "G": 2, "W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "G": 2, "W": 1, "B": 1})
         self.cast_for(game, "A", source, reserve={"C": 2, "W": 1, "B": 1})
         self.resolve_top(game)
         self.assertFalse(game.state.stack)
@@ -389,7 +385,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (SEQUENCE, COUNTERS, CHARACTERISTICS):

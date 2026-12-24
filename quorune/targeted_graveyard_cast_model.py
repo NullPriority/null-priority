@@ -64,12 +64,21 @@ def surveil_graveyard_cast_effects():
     )
 
 
+PAID_ATTACK_CAST = "paid_attack_graveyard_cast_version"
+
+
+def paid_attack_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "owner_relation": "you",
+            "exile_on_graveyard": True, PAID_ATTACK_CAST: 1}
+
+
 def is_bounded_graveyard_cast(effect):
-    return isinstance(effect, Mapping) and GRAVEYARD_CAST_MAXIMUM in effect
+    return isinstance(effect, Mapping) and (GRAVEYARD_CAST_MAXIMUM in effect or PAID_ATTACK_CAST in effect)
 
 
 def _validate_bounded_graveyard_cast(effect, *, resolved):
-    expected = surveil_graveyard_cast_effects()[1]
+    paid = PAID_ATTACK_CAST in effect
+    expected = paid_attack_cast_effect() if paid else surveil_graveyard_cast_effects()[1]
     if resolved:
         player = effect.get("player")
         if type(player) is not str or not player or player.startswith("$"):
@@ -80,7 +89,7 @@ def _validate_bounded_graveyard_cast(effect, *, resolved):
             if type(card) is not str or not card or card.startswith("$"):
                 raise ValueError("The bounded graveyard cast requires its current selection")
             expected["card"] = card
-    if (effect != expected or type(effect.get(GRAVEYARD_CAST_MAXIMUM)) is not int
+    if (effect != expected or type(effect.get(PAID_ATTACK_CAST if paid else GRAVEYARD_CAST_MAXIMUM)) is not int
             or effect.get("exile_on_graveyard") is not True):
         raise ValueError("The bounded graveyard cast instruction changed")
 FIRST_PAID_GRAVEYARD_CAST_FIELD = "first_paid_cast_version"
@@ -118,6 +127,16 @@ def opponent_cast_effect():
 def validate_graveyard_cast_effect(effect, *, resolved=False):
     from .rules.subtype_graveyard_play import FIELD as SUBTYPE_PLAY, validate_subtype_graveyard_play
 
+    if isinstance(effect, Mapping) and "defending_graveyard_cast_version" in effect:
+        field = "defending_graveyard_cast_version"
+        if (set(effect) != GRAVEYARD_CAST_FIELDS | {field} or type(effect[field]) is not int or effect[field] != 1
+                or effect["op"] != GRAVEYARD_CAST_OPERATION or effect["owner_relation"] != "opponent"
+                or effect["exile_on_graveyard"] is not False
+                or (not resolved and (effect["player"], effect["card"]) != ("$controller", "$target.0"))
+                or (resolved and any(type(effect[k]) is not str or not effect[k] or effect[k].startswith("$")
+                                     for k in ("player", "card")))):
+            raise ValueError("A defending-player graveyard cast requires its exact free nonland card permission")
+        return
     if isinstance(effect, Mapping) and SUBTYPE_PLAY in effect:
         validate_subtype_graveyard_play(effect, resolved=resolved)
         return

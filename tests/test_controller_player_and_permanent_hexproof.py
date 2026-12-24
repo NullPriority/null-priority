@@ -1,5 +1,7 @@
 """Live compound Hexproof for a controller and the printed permanent sets."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -28,16 +30,11 @@ PROFILE = "commander_review"
 
 
 class ControllerPlayerAndPermanentHexproofTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-and-permanents.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/controller-player-and-permanent-hexproof-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current compound Hexproof", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controller-and-permanents.sqlite3',
+        sources=('controller-player-and-permanent-hexproof-cards.json',),
+        deck_name='Current compound Hexproof',
+    )
 
     def programs(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -94,8 +91,7 @@ class ControllerPlayerAndPermanentHexproofTests(InheritedNativeFixture, unittest
     def reject_target(self, game, seat, offer, ref):
         command = {"action_id": offer["id"], "targets": [ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activation(self, game, source):
@@ -119,14 +115,12 @@ class ControllerPlayerAndPermanentHexproofTests(InheritedNativeFixture, unittest
         private = self.add(engine, "Counterspell", seat="D", zone="hand", ref="shalai-private-hand")
         for card in (source, shock, bounce, walker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 7, "W": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "W": 1, "G": 2})
         self.cast_for(game, "A", source, reserve={"C": 4, "G": 2})
         self.resolve_top(game)
         command = self.activation(game, source)
         self.assertEqual(6, sum(game.state.players["A"].mana_pool.values()))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.resolve_top(game)
         self.priority(game, "B")
@@ -187,8 +181,7 @@ class ControllerPlayerAndPermanentHexproofTests(InheritedNativeFixture, unittest
             self.add(engine, "Mountain", seat="B", ref=f"sigarda-shock-payment-{index}")
         for card in (source, timing, first):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "G": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1, "W": 1})
         self.cast_for(game, "B", first, [human.ref])
         self.cast_for(game, "A", source, reserve={"C": 2})
         self.resolve_top(game)
@@ -198,11 +191,9 @@ class ControllerPlayerAndPermanentHexproofTests(InheritedNativeFixture, unittest
 
         command = self.activation(game, source)
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {**command, "cost_objects": [foreign.ref]})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {**command, "cost_objects": [foreign.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {**command, "cost_objects": [paid.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "cost_objects": [paid.ref]})
         self.assertEqual("exile", game.state.cards[paid.object_id].zone)
         self.resolve_top(game)
         token, = [item for item in game.state.cards.values() if item.is_token and item.controller == "A"]

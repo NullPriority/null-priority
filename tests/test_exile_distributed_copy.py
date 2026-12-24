@@ -1,4 +1,5 @@
 """Original target, distributed copy values, rollback and replay witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = "Exile target nonland permanent. Each player other than its controller creates a token that's a copy of it."
@@ -38,10 +40,7 @@ class ExileDistributedCopyTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf-8')
         database = folder/'exile-distributed-copy.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Distributed copies', [DeckEntry('Generic Bound Commander',1,'commander'),
-                                  DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Distributed copies')
 
     def test_exact_source_and_mutated_native_grammar(self):
         source = self.db.lookup('Fractured Identity', fuzzy=False)
@@ -59,9 +58,7 @@ class ExileDistributedCopyTests(InheritedNativeFixture, unittest.TestCase):
         model = self.add(game.engine, 'Copy Model', seat='B', ref='other-player-copy-model')
         model.counters['+1/+1'] = 2
         land = self.add(game.engine, 'Generic Bound Plains', seat='B', ref='illegal-land-model')
-        self.assert_closed(game, source)
-        self.prepare(game, mana={'C':3,'W':1,'U':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={'C':3,'W':1,'U':1})
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:A', {'action_id':'cast', 'card':source.ref, 'targets':[land.ref], 'pay':'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))

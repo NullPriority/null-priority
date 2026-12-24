@@ -35,6 +35,16 @@ def _project_recharges(session, before, seat, outcome, extra, holds) -> bool:
 
     state.players[seat].life += outcome.gain * extra
     state.players[outcome.target].life -= outcome.damage * extra
+    if getattr(state, "keyword_counter_timestamp_version", None) == 2:
+        state.timestamp_sequence += extra
+        source_card = next(
+            (card for card in state.cards.values() if card.ref == outcome.source),
+            None,
+        )
+        if source_card is None:
+            return False
+        if outcome.counter in source_card.keyword_counter_timestamps:
+            source_card.keyword_counter_timestamps[outcome.counter] = state.timestamp_sequence
     return interval.reopen(
         engine, seat, extra, holds, summary=f"Repeated the approved damage and counter recharge {extra} times.",
         details={"target": outcome.target, "repeats": extra, "damage_per_repeat": outcome.damage,

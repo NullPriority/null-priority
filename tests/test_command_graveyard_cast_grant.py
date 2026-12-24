@@ -1,4 +1,6 @@
 """Native evidence for one complete command-zone graveyard casting grant."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -86,8 +88,7 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.cards[creator.object_id].counters["loyalty"])
 
     def _emblem(self, game):
@@ -193,6 +194,15 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         second = self._choice(game, capsize, emblem, buyback=True)
         self.use(game, capsize, second, {"C": 4, "U": 2}, [target.ref])
         game = self.replay(game, load=True)
+        choice = self.resolve(game)
+        self.assertIsNotNone(choice)
+        self.assertEqual(("replacement.order", ["A"]), (choice.kind, list(choice.actors)))
+        legal = choice.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]["replacement"]["legal_values"]
+        buyback_id = f"rule:buyback:{game.state.cards[capsize.object_id].logical_object_id}"
+        exile_id = f"cast-grant:graveyard_exile:{game.state.cards[capsize.object_id].logical_object_id}"
+        self.assertEqual({buyback_id, exile_id}, set(legal))
+        chosen = game.act("pilot:A", {"action_id": "choose", "replacement": buyback_id})
+        self.assertTrue(chosen.ok, chosen.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[capsize.object_id].zone)
         self.assertEqual("hand", game.state.cards[target.object_id].zone)
@@ -211,8 +221,7 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         for index in range(2):
             self.add(game.engine, "Island", seat="B", ref=f"jaya-counter-mana-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._activate_emblem(game, creator)
         self.assertIsNone(self.resolve(game))
         emblem = self._emblem(game)
@@ -250,7 +259,7 @@ class CommandGraveyardCastGrantTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         doc = deepcopy(raw)

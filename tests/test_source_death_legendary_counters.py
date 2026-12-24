@@ -1,4 +1,6 @@
 """Aerith copies the dying incarnation's counters to the live legendary cohort."""
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,11 +11,8 @@ import unittest
 from attachment_damage_fixture import AttachmentDamageFixture
 from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.death_counter_shuffle import (
     DEATH_COUNTER_PLACEMENT_CAPABILITY, death_counter_placement_effects,
     death_counter_shuffle_dependencies, death_counter_shuffle_effects,
@@ -45,12 +44,7 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
             bound, named_copies, fixture_dir / "source-death-legendary-counters-cards.json",
             fixture_dir / "ability-source-counter-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Aerith death witness', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, path, deck_name='Aerith death witness', land='Generic Bound Plains')
 
     def aerith(self, game, *, seat='A', plus=2):
         source = self.add(game.engine, 'Aerith Gainsborough', seat=seat)
@@ -152,7 +146,7 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_COUNTER_PLACEMENT_CAPABILITY).update(
             status="blocked", blockers=["Standalone death counter placement withdrawn"],
         )

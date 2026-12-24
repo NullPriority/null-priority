@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -115,8 +116,7 @@ class CountedCreaturePhaseHoldTests(InheritedNativeFixture, unittest.TestCase):
             if card is not None:
                 self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "U": 4, "W": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 4, "W": 4})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.assertEqual([source.object_id], [item.source_object_id for item in game.state.stack])

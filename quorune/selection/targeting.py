@@ -5,7 +5,7 @@ from ..characteristic_read_frames import characteristic_read_method, memoized_ch
 from ..continuous_effect_state import fixed_target_color_effects
 
 import copy
-from dataclasses import fields
+from dataclasses import fields, replace
 from typing import Any, Mapping, Protocol, Sequence
 
 from ..announced_counter_allocation import announce_target_allocations
@@ -20,8 +20,6 @@ from ..object_predicate import (
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.modal_selection import canonical_modes
-from ..rules.private_opponent_top_exile import has_private_top_exile_designation
-from ..zone_object_state import face_down_exile_viewers
 from ..semantics import SemanticProgram
 from ..target_characteristics import TargetCharacteristicSnapshot
 from ..target_history import (
@@ -45,6 +43,8 @@ from .model import (
     decode_selection_continuation,
 )
 from .target_query import (
+    is_face_down_exile,
+    stack_target_owner,
     target_identity_matches_snapshot,
     target_snapshot,
 )
@@ -57,6 +57,63 @@ from .target_validation import (
 
 
 TARGET_OPERATION_ID = "selection.target.semantic.v1"
+
+
+def _target_cost_value(host, card, *, spell=None):
+    from ..rules.stack_controller_payment_cost import _ReferencedManaCost
+
+    try:
+        return _ReferencedManaCost.read(host, card, spell=spell).mana_value()
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
+def _target_group_requires_characteristics(group: TargetGroup) -> bool:
+    """Return whether ``group`` requires object characteristics per CR 406.3a."""
+
+    if (
+        group.types_any
+        or group.types_all
+        or group.subtypes_any
+        or group.supertypes_any
+        or group.keywords_all
+        or group.colors_any
+        or group.colors_all
+        or group.colorless is False
+        or (group.color_count_min is not None and group.color_count_min > 0)
+        or (group.color_count_equal is not None and group.color_count_equal > 0)
+        or (group.mana_value_min is not None and group.mana_value_min > 0)
+        or (group.mana_value_equal is not None and group.mana_value_equal != 0)
+        or group.land is True
+        or group.creature is True
+        or group.artifact is True
+        or group.enchantment is True
+        or group.characteristic_forms_any
+        or group.numeric_characteristic is not None
+        or group.entry_exchange_target is not None
+    ):
+        return True
+    if not group.predicate:
+        return False
+    from ..entry_designations import (
+        CHOSEN_COLOR_TARGET_PREDICATE,
+        CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
+    )
+    from ..linked_ability_exile_model import LINKED_EXILE_COPY_TARGET_PREDICATE
+    from ..relative_power_target import RELATIVE_POWER_TARGET_PREDICATES
+
+    return group.predicate in {
+        "permanent_card",
+        "artifact_or_enchantment_or_nonbasic_land",
+        "damageable",
+        "damageable_other_than_source",
+        "player_or_planeswalker",
+        "player_or_creature_or_planeswalker",
+        CHOSEN_COLOR_TARGET_PREDICATE,
+        CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
+        LINKED_EXILE_COPY_TARGET_PREDICATE,
+        *RELATIVE_POWER_TARGET_PREDICATES,
+    }
 
 
 def _target_characteristic_row_values(
@@ -85,6 +142,7 @@ class TargetSelectionHost(Protocol):
     semantics: Any
 
     def _effective_card_data(self, card: Any) -> Mapping[str, Any]: ...
+    def _combat_damage_target_exists(self, target: str, *, attacker_id: str | None = None) -> bool: ...
     def _type_parts(self, type_line: str) -> tuple[set[str], set[str], set[str]]: ...
     def _increment_optimization(self, seat: str, key: str, amount: int = 1) -> None: ...
 
@@ -98,8 +156,11 @@ def _target_group_public_state_matches(
     card: CardInstance | None,
     turn_sequence: int,
     attachment_state: Mapping[str, bool] | None = None,
+    combat: Any = None,
 ) -> bool:
     """Evaluate one target group's typed current public-state predicate."""
+
+    from ..combat_relationship_state import current_attacker
 
     if group.state_predicate is None:
         return True
@@ -115,7 +176,7 @@ def _target_group_public_state_matches(
                 and card.entered_battlefield_turn_sequence == turn_sequence
             ),
             tapped=card.tapped,
-            attacking=card.attacking is not None,
+            attacking=current_attacker(combat, card),
             face_down=card.face_down,
             **dict(attachment_state or {}),
         )
@@ -141,13 +202,19 @@ def _current_public_target_state_matches(host, group, card, actor):
         return False
     return _target_group_public_state_matches(
         group, card=card, turn_sequence=host.state.turn_sequence,
+        combat=host.state.combat,
         attachment_state=_target_group_attachment_state(host, group, card),
     )
 
 
 def _current_combat_target_matches(host, group, card, controller, source_ref):
-    return _target_group_combat_state_matches(group,card=card,actor=controller,
-        source_ref=source_ref,cards=host.state.cards,combat=host.state.combat)
+    if group.combat_state is None and group.attacking is None and group.blocking is None:
+        return True
+    return _target_group_combat_state_matches(
+        group, card=card, actor=controller, source_ref=source_ref,
+        cards=host.state.cards, combat=host.state.combat, step=host.state.step,
+        host=host,
+    )
 
 
 def _target_group_combat_state_matches(
@@ -157,12 +224,18 @@ def _target_group_combat_state_matches(
     actor: str,
     source_ref: str | None,
     cards: Mapping[str, CardInstance],
-    combat: Any = None,
+    combat: Any,
+    step: str,
+    host: TargetSelectionHost,
 ) -> bool:
     """Evaluate legacy flags and the closed current combat-state predicate."""
 
-    attacking = bool(card and card.attacking is not None)
-    blocking = bool(card and card.blocking is not None)
+    from ..combat_relationship_state import (
+        CombatCounts, current_attacker, current_blocker, is_unblocked_attacker_after_declaration,
+    )
+
+    attacking = current_attacker(combat, card)
+    blocking = current_blocker(combat, card)
     if group.attacking is not None and attacking != group.attacking:
         return False
     if group.blocking is not None and blocking != group.blocking:
@@ -171,37 +244,41 @@ def _target_group_combat_state_matches(
         return attacking
     if group.combat_state == "nonattacking":
         return card is not None and not attacking
+    if group.combat_state == "blocking_alone":
+        return blocking and CombatCounts.live(combat).blockers == 1
+    if group.combat_state == "attacking_actor_alone":
+        return (attacking and CombatCounts.live(combat).attacks_player_alone(combat, card, actor)
+                and host._combat_damage_target_exists(actor, attacker_id=card.object_id))
     if group.combat_state == "attacking_alone":
-        return bool(attacking and combat is not None and set(combat.attackers) == {card.object_id})
-    if group.combat_state == "attacking_actor_or_planeswalker":
-        if not attacking or combat is None or combat.attackers.get(card.object_id) != card.attacking:
+        return attacking and CombatCounts.live(combat).attackers == 1
+    if group.combat_state in {"attacking_actor", "attacking_actor_or_planeswalker"}:
+        if not attacking or not host._combat_damage_target_exists(card.attacking, attacker_id=card.object_id):
             return False
+        context = combat.attack_target_context.get(card.object_id)
         if card.attacking == actor:
-            return True
-        context = combat.attack_target_context.get(card.object_id) or {}
-        return context.get("kind") == "planeswalker" and any(
-            candidate.ref == card.attacking and candidate.logical_object_id == context.get("logical_object_id")
-            and candidate.zone == "battlefield" and not candidate.phased_out and candidate.controller == actor
-            for candidate in cards.values()
+            # Legacy snapshots omit context. The engine resolved that seat
+            # directly above, without inferring it from a permanent's defender.
+            return context is None or (
+                context.get("kind") == "player" and CombatCounts.live(combat).direct_count(actor) > 0
+            )
+        return (
+            group.combat_state == "attacking_actor_or_planeswalker"
+            and context is not None and context.get("kind") == "planeswalker"
+            and context.get("defending_player") == actor and bool(context.get("logical_object_id"))
         )
     if group.combat_state == "attacking_or_tapped":
         return attacking or bool(card and card.tapped)
     if group.combat_state == "blocked_attacking":
-        return bool(card and card.attacking is not None and card.object_id in combat.attackers
-                    and card.object_id in combat.blockers)
+        return attacking and card.object_id in combat.blockers
     if group.combat_state == "unblocked_attacking":
-        from ..combat_relationship_state import is_unblocked_attacker_after_declaration
-
-        return is_unblocked_attacker_after_declaration(combat, card)
+        return is_unblocked_attacker_after_declaration(combat, card, step=step)
     if group.combat_state == "blocking":
         return blocking
     if group.combat_state == "blocking_or_tapped":
         return blocking or bool(card and card.tapped)
     if group.combat_state == "attacking_or_blocking":
         return attacking or blocking
-    if group.combat_state == "attacking_actor":
-        return bool(card and card.attacking == actor)
-    if group.combat_state in {"blocking_source", "blocked_by_source", "blocking_or_blocked_by_source"}:
+    if group.combat_state in {"blocking_source", "blocked_by_source", "blocking_or_blocked_by_source", "blocking_equipped_creature"}:
         source = next(
             (
                 candidate
@@ -216,9 +293,16 @@ def _target_group_combat_state_matches(
             return False
 
         def blocks(blocker, attacker):
-            if combat is None:
-                return blocker.blocking == attacker.object_id
-            return blocker.object_id in combat.blockers.get(attacker.object_id, ())
+            return (
+                current_attacker(combat, attacker) and current_blocker(combat, blocker)
+                and blocker.object_id in combat.blockers.get(attacker.object_id, ())
+            )
+
+        if group.combat_state == "blocking_equipped_creature":
+            equipped = cards.get(source.attached_to) if source.attached_to else None
+            if equipped is None or equipped.zone != "battlefield" or equipped.phased_out:
+                return False
+            return blocks(card, equipped)
 
         return ((group.combat_state != "blocked_by_source" and blocks(card, source))
                 or (group.combat_state != "blocking_source" and blocks(source, card)))
@@ -288,6 +372,13 @@ def _target_candidate_key(controller, group, source_ref, acting_source):
     except TypeError:
         return None
     return key
+
+
+def _planar_target_source(source):
+    from ..rules.influence_snapshot import EffectOrigin
+
+    return (isinstance(source, TargetingSource) and source.kind != "spell"
+            and EffectOrigin.from_types(tuple(source.card_types or ())) is EffectOrigin.PLANAR)
 
 
 class TargetSelectionOwnerMixin:
@@ -398,10 +489,31 @@ class TargetSelectionOwnerMixin:
         self,
         controller: str,
         group: TargetGroup,
+        *,
+        planar=False,
+        choice_controller=None,
     ) -> list[dict[str, Any]]:
+        from ..rules.influence_snapshot import influence_snapshot, in_scope
+
+        ring = influence_snapshot(self.state)
+        from ..rules.influence_snapshot import EffectOrigin
+
+        origin = EffectOrigin.PLANAR if planar else EffectOrigin.ORDINARY
+        reached = None if ring is None else ring.scope(controller, origin)
+
+        def available(subject):
+            if choice_controller is None or ring is None:
+                return in_scope(subject, reached)
+            from ..rules.influence import ChoiceKind, InfluenceChoice
+
+            # In a nontarget selection the row actor is the chooser.
+            return InfluenceChoice(choice_controller, controller, ChoiceKind.OBJECT).authorize(ring, subject)
+
         rows: list[dict[str, Any]] = []
         if "player" in group.zones:
             for seat in self.active_seats:
+                if reached is not None and seat not in reached:
+                    continue
                 rows.append(
                     {
                         "ref": seat,
@@ -416,8 +528,12 @@ class TargetSelectionOwnerMixin:
         if "stack" in group.zones:
             from ..stack_counter import PRINTED_X_SPELL_TARGET
 
+            from ..target_source import current_spell_card
+
             for item in self.state.stack:
-                card = self.state.cards.get(item.card_object_id or "")
+                if not available(item):
+                    continue
+                card = current_spell_card(self, item)
                 data = self._effective_card_data(card) if card else {}
                 if (group.predicate == PRINTED_X_SPELL_TARGET
                         and not _quorune_rules_native.native_printed_x_spell_target(
@@ -436,10 +552,8 @@ class TargetSelectionOwnerMixin:
                     str(source_data.get("type_line") or "")
                 )
                 characteristics = _target_characteristic_row_values(data, card=card)
-                if item.kind in {"spell", "spell_copy"}:
-                    from .exile_cast import mana_value_of_cost
-                    characteristics["mana_value"] = mana_value_of_cost(
-                        str(data.get("mana_cost") or ""), x_value=int(item.x_value or 0))
+                if item.kind in {"spell", "spell_copy"} and card is not None:
+                    characteristics["mana_value"] = _target_cost_value(self, card, spell=item)
                 rows.append(
                     {
                         "ref": item.ref,
@@ -450,7 +564,7 @@ class TargetSelectionOwnerMixin:
                             else "ability"
                         ),
                         "controller": item.controller,
-                        "owner": card.owner if card else item.controller,
+                        "owner": stack_target_owner(item, card),
                         **characteristics,
                         "card": card,
                         "stack_item": item,
@@ -469,15 +583,26 @@ class TargetSelectionOwnerMixin:
             for seat in self.active_seats:
                 for object_id in self.state.players[seat].zones.get(zone, []):
                     card = self.state.cards[object_id]
+                    if not available(card):
+                        continue
                     if zone == "battlefield" and card.phased_out:
                         continue
-                    known_viewers = card.known_to
-                    if zone == "exile" and card.face_down and has_private_top_exile_designation(card):
-                        known_viewers = face_down_exile_viewers(self.state, card)
-                    if card.face_down and controller not in known_viewers:
+                    concealed_exile = is_face_down_exile(card)
+                    concealed_non_battlefield = concealed_exile or (
+                        card.face_down
+                        and controller not in card.known_to
+                        and zone != "battlefield"
+                    )
+                    if concealed_exile:
+                        if _target_group_requires_characteristics(group):
+                            continue
+                        data = {}
+                    elif card.face_down and controller not in card.known_to:
                         # A face-down object in a public zone remains a public,
                         # targetable object.  Candidate generation must use only
                         # its public characteristics and never its hidden front.
+                        if zone != "battlefield" and _target_group_requires_characteristics(group):
+                            continue
                         data = {
                             "type_line": (
                                 "Creature" if zone == "battlefield" else ""
@@ -489,6 +614,8 @@ class TargetSelectionOwnerMixin:
                             data["colors"] = read_characteristic_field(self, card, "colors", [])
                     else:
                         data = self._effective_card_data(card)
+                        if "{X}" in str(data.get("mana_cost") or "").upper():
+                            data = {**data, "mana_value": _target_cost_value(self, card)}
                     rows.append(
                         {
                             "ref": card.ref,
@@ -498,7 +625,10 @@ class TargetSelectionOwnerMixin:
                             ),
                             "controller": card.controller,
                             "owner": card.owner,
-                            **_target_characteristic_row_values(data, card=card),
+                            **_target_characteristic_row_values(
+                                data,
+                                card=None if concealed_non_battlefield else card,
+                            ),
                             "card": card,
                         }
                     )
@@ -549,6 +679,9 @@ class TargetSelectionOwnerMixin:
         as_target: bool = True,
     ) -> bool:
         ref = str(row["ref"])
+        # CR 115.5 applies to the stack object, not another ability of its source.
+        if as_target and row.get("zone") == "stack" and ref == source_ref:
+            return False
         if (group.source_exclusion or group.another) and ref == source_ref:
             return False
         card = row.get("card")
@@ -628,16 +761,10 @@ class TargetSelectionOwnerMixin:
         ):
             return False
         card = row.get("card")
-        if group.unique_controlled_rules_name:
-            from ..rules.unique_enchantment_copy import unique_controlled_public_name
+        from .attachment_targets import matches_attachment_and_name
 
-            if not unique_controlled_public_name(self, card, controller):
-                return False
-        if group.graveyard_attachment_entry is not None:
-            from ..rules.graveyard_attached_return import attached_graveyard_target_matches
-
-            if not attached_graveyard_target_matches(self, group.graveyard_attachment_entry, card, controller):
-                return False
+        if not matches_attachment_and_name(self, group, card, controller):
+            return False
         if not _current_combat_target_matches(self,group,card,controller,source_ref):
             return False
         if group.tapped is not None and (
@@ -707,7 +834,9 @@ class TargetSelectionOwnerMixin:
             prohibitions = current_target_prohibitions(self)
             return tuple(unique_preserving_order([
                 str(row["ref"])
-                for row in self._target_candidate_rows(controller, group)
+                for row in (self._target_candidate_rows(controller, group, planar=True)
+                            if _planar_target_source(acting_source)
+                            else self._target_candidate_rows(controller, group))
                 if self._target_row_matches(
                     controller, group, row, source_ref=source_ref,
                     acting_source=acting_source, prohibitions=prohibitions,
@@ -757,11 +886,11 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _simple_controller_pair_feasible(plan, candidates, snapshot):
         if (
-            _quorune_rules_native is None or type(plan) is not TargetPlan or type(candidates) is not dict
+            type(plan) is not TargetPlan or type(candidates) is not dict
             or len(plan.groups) != 2 or plan.shared_permanent_type_pair is not None
             or len(plan.same_player_groups) != 1
             or not all(type(group) is TargetGroup and group.min_targets == 1 and not (
-                group.distinct_controllers or group.distinct_mana_values or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.same_owner
             ) for group in plan.groups)
         ):
             return None
@@ -798,11 +927,11 @@ class TargetSelectionOwnerMixin:
     @staticmethod
     def _native_target_assignment(plan, candidates):
         if (
-            _quorune_rules_native is not None and type(plan) is TargetPlan and plan.globally_distinct is True
+            type(plan) is TargetPlan and plan.globally_distinct is True
             and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
             and len(plan.groups) > 1
             and all(type(group) is TargetGroup and not (
-                group.distinct_controllers or group.distinct_mana_values or group.different_from_groups or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.different_from_groups or group.same_owner
             ) for group in plan.groups)
         ):
             return tuple((group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups)
@@ -883,6 +1012,23 @@ class TargetSelectionOwnerMixin:
                         value == graveyard_target_mana_value(snapshot(other)) for other in own
                     ):
                         continue
+                if group.shared_creature_type and own:
+                    from ..shared_creature_type_model import canonical_creature_types
+
+                    def _creature_types(snap):
+                        subtypes = snap.get("subtypes")
+                        if isinstance(subtypes, (list, tuple, set, frozenset)) and subtypes:
+                            return frozenset(canonical_creature_types(subtypes))
+                        type_line = str(snap.get("type_line") or "")
+                        if "—" in type_line:
+                            return frozenset(canonical_creature_types(type_line.split("—", 1)[1].split()))
+                        return frozenset()
+
+                    candidate_types = _creature_types(snapshot(ref))
+                    if not candidate_types or not all(
+                        candidate_types.intersection(_creature_types(snapshot(other))) for other in own
+                    ):
+                        continue
                 if plan.globally_distinct and ref in globally_used:
                     continue
                 if any(
@@ -929,8 +1075,7 @@ class TargetSelectionOwnerMixin:
 
     def _mode_feasibility_batch(self, options):
         read = getattr(self._target_plan_feasible, "__func__", None)
-        if (len(options) < 2 or read is not TargetSelectionOwnerMixin._target_plan_feasible
-                or _quorune_rules_native is None):
+        if len(options) < 2 or read is not TargetSelectionOwnerMixin._target_plan_feasible:
             return (None,) * len(options)
         inputs = tuple(self._native_target_assignment(plan, candidates) for _, plan, candidates in options)
         if any(row is not None for row in inputs):
@@ -1085,6 +1230,8 @@ class TargetSelectionOwnerMixin:
         if isinstance(targets, Mapping):
             normalized: list[dict[str, str]] = []
             for group_id, raw_refs in targets.items():
+                if type(group_id) is not str or not group_id:
+                    raise GameRuleError("Target group identifiers must be nonempty strings")
                 if isinstance(raw_refs, str):
                     refs: Sequence[Any] = [raw_refs]
                 elif isinstance(raw_refs, Sequence) and not isinstance(
@@ -1097,14 +1244,14 @@ class TargetSelectionOwnerMixin:
                         "Target group values must be a ref or an array of refs"
                     )
                 for ref in refs:
-                    if isinstance(ref, Mapping) or ref is None:
+                    if type(ref) is not str or not ref:
                         raise GameRuleError(
                             "Target group values must contain only refs"
                         )
                     normalized.append(
                         {
-                            "group": str(group_id),
-                            "ref": str(ref),
+                            "group": group_id,
+                            "ref": ref,
                         }
                     )
             return normalized
@@ -1129,12 +1276,17 @@ class TargetSelectionOwnerMixin:
             return grouped
         if targets and all(isinstance(value, Mapping) for value in targets):
             for value in targets:
-                group_id = str(value.get("group") or value.get("group_id") or "")
-                ref = value.get("ref", value.get("target"))
-                if group_id not in grouped or ref is None:
+                if set(value) not in ({"group", "ref"}, {"group_id", "ref"},
+                                      {"group", "target"}, {"group_id", "target"}):
                     raise GameRuleError("Grouped target selection is malformed")
-                grouped[group_id].append(str(ref))
+                group_id = value.get("group", value.get("group_id"))
+                ref = value.get("ref", value.get("target"))
+                if type(group_id) is not str or group_id not in grouped or type(ref) is not str or not ref:
+                    raise GameRuleError("Grouped target selection is malformed")
+                grouped[group_id].append(ref)
             return grouped
+        if any(type(ref) is not str or not ref for ref in targets):
+            raise GameRuleError("Flat target selections require nonempty references")
         if len(plan.groups) == 1:
             grouped[plan.groups[0].group_id] = [str(value) for value in targets]
             return grouped
@@ -1201,14 +1353,26 @@ class TargetSelectionOwnerMixin:
             )
             if copy_targets is not None:
                 plan = copy_targets.fixed_plan(plan)
+            grouped = self._group_target_submission(plan, targets)
+            # Only newly elected occurrences need current candidates. Keep
+            # the full plan for cardinality, distinctness and relations.
+            lookup = plan
+            if copy_targets is not None and not announcing_targets:
+                lookup = replace(plan, groups=tuple(
+                    group for group in plan.groups
+                    if len(copy_targets.retained_groups.get(group.group_id, ())) < group.max_targets
+                ))
             candidates = self._target_candidate_map(
                 controller,
-                plan,
+                lookup,
                 source_ref=source_ref,
                 acting_source=acting_source,
                 record_optimization=record_optimization,
             )
-            grouped = self._group_target_submission(plan, targets)
+            if lookup is not plan:
+                for group in plan.groups:
+                    if group not in lookup.groups:
+                        candidates[group.group_id] = []
             flattened = validate_grouped_target_assignment(
                 self, plan, grouped, candidates, copy_targets=copy_targets,
             )
@@ -1232,7 +1396,10 @@ class TargetSelectionOwnerMixin:
         program: SemanticProgram | None,
     ) -> Mapping[str, Any] | None:
         if "target_schema_override" in item.context:
-            schema=dict(item.context["target_schema_override"])
+            override = item.context["target_schema_override"]
+            if not isinstance(override, Mapping):
+                raise GameRuleError("Stack target schema override must be a mapping")
+            schema = dict(override)
         else:
             from ..rules.event_player_targets import bound_event_player_controller_schema
             schema=bound_event_player_controller_schema(program.target_schema,item.context) if program is not None else None
@@ -1249,12 +1416,6 @@ class TargetSelectionOwnerMixin:
         try:
             schema = bind_announced_x_modal_stack_schema(program, item, schema)
         except (TypeError, ValueError, KeyError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        from ..rules.gift_fish_spells import bind_gift_fish_stack_schema
-
-        try:
-            schema = bind_gift_fish_stack_schema(program, item, schema)
-        except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
         from ..rules.graveyard_attached_return import bind_attached_graveyard_target_schema
 
@@ -1329,6 +1490,10 @@ class TargetSelectionOwnerMixin:
             raise GameRuleError("The targeted semantic object is no longer on the stack")
         program = self.semantics.get(item.semantic_key)
         target_schema = self._stack_target_schema(item, program)
+        # A semantic selection is an initial announcement. Explicit changes
+        # have separate copy_targets continuations and retained-slot checks.
+        if item.targets or item.context.get("targets_chosen_at_creation") or item.context.get("targets_revalidated"):
+            raise GameRuleError("Semantic targets have already been announced")
         legality_controller = seat
         from ..attached_defender import is_attacker_choice
 
@@ -1336,11 +1501,13 @@ class TargetSelectionOwnerMixin:
             if seat != item.context.get("player"):
                 raise GameRuleError("Only the declaring player chooses this target")
             legality_controller = item.controller
-        if continuation_payload.get("trigger_creation") and target_schema and ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
-            from ..rules.entry_control_exchange import entry_exchange_target_chooser
-            if seat != entry_exchange_target_chooser(target_schema):
+        elif continuation_payload.get("trigger_creation") and target_schema and ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
+            from ..trigger_targeting import exchange_choice_actor
+            if seat != exchange_choice_actor(self, item, target_schema):
                 raise GameRuleError("The entry exchange target belongs to its entrant controller")
             legality_controller = item.controller
+        elif seat != item.controller:
+            raise GameRuleError("Semantic target controller changed")
         if "selection" in raw_continuation:
             if selection.source_ref != self._stack_source_ref(item):
                 raise GameRuleError("Semantic target source identity changed")
@@ -1448,8 +1615,14 @@ class TargetSelectionOwnerMixin:
                 group_id=group.group_id, zones=("player",), categories=("player",),
                 player_relation=group.player_relation, controller_seat=group.controller_seat,
             ):
+                from ..rules.influence_snapshot import EffectOrigin, influence_snapshot
+
+                ring = influence_snapshot(self.state)
+                origin = EffectOrigin.PLANAR if _planar_target_source(acting_source) else EffectOrigin.ORDINARY
+                reached = None if ring is None else ring.scope(controller, origin)
                 eligible = [seat for seat in self.active_seats
-                            if group.controller_seat in (None, seat)
+                            if (reached is None or seat in reached)
+                            and group.controller_seat in (None, seat)
                             and self._relation_matches(seat, controller, group.player_relation)]
                 if len(eligible) <= 1:
                     from ..target_restrictions import current_target_prohibitions
@@ -1471,25 +1644,34 @@ class TargetSelectionOwnerMixin:
         return self._target_candidate_map(controller, plan, source_ref=source_ref, acting_source=acting_source)
 
     def _revalidate_resolution_targets(self, item: StackItem) -> bool:
-        if item.context.get("targets_revalidated"):
+        if item.context.get("targets_revalidated") is True:
             return True
         program = self.semantics.get(item.semantic_key)
-        target_schema = self._stack_target_schema(item, program)
-        if target_schema is None:
-            item.context["targets_revalidated"] = True
-            return True
         try:
+            target_schema = self._stack_target_schema(item, program)
+            if target_schema is None:
+                if any(item.context.get(key) for key in (
+                    "target_groups", "target_groups_current", "target_snapshots",
+                )):
+                    raise GameRuleError("Announced target history requires a target schema")
+                item.context["targets_revalidated"] = True
+                return True
             plan = target_plan(
                 target_schema,
                 item.modes,
                 require_modes=bool(available_modes(target_schema)),
             )
             source_ref = self._stack_source_ref(item)
-            acting_source = stack_targeting_source(self, item)
+            acting_source = stack_targeting_source(self, item, phased_out_lki=True)
             candidates = self._resolution_target_candidates(item.controller, plan, source_ref, acting_source)
-            grouped = dict(item.context.get("target_groups") or {})
-            if not grouped:
-                grouped = self._group_target_submission(plan, item.targets)
+            # The same announcement fixes slots at resolution and on copies.
+            from .copy_targets import _groups_for_plan, _announced_snapshot
+            grouped, _ = _groups_for_plan(
+                self, plan, item.targets, item.context.get("target_groups", {}),
+                fix_counts=False,
+            )
+            history = item.context.get("target_snapshots", {})
+            snapshots = {ref: _announced_snapshot(self, history, ref) for ref in item.targets}
         except (ValueError, GameRuleError):
             self._counter_stack_item(
                 item.ref,
@@ -1508,29 +1690,22 @@ class TargetSelectionOwnerMixin:
             for player_group, permanent_group in optional_player_controlled_target_groups(plan)
         }
         for group in plan.groups:
-            legal = set(candidates[group.group_id])
+            # The source ref can be a physical card or the ability's source.
+            # Only the resolving item's own stack ref is unconditionally illegal.
+            legal = set(candidates[group.group_id]) - {item.ref}
             current: list[Any] = []
             for raw_ref in grouped.get(group.group_id, []):
                 selected_count += 1
-                ref = str(raw_ref)
-                original_snapshot = dict(
-                    item.context.get("target_snapshots", {}).get(
-                        ref, {}
-                    )
-                )
-                identity_matches = (
-                    self._target_identity_matches_snapshot(
-                        ref,
-                        original_snapshot,
-                    )
-                )
+                ref = raw_ref
+                original_snapshot = snapshots[ref]
+                identity_matches = ref in legal and self._target_identity_matches_snapshot(ref, original_snapshot)
                 from .target_validation import target_controller_matches_snapshot
-                controller_matches=target_controller_matches_snapshot(self,group,ref,original_snapshot)
-                if controller_matches and group.group_id in related_players:
-                    relation_field = "owner" if group.predicate=="target_player_graveyard_cards_v1" else "controller"
-                    controller_matches = self._target_snapshot(ref).get(relation_field) == related_players[group.group_id]
-                mana_value_matches = target_mana_value_matches_snapshot(self, group, ref, original_snapshot)
-                if ref in legal and identity_matches and controller_matches and mana_value_matches:
+                # Never inspect current characteristics of a departed or replaced subject.
+                matches = identity_matches and target_controller_matches_snapshot(self, group, ref, original_snapshot)
+                if matches and group.group_id in related_players:
+                    relation_field = "owner" if group.predicate == "target_player_graveyard_cards_v1" else "controller"
+                    matches = self._target_snapshot(ref).get(relation_field) == related_players[group.group_id]
+                if matches and target_mana_value_matches_snapshot(self, group, ref, original_snapshot):
                     current.append(ref)
                     updated.append(ref)
                     valid_count += 1
@@ -1580,7 +1755,15 @@ class TargetSelectionOwnerMixin:
                     f'{item.ref} lost its Mutate target and will resolve as a creature.',
                     {'stack':item.ref},importance=2)
                 return True
-            if item.context.get("cost_option") == "bestow":
+            from ..bestow import BESTOW_CAST_OPTION_ID
+            if (
+                item.kind in {"spell", "spell_copy"}
+                and len(updated) == 1
+                and item.context.get("cost_option") == BESTOW_CAST_OPTION_ID
+                and item.context.get("cast_option_effects") == [
+                    {"op": "bestow_prepare", "aura": "$card", "card": "$target.0"}
+                ]
+            ):
                 self._log(
                     item.controller,
                     "bestow.target.illegal",

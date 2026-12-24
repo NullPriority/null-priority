@@ -2,11 +2,11 @@
 
 from collections.abc import Mapping
 
-from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
 from .cast_grant_riders import CastGrantRiderBinding
 from .owner_library_position_shapes import has_exact_tap_price
+from .rdup_6_common import grant_targeted_graveyard_cast_permission
 
 
 LOYALTY_GRAVEYARD_CAST_CAPABILITY = "casting.permission.targeted_graveyard_loyalty"
@@ -71,30 +71,20 @@ def loyalty_graveyard_cast_runtime_dependencies(program):
 def grant_loyalty_graveyard_cast_permission(host, effect, *, actor, reason):
     from .source_sac_graveyard_cast import FIELD as SOURCE_SAC_FIELD,grant as grant_source_sac
     if SOURCE_SAC_FIELD in effect:return grant_source_sac(host,effect,actor=actor,reason=reason)
-    source = ResolutionEffectSource.from_effect(effect)
-    item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-    if (item is None or item.kind != "activated_ability" or item.controller != actor
-            or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
-            or tuple(item.targets) != (effect.get("card"),) or source.object_id != item.source_object_id):
-        raise GameRuleError("The graveyard cast permission requires its revalidated original target.")
-    program = host.semantics.get(item.semantic_key)
-    expected = {**loyalty_graveyard_cast_effect(),"card":effect["card"],"player":actor}
-    if (program is None or not host.semantic_program_is_current_trusted(program)
-            or not loyalty_graveyard_cast_runtime_dependencies(program)
-            or type(effect.get(LOYALTY_GRAVEYARD_CAST_FIELD)) is not int
-            or {key:value for key,value in thaw_value(effect).items() if key not in {"reason","_runtime_source"}} != expected):
-        raise GameRuleError("The graveyard cast permission needs its exact original loyalty authority.")
-    card = host._resolve_object(actor, effect["card"], zones={"graveyard"}, owned_only=True)
-    if not card.is_card_object or card.face_down:
-        raise GameRuleError("The graveyard cast permission requires its current physical card.")
-    card.annotations[LOYALTY_GRAVEYARD_CAST_FIELD] = {
-        "schema_version":1,"player":actor,"identity":card.logical_object_id,
-        "turn_sequence":host.state.turn_sequence,"source":source.stack_ref,
-    }
-    host._log(actor, "permission.cast", "The selected card may be cast from its graveyard this turn.",
-              {"object":card.ref,"player":actor,"reason":reason}, importance=2,
-              changed_objects=[card.object_id],changed_players=[actor])
-    return card.ref
+    return grant_targeted_graveyard_cast_permission(
+        host,
+        effect,
+        actor=actor,
+        reason=reason,
+        annotation_field=LOYALTY_GRAVEYARD_CAST_FIELD,
+        allowed_kinds={"activated_ability"},
+        expected_effect=loyalty_graveyard_cast_effect(),
+        runtime_deps_fn=loyalty_graveyard_cast_runtime_dependencies,
+        target_error="The graveyard cast permission requires its revalidated original target.",
+        authority_error="The graveyard cast permission needs its exact original loyalty authority.",
+        card_error="The graveyard cast permission requires its current physical card.",
+        require_int_field=LOYALTY_GRAVEYARD_CAST_FIELD,
+    )
 
 
 def current_loyalty_graveyard_cast_permission(state, seat, card):

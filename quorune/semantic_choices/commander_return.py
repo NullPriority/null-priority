@@ -2,13 +2,15 @@ from __future__ import annotations
 
 """Choose a currently owned physical commander and move through the zone owner."""
 
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap
 from ..rules.commander_return_choice import (
     COMMANDER_RETURN_FIELD, is_commander_battlefield_entry_effect, is_commander_return_effect,
 )
 from ..rules.selected_commander_entry import selected_commander_entry_effect
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
-from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .commander_choice import CommanderOffer
+from .model import AutoContinue, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation
+from .model import automatic_preparation, intent_completion
 
 
 def _eligible_commanders(query, actor):
@@ -17,8 +19,7 @@ def _eligible_commanders(query, actor):
          if row.commander and not row.token and row.known_to_actor),
         key=lambda row: row.ref,
     )
-    if (any(row.owner != actor or row.zone != "command" or not row.logical_object_id or not row.ref for row in rows)
-            or len({row.ref for row in rows}) != len(rows)):
+    if any(row.owner != actor for row in rows):
         raise SemanticChoiceError("Commander return candidates changed their original public identities")
     return tuple(rows)
 
@@ -36,28 +37,23 @@ def prepare_commander_return(effect, context):
     if (not optional_entry and not is_commander_return_effect(effect, actor=actor)) or actor != context.stack_controller:
         raise SemanticChoiceError("Commander return belongs to the controller of the resolving ability")
     rows = _eligible_commanders(context.query, actor)
+    offer = CommanderOffer(rows, ("command",), optional=optional_entry)
     if not rows or not optional_entry and len(rows) == 1:
         intents = (_movement(actor, rows[0].ref, context.stack_label),) if rows else ()
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="Resolve the command-zone return with at most one commander"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Resolve the command-zone return with at most one commander",
         )
     return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=("You may put one of your commanders onto the battlefield." if optional_entry
-                    else "Choose one of your commanders to put into your hand."),
-            choice=ObjectChoice(
-                field_name="objects", legal_refs=tuple(row.ref for row in rows), zones=("command",),
-                minimum=0 if optional_entry else 1, maximum=1, optional=optional_entry,
-                visibility="public", owner_relation="actor",
-            ),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
-            }),
+        request=offer.request(
+            context, effect["op"],
+            "You may put one of your commanders onto the battlefield." if optional_entry
+            else "Choose one of your commanders to put into your hand.",
+            owner_relation="actor",
         ),
         continuation_effect=FrozenMap({
-            **dict(effect), "_return_candidates": tuple((row.ref, row.logical_object_id) for row in rows),
+            **dict(effect), "_return_candidates": offer.snapshot(),
             "_stack_label": context.stack_label,
         }),
     )
@@ -76,17 +72,11 @@ def complete_commander_return(continuation, response, query):
             or type(effect["_stack_label"]) is not str or not effect["_stack_label"]):
         raise SemanticChoiceError("Commander return continuation lost its resolving controller")
     rows = _eligible_commanders(query, actor)
-    current = tuple((row.ref, row.logical_object_id) for row in rows)
-    if (len(rows) < (1 if optional_entry else 2)
-            or thaw_value(effect["_return_candidates"]) != thaw_value(current)):
-        raise SemanticChoiceError("The offered commanders changed before selection")
-    objects = response.get("objects", ()) if optional_entry else response.get("objects")
-    if optional_entry and isinstance(objects, (list, tuple)) and not objects:
+    offer = CommanderOffer(rows, ("command",), optional=optional_entry)
+    chosen = offer.select(effect["_return_candidates"], response)
+    if chosen is None:
         return SemanticChoiceCompletion()
-    if (not isinstance(objects, (list, tuple)) or len(objects) != 1
-            or type(objects[0]) is not str or objects[0] not in {row.ref for row in rows}):
-        raise SemanticChoiceError("Choose exactly one of your offered commanders")
     if optional_entry:
-        selected = selected_commander_entry_effect(objects[0], dict(current)[objects[0]], actor)
+        selected = selected_commander_entry_effect(chosen.ref, chosen.logical_object_id, actor)
         return SemanticChoiceCompletion(prepend_effects=(FrozenMap(selected),))
-    return SemanticChoiceCompletion(intents=(_movement(actor, objects[0], effect["_stack_label"]),))
+    return intent_completion(intent=_movement(actor, chosen.ref, effect["_stack_label"]))

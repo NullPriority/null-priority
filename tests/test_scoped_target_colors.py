@@ -1,4 +1,5 @@
 """CR105.3/613.1e: color scopes, timestamps and complete target companions."""
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +21,7 @@ from quorune.resolution_characteristic_model import decode_fixed_target_color
 from quorune.target_cardinality import AnnouncedTargetCardinality,bind_any_number_target_schema
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 NAMES=('Dwarven Song',"Sea Kings' Blessing",'Touch of Darkness','Sylvan Paradise',"Heaven's Gate",'Aurora Griffin',
     'Disciple of Kangee','Viridescent Wisps','Niveous Wisps','Cerulean Wisps','Singe','Indigo Faerie','Ersatz Gnomes',
@@ -87,9 +89,7 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Scoped fixed colors',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,name,before=None,*,zone='hand'):
         s=self.session(2021036+len(name));source=self.add(s.engine,name,zone=zone)
@@ -118,9 +118,7 @@ class ScopedColorNativeTests(InheritedNativeFixture,unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 body = self.add(game.engine, "Grizzly Bears")
                 private = self.add(game.engine, "Counterspell", seat="C", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 6, "U": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "U": 4})
                 if index == 3:
                     actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     offers = [a for a in actions if a["id"] in (f"cast:{source.ref}", f"cast:{source.ref}:face:Illusion")]

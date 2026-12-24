@@ -1,17 +1,14 @@
 """Closed alternatives share one counted search and its private choice."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.compiler.library_search_templates import fixed_counted_library_search_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import (
     DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
     FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
@@ -19,8 +16,6 @@ from quorune.library_search_model import (
     counted_search_bound_dependencies,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DisjunctiveLibrarySearchModelTests(unittest.TestCase):
@@ -81,24 +76,18 @@ class DisjunctiveLibrarySearchModelTests(unittest.TestCase):
 
 
 class DisjunctiveLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "disjunctive-library-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/qualified-entry-state-cards.json",
-            ROOT / "tests/fixtures/intrinsic-mana-ability-loss-cards.json",
-            ROOT / "tests/fixtures/kicked-entry-triggers.json",
-            ROOT / "tests/fixtures/public-self-replacement-cards.json",
-            ROOT / "tests/fixtures/disjunctive-library-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Disjunctive counted search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='disjunctive-library-search.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'qualified-entry-state-cards.json',
+            'intrinsic-mana-ability-loss-cards.json',
+            'kicked-entry-triggers.json',
+            'public-self-replacement-cards.json',
+            'disjunctive-library-search-cards.json',
+        ),
+        deck_name='Disjunctive counted search',
+    )
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"
@@ -108,8 +97,7 @@ class DisjunctiveLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitt
         return session.state.players["A"].stats.get("shuffle_count", 0)
 
     def choose(self, session, **fields):
-        result = session.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **fields})
 
     def legal_search_refs(self, session):
         self.assertEqual("semantic.search", self.resolve(session).kind)
@@ -209,25 +197,19 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
     shuffles = DisjunctiveLibrarySearchRuntimeTests.shuffles
     choose = DisjunctiveLibrarySearchRuntimeTests.choose
     legal_search_refs = DisjunctiveLibrarySearchRuntimeTests.legal_search_refs
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "shared-basic-land-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/library-search-rules-cards.json",
-            ROOT / "tests/fixtures/library-search-dispatch-cards.json",
-            ROOT / "tests/fixtures/fixed-basic-type-setting-cards.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-            ROOT / "tests/fixtures/shared-land-type-search-cards.json",
-            ROOT / "tests/fixtures/precons-wave1-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Shared basic lands", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='shared-basic-land-search.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'library-search-rules-cards.json',
+            'library-search-dispatch-cards.json',
+            'fixed-basic-type-setting-cards.json',
+            'fixed-qualified-stack-copy-cards.json',
+            'shared-land-type-search-cards.json',
+            'precons-wave1-cards.json',
+        ),
+        deck_name='Shared basic lands',
+    )
 
     def activate_search(self, game, source):
         self.priority(game, "A")
@@ -236,8 +218,7 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", {"action_id": activation["id"], "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
 
@@ -413,18 +394,15 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.prepare(game)
         game.state.players["B"].mana_pool["U"] = 1
         self.checkpoint(game)
-        play = game.act("pilot:A", {"action_id": "play-land:" + source.ref})
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + source.ref})
         self.assertEqual(("battlefield", True), self.selected_state(game, source))
         self.cast(game, "B", untap, [source.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        choice = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn("activate:" + source.ref + ":ab2", [action["id"] for action in actions])
-        mana = game.act("pilot:A", {"action_id": "activate:" + source.ref + ":ab2"})
-        self.assertTrue(mana.ok, mana.summary)
+        mana = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "activate:" + source.ref + ":ab2"})
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.assertEqual(("battlefield", True), self.selected_state(game, source))
         self.replay(game, load=True)
@@ -455,18 +433,11 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.assertIn("capability:undeclared_runtime_dependency:" + CAP, bound["blockers"])
 
 class MagdaArtifactOrDragonSearchTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "magda-artifact-or-dragon.sqlite3"
-        fixture = ROOT / "tests/fixtures/artifact-or-dragon-library-search-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Artifact or Dragon", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='magda-artifact-or-dragon.sqlite3',
+        sources=('artifact-or-dragon-library-search-cards.json',),
+        deck_name='Artifact or Dragon',
+    )
 
     def position(self, seed):
         from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
@@ -490,8 +461,7 @@ class MagdaArtifactOrDragonSearchTests(actions.InheritedNativeFixture, unittest.
             (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"),
             key=lambda card: card.ref,
         )
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         cost, = activation["cost_summary"]["choose_cost"]
@@ -502,8 +472,7 @@ class MagdaArtifactOrDragonSearchTests(actions.InheritedNativeFixture, unittest.
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", {**response, "cost_cards": [card.ref for card in invalid]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertFalse(set(card.object_id for card in treasures) & set(game.state.players["A"].zones["battlefield"]))
         self.assertEqual("semantic.search", self.resolve(game).kind)
         decision = game.packet("pilot:A", full=True)["decision"]

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Iterable, Mapping, Protocol, Sequence
 
 from .damage_modifier_state import (
@@ -25,6 +25,7 @@ from .replacement import (
 from .replacement.damage_redirection import controller_redirection_conditions
 from .replacement.operations import TRACK_UNPREVENTABLE_AMOUNT_VERSION
 from .util import stable_json
+from .damage_values import DamageProposal
 
 
 class DamageModifierHost(Protocol):
@@ -51,6 +52,19 @@ def damage_modifier_snapshot(
     )
 
 
+def _bind_chosen_source(conditions, source: ChosenDamageSource | None) -> None:
+    """A chosen source narrows existing predicates and cannot erase scope filters."""
+    if source is None:
+        return
+    for field, constraint in source.event_conditions().items():
+        combined = dict(conditions.get(field, {}))
+        for operator, expected in constraint.items():
+            if operator in combined and combined[operator] != expected:
+                raise DamageModifierError("Chosen damage source predicates conflict with prevention scope")
+            combined[operator] = expected
+        conditions[field] = combined
+
+
 def _shield_replacement_effect(
     shield: DamagePreventionShield,
     *, source_powers: Sequence[tuple[str, int]] | None = None,
@@ -71,8 +85,7 @@ def _shield_replacement_effect(
         }
     if shield.recipient_kind != PreventionRecipientKind.ANY:
         conditions["target_kind"] = {"eq": shield.recipient_kind.value}
-    if shield.chosen_source is not None:
-        conditions.update(shield.chosen_source.event_conditions())
+    _bind_chosen_source(conditions, shield.chosen_source)
     operation: PreventAmount | PreventUsingShield
     if shield.source_next_instance_batch_version is not None:
         # The commit plan consumes a marked next-instance shield once after all its matching rows.
@@ -105,11 +118,15 @@ def _redirection_replacement_effect(
     conditions = redirection.subject.event_conditions()
     scope = redirection.controller_scope is not None
     if scope:
+        from .damage_modifier_state import CONTROLLED_CREATURES_REDIRECTION_SCOPE
+
+        is_controlled_creatures = redirection.controller_scope == CONTROLLED_CREATURES_REDIRECTION_SCOPE
         conditions = controller_redirection_conditions(
-            redirection.controller, redirection.controller_scope == TARGETED_CREATURE_REDIRECTION_DESTINATION,
+            redirection.controller,
+            redirection.controller_scope in {TARGETED_CREATURE_REDIRECTION_DESTINATION, CONTROLLED_CREATURES_REDIRECTION_SCOPE},
+            include_player=not is_controlled_creatures,
         )
-    if redirection.chosen_source is not None:
-        conditions.update(redirection.chosen_source.event_conditions())
+    _bind_chosen_source(conditions, redirection.chosen_source)
     return ReplacementEffect(
         effect_id=redirection.effect_id,
         source_id=redirection.source_id,
@@ -171,12 +188,61 @@ def _current_battlefield_source_powers(host: DamageModifierHost) -> tuple[tuple[
     return tuple(sorted(powers))
 
 
+def _effective_absorb_instances(data):
+    from .damage_prevention_scope import AbsorbLimit
+
+    return AbsorbLimit.effective_instances(data)
+
+
+def _absorb_effects(
+    host: DamageModifierHost, proposals: Sequence[DamageProposal],
+    effects: Iterable[ReplacementEffect],
+) -> Iterable[ReplacementEffect]:
+    from .damage_prevention_scope import AbsorbLimit
+
+    sources = sorted({p.source.identity_key for p in proposals if not p.unpreventable})
+    if not sources:
+        return
+    # Include potential redirect destinations. Event predicates evaluate
+    # against the current recipient after each replacement, not the proposal.
+    recipients = {p.recipient.ref for p in proposals if p.recipient.kind == "permanent"}
+    recipients.update(
+        operation.target for effect in effects for operation in effect.operations
+        if isinstance(operation, RedirectDamage)
+    )
+    if not recipients:
+        return
+    for card in host.state.cards.values():
+        if card.zone != "battlefield" or card.phased_out or card.ref not in recipients:
+            continue
+        instances = _effective_absorb_instances(host._effective_card_data(card))
+        for index, amount in enumerate(instances):
+            if not amount:
+                continue
+            for source in sources:
+                limit = AbsorbLimit(card.logical_object_id, source, index, amount)
+                identity = limit.effect_id
+                yield ReplacementEffect(
+                    effect_id=identity,
+                    source_id=card.ref,
+                    event_kind="damage",
+                    replacement_class=ReplacementClass.OTHER,
+                    conditions=limit.conditions(),
+                    operations=(PreventUsingShield(
+                        shield_id=identity, remaining=amount, consume_on_application=False,
+                    ),),
+                    label=f"Absorb {amount} on {card.ref}",
+                )
+
+
 def collect_damage_modifier_effects(
     host: DamageModifierHost,
     *,
     snapshot: DamageModifierSnapshot | None = None,
+    proposals: Sequence[DamageProposal] = (),
+    ambient: Sequence[ReplacementEffect] = (),
 ) -> tuple[ReplacementEffect, ...]:
-    """Lower current durable modifiers without exposing mutable GameState."""
+    """Lower durable modifiers and batch-local static prevention."""
 
     from .damage import DamageError, recipient_snapshot
 
@@ -214,9 +280,13 @@ def collect_damage_modifier_effects(
 
             if DESTINATION_TYPES[scope].isdisjoint(destination.types):
                 continue
-        if redirection.creature_destination_only and "creature" not in destination.types:
+        if (
+            (redirection.creature_destination_only or redirection.chosen_source_scope_version == 2)
+            and "creature" not in destination.types
+        ):
             continue
         effects.append(_redirection_replacement_effect(redirection, destination))
+    effects.extend(_absorb_effects(host, proposals, (*ambient, *effects)))
     ids = [effect.effect_id for effect in effects]
     if len(ids) != len(set(ids)):
         raise DamageModifierError("Durable damage modifier IDs must be unique")
@@ -298,135 +368,72 @@ def plan_damage_modifier_commit(
 def commit_damage_modifier_plan(
     host: DamageModifierHost, plan: DamageModifierCommitPlan
 ) -> None:
-    validate_damage_modifier_plan(host, plan)
-    remaining = dict(plan.shield_remaining)
-    remove_shields = set(plan.remove_shields)
-    updated: list[DamagePreventionShield] = []
-    for shield in host.state.damage_prevention_shields:
-        if shield.shield_id in remove_shields:
-            continue
-        if shield.shield_id in remaining:
-            updated.append(
-                DamagePreventionShield(
-                    shield_id=shield.shield_id,
-                    source_id=shield.source_id,
-                    controller=shield.controller,
-                    subject=shield.subject,
-                    mode=shield.mode,
-                    remaining=remaining[shield.shield_id],
-                    duration=shield.duration,
-                    created_turn_sequence=shield.created_turn_sequence,
-                    damage_kind=shield.damage_kind,
-                    recipient_kind=shield.recipient_kind,
-                    scope=shield.scope,
-                    chosen_source=shield.chosen_source,
-                    label=shield.label,
-                    application_group_id=shield.application_group_id,
-                    aftermath=shield.aftermath,
-                    triggered_ability=shield.triggered_ability,
-                )
-            )
-        else:
-            updated.append(shield)
-    host.state.damage_prevention_shields = updated
-    removed_redirections = set(plan.remove_redirections)
-    host.state.damage_redirections = [
-        effect
-        for effect in host.state.damage_redirections
-        if effect.redirection_id not in removed_redirections
-    ]
+    result = project_damage_modifier_snapshot(damage_modifier_snapshot(host), plan)
+    host.state.damage_prevention_shields = list(result.shields)
+    host.state.damage_redirections = list(result.redirections)
 
 
 def validate_damage_modifier_plan(
     host: DamageModifierHost, plan: DamageModifierCommitPlan
 ) -> None:
-    if (
-        not plan.state_fingerprint
-        or plan.state_fingerprint
-        != _modifier_state_fingerprint(damage_modifier_snapshot(host))
-    ):
-        raise DamageModifierError(
-            "Prepared damage modifier state no longer matches GameState"
-        )
+    _validate_snapshot_plan(damage_modifier_snapshot(host), plan)
+
+
+def _validate_snapshot_plan(snapshot: DamageModifierSnapshot, plan: DamageModifierCommitPlan) -> None:
+    if not plan.state_fingerprint or plan.state_fingerprint != _modifier_state_fingerprint(snapshot):
+        raise DamageModifierError("Prepared damage modifier state no longer matches GameState")
+    current = {shield.shield_id: shield for shield in snapshot.shields}
+    redirects = {row.redirection_id: row for row in snapshot.redirections}
     remaining = dict(plan.shield_remaining)
-    remove_shields = set(plan.remove_shields)
-    current = {
-        shield.shield_id: shield
-        for shield in host.state.damage_prevention_shields
-    }
-    if not set(remaining).union(remove_shields).issubset(current):
-        raise DamageModifierError(
-            "Prepared prevention state no longer matches GameState"
-        )
-    for shield_id, after in remaining.items():
-        shield = current[shield_id]
-        if (
-            shield.mode != PreventionMode.AMOUNT
-            or shield.remaining is None
-            or after < 1
-            or after >= shield.remaining
-        ):
-            raise DamageModifierError(
-                "Prepared prevention consumption is stale or invalid"
-            )
-    redirection_ids = {
-        effect.redirection_id for effect in host.state.damage_redirections
-    }
-    if not set(plan.remove_redirections).issubset(redirection_ids):
-        raise DamageModifierError(
-            "Prepared redirection state no longer matches GameState"
-        )
+    removed = set(plan.remove_shields)
+    consumed = set(plan.remove_redirections)
+    if (
+        len(current) != len(snapshot.shields) or len(redirects) != len(snapshot.redirections)
+        or len(remaining) != len(plan.shield_remaining) or len(removed) != len(plan.remove_shields)
+        or len(consumed) != len(plan.remove_redirections) or removed.intersection(remaining)
+        or not removed.union(remaining).issubset(current) or not consumed.issubset(redirects)
+        or any(current[key].mode == PreventionMode.ALL for key in removed)
+        or any(not redirects[key].consume_on_application for key in consumed)
+    ):
+        raise DamageModifierError("Prepared damage modifier consumption is ambiguous or stale")
+    for key, after in remaining.items():
+        shield = current[key]
+        if (shield.mode != PreventionMode.AMOUNT or shield.remaining is None
+                or type(after) is not int or not 0 < after < shield.remaining):
+            raise DamageModifierError("Prepared prevention consumption is stale or invalid")
 
 
 def project_damage_modifier_snapshot(
     snapshot: DamageModifierSnapshot,
     plan: DamageModifierCommitPlan,
 ) -> DamageModifierSnapshot:
-    """Return the exact post-commit view without mutating authoritative state."""
-
-    if plan.state_fingerprint != _modifier_state_fingerprint(snapshot):
-        raise DamageModifierError(
-            "Prepared damage modifier state does not match its projection base"
-        )
+    """Validate once against the same immutable base used for the live write."""
+    _validate_snapshot_plan(snapshot, plan)
     remaining = dict(plan.shield_remaining)
-    removed_shields = set(plan.remove_shields)
-    shields: list[DamagePreventionShield] = []
-    for shield in snapshot.shields:
-        if shield.shield_id in removed_shields:
-            continue
-        after = remaining.get(shield.shield_id)
-        if after is None:
-            shields.append(shield)
-            continue
-        shields.append(
-            DamagePreventionShield(
-                shield_id=shield.shield_id,
-                source_id=shield.source_id,
-                controller=shield.controller,
-                subject=shield.subject,
-                mode=shield.mode,
-                remaining=after,
-                duration=shield.duration,
-                created_turn_sequence=shield.created_turn_sequence,
-                damage_kind=shield.damage_kind,
-                recipient_kind=shield.recipient_kind,
-                scope=shield.scope,
-                chosen_source=shield.chosen_source,
-                label=shield.label,
-                application_group_id=shield.application_group_id,
-                aftermath=shield.aftermath,
-                triggered_ability=shield.triggered_ability,
-            )
-        )
-    removed_redirections = set(plan.remove_redirections)
+    removed = set(plan.remove_shields)
+    consumed = set(plan.remove_redirections)
     return DamageModifierSnapshot(
-        shields=tuple(shields),
-        redirections=tuple(
-            effect
-            for effect in snapshot.redirections
-            if effect.redirection_id not in removed_redirections
+        shields=tuple(
+            replace(shield, remaining=remaining[shield.shield_id])
+            if shield.shield_id in remaining else shield
+            for shield in snapshot.shields if shield.shield_id not in removed
         ),
+        redirections=tuple(row for row in snapshot.redirections if row.redirection_id not in consumed),
     )
+
+
+def validate_pending_damage_modifiers(host, effects, *, error_type):
+    """Replay combat choices against the durable effects on the original proposal."""
+    offered = sorted(
+        (effect for effect in effects if effect.effect_id.startswith(("prevention.shield:", "damage.redirection:"))),
+        key=lambda effect: effect.effect_id,
+    )
+    try:
+        current = collect_damage_modifier_effects(host)
+    except DamageModifierError as exc:
+        raise error_type("Combat damage prevention state is invalid") from exc
+    if tuple(effect.to_dict() for effect in offered) != tuple(effect.to_dict() for effect in current):
+        raise error_type("Combat damage modifiers changed after the replacement offer")
 
 
 def expire_end_of_turn_damage_modifiers(state: Any) -> tuple[str, ...]:
@@ -457,6 +464,26 @@ def expire_end_of_turn_damage_modifiers(state: Any) -> tuple[str, ...]:
     return removed
 
 
+def expire_next_turn_damage_modifiers(state: Any, seat: str) -> tuple[str, ...]:
+    removed = tuple(
+        sorted(
+            effect.redirection_id
+            for effect in state.damage_redirections
+            if (
+                effect.duration == DamageModifierDuration.UNTIL_CONTROLLER_NEXT_TURN
+                and effect.controller == seat
+                and effect.created_turn_sequence < state.turn_sequence
+            )
+        )
+    )
+    if removed:
+        removed_set = set(removed)
+        state.damage_redirections = [
+            effect for effect in state.damage_redirections if effect.redirection_id not in removed_set
+        ]
+    return removed
+
+
 __all__ = [
     "ChosenDamageSource",
     "DamageModifierCommitPlan",
@@ -469,6 +496,7 @@ __all__ = [
     "collect_damage_modifier_effects",
     "commit_damage_modifier_plan",
     "expire_end_of_turn_damage_modifiers",
+    "expire_next_turn_damage_modifiers",
     "plan_damage_modifier_commit",
     "validate_damage_modifier_plan",
 ]

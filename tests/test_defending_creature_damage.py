@@ -1,4 +1,6 @@
 """Pinned CR 508.5a/608.2h: one defender, current creatures, one damage batch."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -12,6 +14,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -163,9 +166,7 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, own, first, second, other, artifact, private
 
     def pay_source(self, game, source, mana):
-        self.assert_closed(game, source)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana=mana)
         action = self.action(game, "A", source)
         before = authoritative_state_hash(game.state)
         rejected = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
@@ -236,8 +237,7 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                selected = game.act("pilot:A", command)
-                self.assertTrue(selected.ok, selected.summary)
+                selected = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 if accept:
                     self.assert_damage(game, (first, second), (own, other, artifact))
@@ -338,10 +338,7 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
         for name, ref in (("Island", "control-bounce-island"), ("Mountain", "control-red"),
                 ("Mountain", "control-generic-one"), ("Mountain", "control-generic-two")):
             self.add(game.engine, name, seat="B", ref=ref)
-        self.assert_closed(game, source)
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"C": 4, "R": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, aura, mana={"C": 4, "R": 1, "W": 2})
         self.cast_for(game, "A", source, reserve={"W": 1})
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", aura, [source.ref])
@@ -382,7 +379,7 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for missing in (CAPABILITY, "damage.batch.fixed_set", SOURCE_ATTACK):
@@ -400,18 +397,11 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-player-creature-damage.sqlite3"
-        fixture = ROOT / "tests/fixtures/combat-player-creature-damage-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("The damaged player's current creatures", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-player-creature-damage.sqlite3",
+        sources=("combat-player-creature-damage-cards.json",),
+        deck_name="The damaged player's current creatures",
+    )
 
     def position(self, seed):
         game = self.session(seed)
@@ -427,8 +417,7 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda current: current.state.pending_decision.kind in decision_kinds
                    or current.state.step == "combat_damage")
         if game.state.pending_decision.kind == "combat.blockers":
-            block = game.act("pilot:B", {"action_id": "block", "blocks": {}})
-            self.assertTrue(block.ok, block.summary)
+            block = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self.until(game, lambda current: current.state.step == "combat_damage"
                    and current.state.pending_decision.kind == "priority")
 
@@ -469,8 +458,7 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         for i in range(5):
             self.add(game.engine, "Mountain", ref=f"balefire-theft-mountain-{i}")
         incarnation = source.logical_object_id
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", shield, ["B"])
         self.resolve_top(game)
         self.attack(game, [(source, "B")])
@@ -510,8 +498,7 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         for i in range(4):
             self.add(game.engine, "Mountain", ref=f"balefire-furnace-mountain-{i}")
         incarnation = source.logical_object_id
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.end_blocks(game)
         self.trigger(game, source, 6)
@@ -531,8 +518,7 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        selected = game.act("pilot:B", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({covered.ref: 4, full.ref: 12}, self.damage_set(game, source, incarnation, 6))
         self.assertEqual(34, game.state.players["B"].life)
@@ -546,8 +532,7 @@ class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase)
         self.add(game.engine, "Forest", seat="B")
         for card in (ignition, fog):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2})
         self.cast_for(game, "A", ignition, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 34, 34, 34], [game.state.players[p].life for p in "ABCD"])

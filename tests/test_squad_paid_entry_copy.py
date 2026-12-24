@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.157: repeated fees, sealed count, simultaneous token entries."""
 
@@ -10,14 +12,13 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_paid_entry_copy as paid_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'casting.additional.squad_fixed_mana'
@@ -48,7 +49,7 @@ class SquadCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', compile_oracle_card(squad_record(text),
                     capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in (CAPABILITY, 'casting.additional.paid_entry_copy', 'token.creation.fixed_copy'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['Squad owner withdrawn'])
@@ -111,15 +112,9 @@ class SquadRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'squad.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/paid-entry-copy-cards.json', ROOT / 'tests/fixtures/squad-paid-entry-copy-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Squad witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Squad witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def drain(self, session):
         for _ in range(128):
@@ -146,8 +141,7 @@ class SquadRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return command
 
     def test_actual_sicarian_zero_one_two_and_six_payments_draw_for_each_entry(self):
@@ -176,8 +170,7 @@ class SquadRuntimeTests(unittest.TestCase):
     def test_securitron_two_copies_enter_together_and_each_gets_three_counters(self):
         session = self.session(422010)
         source = self.add(session.engine, 'Securitron Squadron', zone='hand', ref='squad-securitron')
-        self.prepare(session, mana={'C': 7, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 7, 'W': 1})
         self.squad_cast(session, source, 2)
         session = self.replay(session, load=True)
         self.drain(session)
@@ -190,9 +183,7 @@ class SquadRuntimeTests(unittest.TestCase):
     def test_squad_invalid_unaffordable_and_unpaid_count_submissions_roll_back(self):
         session = self.session(422020)
         source = self.add(session.engine, 'Sicarian Infiltrator', zone='hand', ref='squad-invalid')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 6, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 6, 'U': 1})
         action = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             if row.get('card') == source.ref and row['id'].startswith('cast:'))
         paid = next(row for row in action['cost_options'] if '+squad:' in row['id'])
@@ -206,6 +197,9 @@ class SquadRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:A', {'action_id': action['id'], 'cost_option': 'normal',
             'squad_count': 2, 'pay': 'auto'}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(session.act('pilot:A', {'action_id': action['id'], 'cost_option': paid['id'],
+            'squad_count:stale': 2, 'pay': 'auto'}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.squad_cast(session, source, 2)
         self.drain(session)
         self.assertEqual(2, len(self.tokens(session, source)))
@@ -216,8 +210,7 @@ class SquadRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Sicarian Infiltrator', zone='hand', ref='squad-pending-source')
         blink = self.add(session.engine, 'Generic Paid Entry Blink', zone='hand', ref='squad-pending-blink')
         self.add(session.engine, 'Generic Paid Entry Reduction')
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
         library = len(session.state.players['A'].zones['library'])
         hand = set(session.state.players['A'].zones['hand'])
         self.squad_cast(session, source, 2)
@@ -226,9 +219,8 @@ class SquadRuntimeTests(unittest.TestCase):
         self.assertEqual('trigger.order', session.state.pending_decision.kind)
         identity = session.state.cards[source.object_id].logical_object_id
         packet = session.packet('pilot:A', full=True)['decision']
-        ordered = session.act('pilot:A', {'action_id': 'order',
+        ordered = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order',
             'triggers': [row['id'] for row in packet['ctx']['triggers']]})
-        self.assertTrue(ordered.ok, ordered.summary)
         session = self.replay(session, load=True)
         self.cast(session, 'A', blink, [source.ref])
         self.drain(session)

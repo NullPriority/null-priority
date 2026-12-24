@@ -1,4 +1,6 @@
 """A represented source-event pronoun and committed amount keep separate roles."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json,tempfile,unittest
@@ -13,6 +15,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='quantity_expression.scalar_effect_amount'
 TEXT='Whenever this creature is dealt damage, it deals that much damage to target opponent or planeswalker.'
@@ -44,7 +47,7 @@ class SourceDamageScalarCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['committed scalar withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['committed scalar withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         self.assertNotEqual('exact',compile_oracle_card(query_record(TEXT),capability_registry=registry).status)
         self.assertEqual('exact',compile_oracle_card(query_record(TEXT.replace('that much','2')),capability_registry=registry).status)
@@ -76,8 +79,7 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source damage scalar',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def choose_target(self,session,target,*,actor='A'):
         self.assertEqual('semantic.target',session.state.pending_decision.kind)
@@ -159,8 +161,7 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
                 game.state.config.semantic_policy = "trusted_only"
                 game.state.players["A"].mana_pool["U"] = 1
                 game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
-                self.prepare(game, active=active, actor=active)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active=active, actor=active)
                 self.cast(game, "B", murder, [raptor.ref])
                 if active == "B":
                     self.assertEqual(1, len(game.state.stack))

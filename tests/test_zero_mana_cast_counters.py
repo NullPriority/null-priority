@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -12,7 +14,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.ring_state import current_ring_state
 from quorune.rules.capabilities import load_default_capability_registry
@@ -142,8 +143,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         return next(item for item in game.state.stack if item.card_object_id == source.object_id)
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _activate(self, game, actor, source, targets=()):
         self.priority(game, actor)
@@ -161,8 +161,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Ornithopter", ref=f"bauble-affinity-source-{index}")
         for card in (bauble, rug, seal, frogmite):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast(game, "A", frogmite)
         cast = self._spell(game, frogmite)
@@ -191,8 +190,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         crypt = self.add(game.engine, "Tormod's Crypt", zone="hand")
         for card in (bauble, tax, crypt):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast(game, "A", crypt)
         cast = self._spell(game, crypt)
         self.assertEqual(1, cast.context["mana_spent_total"])
@@ -220,9 +218,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
                 own_creature = self.add(game.engine, "Grizzly Bears", ref="boromir-ring-candidate")
                 other = self.add(game.engine, "Grizzly Bears", seat="C", ref="boromir-other-body")
                 free = self.add(game.engine, "Ornithopter", zone="hand")
-                self.assert_closed(game, boromir)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, boromir)
                 self.cast(game, "A", free)
                 self.assertEqual(0, self._spell(game, free).context["mana_spent_total"])
                 self.assertEqual(int(controller == "B"), len(self._trigger_for(game, boromir)))
@@ -250,9 +246,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         for index in range(2):
             self.add(game.engine, "Island", seat="B", ref=f"bauble-ordinary-counter-island-{index}")
-        self.assert_closed(game, bauble)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bauble)
         self.cast(game, "A", free)
         spell = self._spell(game, free)
         self.cast(game, "B", counter, [spell.ref])
@@ -280,7 +274,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (SPELL_CAST, CAST_EVENT_COUNTER_CAPABILITY):

@@ -1,5 +1,7 @@
 
 """Public target offers bound to an X-cost permanent's sealed entry."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -71,8 +73,7 @@ class EntryXGraveyardTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         self.assert_closed(game, removal)
         game.state.players["B"].mana_pool.update(W=1, C=1)
-        self.prepare(game, mana={"W": 1, "B": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "B": 1, "C": 2})
         self.cast_x(game, source, 2)
         game = self.replay(game, load=True)
         offer = self.offer(game)
@@ -103,10 +104,7 @@ class EntryXGraveyardTargetTests(InheritedNativeFixture, unittest.TestCase):
         reanimate = self.add(game.engine, self.return_spell, zone="hand")
         free = self.add(game.engine, self.zero, zone="graveyard")
         artifact = self.add(game.engine, self.artifact, zone="graveyard")
-        self.assert_closed(game, source)
-        self.assert_closed(game, reanimate)
-        self.prepare(game, mana={"W": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, reanimate, mana={"W": 1, "C": 3})
         self.cast(game, "A", reanimate, [source.ref])
         self.assertEqual([free.ref], self.offer(game)["legal_refs"])
         game = self.replay(game, load=True)
@@ -121,9 +119,7 @@ class EntryXGraveyardTargetTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, self.vehicle, zone="hand")
         artifact = self.add(game.engine, self.artifact, zone="graveyard")
         self.add(game.engine, self.zero, seat="B", zone="graveyard")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 1, "B": 1})
         self.cast_x(game, source, 0)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -139,7 +135,7 @@ class EntryXGraveyardTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         entry, = (n for face in exact.faces for n in face.nodes if n.event == "permanent.enter.self")
         self.assertIn(ENTRY_X_GRAVEYARD_TARGET_CAPABILITY, entry.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = (r for r in raw["capabilities"] if r["id"] == ENTRY_X_GRAVEYARD_TARGET_CAPABILITY)
         row.update(status="blocked", blockers=["Sealed public target bound withdrawn."])
         withdrawn = CapabilityRegistry(raw)

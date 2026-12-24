@@ -1,21 +1,20 @@
 """Native witnesses for announced support and a temporary combat-damage grant."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -38,26 +37,15 @@ CAPABILITIES = (
 
 class BlitzballStadiumCompilerTests(unittest.TestCase):
     def compile(self, text, registry, *, mana_cost="{X}{U}", type_line="Artifact"):
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="fixture:training-arena-compiler",
             name="Generic Training Compiler",
             mana_cost=mana_cost,
             mana_value=1,
             type_line=type_line,
             oracle_text=text,
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         return compile_oracle_card(record, capability_registry=registry, capability_profile=PROFILE)
 
@@ -75,7 +63,7 @@ class BlitzballStadiumCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(text.replace(old, new), registry).status)
 
     def test_each_new_authority_is_required_and_unrelated_effects_remain_exact(self):
-        original = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform" / "capability-evidence-declarations.json")
         known_test_ids = set(discover_tests(ROOT).values())
         for omitted in CAPABILITIES:
@@ -100,37 +88,23 @@ class BlitzballStadiumCompilerTests(unittest.TestCase):
 
 
 class BlitzballStadiumNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "training-arena.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "blitzball-stadium-witness-cards.json",
-        ], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Training arena witnesses", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry(BASIC, 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='training-arena.sqlite3',
+        sources=('bound-effect-program-cards.json', 'blitzball-stadium-witness-cards.json'),
+        deck_name='Training arena witnesses',
+    )
 
     def begin(self, game, source, *, active="A", mana=None):
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active, mana=mana)
 
     def submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activation(self, game, seat, source):

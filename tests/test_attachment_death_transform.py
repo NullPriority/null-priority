@@ -1,38 +1,30 @@
 """A native attached death returns the creature and the same Aura transformed."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.attachment_source_return import ATTACHMENT_DEATH_TRANSFORM_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
 class AttachmentDeathTransformTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attachment-death-transform.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attachment-death-transform-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original Aura and transformed return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="attachment-death-transform.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "attachment-death-transform-cards.json",
+        ),
+        deck_name="Original Aura and transformed return",
+    )
 
     def test_complete_front_and_back_and_withdrawn_pair_authority(self):
         source = self.db.lookup("Journey to Eternity // Atzal, Cave of Eternity")
@@ -44,7 +36,7 @@ class AttachmentDeathTransformTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(ATTACHMENT_DEATH_TRANSFORM_CAPABILITY, node.capability_dependencies)
         self.assertEqual([2, 7], [effect["schema_version"] for effect in node.effects])
         self.assertEqual(["$controller", True], [node.effects[0]["controller"], node.effects[1]["attachment_return"]["transformed"]])
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == ATTACHMENT_DEATH_TRANSFORM_CAPABILITY)
         row.update(status="blocked", blockers=["Test-only ordered attachment return withdrawal"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

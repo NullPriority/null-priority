@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -10,7 +13,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantityScope as Scope,
     CharacteristicQuantitySpec,
@@ -21,10 +23,10 @@ from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult, query_objects
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY as UNION_CAP
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown
 
 
 KATILDA = "Katilda, Dawnhart Martyr // Katilda's Rising Dawn"
@@ -58,16 +60,9 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         path = Path(cls.temp.name)/'characteristic-query-unions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/characteristic-query-union-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public characteristic query unions',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Public characteristic query unions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stats(self, s, card):
         return tuple(s.engine._numeric_stat(card.object_id, field) for field in ('power', 'toughness'))
@@ -80,8 +75,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         row = next(r for r in self.actions(s, seat) if r['id'].startswith('activate:'+card.ref+':'))
         command = {'action_id': row['id'], 'pay': 'auto'}
         self.reject(s, command, seat='D')
-        result = s.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:'+seat, command)
 
     def test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors(self):
         mixed = self.quantity('Dwarf, Equipment, and/or Vehicle you control')
@@ -171,7 +165,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         mixed = replace(self.db.lookup('Shambling Suit'),
             name='Generic Withdrawn Mixed Query', oracle_id='fixture:withdrawn-mixed-query',
             oracle_text='This creature gets +1/+0 for each Dwarf, Equipment, and/or Vehicle you control.',
@@ -241,16 +235,14 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         bounce = self.add(s.engine, 'Boomerang', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool.update({'C': 1, 'W': 1})
-        self.prepare(s, mana={'C': 3, 'W': 1, 'U': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'W': 1, 'U': 2})
         self.cast(s, source, payment={'C': 3, 'W': 1})
         self.cast(s, destroy, [boots.ref], seat='B', payment={'C': 1, 'W': 1})
         for _ in range(20):
             if s.state.cards[boots.object_id].zone == 'graveyard':
                 break
             self.assertEqual('priority', s.state.pending_decision.kind)
-            result = s.act(s.pending_principals()[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0], {'action_id': 'pass'})
         self.assertEqual('graveyard', s.state.cards[boots.object_id].zone)
         self.assertEqual('stack', s.state.cards[source.object_id].zone)
         s = self.resume(s)
@@ -272,8 +264,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         destroy = self.add(s.engine, 'Disenchant', seat='B', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool.update({'C': 2, 'B': 2, 'W': 1})
-        self.prepare(s, mana={'C': 4, 'W': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'W': 4})
         self.cast(s, source, payment={'C': 1, 'W': 2})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((2, 2), self.stats(s, source))
@@ -290,8 +281,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
             'payment': {'C': 3, 'W': 2}}
         self.assertIn(command['action_id'], [r['id'] for r in self.actions(s)])
         self.reject(s, command, seat='D')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(s))
         self.assertEqual(back, s.state.cards[source.object_id].active_face)
         self.assertEqual((3, 3), self.stats(s, recipient))
@@ -312,8 +302,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         self.add(s.engine, 'Memnite', seat='B', ref='union-foreign-artifact-creature')
         humble = self.add(s.engine, 'Humble', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(s, mana={'C': 6, 'R': 2, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 6, 'R': 2, 'W': 1})
         self.assertEqual((4, 4), self.stats(s, source))
         self.cast(s, source, payment={'C': 4, 'R': 2})
         s = self.resume(s)
@@ -340,8 +329,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         destroy = self.add(s.engine, 'Disenchant', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool.update({'C': 2, 'U': 2})
-        self.prepare(s, mana={'C': 6, 'R': 1, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 6, 'R': 1, 'W': 1})
         self.cast(s, source, payment={'C': 2, 'R': 1})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((1, 1), self.stats(s, recipient))
@@ -376,8 +364,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         self.add(s.engine, 'Vedalken Orrery', seat='B', ref='union-katilda-control-timing')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool.update({'C': 2, 'U': 2})
-        self.prepare(s, mana={'C': 1, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 1, 'W': 2})
         self.cast(s, source, payment={'C': 1, 'W': 2})
         s = self.resume(s)
         self.assertIsNone(self.resolve(s))
@@ -398,8 +385,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         destroy = self.add(s.engine, 'Disenchant', seat='B', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool.update({'C': 1, 'W': 1})
-        self.prepare(s, mana={'C': 3, 'W': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 3, 'W': 2})
         back = "Katilda's Rising Dawn"
         action_id = 'cast:'+source.ref+':face:'+back
         self.assertIn(action_id, [r['id'] for r in self.actions(s)])
@@ -407,8 +393,7 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
             'targets': [recipient.ref], 'pay': 'manual', 'payment': {'C': 3, 'W': 2}}
         self.reject(s, {**command, 'cost_option': 'normal'}, seat='A')
         self.reject(s, command, seat='D')
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         s = self.resume(s)
         self.assertIsNone(self.resolve(s))
         self.assertEqual(('battlefield', back), (s.state.cards[source.object_id].zone, s.state.cards[source.object_id].active_face))
@@ -451,19 +436,11 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
 
 class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cid-dual-zone.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "cid-dual-zone-anthem-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Cid dual-zone subtype anthem", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='cid-dual-zone.sqlite3',
+        sources=('bound-effect-program-cards.json', 'cid-dual-zone-anthem-cards.json'),
+        deck_name='Cid dual-zone subtype anthem',
+    )
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
@@ -477,9 +454,7 @@ class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
         enemy_changeling = self.add(game.engine, "Universal Automaton", seat="B", ref="swarmyard-enemy-changeling")
         friendly_bear = self.add(game.engine, "Grizzly Bears")
         enemy_body = self.add(game.engine, "Generic Bound Body", seat="C")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 3, "B": 2})
         self.cast_for(game, "A", spell)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -556,10 +531,7 @@ class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine,"Crib Swap",seat="B",zone="graveyard",ref="cid-foreign-kindred-grave")
         swap = self.add(game.engine,"Crib Swap",zone="hand",ref="cid-own-swap")
         foreign = self.add(game.engine,"Universal Automaton",seat="B",ref="cid-foreign-artificer")
-        self.assert_closed(game,cid)
-        self.assert_closed(game,swap)
-        self.prepare(game,mana={"W":3,"U":2,"C":4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, cid, swap, mana={"W":3,"U":2,"C":4})
         before = game.engine._effective_card_data(core)
         self.assertIn("artificer",game.engine._type_parts(before["type_line"])[1])
         self.assertNotIn("creature",game.engine._type_parts(before["type_line"])[0])
@@ -573,8 +545,7 @@ class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{cycling.ref}:")]
         before_draws = len(game.state.players["A"].draw_history)
-        result = game.act("pilot:A",{"action_id":offer["id"],"pay":"auto"})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",{"action_id":offer["id"],"pay":"auto"})
         self.assertEqual("graveyard",game.state.cards[cycling.object_id].zone)
         self.assertEqual((7,7),self.stats(game,both))
         game = self.replay(game,load=True)

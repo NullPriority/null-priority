@@ -10,9 +10,9 @@ from ..rules.temporary_copy_subject import (
     decode_temporary_copy_subject_effect,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _retained_receivers(query, refs, actor, scope):
@@ -59,15 +59,16 @@ class TemporaryCopySubjectChoiceHandler:
         saved = FrozenMap({"op": self.operation, "scope": scope.value, "actor": actor,
                            "receivers": receivers, "offered": offered})
         if not offered:
-            return SemanticChoicePreparation(request=None, continuation_effect=saved,
-                auto_continue=AutoContinue(reason="No eligible creature can supply the copy"))
+            return automatic_preparation(
+                continuation_effect=saved,
+                reason="No eligible creature can supply the copy",
+            )
         prompt = ("Choose a creature on the battlefield to copy." if scope.multiple_receivers
                   else "Choose a nonlegendary creature on the battlefield to copy.")
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt, choice=ObjectChoice(field_name="card", legal_refs=tuple(offered), zones=("battlefield",)),
-                public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref}),
-            ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(field_name="card", legal_refs=tuple(offered), zones=("battlefield",)),
+            public_context=FrozenMap({"operation": self.operation, "stack": context.stack_ref}),
             continuation_effect=saved,
         )
 

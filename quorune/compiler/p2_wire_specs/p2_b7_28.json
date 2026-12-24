@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-28-mass-manipulation",
+      "card_name": "Mass Manipulation",
+      "face_name": "Mass Manipulation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Gain control of X target creatures and/or planeswalkers."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-28-mass-manipulation-v1",
+          "effects": [
+            {
+              "op": "p2_b7_28_mass_manipulation",
+              "p2_b7_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-28",
+            "cr-107-3a",
+            "cr-608-2",
+            "cr-613-1b",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.mass_manipulation.gain_control_x_target_creatures_or_planeswalkers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MassManipulationChoiceHandler: selects X target creatures and/or planeswalkers on the battlefield and grants the spell's controller control of each still-legal target upon resolution."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-28-cavalcade-of-calamity",
+      "card_name": "Cavalcade of Calamity",
+      "face_name": "Cavalcade of Calamity",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control with power 1 or less attacks, this enchantment deals 1 damage to the player or planeswalker that creature is attacking."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "p2-b7-28-cavalcade-of-calamity-v1",
+          "effects": [
+            {
+              "op": "p2_b7_28_cavalcade_of_calamity",
+              "p2_b7_28_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-28",
+            "cr-120-3a",
+            "cr-120-3c",
+            "cr-508-1",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.attacks.cavalcade_of_calamity_power_1_or_less_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CavalcadeOfCalamityChoiceHandler: when a creature its controller controls with power 1 or less attacks, deals 1 damage to the player or planeswalker that creature is attacking."
+        }
+      ]
+    }
+  ]
+}

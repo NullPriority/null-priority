@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -22,17 +24,11 @@ PROFILE = "commander_review"
 
 
 class VictimizeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "victimize.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/victimize-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Mandatory sacrifice after target revalidation", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="victimize.sqlite3",
+        sources=("victimize-cards.json",),
+        deck_name="Mandatory sacrifice after target revalidation",
+    )
 
     def start(self, seed, *, reply=None, may_pay=True, replacement=False):
         game = self.session(seed)
@@ -75,8 +71,7 @@ class VictimizeTests(InheritedNativeFixture, unittest.TestCase):
 
     def rejects(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_mandatory_payment_then_exact_remaining_creatures_enter_one_tapped_batch(self):
@@ -151,9 +146,7 @@ class VictimizeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(game.engine, "Amulet of Vigor", zone="hand")
                 if tapped:
                     self.assert_closed(game, self.add(game.engine, "Orb of Dreams", seat="B"))
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 1})
                 self.cast(game, "A", source)
                 self.resolve_top(game)
                 entering = game.state.cards[source.object_id]
@@ -180,12 +173,10 @@ class VictimizeTests(InheritedNativeFixture, unittest.TestCase):
         victim = self.add(game.engine, "Grizzly Bears", ref="amulet-victim")
         for card in (amulet, spell, blink, icy):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "B": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1, "W": 1})
         self.cast_for(game, "A", spell, [first.ref, other.ref], reserve={"C": 1, "W": 1})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        paid = game.act("pilot:A", {"action_id": "choose", "cards": [victim.ref]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [victim.ref]})
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (first, other)))
         old = game.state.cards[first.object_id].logical_object_id
@@ -307,11 +298,9 @@ class DarettiArtifactResolutionTests(InheritedNativeFixture, unittest.TestCase):
                       if row["id"] == f"activate:{source.ref}:ab2")
         command = {"action_id": action, "targets": [target.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:A", {**command, "targets": [foreign.ref]})
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets": [foreign.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
         if control:
             self.assertEqual("battlefield", game.state.cards[control.object_id].zone)
@@ -463,8 +452,7 @@ class DarettiArtifactResolutionTests(InheritedNativeFixture, unittest.TestCase):
                          {row["object_id"] for row in scheduled.context[ARTIFACT_GRAVEYARD_COMPOSITION_FIELD]})
         offer = self.resolve(game)
         self.assertEqual(("semantic.choice", ["D"]), (offer.kind, offer.actors))
-        accepted = game.act("pilot:D", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(game))
         delayed, = [trigger for trigger in game.state.delayed_triggers if trigger.active]
         self.assertEqual({base.object_id, stale.object_id, survivor.object_id}, set(delayed.referred_object_ids))
@@ -500,8 +488,7 @@ class DarettiArtifactResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual([], DeckLoader(self.db).validate_commander_deck(
                     deck, expected_size=31, check_color_identity=False,
                 ))
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 hand = game.state.players["A"].zones["hand"]
                 selected = [game.state.cards[object_id].ref for object_id in hand[:count]]
                 library_size = len(game.state.players["A"].zones["library"])

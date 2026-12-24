@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-32-gruesome-menagerie",
+      "card_name": "Gruesome Menagerie",
+      "face_name": "Gruesome Menagerie",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a creature card with mana value 1 in your graveyard, then do the same for creature cards with mana value 2 and 3. Return those cards to the battlefield."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-32-gruesome-menagerie-v1",
+          "effects": [
+            {
+              "op": "p2_b7_32_gruesome_menagerie",
+              "p2_b7_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-32",
+            "cr-202-3",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-610-3"
+          ],
+          "capability_deps": [
+            "spell.gruesome_menagerie.reanimate_mv_1_2_3_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GruesomeMenagerieChoiceHandler: sequentially choose a creature card with mana value 1, then 2, then 3 in your graveyard (without targeting), skipping empty mana-value buckets, and return the chosen cards simultaneously to the battlefield under your control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-32-engulf-the-shore",
+      "card_name": "Engulf the Shore",
+      "face_name": "Engulf the Shore",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return to their owners' hands all creatures with toughness less than or equal to the number of Islands you control."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-32-engulf-the-shore-v1",
+          "effects": [
+            {
+              "op": "p2_b7_32_engulf_the_shore",
+              "p2_b7_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-32",
+            "cr-305-6",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-1"
+          ],
+          "capability_deps": [
+            "spell.engulf_the_shore.bounce_creatures_toughness_lte_islands"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via EngulfTheShoreChoiceHandler: count Islands you control on the battlefield and simultaneously return all creatures with toughness less than or equal to that count to their owners' hands."
+        }
+      ]
+    }
+  ]
+}

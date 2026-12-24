@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -322,7 +323,7 @@ class AnnouncedConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         returned = [game.state.cards[c.object_id] for c in (first, second)]
         self.assertTrue(all(c.zone == "battlefield" and c.controller == c.owner for c in returned))
-        self.assertEqual(1, len({c.zone_timestamp for c in returned}))
+        self.assertEqual(returned[0].zone_timestamp + 1, returned[1].zone_timestamp)
         self.assertEqual("outside", game.state.cards[token.object_id].zone)
         for seat in "ABC":
             self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
@@ -366,7 +367,7 @@ class AnnouncedConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Announced opponent source-duration exile withdrawn"],

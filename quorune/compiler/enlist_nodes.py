@@ -22,7 +22,7 @@ def enlist_reflexive_node(**values):
     amount=ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_OBJECT,characteristic='power').to_dict()
     return OracleNode(node_id=values['node_id']+':enlist-trigger',kind='triggered_ability',text=values['line'],span=values['span'],active_zone='battlefield',event='combat.enlist.reflexive',lowerable=True,exact=not gate.blockers,
         template_id='printed-enlist-reflexive-growth-v1',effects=({'op':'modify_stats_until_end_of_turn','card':'$source.zone_object','power':amount,'toughness':0},),
-        mechanics=('enlist','scalar-effect-amount','cr-611-continuous-effects'),runtime_coverage=('enlist_reflexive_growth',),capability_dependencies=gate.capabilities,capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,capability_fingerprint=gate.closure.fingerprint if gate.closure else None)
+        mechanics=('enlist','scalar-effect-amount','cr-611-continuous-effects'),runtime_coverage=('enlist_reflexive_growth',),**gate.node_capabilities(),)
 
 
 def enlist_scry_node(*, node_id, line, span, material_line, capability_registry, capability_profile, residuals):
@@ -39,11 +39,10 @@ def enlist_scry_node(*, node_id, line, span, material_line, capability_registry,
     _, effects, _, mechanics = FixedScryEffectTemplate(count).compiled()
     gate = explicit_capabilities_gate(ENLIST_SCRY_DEPENDENCIES, capability_registry=capability_registry,
                                       capability_profile=capability_profile)
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Enlist requires a paid attack cost, a separate trigger and private scry authority",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
@@ -51,7 +50,5 @@ def enlist_scry_node(*, node_id, line, span, material_line, capability_registry,
         template_id=ENLIST_SCRY_TEMPLATE, effects=effects, residual_ids=blocked,
         mechanics=(*mechanics, "cr-603-handling-triggered-abilities", "trigger-event-normalized-public-action"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

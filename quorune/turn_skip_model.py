@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Closed instructions and recorded grants for CR 614.10."""
 
@@ -18,6 +19,11 @@ TURN_BOUNDARY_SKIP_RESUME = "turn_boundary_skip"
 TURN_START_SKIP_RESUME = "turn_start_skip"
 TURN_BOUNDARY_SKIP_EVENT = "turn.boundary.skip"
 MAX_PRINTED_SKIP_COUNT = 10
+
+
+def turn_skip_rider_id(grant_id: str) -> str:
+    """Stable CR 616 identity for one rider inside a whole-turn count."""
+    return f"{grant_id}:then-lose-life"
 
 
 class TurnBoundary(StrEnum):
@@ -61,6 +67,21 @@ class TurnSkipSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class SkipThenLoseLifeSpec(TurnSkipSpec):
+    """Transient resolving instruction. The scheduler persists the rider separately."""
+    amount: int = 0
+
+    def __post_init__(self) -> None:
+        TurnSkipSpec.__post_init__(self)
+        if (self.scope is not TurnSkipScope.NEXT or self.count != 1
+                or type(self.amount) is not int or self.amount <= 0):
+            raise ValueError("A life rider requires one next occurrence and positive life loss")
+
+    def to_dict(self):
+        raise ValueError("A skip rider must be lowered to a grant and annotation before storage")
+
+
+@dataclass(frozen=True, slots=True)
 class ScheduledTurnSkip:
     grant_id: str
     player: str
@@ -70,7 +91,7 @@ class ScheduledTurnSkip:
     def __post_init__(self) -> None:
         if any(type(value) is not str or not value for value in (self.grant_id, self.player)):
             raise ValueError("Scheduled skip grant requires an identity and player")
-        if not isinstance(self.spec, TurnSkipSpec):
+        if type(self.spec) is not TurnSkipSpec:
             raise ValueError("Scheduled skip grant requires a typed instruction")
         sequence = self.turn_sequence
         if sequence is not None and (type(sequence) is not int or sequence < 0):
@@ -88,10 +109,7 @@ class ScheduledTurnSkip:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "grant_id": self.grant_id, "player": self.player, "spec": self.spec.to_dict(),
-            "turn_sequence": self.turn_sequence,
-        }
+        return _value_record_to_dict(self, __class__, convert={'spec': 'record'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ScheduledTurnSkip:
@@ -105,8 +123,35 @@ class ScheduleTurnSkipIntent:
     actor: str
     players: tuple[str, ...]
     spec: TurnSkipSpec
+    opponents: bool = False
+
+    def recipients(self, state: Any) -> tuple[str, ...]:
+        """Resolve one effect in APNAP order without combining separate grants."""
+        from .team import TeamLedger
+        from .rules.team_combat import TeamCombat
+
+        if not self.opponents:
+            return self.players
+        ledger = TeamLedger.read(state)
+        live = {seat for seat, player in state.players.items() if player.in_game}
+        if self.actor not in live or set(self.players) != live - {self.actor}:
+            raise ValueError("Stale skip recipients")
+        seen: set[str] = set()
+        recipients = []
+        for seat in self.players:
+            if seat not in seen and ledger.are_opponents(self.actor, seat):
+                members = TeamCombat.turn_members(state, seat)
+                if seat not in members:
+                    raise ValueError("Invalid skip turn group")
+                seen.update(members)
+                recipients.append(seat)
+        return tuple(recipients)
 
     def __post_init__(self) -> None:
+        if type(self.opponents) is not bool or self.opponents and (
+            type(self.spec) is not TurnSkipSpec or self.actor in self.players
+        ):
+            raise ValueError("Invalid opponent skip selector")
         if type(self.actor) is not str or not self.actor or not isinstance(self.spec, TurnSkipSpec):
             raise ValueError("Scheduled skip requires a resolving controller and typed instruction")
         if not isinstance(self.players, tuple) or any(type(seat) is not str or not seat for seat in self.players):
@@ -161,6 +206,18 @@ def decode_scheduled_turn_skips(
     }):
         raise ValueError("Whole-turn skip occurrences must be combined for each seat")
     return grants
+
+
+def decode_resolving_turn_skip(value: Mapping[str, Any]) -> TurnSkipSpec:
+    """Only resolving instructions can carry a follow-up, never admission descriptors."""
+    if "then_lose_life" not in value:
+        return decode_turn_skip_instruction(value)
+    plain = dict(value)
+    amount = plain.pop("then_lose_life")
+    if "players" in plain:
+        raise ValueError("Skip life riders require one recipient")
+    base = decode_turn_skip_instruction(plain)
+    return SkipThenLoseLifeSpec(base.boundary, base.scope, base.count, amount)
 
 
 def decode_turn_skip_instruction(value: Mapping[str, Any]) -> TurnSkipSpec:

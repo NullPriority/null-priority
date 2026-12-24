@@ -1,24 +1,20 @@
 """Current opponent discard redirection respects replacement choices and entry owners."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_discard_entry_model import (
     OPPONENT_DISCARD_ENTRY_CAPABILITY, OPPONENT_DISCARD_ENTRY_COUNTER_CAPABILITY, OPPONENT_DISCARD_ENTRY_HANDLER,
     OpponentDiscardEntrySpec,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,21 +22,14 @@ PROFILE = "commander_review"
 
 
 class OpponentDiscardEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-discard-entry.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-discard-entry-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent discard entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-discard-entry.sqlite3",
+        sources=("opponent-discard-entry-cards.json",),
+        deck_name="Opponent discard entry",
+    )
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -58,8 +47,7 @@ class OpponentDiscardEntryTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "B": 1})
 
     def card(self, game, card):
         return game.state.cards[card.object_id]
@@ -173,8 +161,7 @@ class OpponentDiscardEntryTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in (pox, dodecapod):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 3})
         self.cast(game, "A", pox)
         pending = self.resolve(game)
         self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))

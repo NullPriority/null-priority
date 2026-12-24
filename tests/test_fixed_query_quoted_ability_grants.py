@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 
 from common import keep_all, make_session, pass_current, load_fixture_decks
+from common import minimal_card_record
 import inherited_composition_fixture as grant_actions
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_model import (
@@ -33,6 +36,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,26 +55,14 @@ class _NoRulingsDatabase:
 
 
 def fixture_record(text: str, *, suffix: int = 1) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{119_070_000 + suffix:012d}",
         name="Query Grant Compiler Fixture",
         mana_cost="{2}",
         mana_value=2.0,
         type_line="Enchantment",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-09-04",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -99,7 +92,7 @@ class FixedQueryQuotedAbilityGrantCompilerTests(unittest.TestCase):
         record=fixture_record(text,suffix=363170105)
         self.assertEqual('exact',self.compile(record).status)
         for cap in ('continuous.ability.fixed_query_grant','zone.draw.library_to_hand'):
-            raw=json.loads(REGISTRY.read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(REGISTRY)
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['ordinary grant dependency withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw)).status)
         for altered in (
@@ -258,7 +251,7 @@ class FixedQueryQuotedAbilityGrantCompilerTests(unittest.TestCase):
             inner_dependency,
         ):
             with self.subTest(capability_id=capability_id):
-                value = json.loads(REGISTRY.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY)
                 row = next(
                     item
                     for item in value["capabilities"]
@@ -298,10 +291,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -507,8 +497,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         offer = self.activation_offer(session, recipient, ability)
         engine.state.players["A"].mana_pool["C"] = 0
         before = authoritative_state_hash(engine.state)
-        rejected = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertIn("stale", rejected.summary.casefold())
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual(
@@ -519,8 +508,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         engine.state.players["A"].mana_pool["C"] = 1
         life_before = engine.state.players["A"].life
         offer = self.activation_offer(session, recipient, ability)
-        activated = session.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
         self.assertEqual(
             "outside",
             engine.state.cards[recipient.object_id].zone,
@@ -540,11 +528,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-grant-source-cost"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-grant-source-cost")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         stale_session = self.session(1190704)
@@ -569,11 +553,10 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             log=False,
         )
         before = authoritative_state_hash(stale_engine.state)
-        rejected = stale_session.act(
+        rejected = scenario.rejected_action_without_message(self, stale_session.act,
             "pilot:A",
             {"action_id": stale_offer["id"]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
 
     def test_extended_granted_costs_reach_canonical_activation_owners(self):
@@ -740,11 +723,10 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             suffix="query-characteristic-grant",
         )
         before = authoritative_state_hash(stale_engine.state)
-        rejected = stale_session.act(
+        rejected = scenario.rejected_action_without_message(self, stale_session.act,
             "pilot:A",
             {"action_id": stale_offer["id"], "pay": "auto"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_engine.state))
         self.assertEqual(1, stale_engine.state.players["A"].mana_pool["C"])
 
@@ -766,11 +748,10 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": offer["id"], "pay": "auto"},
         )
-        self.assertTrue(activated.ok, activated.summary)
         for _ in range(8):
             if not engine.state.stack:
                 break
@@ -781,11 +762,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             engine._numeric_stat(recipient.object_id, "toughness"),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-characteristic-grant"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-characteristic-grant")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_global_granted_triggers_preserve_multiplicity_apnap_and_privacy(self):
@@ -814,11 +791,10 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        attacked = session.act(
+        attacked = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {recipient.ref: "B"}},
         )
-        self.assertTrue(attacked.ok, attacked.summary)
         decision = engine.state.pending_decision
         self.assertEqual("trigger.order", decision.kind)
         self.assertEqual(["A"], decision.actors)
@@ -848,14 +824,13 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             all(source.object_id not in serialized for source in sources)
         )
 
-        ordered = session.act(
+        ordered = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
                 "triggers": [item.ref for item in reversed(pending)],
             },
         )
-        self.assertTrue(ordered.ok, ordered.summary)
         life_before = engine.state.players["A"].life
         for _ in range(16):
             if not engine.state.stack:
@@ -863,11 +838,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual(life_before + 4, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-grant-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-grant-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -898,8 +869,7 @@ class IndividuallyLimitedQueryGrantTests(grant_actions.InheritedNativeFixture, u
         current = session.state.cards[recipient.object_id]
         legal = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]
         action = next(row for row in legal["actions"] if row["id"].startswith(f"activate:{current.ref}:"))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_two_providers_grant_fresh_uses_per_incarnation_and_keep_pending_effects(self):
         session = self.session(1190721)
@@ -910,8 +880,7 @@ class IndividuallyLimitedQueryGrantTests(grant_actions.InheritedNativeFixture, u
         blink = self.add(session.engine, "Cloudshift", zone="hand")
         self.assert_closed(session, provider_one)
         session.state.config.semantic_policy = "trusted_only"
-        self.prepare(session, mana={"W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1})
 
         self.tap_for_mana(session, recipient)
         self.assertEqual("priority", session.state.pending_decision.kind)

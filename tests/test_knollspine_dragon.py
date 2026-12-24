@@ -1,18 +1,14 @@
 """Knollspine Dragon reads actual turn damage to its announced opponent for one optional redraw."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Knollspine Dragon"
@@ -20,26 +16,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class KnollspineDragonTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "knollspine.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "knollspine-dragon-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Knollspine Dragon",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='knollspine.sqlite3',
+        sources=('bound-effect-program-cards.json', 'knollspine-dragon-cards.json'),
+        deck_name='Knollspine Dragon',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _enter_dragon(self, seed, *, target):
         game = self.session(seed)
@@ -63,8 +46,7 @@ class KnollspineDragonTests(InheritedNativeFixture, unittest.TestCase):
         return game
 
     def _choose(self, game, choice):
-        result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
 
     def _order_discard(self, game, original):
         pending = self.resolve(game)
@@ -72,8 +54,7 @@ class KnollspineDragonTests(InheritedNativeFixture, unittest.TestCase):
         legal = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
         self.assertEqual("bottom_to_top", legal["order"])
         self.assertEqual(set(original), set(legal["legal_refs"]))
-        result = game.act("pilot:A", {"action_id": "choose", "cards": original})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": original})
         self.assertIsNone(self.resolve(game))
 
     @staticmethod

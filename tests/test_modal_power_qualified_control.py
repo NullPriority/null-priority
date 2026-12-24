@@ -1,22 +1,18 @@
 """Native mode selection and one power snapshot across three ordered results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,16 +22,11 @@ MOB_RULE = "Mob Rule"
 class ModalPowerQualifiedControlTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "modal-power-qualified-control.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/modal-power-qualified-control-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Modal power control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="modal-power-qualified-control.sqlite3",
+        sources=("modal-power-qualified-control-cards.json",),
+        deck_name="Modal power control",
+    )
 
     def cast_control(self, game, spell, mode, *, try_invalid=False):
         self.priority(game, "A")
@@ -44,11 +35,9 @@ class ModalPowerQualifiedControlTests(InheritedNativeFixture, unittest.TestCase)
         command = {"action_id": offered["id"], "modes": [mode], "pay": "auto"}
         if try_invalid:
             before = authoritative_state_hash(game.state)
-            rejected = game.act("pilot:A", {**command, "modes": ["mode_1", "mode_2"]})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, game.act, "pilot:A", {**command, "modes": ["mode_1", "mode_2"]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def stats(self, game, card):
         return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
@@ -70,8 +59,7 @@ class ModalPowerQualifiedControlTests(InheritedNativeFixture, unittest.TestCase)
         foreign.tapped = True
         high.tapped = True
         before_incarnation = (foreign.logical_object_id, foreign.zone_timestamp)
-        self.prepare(game, actor="A", active="A", mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 4, "R": 2})
         self.assertEqual((3, 3), self.stats(game, foreign))
         self.assertEqual((3, 3), self.stats(game, own))
         self.cast_control(game, spell, "mode_2", try_invalid=True)

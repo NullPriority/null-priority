@@ -1,4 +1,6 @@
 """CR 102.3/121.2c: untargeted opponents draw in surviving APNAP order."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -76,7 +78,7 @@ class OpponentDrawCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "zone.draw.library_to_hand").update(
             status="blocked", blockers=["draw owner withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -199,8 +201,7 @@ class OpponentDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(session.act("pilot:"+principal, {"action_id": "choose", "choice": choice}).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "choose", "choice": loam.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "choice": loam.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("hand", session.state.cards[loam.object_id].zone)
         for seat in "ABCD":
@@ -235,8 +236,7 @@ class OpponentDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, source)
         self.assert_closed(session, destroy)
         self.assert_replacement_control(session, loam)
-        self.prepare(session, actor="A", active="B", mana={"C": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="A", active="B", mana={"C": 1, "G": 1})
         self.cast(session, "A", destroy, targets=[source.ref])
         hand = {seat: len(session.state.players[seat].zones["hand"]) for seat in "ABCD"}
         self.assertEqual("draw.replacement", self.resolve(session).kind)
@@ -245,8 +245,7 @@ class OpponentDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(hand["A"], len(session.state.players["A"].zones["hand"]),
             "controller must wait for the active opponent's draw")
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "choose", "choice": loam.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "choice": loam.ref})
         self.assertIsNone(self.resolve(session))
         for seat in "ABCD":
             self.assertEqual(hand[seat]+(2 if seat == "A" else 1),

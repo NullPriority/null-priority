@@ -1,5 +1,6 @@
 """A committed counter crosses Darksteel Reactor's ordinary state trigger."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -8,10 +9,7 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.state_trigger_model import PublicStateTriggerSpec, SOURCE_CHARGE_WIN_CAPABILITY, SOURCE_CHARGE_WIN_VERSION
 from scripts.build_test_database import build_fixture_database
 
@@ -41,11 +39,7 @@ class DarksteelReactorTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "darksteel-reactor.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(REACTOR, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Darksteel Reactor', land='Generic Bound Plains')
 
     def _wins(self, game, source):
         return tuple(item for item in game.state.stack if item.source_object_id == source.object_id

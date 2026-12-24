@@ -1,4 +1,6 @@
 """A real beginning-combat counter and a separately announced reflexive target."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -61,8 +63,7 @@ class SourceCounterReflexiveTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, spell, *sources):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         if cast_noncreature:
             self.cast(game, "A", spell)
             self.assertIsNone(self.resolve(game))
@@ -78,8 +79,7 @@ class SourceCounterReflexiveTests(InheritedNativeFixture, unittest.TestCase):
         return parent.ref
 
     def choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "targets": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": list(refs)})
         self.assertIsNone(self.resolve(game))
 
     def restrictions(self, game):
@@ -148,7 +148,7 @@ class SourceCounterReflexiveTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(node.target_schema)
         self.assertIn(SOURCE_COUNTER_REFLEXIVE_FIELD, node.effects[0])
         self.assertIn(SOURCE_COUNTER_REFLEXIVE_CAPABILITY, node.capability_dependencies)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         target = next(row for row in data["capabilities"] if row["id"] == SOURCE_COUNTER_REFLEXIVE_CAPABILITY)
         target.update(status="blocked", blockers=["Committed source counter authority withdrawn."])
         registry = CapabilityRegistry(data)

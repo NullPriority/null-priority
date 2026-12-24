@@ -1,25 +1,21 @@
 """Native witnesses for one nontarget upkeep movement and its original cast sibling."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_distribution import (
     SOURCE_COUNTER_DISTRIBUTION_CAPABILITY, source_counter_distribution_effect,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -29,32 +25,23 @@ PROFILE = "commander_review"
 
 
 class SourceCounterDistributionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "source-counter-distribution.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "current-target-replacement-cards.json",
-            fixtures / "source-counter-distribution-cards.json",
-        ], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Source counter distribution witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="source-counter-distribution.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "current-target-replacement-cards.json",
+            "source-counter-distribution-cards.json",
+        ),
+        deck_name="Source counter distribution witness",
+    )
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def submit(self, game, seat, **choices):
-        action = game.act("pilot:" + seat, {"action_id": "choose", **choices})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choices})
 
     def counts(self, game, *cards):
         return tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0) for card in cards)
@@ -65,8 +52,7 @@ class SourceCounterDistributionTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         previous = game.state.turn_order[game.state.turn_order.index("A") - 1]
         game.state.last_normal_turn_player = previous
-        self.prepare(game, actor=previous, active=previous)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=previous, active=previous)
         self.until(game, lambda session: session.state.active_player == "A" and session.state.step == "upkeep")
         self.assertEqual(1, self.trigger_count(game, source))
         self.assertEqual("priority", game.state.pending_decision.kind)

@@ -6,9 +6,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.cast_trigger_life_payment import CAST_TRIGGER_LIFE_PAYMENT_FIELD, CastTriggerLifePaymentSpec
 from ..semantic_runtime.intents import PayLifeIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BOUND = {"op", CAST_TRIGGER_LIFE_PAYMENT_FIELD, "original_stack"}
@@ -59,29 +59,33 @@ def prepare_cast_trigger_life_payment(effect, context):
     if "player" not in effect:
         if context.actor != context.stack_controller:
             raise SemanticChoiceError("Only the cast trigger may start its original payer round")
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("Order the cast-trigger life offers",
-                _remaining_offer(effect, context.query, order=tuple(context.query.apnap_order), index=-1, any_paid=False)),
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="Order the cast-trigger life offers",
+            prepend_effects=_remaining_offer(effect, context.query, order=tuple(context.query.apnap_order), index=-1, any_paid=False),
         )
     order, index = _round(effect, context.query)
     player = effect["player"]
-    if context.actor != player or player not in context.query.active_seats:
+    if context.actor != player:
         raise SemanticChoiceError("The current player owns this life payment offer")
+    if player not in context.query.active_seats:
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The payer left the game",
+            prepend_effects=_remaining_offer(effect, context.query, order=order, index=index, any_paid=effect["any_paid"]),
+        )
     life = context.query.player_life(player)
     amount = spec.amount(life)
     if not _payable(context.query.player_life_for_payment(player), amount):
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=continuation,
-            auto_continue=AutoContinue("The current player cannot pay the full life cost",
-                _remaining_offer(effect, context.query, order=order, index=index, any_paid=effect["any_paid"])),
+        return automatic_preparation(
+            continuation_effect=continuation,
+            reason="The current player cannot pay the full life cost",
+            prepend_effects=_remaining_offer(effect, context.query, order=order, index=index, any_paid=effect["any_paid"]),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Pay {amount} life?",
-            choice=ScalarChoice("choice", ("pay", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "player": player, "life_cost": amount}),
-        ),
+    return requested_preparation(
+        prompt=f"Pay {amount} life?",
+        choice=ScalarChoice("choice", ("pay", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "player": player, "life_cost": amount}),
         continuation_effect=continuation,
     )
 
@@ -106,7 +110,39 @@ def complete_cast_trigger_life_payment(continuation, response, query):
     counter = () if effect["any_paid"] or query.stack_object(original) is None else (
         FrozenMap({"op": "counter_stack_target", "stack": original}),
     )
-    return SemanticChoiceCompletion(
-        intents=(PayLifeIntent(player, player, amount, "Pay life for the original cast trigger"),),
+    return intent_completion(
+        intent=PayLifeIntent(player, player, amount, "Pay life for the original cast trigger"),
         prepend_effects=(*counter, *_remaining_offer(effect, query, order=order, index=index, any_paid=True)),
     )
+
+
+def reconcile_life_offer(host, removed):
+    """Advance a sealed life round without authorizing an absent player."""
+    from .completed_choice import choice_parent
+    from .counter_coordination import continue_semantic_completion
+    from .defaults import default_semantic_choice_registry
+
+    decision = host.state.pending_decision
+    if host.state.game_over or decision is None or decision.kind != "semantic.choice":
+        return
+    raw = decision.continuation.get("effect") or {}
+    if CAST_TRIGGER_LIFE_PAYMENT_FIELD not in raw:
+        return
+    _, continuation = default_semantic_choice_registry().decode_continuation(decision.continuation)
+    effect = continuation.effect
+    _original(effect)
+    player = effect["player"]
+    if decision.actors != [player]:
+        raise SemanticChoiceError("Cast-trigger payment actor changed")
+    if continuation.stack_ref in removed:
+        host.permissions.invalidate_current()
+        return
+    if player not in host.state.eliminated_players:
+        return
+    item = choice_parent(host, continuation)
+    query = host._semantic_choice_query(player, response={}, effect=effect, stack_item=item)
+    order, index = _round(effect, query)
+    remaining = _remaining_offer(effect, query, order=order, index=index, any_paid=effect["any_paid"])
+    host.permissions.invalidate_current()
+    continue_semantic_completion(host, item=item, continuation=continuation, actor=player,
+        response={}, completion=SemanticChoiceCompletion(prepend_effects=remaining))

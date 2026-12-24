@@ -27,6 +27,7 @@ from ..rules.graveyard_card_targets import (
     PublicGraveyardCardTargetSpec,
 )
 from ..rules.same_name_zone_moves import SameNameZoneMoveScope
+from .descriptor_template_common import player_target_schema
 from .destruction_templates import fixed_affected_permanent_query
 from .direct_target import DirectTargetEffectTemplate, direct_target_effect
 from ..graveyard_card_result_model import GraveyardCardCounterLifeSpec, GraveyardPermanentCardCounterSpec
@@ -36,17 +37,6 @@ from .public_tap_state_set_templates import (
     fixed_public_tap_state_set_effect_template,
 )
 from .effect_template_result import EffectTemplate
-
-
-def _player_target_schema(*, opponent: bool = False) -> dict[str, Any]:
-    result: dict[str, Any] = {
-        "zones": ["player"],
-        "categories": ["player"],
-        "count": 1,
-        "player_relation": "opponent" if opponent else "any",
-    }
-    return result
-
 
 @dataclass(frozen=True, slots=True)
 class PublicGraveyardCardExileTemplate(DirectTargetEffectTemplate):
@@ -185,13 +175,13 @@ def _relation(
             PublicZoneRelationAxis.CONTROLLER,
             PublicZoneSeatRelation.TARGET_PLAYER,
             "$target.0",
-            _player_target_schema(),
+            player_target_schema(),
         ),
         " target opponent controls": (
             PublicZoneRelationAxis.CONTROLLER,
             PublicZoneSeatRelation.TARGET_PLAYER,
             "$target.0",
-            _player_target_schema(opponent=True),
+            player_target_schema("opponent"),
         ),
         " you own": (
             PublicZoneRelationAxis.OWNER,
@@ -209,13 +199,13 @@ def _relation(
             PublicZoneRelationAxis.OWNER,
             PublicZoneSeatRelation.TARGET_PLAYER,
             "$target.0",
-            _player_target_schema(),
+            player_target_schema(),
         ),
         " target opponent owns": (
             PublicZoneRelationAxis.OWNER,
             PublicZoneSeatRelation.TARGET_PLAYER,
             "$target.0",
-            _player_target_schema(opponent=True),
+            player_target_schema("opponent"),
         ),
     }
     return mapping.get(normalized)
@@ -286,7 +276,7 @@ def _graveyard_set_template(text: str) -> PublicZoneMoveSetTemplate | None:
                     relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=PublicZoneSeatRelation.TARGET_PLAYER,
                     target_seat="$target.0",
                 ),
-                target_schema=_player_target_schema(),
+                target_schema=player_target_schema(),
             )
     normalized = " ".join(text.strip().split()).casefold().rstrip(".")
     relation = None
@@ -298,13 +288,16 @@ def _graveyard_set_template(text: str) -> PublicZoneMoveSetTemplate | None:
         relation = PublicZoneSeatRelation.OPPONENTS
     elif normalized in ("exile target player's graveyard", "exile target opponent's graveyard"):
         relation = PublicZoneSeatRelation.TARGET_PLAYER
-        target_schema = _player_target_schema(opponent=normalized == "exile target opponent's graveyard")
+        target_schema = player_target_schema("opponent" if normalized == "exile target opponent's graveyard" else "any")
     elif normalized == "exile all creature cards from target player's graveyard":
         relation = PublicZoneSeatRelation.TARGET_PLAYER
-        target_schema = _player_target_schema()
+        target_schema = player_target_schema()
         query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
     elif normalized == "exile all creature cards from all graveyards":
         relation = PublicZoneSeatRelation.ANY
+        query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
+    elif normalized == "exile all creature cards from your graveyard":
+        relation = PublicZoneSeatRelation.ACTOR
         query = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
     if relation is None:
         return None
@@ -371,8 +364,44 @@ def _battlefield_set_template(
     )
 
 
-def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | None:
-    if " ".join(text.casefold().split()).rstrip(".") == "exile all nonland permanents that aren't legendary":
+@dataclass(frozen=True, slots=True)
+class HandSizePowerExileTemplate(EffectTemplate[None]):
+    comparison: str
+
+    @property
+    def template_id(self):
+        from ..rules.hand_size_power_exile import GREATER_TEMPLATE, GREATER_THAN, LESS_TEMPLATE
+
+        return GREATER_TEMPLATE if self.comparison == GREATER_THAN else LESS_TEMPLATE
+
+    @property
+    def effects(self):
+        from ..rules.hand_size_power_exile import instruction
+
+        return (instruction(self.comparison),)
+
+    @property
+    def target_schema(self):
+        return None
+
+    @property
+    def mechanics(self):
+        from ..rules.hand_size_power_exile import MECHANICS
+
+        return MECHANICS
+
+
+def _battlefield_exile_template(text: str) -> PublicZoneMoveSetTemplate | HandSizePowerExileTemplate | None:
+    normalized = " ".join(text.casefold().split()).rstrip(".")
+    if normalized == "exile each creature with power greater than the number of cards in your hand":
+        from ..rules.hand_size_power_exile import GREATER_THAN
+
+        return HandSizePowerExileTemplate(GREATER_THAN)
+    if normalized == "exile each creature with power less than the number of cards in your hand":
+        from ..rules.hand_size_power_exile import LESS_THAN
+
+        return HandSizePowerExileTemplate(LESS_THAN)
+    if normalized == "exile all nonland permanents that aren't legendary":
         return PublicZoneMoveSetTemplate(PublicZoneMoveSetSpec(
             query=ObjectQuerySpec(
                 zones=("battlefield",), excluded_types=("land",), excluded_supertypes=("legendary",),
@@ -438,6 +467,26 @@ def _battlefield_return_template(text: str) -> PublicZoneMoveSetTemplate | Islan
             origin=PublicZoneOrigin.BATTLEFIELD,
             destination=PublicZoneDestination.OWNER_HAND,
         ))
+    non_subtype = re.fullmatch(
+        r"return all non-(?P<subtype>[a-z][a-z' -]*) creatures to their owners['’] hands\.?",
+        " ".join(text.strip().split()),
+        re.IGNORECASE,
+    )
+    if non_subtype is not None:
+        canonical = canonical_creature_subtype(non_subtype.group("subtype"))
+        if canonical is None:
+            return None
+        return PublicZoneMoveSetTemplate(
+            spec=PublicZoneMoveSetSpec(
+                query=ObjectQuerySpec(
+                    zones=("battlefield",),
+                    types_all=("creature",),
+                    excluded_subtypes=(canonical,),
+                ),
+                origin=PublicZoneOrigin.BATTLEFIELD,
+                destination=PublicZoneDestination.OWNER_HAND,
+            )
+        )
     exception = re.fullmatch(
         r"return all creatures to their owners['’] hands except for "
         r"(?P<subtypes>.+)",
@@ -507,6 +556,10 @@ def _graveyard_card_query(
             return None
         fields['types_any'] = ('artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker')
         return ObjectQuerySpec(**fields, token=False)
+    if not permanent_qualities and not fields.get("supertypes_all"):
+        bare_subtype = canonical_creature_subtype(normalized)
+        if bare_subtype is not None:
+            return ObjectQuerySpec(**fields, subtypes_all=(bare_subtype,), token=False)
     parts = tuple(
         part.strip()
         for part in normalized.replace(", and ", ", ")
@@ -596,7 +649,7 @@ def _graveyard_public_move_template(
         r"(?P<verb>Return|Put) all (?:(?P<subject>.+?) )?cards "
         r"(?:with mana value (?P<mana_value>0|[1-9]\d*) or less )?from "
         r"(?P<scope>your graveyard|all graveyards) "
-        r"(?P<direction>to|onto) (?P<destination>your hand|the battlefield)"
+        r"(?P<direction>to|onto) (?P<destination>your hand|their owners['’] hands|the battlefield)"
         r"(?P<tapped> tapped)?"
         r"(?: under (?P<controller>your|their owners['’]) control)?\.?",
         normalized,
@@ -606,10 +659,15 @@ def _graveyard_public_move_template(
         return None
     verb = match.group("verb").casefold()
     direction = match.group("direction").casefold()
-    destination_text = match.group("destination").casefold()
+    destination_text = match.group("destination").casefold().replace("’", "'")
     if (verb == "return" and direction != "to") or (
         verb == "put" and direction != "onto"
     ):
+        return None
+    scope = match.group("scope").casefold()
+    if destination_text == "their owners' hands" and scope != "all graveyards":
+        return None
+    if destination_text == "your hand" and scope != "your graveyard":
         return None
     battlefield_entry = destination_text == "the battlefield"
     subject = match.group("subject") or ''
@@ -624,7 +682,7 @@ def _graveyard_public_move_template(
         query = replace(query, mana_value_max=maximum, token=False)
     destination = (
         PublicZoneDestination.OWNER_HAND
-        if destination_text == "your hand"
+        if destination_text in {"your hand", "their owners' hands"}
         else PublicZoneDestination.BATTLEFIELD
     )
     types = set((*query.types_all, *query.types_any))
@@ -632,7 +690,6 @@ def _graveyard_public_move_template(
         not types or types.intersection({"instant", "sorcery"})
     ):
         return None
-    scope = match.group("scope").casefold()
     controller = (match.group("controller") or "").casefold().replace("’", "'")
     battlefield_controller = None
     if destination is PublicZoneDestination.BATTLEFIELD:

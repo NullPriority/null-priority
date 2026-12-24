@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -137,9 +139,7 @@ class GrantedPaidCreatureToughnessTests(InheritedNativeFixture, unittest.TestCas
         private = self.add(game.engine, "Shock", seat="D", zone="hand", ref="paid-grant-private")
         paid.counters["+1/+1"] = 3
         self.add(game.engine, "Generic Bound Plains", ref="paid-grant-extra-white")
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={"C": 4, "W": 2})
         self.cast(game, "A", aura, [land.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(land.object_id, game.state.cards[aura.object_id].attached_to)
@@ -150,8 +150,7 @@ class GrantedPaidCreatureToughnessTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertFalse(game.act("pilot:B", {**command, "cost_objects": [foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         self.assertFalse(game.state.cards[paid.object_id].counters)
@@ -181,16 +180,14 @@ class GrantedPaidCreatureToughnessTests(InheritedNativeFixture, unittest.TestCas
         land.acquired_control_turn_count = -1
         for source in (aura, animate):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1, "G": 1})
         self.cast(game, "A", aura, [land.ref])
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", animate, [land.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(3, game.engine._numeric_stat(land.object_id, "toughness"))
 
-        accepted = game.act("pilot:B", self.grant_offer(game, aura, land, land.ref))
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", self.grant_offer(game, aura, land, land.ref))
         self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
         item, = game.state.stack
@@ -206,7 +203,7 @@ class GrantedPaidCreatureToughnessTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

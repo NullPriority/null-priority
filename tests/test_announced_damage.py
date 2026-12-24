@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -15,12 +17,10 @@ from quorune.announced_damage import (
     ANNOUNCED_DAMAGE_CAPABILITY, ANNOUNCED_DAMAGE_CONTEXT, VARIABLE_DAMAGE_ALLOCATION_CAPABILITY,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.choice_forms import delegated_choice_fields
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedDamageTests(unittest.TestCase):
@@ -66,17 +66,9 @@ class AnnouncedDamageTests(unittest.TestCase):
             fixtures / 'damage-replacement-cards.json',
             fixtures / 'targeted-spell-cost-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Announced damage witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Announced damage witnesses')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def assert_allocation_offer(self, packet, action, *, total, minimum, maximum):
         ctx = packet['decision']['ctx']
@@ -97,8 +89,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         target = self.add(s.engine, 'Generic Bound Body', seat='B')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'R': 1, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 2})
         binding = self.binding(s, source)
         self.assertTrue(binding['strict_capability_ready'], binding['blockers'])
         action = self.action(s, source)
@@ -126,22 +117,29 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.private_replay(s, private)
 
     def test_actual_reverberate_copies_shares_to_new_targets_in_slot_order(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+        from quorune.rules.event_spell_copy import capture_event_spell_copy_source
+
         s = self.session(769002)
         source = self.add(s.engine, 'Arc Lightning', zone='hand')
         copier = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
         s.state.players['B'].mana_pool['R'] = 2
-        self.prepare(s, mana={'R': 1, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 2})
         cast = s.act('pilot:A', {'action_id': self.action(s, source)['id'], 'targets': ['B', 'D'],
                                 'damage_allocation': {'D': 2, 'B': 1}, 'pay': 'auto'})
         self.assertTrue(cast.ok, cast.summary)
+        original = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual([1, 2], original.item().context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
         self.cast(s, 'B', copier, [s.state.stack[-1].ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
         self.reject(s, {'action_id': 'choose', 'targets': ['A']}, 'pilot:B')
         self.reject(s, {'action_id': 'choose', 'targets': [{'retain': 1}, 'C']}, 'pilot:B')
         s = self.replay(s, load=True)
-        copy = s.act('pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
-        self.assertTrue(copy.ok, copy.summary)
+        copy = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
+        copied = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual(["A", "C"], copied.item().targets)
+        self.assertEqual(original.item().context[ANNOUNCED_DAMAGE_CONTEXT],
+                         copied.item().context[ANNOUNCED_DAMAGE_CONTEXT])
         self.assertIsNone(self.resolve(s))
         self.assertEqual([39, 39, 38, 38], [s.state.players[seat].life for seat in 'ABCD'])
         self.replay(s, load=True)
@@ -155,8 +153,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         bounce = self.add(s.engine, 'Unsummon', seat='B', zone='hand')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'R': 1, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 2})
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         action = next(a for a in self.actions(s) if a['id'].startswith(f'activate:{source.ref}:'))
         self.assert_allocation_offer(s.packet('pilot:A', full=True), action, total=2, minimum=1, maximum=2)
@@ -185,8 +182,7 @@ class AnnouncedDamageTests(unittest.TestCase):
                 source = self.add(s.engine, 'Inferno Titan', zone='battlefield' if attacks else 'hand')
                 source.acquired_control_turn_count = -1
                 private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
-                self.prepare(s, mana={'R': 2, 'C': 4})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'R': 2, 'C': 4})
                 self.assertTrue(self.binding(s, source)['strict_capability_ready'])
                 if attacks:
                     self.until(s, lambda session: getattr(session.state.pending_decision, 'kind', None) == 'combat.attackers')
@@ -216,8 +212,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         s = self.session(769013)
         source = self.add(s.engine, 'Gang of Devils', seat='B')
         kill = self.add(s.engine, 'Murder', zone='hand')
-        self.prepare(s, mana={'B': 2, 'C': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 2, 'C': 1})
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         self.cast(s, 'A', kill, [source.ref])
         pending = self.resolve(s)
@@ -226,8 +221,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.assertEqual('graveyard', s.state.cards[source.object_id].zone)
         command = {'action_id': 'choose', 'targets': ['A', 'C'], 'damage_allocation': {'A': 2, 'C': 1}}
         self.reject(s, command)
-        result = s.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B', command)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
         self.assertEqual([38, 39], [s.state.players[seat].life for seat in 'AC'])
@@ -237,15 +231,13 @@ class AnnouncedDamageTests(unittest.TestCase):
         s = self.session(769014)
         source = self.add(s.engine, 'Mogg Mob')
         grant = self.add(s.engine, 'Cruel Feeding', zone='hand')
-        self.prepare(s, mana={'B': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 1})
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
         self.cast(s, 'A', grant, [source.ref])
         self.assertIsNone(self.resolve(s))
         action = next(a for a in self.actions(s) if a['id'].startswith(f'activate:{source.ref}:'))
-        result = s.act('pilot:A', {'action_id': action['id'], 'targets': ['B', 'D'],
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': action['id'], 'targets': ['B', 'D'],
                                    'damage_allocation': {'B': 2, 'D': 1}, 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual('graveyard', s.state.cards[source.object_id].zone)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -261,8 +253,7 @@ class AnnouncedDamageTests(unittest.TestCase):
                 creature = self.add(s.engine, 'Generic Bound Body', seat='B', ref='atarka-opponent-creature')
                 walker = self.add(s.engine, 'Ral, Caller of Storms', seat='D')
                 walker.counters['loyalty'] = 5
-                self.prepare(s, mana={'R': 1, 'G': 1, 'C': 5})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'R': 1, 'G': 1, 'C': 5})
                 self.assertTrue(self.binding(s, source)['strict_capability_ready'])
                 self.cast(s, 'A', source)
                 self.assertEqual('semantic.target', self.resolve(s).kind)
@@ -274,8 +265,7 @@ class AnnouncedDamageTests(unittest.TestCase):
                 command = {'action_id': 'choose'}
                 if choose_targets:
                     command.update(targets=[walker.ref, creature.ref], damage_allocation={walker.ref: 2, creature.ref: 3})
-                result = s.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, 'pilot:A', command)
                 s = self.replay(s, load=True)
                 self.assertIsNone(self.resolve(s))
                 self.assertEqual(3 if choose_targets else 5, s.state.cards[walker.object_id].counters['loyalty'])
@@ -288,14 +278,12 @@ class AnnouncedDamageTests(unittest.TestCase):
         bounce = self.add(s.engine, 'Unsummon', seat='B', zone='hand')
         target = self.add(s.engine, 'Generic Bound Body', seat='B')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'U': 1, 'R': 1, 'C': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'U': 1, 'R': 1, 'C': 1})
         initial_hand = len(s.state.players['A'].zones['hand'])
-        accepted = s.act('pilot:A', {
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {
             'action_id': self.action(s, source)['id'], 'targets': [target.ref, 'D'],
             'damage_allocation': {target.ref: 1, 'D': 1}, 'pay': 'auto',
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.cast(s, 'B', bounce, [target.ref])
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -311,8 +299,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         library = s.state.players['A'].zones['library']
         library.remove(source.object_id)
         library.insert(0, source.object_id)
-        self.prepare(s, mana={'R': 1, 'C': 5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 5})
         self.cast(s, 'A', party)
         self.assertEqual('selection.exile_cast', self.resolve(s).kind)
         packet = s.packet('pilot:A', full=True)
@@ -331,15 +318,13 @@ class AnnouncedDamageTests(unittest.TestCase):
     def test_actual_pyrotechnics_zero_targets_resolves_with_no_damage(self):
         s = self.session(769004)
         source = self.add(s.engine, 'Pyrotechnics', zone='hand')
-        self.prepare(s, mana={'R': 1, 'C': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 4})
         action = self.action(s, source)
         self.assert_allocation_offer(s.packet('pilot:A', full=True), action, total=4, minimum=0, maximum=4)
         command = {'action_id': action['id'], 'pay': 'auto'}
         self.reject(s, {**command, 'damage_allocation': {'B': 4}})
         self.reject(s, {**command, 'damage_allocation': None})
-        accepted = s.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', command)
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('graveyard', s.state.cards[source.object_id].zone)
@@ -352,8 +337,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         furnace = self.add(s.engine, 'Furnace of Rath')
         shield = self.add(s.engine, 'Mending Hands', seat='B', zone='hand')
         s.state.players['B'].mana_pool['W'] = 1
-        self.prepare(s, mana={'R': 1, 'C': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 4})
         accepted = s.act('pilot:A', {'action_id': self.action(s, source)['id'], 'targets': ['B', 'D'],
                                     'damage_allocation': {'B': 3, 'D': 1}, 'pay': 'auto'})
         self.assertTrue(accepted.ok, accepted.summary)
@@ -367,8 +351,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.assertIsNotNone(option, options)
         command = {'action_id': 'choose', 'choices': {'replacement': option}}
         self.reject(s, command, 'pilot:C')
-        chosen = s.act('pilot:B', command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, s.act, 'pilot:B', command)
         self.assertEqual([38, 38], [s.state.players[seat].life for seat in 'BD'])
         self.replay(s, load=True)
 
@@ -440,8 +423,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         target = self.add(s.engine, 'Generic Bound Body', seat='B')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'R': 2, 'C': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 2, 'C': 3})
         action = self.action(s, source)
         self.assertEqual({'schema_version': 2, 'amount': {'kind': 'x', 'increment': 0, 'double_from': None}},
                          action['target_schema']['damage_allocation'])
@@ -455,8 +437,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         for x in (True, -1, 0, 2, 4):
             self.reject(s, {**command, 'x': x, 'damage_allocation': legal})
         self.reject(s, {**command, 'damage_allocation': {target.ref: 0, 'D': 3}})
-        cast = s.act('pilot:A', {**command, 'choices': {'damage_allocation': legal}})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, s.act, 'pilot:A', {**command, 'choices': {'damage_allocation': legal}})
         self.assertEqual(0, sum(s.state.players['A'].mana_pool.values()))
         self.assertEqual({'schema_version': 2, 'total': 3, 'shares': [1, 2]},
                          s.state.stack[-1].context[ANNOUNCED_DAMAGE_CONTEXT])
@@ -474,14 +455,12 @@ class AnnouncedDamageTests(unittest.TestCase):
         s = self.session(843003)
         source = self.add(s.engine, 'Fire Covenant', zone='hand')
         target = self.add(s.engine, 'Generic Bound Body', seat='B')
-        self.prepare(s, mana={'B': 1, 'R': 1, 'C': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 1, 'R': 1, 'C': 1})
         action = self.action(s, source)
         command = {'action_id': action['id'], 'x': 6, 'targets': [target.ref], 'pay': 'auto'}
         self.reject(s, {**command, 'damage_allocation': {target.ref: 1}})
         self.reject(s, {**command, 'x': 41, 'damage_allocation': {target.ref: 41}})
-        accepted = s.act('pilot:A', {**command, 'damage_allocation': {target.ref: 6}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', {**command, 'damage_allocation': {target.ref: 6}})
         self.assertEqual(34, s.state.players['A'].life)
         self.assertEqual({'schema_version': 2, 'total': 6, 'shares': [6]},
                          s.state.stack[-1].context[ANNOUNCED_DAMAGE_CONTEXT])
@@ -490,26 +469,32 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.assertEqual('graveyard', s.state.cards[target.object_id].zone)
 
     def test_actual_jaws_of_stone_copies_sealed_public_count_in_slot_order(self):
+        from quorune.announced_damage import ANNOUNCED_DAMAGE_CONTEXT
+        from quorune.rules.event_spell_copy import capture_event_spell_copy_source
+
         s = self.session(843004)
         source = self.add(s.engine, 'Jaws of Stone', zone='hand')
         copier = self.add(s.engine, 'Reverberate', seat='B', zone='hand')
         for index in range(3):
             self.add(s.engine, 'Mountain', ref=f'jaws-mountain-{index}').tapped = True
         s.state.players['B'].mana_pool['R'] = 2
-        self.prepare(s, mana={'R': 1, 'C': 5})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 1, 'C': 5})
         action = self.action(s, source)
         self.assertEqual({'schema_version': 2, 'total': 3}, action['target_schema']['damage_allocation'])
         command = {'action_id': action['id'], 'targets': ['B', 'D'], 'pay': 'auto'}
         self.reject(s, {**command, 'x': 3, 'damage_allocation': {'B': 1, 'D': 2}})
-        result = s.act('pilot:A', {**command, 'damage_allocation': {'B': 1, 'D': 2}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {**command, 'damage_allocation': {'B': 1, 'D': 2}})
+        original = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual([1, 2], original.item().context[ANNOUNCED_DAMAGE_CONTEXT]["shares"])
         self.cast(s, 'B', copier, [s.state.stack[-1].ref])
         self.assertEqual('semantic.choice', self.resolve(s).kind)
         self.reject(s, {'action_id': 'choose', 'targets': ['A']}, 'pilot:B')
         s = self.replay(s, load=True)
-        copy = s.act('pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
-        self.assertTrue(copy.ok, copy.summary)
+        copy = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': 'choose', 'targets': ['A', 'C']})
+        copied = capture_event_spell_copy_source(s.engine, s.state.stack[-1])
+        self.assertEqual(["A", "C"], copied.item().targets)
+        self.assertEqual(original.item().context[ANNOUNCED_DAMAGE_CONTEXT],
+                         copied.item().context[ANNOUNCED_DAMAGE_CONTEXT])
         self.assertIsNone(self.resolve(s))
         self.assertEqual([39, 39, 38, 38], [s.state.players[seat].life for seat in 'ABCD'])
         self.replay(s, load=True)
@@ -521,13 +506,11 @@ class AnnouncedDamageTests(unittest.TestCase):
         target = self.add(s.engine, 'Generic Bound Body', seat='D', ref='onslaught-target')
         bounce = self.add(s.engine, 'Unsummon', seat='B', zone='hand')
         s.state.players['B'].mana_pool['U'] = 1
-        self.prepare(s, mana={'G': 2, 'C': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G': 2, 'C': 3})
         action = self.action(s, source)
         self.assertEqual({'schema_version': 2, 'total': 2}, action['target_schema']['damage_allocation'])
-        cast = s.act('pilot:A', {'action_id': action['id'], 'targets': [target.ref],
+        cast = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': action['id'], 'targets': [target.ref],
                                 'damage_allocation': {target.ref: 2}, 'pay': 'auto'})
-        self.assertTrue(cast.ok, cast.summary)
         self.cast(s, 'B', bounce, [largest.ref])
         s = self.replay(s, load=True)
         self.assertIsNone(self.resolve(s))
@@ -544,8 +527,7 @@ class AnnouncedDamageTests(unittest.TestCase):
             with self.subTest(card=name, x=x):
                 s = self.session(843020 + index)
                 source = self.add(s.engine, name, zone='hand')
-                self.prepare(s, mana=pool)
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana=pool)
                 action = self.action(s, source)
                 self.assertEqual(total, action['target_schema']['groups'][0]['max'])
                 command = {'action_id': action['id'], 'x': x, 'pay': 'auto'}
@@ -564,8 +546,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         s = self.session(843008)
         source = self.add(s.engine, 'Shatterskull Smashing // Shatterskull, the Hammer Pass', zone='hand')
         targets = [self.add(s.engine, 'Generic Bound Body', seat=seat, ref=f'smashing-{seat}') for seat in 'BCD']
-        self.prepare(s, mana={'R': 2, 'C': 6})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'R': 2, 'C': 6})
         action = self.action(s, source)
         self.assertEqual(2, action['target_schema']['groups'][0]['max'])
         command = {'action_id': action['id'], 'x': 6, 'targets': [c.ref for c in targets[:2]], 'pay': 'auto'}
@@ -589,15 +570,13 @@ class AnnouncedDamageTests(unittest.TestCase):
                 s = self.session(843009 + colored)
                 source = self.add(s.engine, name, zone='hand')
                 taxed = self.add(s.engine, 'Boreal Elemental', seat='B')
-                self.prepare(s, mana={'R': colored, 'C': 2})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={'R': colored, 'C': 2})
                 action = self.action(s, source)
                 self.assertEqual(target_available, taxed.ref in action['target_schema']['legal_refs'])
                 command = {'action_id': action['id'], 'targets': [taxed.ref], 'pay': 'auto',
                            'damage_allocation': {taxed.ref: 1}}
                 if target_available:
-                    result = s.act('pilot:A', {**command, 'x': 0})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, s.act, 'pilot:A', {**command, 'x': 0})
                     self.assertEqual(0, sum(s.state.players['A'].mana_pool.values()))
                     self.assertIsNone(self.resolve(s))
                     self.assertEqual(1, s.state.cards[taxed.object_id].marked_damage)
@@ -616,8 +595,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         for index in range(2):
             self.add(s.engine, 'Mountain', ref=f'division-mountain-{index}')
             self.add(s.engine, 'Generic Bound Plains', ref=f'division-plains-{index}')
-        self.prepare(s)
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s)
         self.until(s, lambda session: getattr(session.state.pending_decision, 'kind', None) == 'combat.attackers')
         attacks = s.act('pilot:A', {'action_id': 'attack', 'attackers': {ground.ref: 'B', flyer.ref: 'B'}})
         self.assertTrue(attacks.ok, attacks.summary)
@@ -673,11 +651,10 @@ class AnnouncedDamageTests(unittest.TestCase):
         binding = self.binding(game, spell)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
         targets = {tapped.ref: 1, prevented.ref: 1, "D": 1}
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": self.action(game, spell)["id"], "x": 3, "targets": list(targets),
             "choices": {"damage_allocation": targets}, "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.cast(game, "B", shield, [prevented.ref])
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
@@ -692,8 +669,7 @@ class AnnouncedDamageTests(unittest.TestCase):
         self.until(game, lambda current: list(current.pending_principals()) == ["pilot:D"])
         offers = game.packet("pilot:D", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertNotIn("cast:" + forbidden.ref, {row["id"] for row in offers})
-        cast = game.act("pilot:D", {"action_id": "cast:" + allowed.ref, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "cast:" + allowed.ref, "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[allowed.object_id].zone)
         self.replay(game, load=True)
@@ -716,7 +692,7 @@ class AnnouncedDamageTests(unittest.TestCase):
             arbiter_resolution_effects((effect,))
         from quorune.rules.capabilities import CapabilityRegistry
 
-        without_owner = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        without_owner = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         without_owner["capabilities"] = [
             row for row in without_owner["capabilities"] if row["id"] != ALLOCATED_DAMAGE_RIDERS_CAPABILITY
         ]

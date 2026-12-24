@@ -1,42 +1,34 @@
 """Native Aura affinity and cast-time modified target qualification."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.modified_aura_cast import CAPABILITY, modified_aura_cast_condition, modified_aura_cast_holds
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
     name = "Pearl-Ear, Imperial Advisor"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "modified-aura-cast.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/modified-aura-cast-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Modified Aura cast and affinity", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="modified-aura-cast.sqlite3",
+        sources=("modified-aura-cast-cards.json",),
+        deck_name="Modified Aura cast and affinity",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -56,8 +48,7 @@ class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         for seat, mana in pools.items():
             game.state.players[seat].mana_pool.update(mana)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def offer(self, game, seat, card):
         self.priority(game, seat)
@@ -273,7 +264,7 @@ class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
         altered = replace(program, event_condition={**modified_aura_cast_condition(), "value": 1})
         self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=profile)["strict"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = (entry for entry in raw["capabilities"] if entry["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn original modified target authority"])
         registry = CapabilityRegistry(raw)

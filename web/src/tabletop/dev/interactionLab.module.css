@@ -1,0 +1,126 @@
+.lab {
+  background: radial-gradient(ellipse at top left, #16343e, transparent 66%), #07141d;
+  min-height: 100dvh;
+  padding: clamp(1rem, 2vw, 3rem);
+  color: #edf4ef;
+  --accent: #edc88b;
+  --meridian-rail: 20rem;
+}
+.lab > header, .controls {
+  display: flex;
+  gap: 1rem;
+  align-items: end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.lab h1 { font: 2.1rem Georgia, serif; margin: .35rem 0 0; letter-spacing: normal; }
+.lab > header > p, .inspector p, .inspector details { color: #c0d4d7; font-size: .93rem; }
+.lab > header > div > small, .controls label, .inspector h2 {
+  color: #edc88b;
+  text-transform: uppercase;
+  font-size: .73rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+.controls {
+  margin: 1.45rem 0;
+  padding: 1rem 0;
+  justify-content: start;
+  border-block: 1px solid #43606b;
+}
+.controls label { display: grid; gap: .5rem; flex: 1 0 auto; }
+.controls select {
+  width: 100%;
+  padding: .7rem;
+  letter-spacing: normal;
+  font-size: .88rem;
+  color: #edf4ef;
+  background: #102630;
+  border: 1px solid #50717a;
+  border-radius: .5rem;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(18rem, 30%);
+  gap: 1.35rem;
+}
+.lab .stage, .inspector {
+  min-width: 0;
+  height: auto;
+  min-height: 22rem;
+  padding: 1rem;
+  border-radius: .8rem;
+  border: 1px solid #43606b;
+  background: #0a1c27;
+  overflow: auto;
+}
+.lab .stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  justify-items: center;
+  background: radial-gradient(#1b404b, #081821);
+}
+.inspector pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inspector summary { cursor: pointer; padding-block: .5rem; }
+.workspace[data-viewport="Compact"] .stage { max-width: 25rem; padding: .35rem; }
+.lab .workspace[data-viewport="Short"] .stage {
+  --meridian-choice-top: calc(100dvh - 17rem);
+  padding: .5rem;
+  min-height: 0;
+  height: 18.25rem;
+  align-content: start;
+}
+.lab .stage :global(.decision-dock) { min-width: 0; max-width: 100%; min-height: 0; }
+.lab .stage[data-tabletop] :global(.decision-dock) > :global(.adaptive-decision-surface[open]) {
+  position: static;
+  max-width: 100%;
+  background: #10232e;
+  height: auto;
+  overflow: auto;
+}
+@media (max-width: 860px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .inspector { min-height: 0; }
+}
+.lab .stage[data-tabletop] {
+  --meridian-choice-top: 18rem;
+  --meridian-rail: 22rem;
+}
+.lab .stage[data-tabletop] :global(.decision-dock) > :global(.adaptive-decision-surface) {
+  min-height: 0;
+  min-width: 0;
+}
+.lab .stage[data-tabletop] :global(.decision-dock) :global(.decision-panel) {
+  max-width: 100%;
+}
+.lab .stage[data-tabletop] :global(.decision-dock) :global(.decision-panel) :global(.contextual-fields),
+.lab .stage[data-tabletop] :global(.decision-dock) :global(.decision-panel) :global(.library-look-body) {
+  overflow: auto;
+  max-height: max(5rem, calc(100dvh - var(--meridian-choice-top) - 11.5rem));
+}
+@media (max-height: 625px) {
+  .lab { padding: .65rem 1rem; }
+  .lab > header > div > small { display: none; }
+  .lab h1 { font-size: 1.35rem; }
+  .lab > header > p { margin: 0; }
+  .controls { margin: .6rem 0; padding: .55rem 0; }
+  .controls select { padding: .45rem; }
+  .lab .stage[data-tabletop] { --meridian-choice-top: 11rem; padding: .5rem; }
+}
+@media (max-width: 540px) {
+  .lab { padding: .6rem; }
+  .lab > header > div > small, .lab > header > p { display: none; }
+  .lab h1 { font-size: 1.2rem; }
+  .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .6rem 0; padding: .5rem 0; }
+  .controls label { gap: .2rem; min-width: 0; }
+  .controls select { min-width: 0; padding: .45rem; }
+  .lab .stage[data-tabletop] { --meridian-choice-top: 20.5rem; padding: .4rem; min-height: 0; }
+}
+/* Static illustrations from the showcase atlas for the three sample scry cards. */
+.lab .stage [data-pile-card]:is([data-pile-card="A17"], [data-pile-card="A18"], [data-pile-card="A19"]) :global(.np-pile-print) {
+  background: #10232e url("./illustrations.webp") var(--sample-art) 33.3333% / 600% 400% no-repeat;
+}
+.stage [data-pile-card="A17"] { --sample-art: 20%; }
+.stage [data-pile-card="A18"] { --sample-art: 40%; }
+.stage [data-pile-card="A19"] { --sample-art: 60%; }

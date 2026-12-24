@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -126,9 +128,7 @@ class GrantedUntappedHexproofTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B", ref="amulet-opponent-blue")
         for index in range(2):
             self.add(game.engine, "Generic Bound Plains", ref=f"amulet-equip-mana-{index}")
-        self.assert_closed(game, equipment)
-        self.prepare(game, mana={"C": 3, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, equipment, mana={"C": 3, "U": 2})
         self.cast(game, "A", equipment)
         pending = self.resolve(game)
         self.assertIsNotNone(pending)
@@ -138,8 +138,7 @@ class GrantedUntappedHexproofTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertIsNone(self.resolve(game))
 
         token, = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -162,8 +161,7 @@ class GrantedUntappedHexproofTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        chosen = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
         self.assertTrue(game.state.cards[token.object_id].tapped)
         self.assertFalse(game.state.cards[equipment.object_id].tapped)
         self.assertFalse(self.hexproof(game, token))
@@ -205,7 +203,7 @@ class GrantedUntappedHexproofTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

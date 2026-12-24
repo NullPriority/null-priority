@@ -59,9 +59,8 @@ def fixed_nonmana_equip_keyword_node(*, record, node_id, line, material_line, sp
         'attachment.action.fixed_source', 'target.revalidate_resolution',
         *activated_ability_cost_capabilities(ability)), capability_registry=capability_registry,
         capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Catalog Equip requires its complete cost and attachment closure',
-        blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Catalog Equip requires its complete cost and attachment closure',)
     return OracleNode(node_id=node_id, kind='activated_ability', text=line, span=span,
         active_zone='battlefield', event='activate', lowerable=True, exact=not ids,
         template_id=('fixed-nonmana-equip-activation-v1' if spec.nonmana else 'fixed-priced-equip-activation-v1'),
@@ -69,7 +68,4 @@ def fixed_nonmana_equip_keyword_node(*, record, node_id, line, material_line, sp
         effects=({'op':'attach','equipment':'$source.zone_object','creature':'$target.0','reason':'Equip'},),
         handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
         target_schema=dict(spec.target_schema), mechanics=mechanics, residual_ids=ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None)
+        **gate.node_capabilities(closure_is_not_none=True),)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.8/601.2: a paid self-zone method retains its own additional discard."""
 
@@ -22,6 +23,7 @@ from quorune.rules.self_graveyard_discard import (
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfZoneDiscardCastTests(unittest.TestCase):
@@ -42,13 +44,9 @@ class SelfZoneDiscardCastTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'self-zone-discard-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/self-zone-discard-cast-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Printed paid graveyard permission',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Printed paid graveyard permission')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_action(self,session,source):
         return next((row for row in self.actions(session) if row['id']=='cast:'+source.ref),None)
@@ -240,7 +238,7 @@ class SelfZoneDiscardCastTests(unittest.TestCase):
             missing=replace(program,capability_dependencies=deps,capability_closure=self.registry.closure(deps,profile='commander_review').to_dict())
             bound=bind_semantic_program_runtime(missing,capability_registry=self.registry,profile='commander_review')
             self.assertFalse(bound['strict']);self.assertIn('capability:undeclared_runtime_dependency:'+cap,bound['blockers'])
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn paid self-zone authority'])
             for name in ('Alien Symbiosis',"Rona, Sheoldred's Faithful"):
                 self.assertNotEqual('exact',compile_oracle_card(self.db.lookup(name),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)

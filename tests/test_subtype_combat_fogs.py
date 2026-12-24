@@ -1,4 +1,5 @@
 """Pinned CR 615/701.27: live negative subtypes and resolution-time transformation."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,8 +14,6 @@ from quorune.rules.subtype_transform import (
     SUBTYPE_TRANSFORM_CAPABILITY as CAPABILITY, SUBTYPE_TRANSFORM_MECHANIC as MECHANIC,
     subtype_transform_node_capabilities, subtype_transform_runtime_dependencies,
 )
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 import test_qualified_zone_event_queries as synthetic
@@ -24,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
 import test_combat_prevention_source_scopes as combat
 import test_activated_self_transform as transform_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/subtype-combat-fog-cards.json'
 CANDIDATES=('Moonmist','Galadhrim Ambush')
@@ -110,10 +110,8 @@ class SubtypeCombatFogRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'subtype-fogs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Subtype combat fogs',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Subtype combat fogs')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_originals_are_normally_complete_and_no_unrelated_transform_union_is_promoted(self):
         s=self.start(789000)
         for name in CANDIDATES:
@@ -218,7 +216,7 @@ class SubtypeCombatFogRuntimeTests(unittest.TestCase):
         s=self.start(789040);source=self.add(s.engine,'Moonmist',zone='hand')
         programs=s.engine.semantics.programs_for_oracle(source.oracle_id)
         program=next(p for p in programs if any(e.get('op')=='transform' for e in p.effects))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Fixed subtype transform withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):
@@ -302,7 +300,7 @@ class SubtypeCombatFogCompilerTests(unittest.TestCase):
                 text.replace('other than Werewolves and Wolves','other than target creature')):
             self.assertNotEqual('exact',compile_oracle_card(self.record(bad),capability_registry=self.registry).status)
     def test_transform_dependency_withdrawal_keeps_plain_subtype_prevention_supported(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Subtype transform withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for text,exact in (('Transform all Humans.',False),('Prevent all combat damage that would be dealt this turn by non-Elf creatures.',True)):

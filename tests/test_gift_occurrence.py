@@ -1,5 +1,6 @@
 """Native rules and replay for the caused-by-controller Gift occurrence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -45,8 +46,7 @@ class GiftOccurrenceTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=active)
 
     def cast_gift(self, game, source, recipient=None, targets=()):
         seat = source.owner
@@ -56,8 +56,7 @@ class GiftOccurrenceTests(InheritedNativeFixture, unittest.TestCase):
         response = {"action_id": offer["id"], "cost_option": option, "pay": "auto"}
         if targets:
             response["targets"] = list(targets)
-        result = game.act(f"pilot:{seat}", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", response)
         return game.state.stack[-1]
 
     @staticmethod
@@ -188,8 +187,7 @@ class GiftOccurrenceTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "D", copier, [original.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["D"]), (pending.kind, pending.actors))
-        result = game.act("pilot:D", {"action_id": "choose", "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:D", {"action_id": "choose", "targets": [target.ref]})
         copy = game.state.stack[-1]
         self.assertEqual(("spell_copy", "D"), (copy.kind, copy.controller))
         self.assertEqual([], self.observers(game))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.12/122.2/400.7: resolution costs use the original source object."""
 
@@ -10,17 +11,15 @@ from types import SimpleNamespace
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedSourceCounterPaymentCompilerTests(unittest.TestCase):
@@ -63,7 +62,7 @@ class FixedSourceCounterPaymentCompilerTests(unittest.TestCase):
 
     def test_withdrawn_counter_cost_capability_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='cost.counter.source_fixed_resolution').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Whenever this creature attacks, you may remove a +1/+1 counter from it. If you do, draw a card.','Creature — Human'),
@@ -141,12 +140,9 @@ class FixedSourceCounterPaymentRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/fixed-tap-payment-cards.json',
             ROOT/'tests/fixtures/fixed-source-counter-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source counter payment witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source counter payment witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack(self,session,source):
         self.advance_to(session,'combat.attackers')

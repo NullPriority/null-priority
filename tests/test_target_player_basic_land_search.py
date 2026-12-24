@@ -1,38 +1,29 @@
 """Fertilid's target owns the private search, battlefield result, and shuffle."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TargetPlayerBasicLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "target-player-basic-land-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/external-entry-tapped-cards.json",
-            ROOT / "tests/fixtures/library-search-dispatch-cards.json",
-            ROOT / "tests/fixtures/library-search-rules-cards.json",
-            ROOT / "tests/fixtures/target-player-basic-land-search-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Target player basic land search", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 24),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="target-player-basic-land-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "external-entry-tapped-cards.json",
+            "library-search-dispatch-cards.json",
+            "library-search-rules-cards.json",
+            "target-player-basic-land-search-cards.json",
+        ),
+        deck_name="Target player basic land search",
+        land_count=24,
+    )
 
     def source(self, game, *, cast=False, counters=2):
         card = self.add(game.engine, "Fertilid", zone="hand" if cast else "battlefield")
@@ -82,8 +73,7 @@ class TargetPlayerBasicLandSearchNativeTests(InheritedNativeFixture, unittest.Te
     def assert_rejected(self, game, actor, command):
         before = authoritative_state_hash(game.state)
         accepted = len(game.commands)
-        result = game.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{actor}", command)
         self.assertFalse(result.state_changed)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(accepted, len(game.commands))
@@ -239,8 +229,7 @@ class TargetPlayerBasicLandSearchNativeTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(options, game.packet("pilot:B", full=True)["decision"]["ctx"]["options"])
         command = {"action_id": "choose", "replacement": orb_first}
         self.assert_rejected(game, "A", command)
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         land = game.state.cards[selected.object_id]
         self.assertEqual(("B", "B", "battlefield", False), (land.owner, land.controller, land.zone, land.tapped))

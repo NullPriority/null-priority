@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -26,6 +28,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_zone_discard_casts as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PaidGraveyardModelTests(unittest.TestCase):
@@ -194,13 +197,9 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(); path = Path(cls.temp.name)/'paid-graveyard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/paid-graveyard-cast-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Paid graveyard methods', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Paid graveyard methods')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def build(self, name, seed, *, mana=None, life=40, birds=False, fist=False, origin='graveyard'):
         s = self.session(seed); source = self.add(s.engine, name, zone=origin)
@@ -378,8 +377,7 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         self.add(s.engine, 'Grizzly Bears', seat='C', zone='battlefield', ref='surcharge-other-battlefield')
         private = self.add(s.engine, 'Generic Bound Growth', seat='C', zone='hand')
         removal = self.add(s.engine, 'Cremate', zone='hand')
-        self.prepare(s, mana={'C': 4, 'B': 3})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 4, 'B': 3})
         self.assertTrue(self.binding(s, source)['strict_capability_ready'])
 
         initial_action = self.action(s, source)
@@ -393,10 +391,9 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         )
         validate_paid_graveyard_option(s.engine, 'A', source, sealed_option, origin='graveyard')
 
-        removed = s.act('pilot:A', {
+        removed = scenario.accepted_action(self, s.act, 'pilot:A', {
             'action_id': 'cast:' + removal.ref, 'targets': [first.ref], 'pay': 'auto',
         })
-        self.assertTrue(removed.ok, removed.summary)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('exile', s.state.cards[first.object_id].zone)
         with self.assertRaisesRegex(ValueError, 'creature count changed'):
@@ -408,8 +405,7 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         command = {'action_id': current_action['id'], 'cost_option': current_option['id'], 'pay': 'auto'}
         self.reject(s, command, 'pilot:C')
         self.reject(s, {**command, 'cost_option': 'normal'})
-        cast = s.act('pilot:A', command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.assertEqual('stack', s.state.cards[source.object_id].zone)
         self.assertEqual(1, s.state.players['A'].mana_pool['C'])
         self.assertEqual(0, s.state.players['A'].mana_pool['B'])
@@ -431,10 +427,9 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
                 self.assertIn('battlefield-alternative:', option['id'])
                 self.assertEqual(origin == 'graveyard', 'graveyard-fixed-payment:' in option['id'])
                 self.assertEqual(expected, option['requirements']['GENERIC'])
-                cast = s.act('pilot:A', {
+                cast = scenario.accepted_action(self, s.act, 'pilot:A', {
                     'action_id': 'cast:' + source.ref, 'cost_option': option['id'], 'pay': 'auto',
                 })
-                self.assertTrue(cast.ok, cast.summary)
                 self.assertEqual(1 - expected, s.state.players['A'].mana_pool['C'])
                 self.assertEqual('stack', s.state.cards[source.object_id].zone)
                 self.replay(s)
@@ -517,7 +512,7 @@ class PaidGraveyardRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         all_names = {"Raffine's Guidance", 'Scourge of Nel Toth', 'Demonic Embrace', 'Wickerfolk Indomitable', 'Helbrute'}
@@ -595,7 +590,7 @@ class GrantedEscapeAuthorityTests(unittest.TestCase):
         )
         source = SimpleNamespace(object_id="grant", logical_object_id="grant@1")
         reentered = SimpleNamespace(object_id="grant", logical_object_id="grant@2")
-        spell = SimpleNamespace(zone="graveyard", logical_object_id="spell@6")
+        spell = SimpleNamespace(zone="graveyard", logical_object_id="spell@6", owner="A")
         printed = {"id": "printed", "kind": "mana", "requirements": {"W": 1}}
         host = SimpleNamespace(
             state=SimpleNamespace(players={}),

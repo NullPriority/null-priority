@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
 import random
-import tempfile
 import unittest
 
 from quorune import replacement_effects
@@ -11,7 +10,6 @@ from quorune import replacement_effects
 from common import ROOT, keep_all, make_session, pass_current
 from property_budget import property_transitions
 from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase
 from quorune.damage import (
     commit_prepared_damage_batch,
     damage_proposal,
@@ -30,7 +28,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
 from quorune.engine import GameRuleError
 from quorune.damage_modifier_state import (
     DamageModifierDuration,
@@ -81,6 +78,7 @@ from damage_replacement_support import (
     prevention_descriptor,
     quantity_descriptor,
 )
+from common import assert_saved_fixture_replay
 
 
 class DamageReplacementModelTests(DamageReplacementPipelineBase):
@@ -211,6 +209,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "prevention.damage.half_rounded_up.v1",
                 "prevention.damage.noncombat_life_gain.v1",
                 "prevention.damage.other_controlled_creature_counters.v1",
+                "prevention.damage.source-controller-opponents-mill.v1",
                 "prevention.damage.static-self-triggered-reflection.v1",
                 "prevention.damage.static-source-incarnation-counter.v1",
                 "replacement.damage.attached_creature_combat_double.v1",
@@ -224,6 +223,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "replacement.damage.redirect-to-enchanted-creature.v1",
                 "replacement.damage.redirect-to-equipped-creature.v1",
                 "replacement.damage.redirect-to-source.v1",
+                "replacement.damage.self-combat-counters-mill.v1",
                 "replacement.damage.source_qualified_double.v1",
             ],
             sorted(item["handler_id"] for item in inventory),
@@ -434,7 +434,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "cast",
@@ -444,18 +444,13 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "payment": {"W": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_stack(session)
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         shield = engine.state.damage_prevention_shields[0]
         self.assertEqual(chosen.ref, shield.scope.source_ref)
         self.assertNotEqual("$target.0", shield.scope.source_ref)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "nested-target-prevention"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "nested-target-prevention")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         result = commit_prepared_damage_batch(
@@ -675,7 +670,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "activate",
@@ -684,7 +679,6 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
                 "targets": [chosen.ref],
             },
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.resolve_stack(session)
         self.assertEqual(2, len(engine.state.damage_prevention_shields))
         application_groups = {
@@ -700,11 +694,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
             ),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "overlap-prevention-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "overlap-prevention-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         proposal = self.proposal(
             engine,
@@ -826,8 +816,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            passed = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         projected = StateProjector(self.db, engine.state)._decision("pilot:B")
         self.assertIsNotNone(projected)
@@ -839,14 +828,13 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
 
         life_before = engine.state.players["A"].life
         target_life_before = engine.state.players["B"].life
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "choices": {"replacement": second.effect_id},
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual(target_life_before, engine.state.players["B"].life)
         prevented = [
             event
@@ -872,11 +860,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "independent-prevention-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "independent-prevention-replay")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -131,8 +133,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
 
     def _reject(self, game, command, seat="B"):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _attackers(self, game):
@@ -157,8 +158,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
         ]
         for card in (trap, idle, shock, *sources):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, "CDDB")))
         action = self._quote(game, trap)
         cast = self._price(action, "alternate", {"GENERIC": 1, "W": 1})
@@ -173,8 +173,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
         ):
             self._reject(game, invalid)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
-        accepted = game.act("pilot:B", valid)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", valid)
         game = self.replay(game, load=True)
         self.cast(game, "C", shock, [small.ref])
         self.assertIsNone(self.resolve(game))
@@ -194,8 +193,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
                 plains = [self.add(game.engine, "Plains", seat="B", ref="arrow-funded-" + str(i)) for i in range(5)]
                 for card in (trap, *plains):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, list(zip(attackers[:count], "BCDD")))
                 action = self._quote(game, trap)
                 printed = self._price(action, "mana", {"GENERIC": 3, "W": 2})
@@ -235,7 +233,7 @@ class AttackingDividedDamageAlternativePriceTests(InheritedNativeFixture, unitte
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, LIVE_BATTLEFIELD_QUANTITY_CAPABILITY,

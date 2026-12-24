@@ -117,6 +117,16 @@ def fixed_typed_result_requires_current_ability(binding, template, required):
     )
 
 
+def _current_player_result(template, mechanics):
+    from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_MECHANIC
+    from ..rules.event_player_result_shapes import OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE
+    from ..rules.combat_damaged_player_metrics import TEMPLATE
+
+    return (template in {OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, TEMPLATE,
+                         "combat-damaged-player-land-counters-v1"}
+            or DRAW_STEP_SETTLEMENT_MECHANIC in mechanics)
+
+
 def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant, aggregated_zone_variant, ability_word_public_event_variants, public_event_variants, counter_event_variants, one_or_more_variants, multi_event_variants, effect_mechanics=(), result_template_id=None) -> tuple[str, ...]:
     values: list[str] = []
     from ..extra_combat_model import EQUIPPED_FIRST_COMBAT_ALL_ATTACKERS_TEMPLATE, EQUIPPED_FIRST_COMBAT_TEMPLATE
@@ -155,14 +165,7 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         current_ability = True
     if result_template_id == SOURCE_UPKEEP_HANDOFF_TEMPLATE:
         values.append(SPELL_HISTORY_TRANSFORM_COVERAGE)
-    from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_MECHANIC
-
-    from ..rules.event_player_result_shapes import OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE
-    from ..rules.combat_damaged_player_metrics import TEMPLATE as COMBAT_DAMAGE_METRICS_TEMPLATE
-
-    if result_template_id in {OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, COMBAT_DAMAGE_METRICS_TEMPLATE}:
-        current_ability = True
-    if DRAW_STEP_SETTLEMENT_MECHANIC in effect_mechanics:
+    if _current_player_result(result_template_id, effect_mechanics):
         current_ability = True
     from ..rules.rolled_graveyard_reanimation import MECHANIC as DIE_GRAVEYARD_REANIMATION_MECHANIC
     from ..rules.rolled_combat_counters import MECHANIC as DIE_COMBAT_COUNTER_MECHANIC
@@ -223,7 +226,9 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append('one_or_more_event_batch')
     if binding.variant in multi_event_variants:
         values.append('fixed_multi_event_subscription')
-    if binding.variant == "source_enters_or_attacks" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
+    if binding.variant in {"source_enters_or_attacks"} and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
+        values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    if binding.event.value == "creature.dies.self" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
     from ..rules.spell_cast_events import source_kicked_cast_condition_matches
 

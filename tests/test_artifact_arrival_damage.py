@@ -1,5 +1,7 @@
 """Real committed artifact counts, damage recipients and replay."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -10,12 +12,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.aggregated_arrival_counters import matched_arrival_identities
 from quorune.rules.aggregated_arrival_damage import CAPABILITY, artifact_arrival_damage_effect
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -38,18 +37,13 @@ class ArtifactArrivalDamageTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "artifact-arrival-damage.sqlite3"
         build_fixture_database([support, fixtures / "artifact-arrival-damage-cards.json",
                                 fixtures / "next-personal-turn-protection-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed artifact arrival damage", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Committed artifact arrival damage')
 
     def start(self, game, *cards, mana):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def triggers(self, game, source):
         return [item for item in game.state.stack if item.kind == "triggered_ability"

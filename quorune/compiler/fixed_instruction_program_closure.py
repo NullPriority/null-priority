@@ -68,7 +68,11 @@ from ..rules.owner_library_position_shapes import is_closed_draw_source_owner_to
 from ..rules.loot_transform_graveyard import is_closed_loot_transform_or_graveyard_cast_program
 from ..rules.controller_private_top_exile_model import is_closed_controller_private_top_exile_program
 from ..rules.controller_top_exile_activation import is_closed_controller_top_exile_program
-from ..rules.opponent_library_exile_triggers import is_closed_draw_then_opponent_exile_program
+from ..rules.opponents_only_activations import is_closed_program as is_closed_opponents_only_activation
+from ..rules.opponent_library_exile_triggers import (
+    is_closed_draw_then_opponent_exile_program,
+    is_closed_free_one_opponent_exile_program,
+)
 from ..rules.linked_exile_return_shapes import (
     is_closed_controller_library_top_hand_program, is_closed_linked_fading_activation_program,
 )
@@ -156,8 +160,7 @@ def is_closed_fixed_instruction_program(program):
     return _is_closed_typed_instruction_family(program)
 
 
-def _is_closed_typed_instruction_family(program):
-    """Check independently owned instruction shapes with their existing precedence."""
+def _declared_instruction_closure(program) -> bool | None:
     from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
     from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies
     from ..rules.convoked_connive import CAPABILITY as CONVOKED_CONNIVE, program_dependencies as convoked_connive_dependencies
@@ -168,11 +171,13 @@ def _is_closed_typed_instruction_family(program):
 
     from ..rules.departing_attacking_token import CAPABILITY as DEPARTING_TOKEN, departing_attacking_token_dependencies
     from ..rules.first_tap_untap import CAPABILITY as FIRST_TAP_UNTAP, first_tap_untap_dependencies
+    from ..rules.possibility_storm import POSSIBILITY_STORM_CAPABILITY, storm_dependencies
     from ..rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies
     from ..rules.opposing_token_copy import CAPABILITY as OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies
 
     for capability, closes in ((SOURCE_POWER_SACRIFICE, sacrifice_source_power_dependencies),
             (DEPARTING_TOKEN, departing_attacking_token_dependencies), (FIRST_TAP_UNTAP, first_tap_untap_dependencies),
+            (POSSIBILITY_STORM_CAPABILITY, storm_dependencies),
             (LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies), (OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies),
             (SACRIFICE_RETURN, original_sacrifice_return_program),
             (OPPONENT_PREFIX, opponent_land_prefix_dependencies), (CONVOKED_CONNIVE, convoked_connive_dependencies)):
@@ -181,6 +186,13 @@ def _is_closed_typed_instruction_family(program):
                 return bool(closes(program))
             except (TypeError, ValueError, KeyError):
                 return False
+
+
+def _is_closed_typed_instruction_family(program):
+    """Check independently owned instruction shapes with their existing precedence."""
+    declared = _declared_instruction_closure(program)
+    if declared is not None:
+        return declared
     from ..rules.departing_x_reflexive import is_closed_program as is_closed_departure_x_program
     from ..rules.name_stickers import is_closed_program as is_closed_name_sticker_program
     from ..resolving_cast_budget_model import is_closed_body as is_closed_budgeted_cast_body
@@ -195,6 +207,17 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.target_land_type import is_closed_target_land_type_program
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
+    from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
+    from ..semantic_runtime.announced_unblockable_power import is_closed_announced_unblockable_power2_program
+    from ..semantic_runtime.damage_and_controller_draw_x import is_closed_damage_and_draw_x_program
+    from ..semantic_runtime.turn_graveyard_loss import is_closed_turn_graveyard_loss_program
+    from ..semantic_runtime.goad_draw_mana import is_closed_goad_draw_add_red_program
+    from ..semantic_runtime.roll_d4_treasure_pass_right import is_closed_roll_d4_treasures_pass_right_program
+    from ..semantic_runtime.target_become_prepared import is_closed_target_become_prepared_program
+    from ..semantic_runtime.multi_zone_artifact_copy import is_closed_multi_zone_artifact_copy_program
+    from ..semantic_runtime.ghost_vacuum import is_closed_ghost_vacuum_program
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import is_closed_mass_sac_reanimate_prior_program
+    from ..semantic_runtime.graveyard_adventure import is_closed_graveyard_adventure_program
     from ..rules.fixed_damage_roles import is_closed_fixed_damage_role_program
     from ..rules.loyalty_damage import is_closed_loyalty_damage_program
     from ..rules.optional_source_damage import is_closed_optional_source_damage_program
@@ -220,6 +243,8 @@ def _is_closed_typed_instruction_family(program):
         is_closed_controller_private_top_exile_program,
         is_closed_loot_transform_or_graveyard_cast_program,
         is_closed_draw_then_opponent_exile_program,
+    is_closed_free_one_opponent_exile_program,
+    is_closed_opponents_only_activation,
         is_closed_fixed_source_sacrifice_program,
         is_closed_target_all_counter_variant_program,
         is_closed_chosen_counter_removal_program,
@@ -230,6 +255,17 @@ def _is_closed_typed_instruction_family(program):
         is_closed_target_land_type_program,
         is_closed_graveyard_recycling_program,
         is_closed_target_library_inspection_program,
+        is_closed_random_hand_look_program,
+        is_closed_announced_unblockable_power2_program,
+        is_closed_damage_and_draw_x_program,
+        is_closed_turn_graveyard_loss_program,
+        is_closed_goad_draw_add_red_program,
+        is_closed_roll_d4_treasures_pass_right_program,
+        is_closed_target_become_prepared_program,
+        is_closed_multi_zone_artifact_copy_program,
+        is_closed_ghost_vacuum_program,
+        is_closed_mass_sac_reanimate_prior_program,
+        is_closed_graveyard_adventure_program,
         is_closed_fixed_damage_role_program,
         is_closed_excess_treasure_program,
         is_closed_loyalty_damage_program,

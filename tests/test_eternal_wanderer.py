@@ -1,41 +1,32 @@
 """Native owner-timed loyalty and simultaneous controller-selected sacrifice."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import OWNER_NEXT_END_STEP_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.keep_permanents_by_type import CONTROLLER_CREATURE_KEEP_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 WANDERER = "The Eternal Wanderer"
 
 
 class EternalWandererTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "eternal-wanderer.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/owner-timed-loyalty-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Wanderer loyalty", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="eternal-wanderer.sqlite3",
+        sources=("owner-timed-loyalty-cards.json",),
+        deck_name="Wanderer loyalty",
+        land_count=35,
+    )
 
     def card(self, game, original):
         return game.state.cards[original.object_id]
@@ -60,8 +51,7 @@ class EternalWandererTests(InheritedNativeFixture, unittest.TestCase):
         legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(command["action_id"], [option["id"] for option in legal])
         before = source.counters["loyalty"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(before + delta, self.card(game, walker).counters["loyalty"])
         return command
 
@@ -179,8 +169,7 @@ class EternalWandererTests(InheritedNativeFixture, unittest.TestCase):
         for actor, refs in (("D", [chosen.ref]), ("A", []), ("A", [chosen.ref, chosen.ref])):
             self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "cards": refs}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [chosen.ref]})
 
     def sacrifice_witness(self):
         game = self.session(606_511_031)

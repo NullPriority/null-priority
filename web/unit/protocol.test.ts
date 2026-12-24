@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { readOutcomes } from "../src/outcomes.ts";
 import { applyPatch, canFollowProjection, ingestPacket } from "../src/protocol.ts";
 import { restoreProjectionText } from "../src/table/session/projectionText.ts";
 import type { DecisionPacket } from "../src/generated/protocol";
@@ -225,4 +226,23 @@ test("reused canonical branches stay immutable and changed branches still verify
   await assert.rejects(ingestPacket(initial, { ...delta, patch: [
     { op: "replace", path: "/players/A/life", value: 7 }, delta.patch[1],
   ] }), /Projected-state hash mismatch/);
+});
+
+test("authorized outcomes recover from overlapping pages without guessing missing facts", () => {
+  const base = { actor: "A", audience: "public", stage: "committed", revision: 7, group: "roll" };
+  const die = { id: 2, result_v1: { ...base, event_id: 2, kind: "die", sides: 20, effective: 22 } };
+  const coin = { id: 3, result_v1: { ...base, event_id: 3, kind: "coin", won: false } };
+  const choices = [["A", "0007"], ["B", "9007199254740993"]];
+  const reveal = { id: 40, result_v1: { ...base, event_id: 40, kind: "secret_numbers", choices } };
+  const rows = readOutcomes([reveal, coin], [coin, die], [reveal]);
+  assert.deepEqual(rows, [die.result_v1, coin.result_v1, reveal.result_v1]);
+  assert.deepEqual(readOutcomes([
+    { ...die, id: 1 }, { id: 2, summary: "Legacy roll" },
+    { id: 2, result_v1: { ...die.result_v1, natural: 22 } },
+    { id: 3, result_v1: { ...coin.result_v1, face: "maybe" } },
+    { id: 3, result_v1: { ...coin.result_v1, stage: "pending" } },
+    { id: 40, result_v1: { ...reveal.result_v1, audience: "private" } },
+    { id: 40, result_v1: { ...reveal.result_v1, choices: [["A", 7]] } },
+    { id: 40, result_v1: { ...reveal.result_v1, kind: "secret_vote" } },
+  ]), []);
 });

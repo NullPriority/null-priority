@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -9,6 +11,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiled_activated_abilities import compiled_activated_abilities
@@ -52,6 +55,7 @@ from quorune.rules.token_creation_capability_shapes import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json"
@@ -78,7 +82,7 @@ def compiler_record(
     type_line: str = "Sorcery",
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{2}",
@@ -87,17 +91,7 @@ def compiler_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -105,15 +99,12 @@ class FixedTokenProductionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY)
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4) -> CommanderSession:
         session = make_session(
@@ -533,19 +524,14 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {"action_id": f"activate:{inquiry.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"activate:{inquiry.ref}:ab1"})
         self.pass_until_empty(session)
         clue = next(card for card in engine.state.cards.values() if card.is_token and card.printed_name == "Clue Token")
         [clue_ability] = compiled_activated_abilities(engine, clue)
         self.assertEqual("builtin:draw:1", clue_ability.builtin_semantic_key)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "investigate-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "investigate-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         cache = self.add_card(session, name="Token Cache", ref="cache", owner="A")
@@ -553,6 +539,8 @@ class FixedTokenProductionTests(unittest.TestCase):
         for program in programs:
             item = StackItem(stack_id=f"stack:{program.ability_id}", ref=f"S-{program.ability_id}", kind="triggered_ability", controller="A", label=program.label, source_object_id=cache.object_id, semantic_key=program.key, visibility=list(engine.seats), context={"source_logical_object_id": cache.logical_object_id})
             engine.state.stack.append(item)
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine._continue_resolution(stack_ref=item.ref, effects=[dict(effect) for effect in program.effects], destination=None, note=program.notes)
         created = {card.printed_name: card for card in engine.state.cards.values() if card.is_token}
         self.assertTrue({"Clue Token", "Powerstone Token", "Junk Token", "Vibranium Token"}.issubset(created))
@@ -660,22 +648,20 @@ class FixedTokenProductionTests(unittest.TestCase):
         replay_session.commands.clear()
         replay_session.decisions.clear()
 
-        result = replay_session.act(
+        result = scenario.accepted_action(self, replay_session.act,
             "pilot:A",
             {"action_id": f"activate:{powerstone.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, replay_engine.state.players["A"].mana_pool["C"])
         self.assertEqual(
             1,
             replay_engine.state.players["A"].stats["restricted_mana"]
             ["nonartifact_spell_prohibited"]["C"],
         )
-        result = replay_session.act(
+        result = scenario.accepted_action(self, replay_session.act,
             "pilot:A",
             {"action_id": f"activate:{junk.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(replay_session)
         self.assertEqual("outside", junk.zone)
         self.assertEqual("exile", replay_engine.state.cards[top].zone)
@@ -684,11 +670,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             replay_engine.state.cards[top].annotations,
         )
         expected_hash = authoritative_state_hash(replay_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "predefined-token-record"
-            replay_session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, replay_session, "predefined-token-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiled_restricted_mana_is_controller_scoped_and_replays(self):
@@ -726,22 +708,20 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{creature_prism.ref}:ab1",
                 "mana_output": {"G": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"activate:{artifact_prism.ref}:ab1",
                 "mana_output": {"U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, engine.state.players["A"].mana_pool["G"])
         self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
         restrictions = engine.state.players["A"].stats["restricted_mana"]
@@ -756,11 +736,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "restricted-mana-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "restricted-mana-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_afterlife_uses_previous_controller_and_permanent_graveyard_lki(self):
@@ -806,11 +782,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             )
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "afterlife-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "afterlife-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_afterlife_instances_share_apnap_batch_and_replay(self):
@@ -860,11 +832,10 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"action_id": "order", "triggers": list(reversed(refs))},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             ["B", "C", "C"],
             [item.controller for item in engine.state.stack],
@@ -879,11 +850,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual(2, sum(card.controller == "C" for card in spirits))
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "afterlife-apnap-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "afterlife-apnap-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_copy_and_delayed_tokens_revalidate_and_replay(self):
@@ -904,7 +871,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
         stale_engine.state.players["A"].mana_pool.update({"C": 2, "U": 1})
         self.prepare_priority(stale_session)
-        result = stale_session.act(
+        result = scenario.accepted_action(self, stale_session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{stale_spell.ref}",
@@ -913,7 +880,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 2, "U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         stale_engine.move_card(stale.object_id, "graveyard", semantic_events=True)
         stale_engine.move_card(
             stale.object_id,
@@ -958,7 +924,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{spell.ref}",
@@ -967,7 +933,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 2, "U": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         copied = [
             card
@@ -978,8 +943,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual("1", engine._effective_card_data(copied[0])["power"])
 
         engine.state.players["A"].mana_pool["G"] = 1
-        result = session.act("pilot:A", {"action_id": f"activate:{delayed.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"activate:{delayed.ref}:ab1"})
         self.pass_until_empty(session)
         self.assertEqual("graveyard", delayed.zone)
         self.assertTrue(any(trigger.active for trigger in engine.state.delayed_triggers))
@@ -991,16 +955,11 @@ class FixedTokenProductionTests(unittest.TestCase):
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.assertTrue(any(card.is_token and card.printed_name == "Butterfly" for card in engine.state.cards.values()))
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "fixed-token-production-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-token-production-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_changeling_token_and_fixed_equip_compose_and_replay(self):
@@ -1068,11 +1027,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "changeling-equip-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "changeling-equip-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_junk_impulse_composes_with_equip_and_target_predicate(self):
@@ -1145,7 +1100,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.pass_until_empty(session)
         self.assertEqual(creature.object_id, harness.attached_to)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{breakdown.ref}",
@@ -1154,7 +1109,6 @@ class FixedTokenProductionTests(unittest.TestCase):
                 "payment": {"C": 1, "R": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("graveyard", harness.zone)
         self.assertIsNone(harness.attached_to)
@@ -1166,11 +1120,10 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual(2, len(junks))
         self.assertIn(first_junk, junks)
         top = engine.state.players["A"].zones["library"][-1]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{first_junk.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("outside", first_junk.zone)
         self.assertEqual("exile", engine.state.cards[top].zone)
@@ -1180,11 +1133,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "junk-equip-target-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "junk-equip-target-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_departed_aura_investigate_preserves_attachment_lki_and_draw(self):
@@ -1240,11 +1189,10 @@ class FixedTokenProductionTests(unittest.TestCase):
             if card.is_token and card.printed_name == "Clue Token"
         )
         hand_before = len(engine.state.players["A"].zones["hand"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": f"activate:{clue.ref}:ab1"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until_empty(session)
         self.assertEqual("outside", clue.zone)
         self.assertEqual(
@@ -1253,11 +1201,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "aura-investigate-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "aura-investigate-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_token_replacement_order_rollback_and_privacy(self):
@@ -1293,6 +1237,7 @@ if __name__ == "__main__":
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
@@ -1359,8 +1304,7 @@ class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
                                for index in range(3)]
         for card in (source, wise, first):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 2})
 
         def tokens(current):
             return [card for card in current.state.cards.values()
@@ -1378,8 +1322,7 @@ class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**action, "mana_output": {"U": 2, "R": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {**action, "mana_output": {"U": 3}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**action, "mana_output": {"U": 3}})
         self.assertEqual(3, game.state.players["A"].mana_pool["U"])
         self.assertEqual([], game.state.stack)
         self.assertEqual([], tokens(game))

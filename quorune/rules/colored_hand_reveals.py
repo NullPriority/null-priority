@@ -7,6 +7,7 @@ from ..colored_hand_reveal_model import (
 )
 from ..replacement.immutable import thaw_value
 from ..mana import MANA_COLORS
+from .p2_sa_12 import OptionalBeholdTreasure, SARKHAN_BEHOLD_CAPABILITY, ENTRY_CAPS, BEHOLD_TEMPLATE
 
 
 ACTIVATED_COLORED_REVEAL_CAPABILITY = "hand.reveal.colored_count_activation"
@@ -37,13 +38,15 @@ def _fixed_mana_and_tap(cost):
 
 
 def colored_reveal_result_dependencies(spec):
-    if isinstance(spec, MatchingManaValueHandRevealSpec):
+    if isinstance(spec, (MatchingManaValueHandRevealSpec, OptionalBeholdTreasure)):
         from ..fixed_token_production import treasure_token_effect
         from .committed_quantity_followups import fixed_followup_capabilities
 
         required = fixed_followup_capabilities(treasure_token_effect(1))
         if not required:
             raise ValueError("Matching mana values require the canonical Treasure definition")
+        if isinstance(spec, OptionalBeholdTreasure):
+            return tuple(sorted({CAP, SARKHAN_BEHOLD_CAPABILITY, *ENTRY_CAPS, *required}))
         return tuple(sorted({CAP, MATCHED_MANA_REVEAL_CAPABILITY, *required}))
     effect=spec.result.materialize(2);schema=thaw_value(spec.result.target_schema) if spec.result.target_schema is not None else None
     op=effect['op']
@@ -68,6 +71,8 @@ def colored_hand_reveal_node_capabilities(*,effects,target_schema,mechanic_ids):
     if MECHANIC not in mechanic_ids or len(effects)!=1 or effects[0].get('op')!=OP:return ()
     try:
         spec=decode_colored_hand_reveal(effects[0])
+        if isinstance(spec, OptionalBeholdTreasure):
+            return ()
         expected_schema = None if isinstance(spec, MatchingManaValueHandRevealSpec) else spec.result.target_schema
         if thaw_value(expected_schema)!=thaw_value(target_schema):return ()
         return colored_reveal_result_dependencies(spec)
@@ -88,10 +93,20 @@ def colored_hand_reveal_activation_capabilities(*, effects, target_schema, mecha
 def colored_hand_reveal_program_dependencies(program):
     found = [effect for effect in program.effects if isinstance(effect, Mapping) and effect.get("op") == OP]
     if not found:
+        if SARKHAN_BEHOLD_CAPABILITY in program.capability_dependencies:
+            raise ValueError("Missing optional behold instruction")
         if MATCHED_MANA_REVEAL_CAPABILITY in program.capability_dependencies:
             raise ValueError("Matching mana values require their complete top-level chapter instruction")
         return ()
     spec = decode_colored_hand_reveal(found[0])
+    if isinstance(spec, OptionalBeholdTreasure):
+        if (len(program.effects) != 1 or program.event != "permanent.enter.self"
+                or program.active_zone != "battlefield" or program.trigger_limit is not None
+                or program.target_schema is not None or program.cost_schema is not None
+                or program.provenance.get("template_id") != BEHOLD_TEMPLATE
+                or program.handlers or program.event_condition is not None):
+            raise ValueError("Optional Behold requires the unqualified original entry")
+        return colored_reveal_result_dependencies(spec)
     if isinstance(spec, MatchingManaValueHandRevealSpec):
         if (len(program.effects) != 1 or len(found) != 1 or program.event != "saga.chapter.3"
                 or program.active_zone != "battlefield" or "saga_chapter_dispatch" not in program.coverage

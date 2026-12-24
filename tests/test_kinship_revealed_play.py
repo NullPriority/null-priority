@@ -1,15 +1,14 @@
 """Actual shared-type reveal followed by an optional spell or land play."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -18,31 +17,24 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.shared_type_library_model import SHARED_TYPE_PLAY_CAPABILITY
 from quorune.semantic_runtime.action_permissions import LAND_PLAY_ACCOUNTING_STAT, LAND_PLAY_ACCOUNTING_VERSION
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_shared_creature_type_quantities import SharedTypeLibraryNativeFixture
 
 
 class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "kinship-play.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "shared-type-library-cards.json",
-            fixtures / "controlled-chosen-subtype-addition-cards.json",
-            fixtures / "cast-after-attacking-cards.json",
-            fixtures / "optional-result-followup-cards.json",
-            fixtures / "external-entry-tapped-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Kinship resolution", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = native_fixture.native_database_setup(
+        filename='kinship-play.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'shared-type-library-cards.json',
+            'controlled-chosen-subtype-addition-cards.json',
+            'cast-after-attacking-cards.json',
+            'optional-result-followup-cards.json',
+            'external-entry-tapped-cards.json',
+        ),
+        deck_name='Kinship resolution',
+        land='Generic Bound Plains',
+    )
 
     def scene(self, seed, card_name, *, adaptation=False):
         game = self.private_library_session(seed, top_name=card_name)
@@ -61,8 +53,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
             rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             choice, = [row["id"] for row in rows if row["id"].endswith(":treefolk")]
-            accepted = game.act("pilot:A", {"action_id":"choose","replacement":choice})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose","replacement":choice})
             self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
@@ -99,8 +90,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             **command, "cast":{**command["cast"],"card":"another-library-card"},
         }).ok)
         self.assertEqual(old, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_original_reveals_then_casts_the_one_library_spell_without_mana(self):
         game, _, top = self.scene(2072801, "Ironroot Treefolk")
@@ -192,7 +182,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             self.assertNotEqual("exact",compile_oracle_card(
                 altered, capability_registry=self.registry, capability_profile="commander_review",
             ).status)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"]==SHARED_TYPE_PLAY_CAPABILITY)
         selected.update(status="blocked",blockers=["Withdraw the reviewed offer authority."])
         registry = CapabilityRegistry(raw)

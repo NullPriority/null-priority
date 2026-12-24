@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -15,6 +17,7 @@ from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_CAPABILITY as CA
 from scripts.build_test_database import build_fixture_database
 import test_optional_life_cost_reductions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Zaffai and the Tempests',"Danitha, New Benalia's Light",'Vision, Spectral Synthezoid',
     'Gisa and Geralf','Karador, Ghost Chieftain','One with the Multiverse')
@@ -79,11 +82,9 @@ class TurnCastGrantTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'turn-grants.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/turn-cast-grant-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source turn casting grants',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source turn casting grants')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def options(self,s,card,seat='A'):
         self.priority(s,seat)
@@ -119,8 +120,7 @@ class TurnCastGrantTests(unittest.TestCase):
         self.checkpoint(game)
         self.assertFalse(self.options(game, own))
         self.assertFalse(current_graveyard_turn_play_grants(game.engine, "A"))
-        cast = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         self.assertTrue(current_graveyard_turn_play_grants(game.engine, "A"))
@@ -128,8 +128,7 @@ class TurnCastGrantTests(unittest.TestCase):
         game = self.replay(game, load=True)
 
         play = {"action_id": "play-land:" + land.ref}
-        played = game.act("pilot:A", play)
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", play)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id":"play-land:" + second_land.ref}).ok)
@@ -151,8 +150,7 @@ class TurnCastGrantTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
         self.priority(game,"A")
-        cast = game.act("pilot:A", {"action_id":"cast:" + future.ref,"pay":"auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"cast:" + future.ref,"pay":"auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[future.object_id].zone)
         self.replay(game, load=True)
@@ -186,8 +184,13 @@ class TurnCastGrantTests(unittest.TestCase):
         for key,value in (('schema_version',True),('origins',['exile']),('without_mana_cost',1)):
             raw=template[1]['grant'].copy();raw[key]=value
             with self.assertRaises(ValueError):TurnCastGrantSpec.from_dict(raw)
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=TURN_CAST_SERRA_CAPABILITY]
+        without_serra=CapabilityRegistry(raw);without_serra.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Serra Paragon',):
-            ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
+            ir=compile_oracle_card(self.db.lookup(name),capability_registry=without_serra,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)
         kess=compile_oracle_card(self.db.lookup('Kess, Dissident Mage'),capability_registry=self.registry,capability_profile='commander_review')
         self.assertEqual('exact',kess.status,kess.material_residuals)
@@ -414,7 +417,7 @@ class TurnCastGrantTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn turn source grant'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -444,8 +447,7 @@ class TurnCastGrantTests(unittest.TestCase):
         instant = self.add(game.engine, "Lightning Bolt", zone="graveyard")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
 
         first_options = self.grants(game, first)
         self.assertEqual(2, len(first_options))
@@ -491,14 +493,12 @@ class TurnCastGrantTests(unittest.TestCase):
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         explore = self.add(game.engine, "Explore", zone="hand")
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
-        self.prepare(game, mana={"W": 1, "C": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1, "G": 1})
         offer, = land_offers(game, forest)
         self.assertEqual(source.ref, offer["permission_source"])
         command = {"action_id": offer["id"], "land_play_permission": offer["land_play_permission"]}
         self.reject(game, command, "pilot:B")
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("battlefield", game.state.cards[forest.object_id].zone)
         self.assertEqual((), current_turn_cast_grants(game.engine, "A", island, for_land=True))
         self.assertEqual([], land_offers(game, island))
@@ -519,8 +519,7 @@ class TurnCastGrantTests(unittest.TestCase):
         self.add(off_turn.engine, "Muldrotha, the Gravetide")
         land = self.add(off_turn.engine, "Forest", zone="graveyard")
         spell = self.add(off_turn.engine, "Ornithopter", zone="graveyard")
-        self.prepare(off_turn, active="B")
-        self.checkpoint(off_turn)
+        scenario.prepare_checkpoint(self, off_turn, active="B")
         self.assertEqual([], land_offers(off_turn, land))
         self.assertEqual([], self.options(off_turn, spell))
         self.replay(off_turn, load=True)
@@ -531,8 +530,7 @@ class TurnCastGrantTests(unittest.TestCase):
         target = self.add(game.engine, "Generic Bound Body")
         creature = self.add(game.engine, "Ornithopter", zone="graveyard")
         dryad = self.add(game.engine, "Leafcrown Dryad", zone="graveyard")
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         all_dryad_options = self.grants(game, dryad)
         self.assertEqual(3, len(all_dryad_options))
         bestow_quote, = [option for option in all_dryad_options if "Bestow" in option["label"]]
@@ -612,8 +610,7 @@ class WalkInClosetNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, room, private
 
     def prepare_room(self, game):
-        self.prepare(game, mana={"C": 22, "G": 9, "W": 3, "B": 3, "R": 3, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 22, "G": 9, "W": 3, "B": 3, "R": 3, "U": 1})
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -626,8 +623,7 @@ class WalkInClosetNativeTests(InheritedNativeFixture, unittest.TestCase):
         return next((row for row in self.actions_for(game, seat) if row["id"] == action), None)
 
     def act_ok(self, game, seat, action):
-        result = game.act("pilot:" + seat, action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, action)
 
     def reject(self, game, seat, command):
         from quorune.projection import StateProjector
@@ -635,8 +631,7 @@ class WalkInClosetNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         views = {actor: StateProjector(self.db, game.state)._snapshot("pilot:" + actor) for actor in "ABCD"}
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for actor, view in views.items():
             self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + actor))
@@ -887,7 +882,7 @@ class ActivatedGraveyardPermitShapeTests(unittest.TestCase):
         ):
             with self.subTest(fields=tuple(invalid)):
                 self.assertFalse(activated_graveyard_turn_play_node_capabilities(**{**shape, **invalid}))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == ACTIVATED_CAPABILITY:
                 row.update(status="blocked", blockers=["new activation authority removed"])
@@ -947,10 +942,7 @@ class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _world(self, seed):
         game = self.session(seed)
@@ -979,8 +971,7 @@ class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.act("pilot:A", {**command, "pay": "manual", "payment": {"C": 3}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game.state.stack[-1]
 
     def test_original_paid_source_survives_exile_replays_and_keeps_ordinary_plays(self):
@@ -1000,8 +991,7 @@ class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
         grant, = current_graveyard_turn_play_grants(game.engine, "A")
         self.assertEqual((source.object_id, initial), (grant.source.object_id, grant.source.logical_object_id))
         self.assertFalse(current_graveyard_turn_play_grants(game.engine, "B"))
-        played = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.assertFalse(game.act("pilot:A", {"action_id": f"play-land:{later.ref}"}).ok)
         option, = self.options(game, spell)
         self.assertEqual("normal", option["id"])
@@ -1011,8 +1001,7 @@ class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         self.priority(game, "B")
-        result = game.act("pilot:B", {"action_id": f"cast:{other.ref}", "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": f"cast:{other.ref}", "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
         self.replay(game, load=True)

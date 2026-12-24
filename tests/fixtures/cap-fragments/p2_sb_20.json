@@ -1,0 +1,215 @@
+{
+  "bundle": "p2-b2-05",
+  "worker": "p2-sb-20",
+  "capabilities": [
+    {
+      "id": "continuous.anthem.cards_drawn_this_turn",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "121.1",
+        "604.1",
+        "611.3a",
+        "611.3b",
+        "613.4c"
+      ],
+      "dependencies": [
+        "continuous.power_toughness.fixed_anthem",
+        "zone.draw.library_to_hand"
+      ],
+      "applicability": {
+        "summary": "Layer 7c static anthem giving creatures you control +X/+X, where X is the number of cards you've drawn this turn (from authoritative player.stats['cards_drawn_by_turn']).",
+        "inputs": [
+          "source on battlefield with active controller",
+          "player.stats['cards_drawn_by_turn'][str(turn_sequence)]"
+        ],
+        "outputs": [
+          "Layer 7c ContinuousEffect modifying power and toughness by (+X, +X) on controlled creatures"
+        ],
+        "exclusions": [
+          "opponents' creatures and opponents' draws",
+          "cards drawn on previous turns"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_05",
+        "quorune.semantic_runtime.p2_b2_05_runtime.KnowledgeIsPowerAnthemHandler",
+        "quorune.semantic_runtime.p2_b2_05_runtime.knowledge_is_power_static_quantity",
+        "quorune.semantic_runtime.continuous_registry.default_continuous_effect_component_registry",
+        "quorune.card_programs.runtime._continuous_component_source_context"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_counts_prior_draws_and_stops_on_departure_or_control_change"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_ignores_opponent_draws_and_resets_next_turn"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_20.P2Sb20KnowledgeIsPowerEngineTests.test_knowledge_is_power_scales_dynamically_with_draws_this_turn"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.mission_briefing.surveil_and_cast_graveyard_exile",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "400.7",
+        "601.3",
+        "608.2c",
+        "614.6",
+        "701.25"
+      ],
+      "dependencies": [
+        "library.surveil.fixed_controller",
+        "casting.permission.source_graveyard_exile",
+        "casting.permission.targeted_graveyard_loyalty",
+        "zone.impulse_access.fixed"
+      ],
+      "applicability": {
+        "summary": "Surveil 2, then untargeted choice of an instant or sorcery card in your graveyard (including one just surveilled). Grants paid cast permission this turn with an exile-instead-of-graveyard replacement rider bound to that object incarnation.",
+        "inputs": [
+          "controller's top 2 library cards (private surveil)",
+          "instant or sorcery card in controller's graveyard after surveil commits"
+        ],
+        "outputs": [
+          "SurveilLibraryIntent followed by MissionBriefingGrantIntent writing LOYALTY_GRAVEYARD_CAST_FIELD"
+        ],
+        "exclusions": [
+          "Mission Briefing itself while resolving on the stack",
+          "non-instant/non-sorcery cards and opponents' graveyards",
+          "casting without paying mana cost or ignoring timing rules"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_05",
+        "quorune.semantic_runtime.p2_b2_05_runtime.MissionBriefingGrantIntent",
+        "quorune.semantic_runtime.p2_b2_05_runtime.execute_mission_briefing_grant_intent",
+        "quorune.semantic_choices.p2_b2_05_choices.MissionBriefingChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_surveils_chooses_surveilled_spell_casts_and_exiles_it"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_excludes_creatures_opponent_gy_and_self_and_expires_on_turn_change",
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_auto_continues_when_no_eligible_graveyard_spell"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_preserves_sorcery_timing_and_handles_countered_exile"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_surveils_chooses_surveilled_spell_casts_and_exiles_it"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_surveils_chooses_surveilled_spell_casts_and_exiles_it"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_20.P2Sb20MissionBriefingEngineTests.test_mission_briefing_surveils_chooses_surveilled_spell_casts_and_exiles_it"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.mob_verdict.secret_council_vote_damage_draw",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "101.4",
+        "120.1",
+        "120.2",
+        "121.1",
+        "608.2c"
+      ],
+      "dependencies": [
+        "damage.batch.fixed_set",
+        "zone.draw.library_to_hand"
+      ],
+      "applicability": {
+        "summary": "Secret council voting where each active player secretly votes for another active player (no self-vote, no abstaining). Prior votes stay concealed from projections until all active players vote, then votes reveal and Mob Verdict deals 2 damage per vote to each voted opponent and each creature they control, and controller draws 1 card per vote received.",
+        "inputs": [
+          "secret player vote from each active seat in APNAP order"
+        ],
+        "outputs": [
+          "RecordChoiceIntent revealing all votes and counts",
+          "damage_fixed_set (2 damage per vote to opponent + their creatures)",
+          "draw (1 card per vote received by controller)"
+        ],
+        "exclusions": [
+          "self-votes and abstentions",
+          "pre-reveal disclosure of votes"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_05",
+        "quorune.semantic_runtime.p2_b2_05_runtime.bind_p2_b2_05_effect",
+        "quorune.semantic_choices.p2_b2_05_choices.MobVerdictSecretCouncilChoiceHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_four_player_secret_votes_damage_and_draw"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_rejects_self_vote_and_abstain"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_two_player_forced_votes"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_four_player_secret_votes_damage_and_draw"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_conceals_votes_until_all_players_vote"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_20.P2Sb20MobVerdictEngineTests.test_mob_verdict_four_player_secret_votes_damage_and_draw"
+      ],
+      "blockers": []
+    }
+  ]
+}

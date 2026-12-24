@@ -1,34 +1,25 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class GroupedSubtypeArrivalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "grouped-subtype-arrival.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/second-ability-resolution-draw-cards.json",
-            ROOT / "tests/fixtures/grouped-subtype-arrival-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("GroupedSubtypeArrivalTests", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="grouped-subtype-arrival.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "second-ability-resolution-draw-cards.json",
+            "grouped-subtype-arrival-cards.json",
+        ),
+        deck_name="GroupedSubtypeArrivalTests",
+        land="Generic Bound Plains",
+    )
 
     def test_subtype_union_is_pinned_and_other_controlled_only(self):
         record = self.db.lookup("Valley Questcaller", fuzzy=False)
@@ -54,8 +45,7 @@ class GroupedSubtypeArrivalTests(InheritedNativeFixture, unittest.TestCase):
         rabbits = self.add(game.engine, "Hop to It", zone="hand")
         for card in (source, other, rabbits):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"W": 9, "C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 9, "C": 8})
         for spell in (source, other):
             self.cast(game, "A", spell)
             self.resolve_top(game)

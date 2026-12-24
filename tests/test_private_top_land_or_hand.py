@@ -1,18 +1,14 @@
 """Risen Reef puts the private top card in hand whenever that card stays out of the battlefield."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.library_battlefield_model import private_top_land_or_hand_effect
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -20,16 +16,11 @@ ORIGINAL = "Risen Reef"
 
 
 class PrivateTopLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-top-land-or-hand.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/private-top-land-or-hand-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private singleton and hand", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="private-top-land-or-hand.sqlite3",
+        sources=("private-top-land-or-hand-cards.json",),
+        deck_name="Private singleton and hand",
+    )
 
     def test_complete_original_keeps_its_elemental_event_and_mandatory_hand_alternative(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -57,8 +48,7 @@ class PrivateTopLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(object_id, "exile", log=False, semantic_events=False)
         else:
             top = self.add(game.engine, top_name, zone="library", ref="reef-private-top")
-        self.prepare(game, mana={"C": 5, "G": 1, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 1, "U": 3})
         self.cast_for(game, "A", reef, reserve={"C": 4, "U": 2})
         self.resolve_top(game)
         self.until(game, lambda current: self.trigger_count(current, reef) == 1)
@@ -83,8 +73,7 @@ class PrivateTopLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "choice": "keep"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game
 

@@ -7,13 +7,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
 import test_reflexive_payments as reflexive
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 ORIGINALS=('Irreverent Gremlin','Savai Thundermane','Drillworks Mole','Secrets of the Golden City',
     "Vona's Hunger",'Pride of Conquerors','Golden Demise')
@@ -26,8 +26,7 @@ class CensusAdmissionRetentionTests(unittest.TestCase):
         build_fixture_database(ROOT/'tests/fixtures/census-admission-retention-cards.json',path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def program(self,name):
         record=self.db.lookup(name);ir=compile_oracle_card(record,capability_registry=self.registry,capability_profile='commander_review')
@@ -79,12 +78,9 @@ class CensusAdmissionNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'native.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/census-admission-retention-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Census retention',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Census retention')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_savai_life_is_paid_reflexive_result_and_illegal_target_loses_both_results(self):
         for mode in ('decline','resolve','bounce'):

@@ -184,7 +184,11 @@ def _failed_jobs(run: RunAttempt, failed: tuple[str, ...], jobs: Iterable[dict])
             continue
         for gate in failed:
             prefix = _JOB_NAMES[gate]
-            belongs = name.startswith(prefix) if prefix.endswith(" / ") else name == prefix
+            belongs = (
+                name.startswith(prefix)
+                if prefix.endswith(" / ")
+                else (name == prefix or (gate == "generated" and name.startswith(prefix + " / ")))
+            )
             if belongs or (gate == "windows_certification" and name == _WINDOWS_ROLLUP):
                 selected.append((gate, job))
                 seen.add(job_id)

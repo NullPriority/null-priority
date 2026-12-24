@@ -1,6 +1,7 @@
 """Typed ordinary-mana Impending cost and entry count."""
 
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -54,11 +55,7 @@ class FixedManaImpendingSpec:
         }
 
     def to_dict(self) -> dict[str, int | str]:
-        return {
-            "time_counters": self.time_counters,
-            "mana_cost": self.mana_cost,
-            "schema_version": self.schema_version,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> FixedManaImpendingSpec:

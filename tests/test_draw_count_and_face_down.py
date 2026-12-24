@@ -1,5 +1,6 @@
 """History-based mana and live face-down target qualification."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -15,9 +16,7 @@ class DrawCountAndFaceDownTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Kydele, Chosen of Kruphix")
         source.acquired_control_turn_count = -1
         spell = self.add(game.engine, "Divination", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "U": 1})
         ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
         action = f"activate:{source.ref}:{ability.ability_id}"
         self.play(game, "cast:" + spell.ref, pay="manual", payment={"C": 2, "U": 1})
@@ -37,9 +36,7 @@ class DrawCountAndFaceDownTests(ActivatedOracleFixture, unittest.TestCase):
         source.acquired_control_turn_count = -1
         target = self.add(game.engine, "Lumithread Field", zone="hand")
         ordinary = self.add(game.engine, "Grizzly Bears", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.play(game, "cast-morph:" + target.ref)
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")

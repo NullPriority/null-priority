@@ -43,20 +43,49 @@ def _keyword_intervening_condition_actual(
     return evolve_event_condition_holds(host, source, context)
 
 
-def _extended_action_condition_actual(host,condition,*,source,context):
+def _opponent_event_condition(host, condition, *, source, context):
     field=condition.get('field')
     from .event_damage_sources import GOADED_ATTACK_FIELD, declared_attacker_is_goaded
 
+    if field == "opponent_lost_while_source_present":
+        from .share_the_spoils import source_survives_opponent_loss
+        return True, source_survives_opponent_loss(host, source, context)
     if field == GOADED_ATTACK_FIELD:
         try:
             return True, declared_attacker_is_goaded(host, condition, context)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    return None
+
+
+def _extended_action_condition_actual(host,condition,*,source,context):
+    field = condition.get("field")
+    opponent = _opponent_event_condition(host, condition, source=source, context=context)
+    if opponent is not None:
+        return opponent
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
-    from ..permanent_designations import INFINITY_SOURCE_FIELD, current_harnessed
+    from ..permanent_designations import (
+        INFINITY_SOURCE_FIELD, InfinityGrant, PermanentDesignationError, current_monstrosity_x,
+    )
+
+    if field == "source_monstrosity_x":
+        expected = condition.get("value")
+        if (set(condition) != {"field", "op", "value"}
+                or condition["op"] not in ("eq", "gte", "gt", "lte", "lt")
+                or type(expected) is not int or expected < 0):
+            raise GameRuleError("Monstrosity X requires an exact nonnegative comparison")
+        try:
+            return True, current_monstrosity_x(
+                source, context.get("source_logical_object_id", getattr(source, "logical_object_id", None))
+            )
+        except PermanentDesignationError as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if field == INFINITY_SOURCE_FIELD:
-        return True, current_harnessed(source)
+        try:
+            return True, InfinityGrant.condition_holds(source, condition, context=context)
+        except PermanentDesignationError as exc:
+            raise GameRuleError(str(exc)) from exc
 
     if field == SOURCE_HAS_COUNTERS:
         from ..counter_snapshot import permanent_counter_total
@@ -201,6 +230,16 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         if field==QUALIFIED_SPELL_ORDINAL_FIELD:
             from .spell_history_ordinals import qualified_spell_cast_number
             return True,qualified_spell_cast_number(host.state,condition,context)
+        from ..semantic_runtime.draw_library_02_runtime import (
+            CASE_VISAGE_CAN_SOLVE_FIELD,
+            CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD,
+            case_visage_can_solve,
+            case_visage_solved_nonlegendary_cast,
+        )
+        if field == CASE_VISAGE_CAN_SOLVE_FIELD:
+            return True, case_visage_can_solve(host, source)
+        if field == CASE_VISAGE_SOLVED_NONLEG_CAST_FIELD:
+            return True, case_visage_solved_nonlegendary_cast(host, source, context)
         return attack_declaration_condition_actual(host, condition, source=source, context=context)
     except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
 
@@ -212,12 +251,13 @@ def _source_attachment_condition_actual(
     source: CardInstance,
 ) -> str | None:
     if field == "source_attachment_target_ref":
-        attached = host.state.cards.get(source.attached_to or "")
-        return attached.ref if attached is not None else None
+        from ..attachments import current_attached_object_ref
+
+        return current_attached_object_ref(host.state.cards, source, players=host.state.players)
     if field == "source_attached_player":
         from ..attachments import current_attached_player_seat
 
-        return current_attached_player_seat(source, host.state.players)
+        return current_attached_player_seat(source, host.state.players, cards=host.state.cards)
     from ..scheduled_player import current_attachment_controller
 
     return current_attachment_controller(host, source, condition)

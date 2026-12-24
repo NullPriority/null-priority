@@ -1,21 +1,17 @@
 """Exercise a real defender's choice for the source controller's private draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ HEAVY = "Shakedown Heavy"
 
 
 class DefenderOptionalControllerDrawCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "defender-controller-draw.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/defender-optional-controller-draw-combat-removal-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Defender chooses controller draw", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="defender-controller-draw.sqlite3",
+        sources=("defender-optional-controller-draw-combat-removal-cards.json",),
+        deck_name="Defender chooses controller draw",
+    )
 
     def test_complete_original_keeps_menace_and_the_two_distinct_attack_seats(self):
         card = self.db.lookup(HEAVY, fuzzy=False)
@@ -114,8 +105,7 @@ class DefenderOptionalControllerDrawCombatRemovalTests(InheritedNativeFixture, u
         self.assertEqual(digest, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         offset = game.state.event_sequence
-        accepted = game.act("pilot:C", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertEqual({seat: count + (seat == "A") for seat, count in before.items()},
                          {seat: len(player.zones["hand"]) for seat, player in game.state.players.items()})
         self.assertIn(secret.object_id, game.state.players["A"].zones["hand"])
@@ -172,8 +162,7 @@ class DefenderOptionalControllerDrawCombatRemovalTests(InheritedNativeFixture, u
         self.assertEqual("hand", game.state.cards[source.object_id].zone)
         self.offer(game)
         before = len(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:C", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "draw"})
         self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
         self.assertEqual("hand", game.state.cards[source.object_id].zone)
         self.replay(game, load=True)
@@ -188,15 +177,13 @@ class DefenderOptionalControllerDrawCombatRemovalTests(InheritedNativeFixture, u
         self.offer(game)
         before = len(game.state.players["A"].zones["library"])
         draw_history = len(game.state.players["A"].draw_history)
-        result = game.act("pilot:C", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": "draw"})
         decision = game.state.pending_decision
         self.assertEqual(("draw.replacement", ["A"]), (decision.kind, decision.actors))
         self.assertIn(source.object_id, game.state.combat.attackers)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": loam.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": loam.ref})
         self.assertEqual("hand", game.state.cards[loam.object_id].zone)
         self.assertEqual(before - 3, len(game.state.players["A"].zones["library"]))
         self.assertEqual(draw_history, len(game.state.players["A"].draw_history))

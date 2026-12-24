@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -131,9 +133,8 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
         action_id = "cast:" + card.ref
         self.assertNotIn(action_id, {row["id"] for row in self._actions(game, "A")})
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {"action_id": action_id, "targets": targets,
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": action_id, "targets": targets,
                                         "cost_option": "plain-alternative-ab1", "pay": "auto"})
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _alternative(self, game, card, expected):
@@ -248,9 +249,7 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
     def test_actual_printed_price_remains_available_without_the_history_condition(self):
         game = self.session(77119004)
         trap = self.add(game.engine, "Runeflare Trap", zone="hand")
-        self.assert_closed(game, trap)
-        self.prepare(game, mana={"C": 4, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, trap, mana={"C": 4, "R": 2})
         action = next(row for row in self._actions(game, "A") if row["id"] == "cast:" + trap.ref)
         option, = action["cost_options"]
         self.assertEqual("mana", option["kind"])
@@ -276,7 +275,7 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):

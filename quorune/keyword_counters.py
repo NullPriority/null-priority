@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from .qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS
+
 
 class KeywordCounterError(ValueError):
     """A represented keyword-counter quantity or entry choice is malformed."""
@@ -86,13 +88,25 @@ class KeywordCounterEntryChoiceSpec:
         return cls(value["counter_names"])
 
 
+# Keep producer admission separate. A qualified counter grants its exact
+# ability, never the ordinary mechanic dependency used by entry choices.
+# Preserve the original order for replay and sort the frozen variant set.
+_COUNTER_ABILITIES = (
+    *((name, name.title()) for name in KEYWORD_COUNTER_MECHANICS),
+    ("trample over planeswalkers", "Trample over planeswalkers"),
+    *((name, name.capitalize()) for name in sorted(QUALIFIED_HEXPROOF_KEYWORDS)),
+)
+
+
 def keyword_counter_abilities(counters: Mapping[str, Any]) -> tuple[str, ...]:
     """Return abilities granted by positive represented keyword counters."""
 
     if not isinstance(counters, Mapping):
         raise KeywordCounterError("Counters must be a mapping")
+    if not counters:
+        return ()
     abilities: list[str] = []
-    for counter_name, mechanic_id in KEYWORD_COUNTER_MECHANICS.items():
+    for counter_name, ability in _COUNTER_ABILITIES:
         if counter_name not in counters:
             continue
         amount = counters[counter_name]
@@ -101,7 +115,7 @@ def keyword_counter_abilities(counters: Mapping[str, Any]) -> tuple[str, ...]:
                 f"{counter_name} counter quantity must be a nonnegative integer"
             )
         if amount > 0:
-            abilities.append(mechanic_id.replace("-", " ").title())
+            abilities.append(ability)
     return tuple(abilities)
 
 

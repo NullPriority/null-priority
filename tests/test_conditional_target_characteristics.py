@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h and 611.2c: same target, current trait, then a locked grant."""
 
@@ -13,7 +15,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
 from quorune.compiler.temporary_target_interactions import linked_creature_subtype_stats_template
 from quorune.object_predicate import ObjectQuerySpec
@@ -25,6 +26,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as attachment_controls
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 class ConditionalTargetCharacteristicCompilerTests(unittest.TestCase):
@@ -110,7 +112,7 @@ class ConditionalTargetCharacteristicCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for dependency in ("continuous.resolution.temporary_target_interactions",
                            "resolution.effect_program.bound_references", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == dependency).update(
                 status="blocked", blockers=["conditional target owner withdrawn"])
             negative = CapabilityRegistry(raw)
@@ -166,22 +168,13 @@ class ConditionalTargetCharacteristicRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "conditional-traits.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/conditional-target-characteristic-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional target witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='conditional-traits.sqlite3',
+        sources=('bound-effect-program-cards.json', 'conditional-target-characteristic-cards.json'),
+        deck_name='Conditional target witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def setup_spell(self, seed, name, recipient, *, controls=(), responses=()):
         session = self.session(seed)

@@ -1,22 +1,18 @@
 """The sealed upkeep participant must return one current controlled creature."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,16 +21,11 @@ PROFILE = "commander_review"
 
 
 class ScheduledPlayerCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scheduled-creature-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/scheduled-player-creature-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Sealed upkeep return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="scheduled-creature-return.sqlite3",
+        sources=("scheduled-player-creature-return-cards.json",),
+        deck_name="Sealed upkeep return",
+    )
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -93,8 +84,7 @@ class ScheduledPlayerCreatureReturnTests(InheritedNativeFixture, unittest.TestCa
         secret = self.add(engine, "Counterspell", seat="D", zone="hand", ref="unrelated-return-hand")
         for card in (source, donate, borrowed, remove):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 3})
         self.cast_for(game, "A", donate, ["B", borrowed.ref], reserve={"C": 3, "U": 2})
         self.resolve_top(game)
         self.assertEqual(("A", "B"), (game.state.cards[borrowed.object_id].owner, game.state.cards[borrowed.object_id].controller))
@@ -120,12 +110,10 @@ class ScheduledPlayerCreatureReturnTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         for seat, cards in (("A", [borrowed.ref]), ("B", []), ("B", [foreign.ref]),
                             ("B", [land.ref]), ("B", [borrowed.ref, own.ref])):
-            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "cards": cards})
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "cards": [borrowed.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [borrowed.ref]})
         self.assertIn(borrowed.object_id, game.state.players["A"].zones["hand"])
         self.assertNotIn(borrowed.object_id, game.state.players["B"].zones["hand"])
         self.assertEqual("battlefield", game.state.cards[own.object_id].zone)
@@ -155,9 +143,7 @@ class ScheduledPlayerCreatureReturnTests(InheritedNativeFixture, unittest.TestCa
                 foreign = self.add(engine, "Grizzly Bears", seat="C", ref="return-no-actor-foreign")
                 if departed:
                     self.add(engine, "Grizzly Bears", seat="B", ref="return-departed-creature")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 3, "U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 2})
                 self.cast_for(game, "A", source)
                 self.resolve_top(game)
                 self.begin_upkeep(game, source)

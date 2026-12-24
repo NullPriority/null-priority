@@ -22,6 +22,8 @@ CONTROLLED_TEMPLATE = "fixed-controlled-commander-entry-attack-proliferate-v1"
 CONTROLLED_MECHANICS = ("cr-603-handling-triggered-abilities", "proliferate")
 TEMPLATE = "fixed-owned-commander-entry-attack-page-v1"
 MECHANICS = ("cr-603-handling-triggered-abilities", "cr-122-counters")
+ENTRY_MONARCH_TEMPLATE = "fixed-owned-commander-entry-monarch-v1"
+ENTRY_MONARCH_MECHANICS = ("cr-603-handling-triggered-abilities", "cr-725-the-monarch")
 COVERAGE = (CURRENT_ABILITY_FRAGMENT_COVERAGE, "fixed_multi_event_subscription")
 
 
@@ -88,6 +90,26 @@ def _uses_owned_commander_field(value):
     return False
 
 
+def owned_commander_entry_condition():
+    return _leaf(ENTRY_FIELD)
+
+
+def owned_commander_entry_monarch_effect():
+    return {"op": "become_monarch", "player": "$controller"}
+
+
+def owned_commander_entry_monarch_capabilities(effects, target_schema):
+    from .monarch_capability_shapes import MONARCH_DESIGNATION_CAPABILITY
+
+    if (target_schema is not None or len(effects) != 1
+            or FrozenMap(effects[0]) != FrozenMap(owned_commander_entry_monarch_effect())):
+        return ()
+    return (
+        CAPABILITY, MONARCH_DESIGNATION_CAPABILITY, "state_query.commander.designation",
+        "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    )
+
+
 def owned_commander_occurrence_dependencies(program, subscriptions):
     if (CONTROLLED_CAPABILITY in program.capability_dependencies
             or FrozenMap(program.event_condition or {}) == FrozenMap(controlled_commander_event_condition())):
@@ -101,6 +123,16 @@ def owned_commander_occurrence_dependencies(program, subscriptions):
         return required
     if CAPABILITY not in program.capability_dependencies and not _uses_owned_commander_field(program.event_condition):
         return ()
+    if subscriptions is None and thaw_value(program.event_condition) == owned_commander_entry_condition():
+        required = owned_commander_entry_monarch_capabilities(program.effects, program.target_schema)
+        if (not required or (program.event, program.active_zone) != (ENTRY_EVENT, "battlefield")
+                or program.handlers or program.cost_schema is not None
+                or program.trigger_limit is not None or program.destination is not None
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or "one_or_more_event_batch" in program.coverage
+                or "intervening_condition" in program.coverage):
+            raise ValueError("The monarch result requires its complete per-commander entry condition")
+        return required
     required = owned_commander_page_capabilities(program.effects, program.target_schema)
     if (not required or subscriptions is None or (program.event, program.active_zone) != (ENTRY_EVENT, "battlefield")
             or thaw_value(program.event_condition) != owned_commander_event_condition() or program.handlers
@@ -143,9 +175,12 @@ def owned_commander_occurrence_holds(host, source, condition, context):
     controlled = field in (CONTROLLED_ENTRY_FIELD, CONTROLLED_ATTACK_FIELD)
     if controlled and controller != source.controller:
         return False
-    owners = host.state.players if controlled else (source.controller,)
+    commanders = current_commander_objects(
+        host.state, None if controlled else source.controller,
+        controller=controller, zone="battlefield",
+    )
     return any(
-        card.zone == "battlefield" and card.ref == reference and card.logical_object_id == identity
+        card.ref == reference and card.logical_object_id == identity
         and (object_id is None or card.object_id == object_id)
-        for owner in owners for card in current_commander_objects(host.state, owner)
+        for card in commanders
     )

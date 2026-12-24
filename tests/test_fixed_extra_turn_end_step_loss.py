@@ -1,21 +1,17 @@
 """Exercise the delayed loss bound to one real extra turn."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +19,11 @@ ORIGINALS = ("Final Fortune", "Last Chance", "Warrior's Oath")
 
 
 class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "fixed-extra-turn-loss.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/fixed-extra-turn-end-step-loss-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed extra turn end-step loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="fixed-extra-turn-loss.sqlite3",
+        sources=("fixed-extra-turn-end-step-loss-cards.json",),
+        deck_name="Fixed extra turn end-step loss",
+    )
 
     def test_complete_originals_bind_exactly_one_controller_turn_and_one_delayed_loss(self):
         for name in ORIGINALS:
@@ -91,8 +82,7 @@ class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [card["id"] for card in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("The exact turn boundary did not follow cleanup")
 
     def end_step_of(self, game, turn_id):
@@ -105,8 +95,7 @@ class FixedExtraTurnEndStepLossTests(InheritedNativeFixture, unittest.TestCase):
     def ready(self, game, mana, *cards):
         for card in cards:
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def test_actual_final_fortune_waits_for_its_own_extra_turn_and_stifle_can_counter_the_loss(self):
         game = self.session(61341301)

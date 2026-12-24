@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import copy
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from common import assert_fixture_replays
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.carddb import CardDatabase, CardRecord
@@ -23,6 +27,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REAL_MODAL_CARDS = {
@@ -92,26 +97,15 @@ class FixedChooseOneModalCompilerTests(unittest.TestCase):
 
     def compile(self, name: str, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000000700",
                 name=name,
                 mana_cost="{1}{R}",
                 mana_value=2.0,
                 oracle_text=oracle_text,
                 type_line=type_line,
-                power=None,
-                toughness=None,
-                loyalty=None,
-                defense=None,
                 colors=("R",),
                 color_identity=("R",),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
-                released_at="2026-01-01",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
             capability_registry=self.capabilities,
             capability_profile="commander_review",
@@ -251,10 +245,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_modal_spell(self, *, seed: int):
         mishra = copy.deepcopy(self.mishra)
@@ -272,14 +263,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, *, owner: str, name: str):
@@ -325,6 +309,28 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def assert_replays(self, session, label: str):
         assert_fixture_replays(self, session, self.db, label)
 
+    def test_unavailable_branch_is_excluded_before_payment(self):
+        session = self.session_with_modal_spell(seed=811703)
+        engine = session.engine
+        source = self.card(engine, owner="A", name="Ready to Rumble")
+        artifact = self.card(engine, owner="B", name="Sol Ring")
+        engine.move_card(artifact.object_id, "battlefield", controller="B", log=False)
+        self.prepare_main(session, source)
+        action = self.cast_action(session, source)
+        self.assertEqual(["mode_2"], action["target_schema"]["legal_modes"])
+        self.assertNotIn("mode_1", action["target_schema"]["mode_schemas"])
+        command = {"action_id": action["id"], "modes": ["mode_2"], "targets": [artifact.ref],
+                   "pay": "manual", "payment": {"C": 4, "R": 1}}
+        before = authoritative_state_hash(session.state)
+        for invalid in ({"modes": ["mode_1"]}, {"targets": []}, {"modes": ["mode_2", "mode_2"]}):
+            self.assertFalse(session.act("pilot:A", {**command, **invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
+        self.assertEqual(["mode_2"], session.state.stack[-1].modes)
+        self.pass_stack(session)
+        self.assertEqual("graveyard", session.state.cards[artifact.object_id].zone)
+        self.assert_replays(session, "modal-unavailable-branch")
+
     def test_compiled_modal_choice_resolves_only_selected_mode_and_replays(self):
         session = self.session_with_modal_spell(seed=811701)
         engine = session.engine
@@ -353,7 +359,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -363,14 +369,13 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
                 "payment": {"C": 4, "R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
         source = engine.state.cards[source.object_id]
         artifact = engine.state.cards[artifact.object_id]
         creature = engine.state.cards[creature.object_id]
         action = self.cast_action(session, source)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -380,7 +385,6 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
                 "payment": {"C": 4, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(["mode_2"], engine.state.stack[-1].modes)
         self.pass_stack(session)
 
@@ -401,7 +405,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
         self.prepare_main(session, source)
 
         action = self.cast_action(session, source)
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -411,7 +415,6 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
                 "payment": {"C": 4, "R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         engine.move_card(artifact.object_id, "hand", controller="B")
         self.pass_stack(session)
 
@@ -422,21 +425,19 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
 
 
 class ControllerGraveyardManaTargetTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-graveyard-threshold.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "fixed-choose-one-modal-cards.json", "event-spell-copy-cards.json",
-            "revealed-top-card-mana-value-cards.json", "announced-destruction-controller-tokens-cards.json",
-            "ability-label-composition-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controller graveyard threshold", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='controller-graveyard-threshold.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-choose-one-modal-cards.json',
+            'event-spell-copy-cards.json',
+            'revealed-top-card-mana-value-cards.json',
+            'announced-destruction-controller-tokens-cards.json',
+            'ability-label-composition-cards.json',
+        ),
+        deck_name='Controller graveyard threshold',
+        land='Generic Bound Plains',
+    )
 
     def _mode_targets(self, game, source, mode):
         self.priority(game, "A")
@@ -455,8 +456,7 @@ class ControllerGraveyardManaTargetTests(InheritedNativeFixture, unittest.TestCa
             self.assertNotIn(forbidden, refs)
             self.assertFalse(game.act("pilot:A", {**payload, "targets": [forbidden]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
         self.assertEqual([mode], game.state.stack[-1].modes)
 
     def _drown(self, seed):
@@ -548,8 +548,7 @@ class ControllerGraveyardManaTargetTests(InheritedNativeFixture, unittest.TestCa
             game.engine, row, reserved_source_id=proposal.reserved_graveyard_source_id,
         ))
         game.engine.move_card(reserved.object_id, "exile", log=False, semantic_events=False)
-        self.prepare(game, mana={"U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "B": 1})
         self._cast_mode(game, source, "mode_2", hydra.ref)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[hydra.object_id].zone)
@@ -588,23 +587,18 @@ class ControllerGraveyardManaTargetTests(InheritedNativeFixture, unittest.TestCa
 
 
 class PerplexingTestNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "perplexing-test.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/perplexing-test-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Perplexing Test owner return witness", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='perplexing-test.sqlite3',
+        sources=('perplexing-test-cards.json',),
+        deck_name='Perplexing Test owner return witness',
+        commander='Sliver Hivelord',
+    )
 
     def live(self, game, card):
         return game.state.cards[card.object_id]
 
     def act(self, game, seat, **command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
         before = authoritative_state_hash(game.state)

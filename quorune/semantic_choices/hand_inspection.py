@@ -16,6 +16,7 @@ from ..rules.hand_inspection import (
     selected_hand_reveal_discard_effect,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
+from ..rules.invasion_of_gobakhan import TAX_FIELD, etb_effect
 from ..semantic_runtime.intents import (
     InspectHandIntent,
     MoveObjectsSimultaneouslyIntent,
@@ -23,15 +24,14 @@ from ..semantic_runtime.intents import (
 from ..zone_trigger_events import ZoneTransitionKind
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ReferenceSetChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BASE_FIELDS = {
@@ -126,12 +126,10 @@ def _prepare_selected_reveal(effect, context):
             raise SemanticChoiceError("Only the resolving controller chooses a revealed card")
         chosen = _selected_subset_rows(effect, rows)
         refs = tuple(row.ref for row in chosen)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose one of the revealed cards to discard.",
-                choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("hand",), visibility="actor_private"),
-                public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(chosen)}),
-            ),
+        return requested_preparation(
+            prompt="Choose one of the revealed cards to discard.",
+            choice=ObjectChoice(field_name="card", legal_refs=refs, zones=("hand",), visibility="actor_private"),
+            public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(chosen)}),
             continuation_effect=FrozenMap({**dict(effect), "_stack_label": context.stack_label}),
             preparation_intents=(InspectHandIntent(
                 actor=actor, player=target, refs=refs, reason=context.stack_label,
@@ -144,34 +142,29 @@ def _prepare_selected_reveal(effect, context):
     if "_reveal_candidates" in effect and _retained_identities(effect["_reveal_candidates"]) != identities:
         raise SemanticChoiceError("The original reveal candidates changed")
     if len(rows) <= 3:
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(
-                reason="The target has at most three cards in hand.",
-                prepend_effects=(_subset_discard_stage(target, context.stack_controller, rows),) if rows else (),
-            ),
+            reason="The target has at most three cards in hand.",
+            prepend_effects=(_subset_discard_stage(target, context.stack_controller, rows),) if rows else (),
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose exactly three cards from your hand to reveal.",
-            choice=ReferenceSetChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows), minimum=3, maximum=3),
-            public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(rows)}),
-        ),
+    return requested_preparation(
+        prompt="Choose exactly three cards from your hand to reveal.",
+        choice=ReferenceSetChoice(field_name="cards", legal_refs=tuple(row.ref for row in rows), minimum=3, maximum=3),
+        public_context=FrozenMap({"stack": context.stack_ref, "target": target, "objects": _private_cards(rows)}),
         continuation_effect=FrozenMap({**dict(effect), "_reveal_candidates": identities}),
     )
 
 
 def _complete_hand_inspection_move(*, actor, selected, action, reason, query):
-    return SemanticChoiceCompletion(
-        intents=(MoveObjectsSimultaneouslyIntent(
+    return intent_completion(
+        intent=MoveObjectsSimultaneouslyIntent(
             actor=actor, object_refs=(selected,), expected_zones=("hand",),
             destination="graveyard" if action is HandInspectionAction.DISCARD else "exile",
             reason=reason,
             transition_kind=ZoneTransitionKind.DISCARD if action is HandInspectionAction.DISCARD else ZoneTransitionKind.ORDINARY,
             discard_effect_origin=(getattr(query, "discard_effect_origin", None)
                                    if action is HandInspectionAction.DISCARD else None),
-        ),),
+        ),
     )
 
 
@@ -226,7 +219,8 @@ class FixedHandInspectionHandler:
         "zone.change.destination_replacement",
     )
     continuation_fields: tuple[str, ...] = tuple(
-        sorted(_BASE_FIELDS | _CONTINUATION_FIELDS | _SELECTED_REVEAL_FIELDS | {DEFENDING_HAND_OBSERVATION_VERSION_FIELD})
+        sorted(_BASE_FIELDS | _CONTINUATION_FIELDS | _SELECTED_REVEAL_FIELDS
+               | {DEFENDING_HAND_OBSERVATION_VERSION_FIELD, TAX_FIELD, "_taxed_hand"})
     )
     private_data: tuple[str, ...] = ("target hand", "eligible card identities")
     projected_fields: tuple[str, ...] = (
@@ -250,7 +244,12 @@ class FixedHandInspectionHandler:
         HandInspectionAction,
         HandCardPredicateSpec | None,
     ]:
-        if DEFENDING_HAND_OBSERVATION_VERSION_FIELD in effect:
+        if TAX_FIELD in effect:
+            raw = {k: v for k, v in effect.items() if k not in _CONTINUATION_FIELDS and k != "_taxed_hand"}
+            if (type(effect[TAX_FIELD]) is not int or effect.get("target") == effect.get("player")
+                    or FrozenMap(raw) != FrozenMap(etb_effect(effect.get("player"), effect.get("target")))):
+                raise SemanticChoiceError("Invalid optional taxed exile instruction")
+        elif DEFENDING_HAND_OBSERVATION_VERSION_FIELD in effect:
             if not is_defending_hand_observation(
                 effect, actor=effect.get("player"), defender=effect.get("target"),
             ):
@@ -289,6 +288,32 @@ class FixedHandInspectionHandler:
                 "Bulk hand discard requires a public reveal"
             )
         return mode, action, predicate
+
+    def _choose_inspected_card(self, effect, context, action, target, rows, legal_refs, continuation, inspect):
+        optional = TAX_FIELD in effect
+        return requested_preparation(
+            prompt="Choose up to one nonland card to exile." if optional else (
+                "Choose one matching card from the inspected hand to "
+                f"{action.value}."
+            ),
+            choice=ObjectChoice(
+                field_name="cards" if optional else "card",
+                minimum=0 if optional else 1, optional=optional,
+                legal_refs=legal_refs,
+                zones=("hand",),
+                visibility="actor_private",
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "target": target,
+                    "objects": _private_cards(rows),
+                }
+            ),
+            continuation_effect=continuation,
+            preparation_intents=(inspect,),
+        )
 
     def prepare(
         self,
@@ -344,6 +369,7 @@ class FixedHandInspectionHandler:
             {
                 **dict(effect),
                 "_choice_actor": context.actor,
+                **({"_taxed_hand": _hand_identities(rows)} if TAX_FIELD in effect else {}),
                 "_inspection_refs": inspection_refs,
                 "_legal_refs": legal_refs,
                 "_stack_label": context.stack_label,
@@ -360,16 +386,13 @@ class FixedHandInspectionHandler:
             source_stack_ref=context.stack_ref,
         )
         if action == HandInspectionAction.OBSERVE or not legal_refs:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(inspect,),
-                auto_continue=AutoContinue(
-                    reason=(
-                        "target hand inspected"
-                        if action == HandInspectionAction.OBSERVE
-                        else "no matching target-hand card"
-                    )
+                intent=inspect,
+                reason=(
+                    "target hand inspected"
+                    if action == HandInspectionAction.OBSERVE
+                    else "no matching target-hand card"
                 ),
             )
         if action == HandInspectionAction.DISCARD_ALL:
@@ -384,10 +407,9 @@ class FixedHandInspectionHandler:
             continuation = FrozenMap(
                 {**dict(continuation), "_selected_refs": frozen}
             )
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                preparation_intents=(
+                intents=(
                     inspect,
                     MoveObjectsSimultaneouslyIntent(
                         actor=context.actor,
@@ -399,33 +421,10 @@ class FixedHandInspectionHandler:
                         discard_effect_origin=getattr(context.query, "discard_effect_origin", None),
                     ),
                 ),
-                auto_continue=AutoContinue(
-                    reason="matching hand cards discarded"
-                ),
+                reason="matching hand cards discarded",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose one matching card from the inspected hand to "
-                    f"{action.value}."
-                ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=legal_refs,
-                    zones=("hand",),
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "target": target,
-                        "objects": _private_cards(rows),
-                    }
-                ),
-            ),
-            continuation_effect=continuation,
-            preparation_intents=(inspect,),
+        return self._choose_inspected_card(
+            effect, context, action, target, rows, legal_refs, continuation, inspect,
         )
 
     def complete(
@@ -449,6 +448,18 @@ class FixedHandInspectionHandler:
             str(value) for value in continuation.effect.get("_legal_refs", ())
         }
         target = str(continuation.effect.get("_target_player") or "")
+        if TAX_FIELD in continuation.effect:
+            current = _hand_rows(query, target)
+            if (_hand_identities(current) != _retained_identities(continuation.effect.get("_taxed_hand"))
+                    or target != continuation.effect["target"] or target not in query.active_seats
+                    or legal != {row.ref for row in current if predicate.matches(row)}):
+                raise SemanticChoiceError("The inspected hand or its legal nonland choices changed")
+            chosen = response.get("cards")
+            if not isinstance(chosen, (list, tuple)) or len(chosen) > 1 or "card" in response:
+                raise SemanticChoiceError("Choose at most one inspected nonland")
+            if not chosen:
+                return SemanticChoiceCompletion()
+            selected, = chosen
         row = query.object(selected, zones=("hand",))
         if (
             selected not in legal

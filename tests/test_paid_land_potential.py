@@ -1,5 +1,6 @@
 """CR 106.7. The original activation pays its cost even without a productive land."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -18,9 +19,7 @@ class PaidLandPotentialTests(ActivatedOracleFixture, unittest.TestCase):
                 if productive:
                     self.add(game.engine, "Wastes").tapped = True
                 self.add(game.engine, "Mountain", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={})
                 ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
                 action = f"activate:{source.ref}:{ability.ability_id}"
                 before = authoritative_state_hash(game.state)
@@ -38,8 +37,7 @@ class PaidLandPotentialTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Horizon of Progress")
         self.add(game.engine, "Plains").tapped = True
         spell = self.add(game.engine, "Generic Bound Body", zone="hand")
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={})
         life = game.state.players["A"].life
         self.play(game, "cast:" + spell.ref, pay="auto")
         self.assertTrue(game.state.cards[source.object_id].tapped)

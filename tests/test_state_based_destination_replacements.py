@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 704.3, 704.5f-g and 616.1: choose before the complete SBA moves."""
 
 from copy import deepcopy
@@ -10,12 +11,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class StateBasedDestinationReplacementTests(unittest.TestCase):
@@ -36,25 +35,17 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
             ROOT / "tests/fixtures/state-based-destination-cards.json",
             ROOT / "tests/fixtures/umbra-armor-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('State-based destination', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='State-based destination')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast(self, session, spell, targets, mana):
         action = self.ready(session, spell, mana)
         self.checkpoint(session)
         if targets:
             self.assertTrue(set(targets).issubset(action['target_schema']['legal_refs']))
-        result = session.act('pilot:A', {'action_id': action['id'], 'targets': targets,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'targets': targets,
                                          'pay': 'manual', 'payment': mana})
-        self.assertTrue(result.ok, result.summary)
 
     def replacements(self, session, count=2):
         return [self.add(session.engine, 'Dauthi Voidwalker', ref='destination-source-'+str(i))
@@ -101,8 +92,7 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
         self.assertFalse(session.state.players['B'].in_game)
         self.assertEqual('C', session.state.priority_player)
         for seat in 'CD':
-            result = session.act('pilot:'+seat, {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:'+seat, {'action_id':'pass'})
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action = next(row for row in actions if row.get('card') == spell.ref)
         result = session.act('pilot:A', {'action_id':action['id'], 'targets':[body.ref],
@@ -111,8 +101,7 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.cards[body.object_id].marked_damage)
         for seat in 'CD':
-            result = session.act('pilot:'+seat, {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:'+seat, {'action_id':'pass'})
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         action = next(row for row in actions if row.get('card') == second_spell.ref)
         result = session.act('pilot:A', {'action_id':action['id'], 'targets':[body.ref],
@@ -164,8 +153,7 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
             if session.state.active_player != 'B':
                 break
             self.assertEqual('priority', session.state.pending_decision.kind)
-            result = session.act(session.pending_principals()[0], {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {'action_id':'pass'})
         self.assertEqual('C', session.state.active_player)
         self.replay(session, load=True)
 
@@ -350,8 +338,7 @@ class StateBasedDestinationReplacementTests(unittest.TestCase):
         session.state.pending_decision.continuation = original
         assert_uncommitted()
 
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertIsNone(self.resolve(session))
         current_body = session.state.cards[body.object_id]
         self.assertEqual(("battlefield", 0, False), (

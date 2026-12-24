@@ -9,7 +9,7 @@ from ..event_spell_copy_model import (
 )
 from ..replacement.immutable import thaw_value
 from .effect_shape_walkers import nested_effects
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -100,6 +100,8 @@ def _destroy_then_self_suspend_capabilities(effects, target_schema, mechanics):
     return (SELF_SUSPEND_CAPABILITY, *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES, *prefix) if prefix else ()
 
 
+PROTECTED_SELF_SUSPEND = "player-attack-restriction-then-self-suspend"
+PROTECTED_SELF_SUSPEND_CAPABILITY = "spell.prevent_attacks_until_next_turn_and_exile_with_time_counters"
 HAND_MANA_SUSPEND = "opponent-hand-retained-red-self-suspend"
 
 
@@ -112,6 +114,15 @@ def hand_mana_suspend_shape():
 
 
 def cast_spell_suspend_node_capabilities(*, effects, target_schema, mechanics):
+    if PROTECTED_SELF_SUSPEND in mechanics:
+        from ..next_turn_attack_restriction_model import UNTIL_PROTECTED_TURN_CAPABILITY
+
+        if (target_schema is not None or HAND_MANA_SUSPEND in mechanics or len(effects) != 1
+                or type(effects[0].get(FIELD)) is not int
+                or thaw_value(tuple(effects)) != list(draw_then_self_suspend_effects()[1:])):
+            return ()
+        return (SELF_SUSPEND_CAPABILITY, *_SELF_SUSPEND_MOVEMENT_DEPENDENCIES,
+                UNTIL_PROTECTED_TURN_CAPABILITY, PROTECTED_SELF_SUSPEND_CAPABILITY)
     if SELF_SUSPEND_MECHANIC in mechanics or any(
             effect.get(FIELD) == SELF_SUSPEND_VERSION for effect in nested_effects(effects)):
         if HAND_MANA_SUSPEND in mechanics:
@@ -186,13 +197,10 @@ class CastSuspendedExile:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is CastSuspendedExile:
-            native = _generated_decode("decode_cast_suspended_exile", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "logical_object_id", "grants_suspend"}:
-            raise ValueError("Cast suspension grant fields are closed")
-        return cls(**value)
+        fields = _native_codecs.decode_cast_suspended_exile(value)
+        if fields is None:
+            raise ValueError('Cast suspension grant fields are closed')
+        return cls(**fields)
 
 
 def current_cast_suspended_exile(card):

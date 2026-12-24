@@ -64,18 +64,12 @@ def runtime_handler_node(
         gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
             capability_profile=capability_profile)
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=dependency_reason,
-                blockers=gate.blockers,
-            ),
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=dependency_reason,
         )
-        if gate.blockers
-        else ()
     )
     closure = gate.closure
     return OracleNode(
@@ -92,12 +86,7 @@ def runtime_handler_node(
         runtime_coverage=runtime_coverage,
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure is not None else (),
-        capability_profile=closure.profile if closure is not None else None,
-        capability_fingerprint=(
-            closure.fingerprint if closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 
@@ -170,8 +159,9 @@ def static_runtime_node(
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             dependency_reason=reason,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
-    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler
+    from .crew_nodes import crew_power_bonus_handler, crew_toughness_handler, crew_prohibition_handler
     crew_power = (crew_power_bonus_handler(material_line) or crew_toughness_handler(material_line)
+        or crew_prohibition_handler(material_line)
         if not source_is_class and card_types.intersection(permanent_card_types) else None)
     if crew_power is not None:
         return runtime_handler_node(node_id=node_id, line=line, span=span, compiled=crew_power,

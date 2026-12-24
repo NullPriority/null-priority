@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -77,24 +79,18 @@ class BargainPrivateSearchCompilerTests(unittest.TestCase):
 
 
 class BargainPrivateSearchNativeTests(BargainFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "private-search.sqlite3"
-        fixture_root = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixture_root / "bound-effect-program-cards.json",
-            fixture_root / "bargain-cards.json",
-            fixture_root / "discover-cards.json",
-            fixture_root / "scryfall-exact-lists.json",
-            fixture_root / "library-search-rules-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private Bargain search", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='private-search.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'bargain-cards.json',
+            'discover-cards.json',
+            'scryfall-exact-lists.json',
+            'library-search-rules-cards.json',
+        ),
+        deck_name='Private Bargain search',
+        land='Generic Bound Plains',
+    )
 
     def begin_search(self, *, chosen, candidate="Hill Giant", seed=702166300):
         session = self.session(seed)
@@ -149,9 +145,8 @@ class BargainPrivateSearchNativeTests(BargainFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", {"action_id": "cast:" + result.ref,
                                                  "pay": "manual", "payment": {}}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result_cast = session.act("pilot:A", {"action_id": "cast:" + result.ref,
+        result_cast = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "cast:" + result.ref,
                                              "convoke_cards": [dragon.ref], "pay": "auto"})
-        self.assertTrue(result_cast.ok, result_cast.summary)
         self.assertTrue(session.state.cards[dragon.object_id].tapped)
         self.settle(session)
         self.assertEqual("battlefield", session.state.cards[chosen.object_id].zone)
@@ -175,8 +170,7 @@ class BargainPrivateSearchNativeTests(BargainFixture, unittest.TestCase):
         self.priority(session, "A")
         current = session.state.cards[chosen.object_id]
         self.assertTrue(current.face_down)
-        result = session.act("pilot:A", {"action_id": "play-land:" + current.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "play-land:" + current.ref})
         self.assertEqual("battlefield", session.state.cards[chosen.object_id].zone)
         self.replay(session, load=True)
 
@@ -247,8 +241,7 @@ class BargainPrivateSearchNativeTests(BargainFixture, unittest.TestCase):
         land = self.add(session.engine, "Evolving Wilds")
         basic = self.add(session.engine, "Generic Bound Plains", zone="library", ref="qualified-search-result")
         self.add(session.engine, "Opposition Agent", seat="B")
-        self.prepare(session, mana={})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={})
         self.activate(session, "A", land)
         self.resolve(session)
         self.assertEqual(["pilot:B"], session.pending_principals())
@@ -269,8 +262,7 @@ class BargainPrivateSearchNativeTests(BargainFixture, unittest.TestCase):
         sacrifice = self.add(session.engine, "Sol Ring")
         found = self.add(session.engine, "Panharmonicon", zone="library")
         self.add(session.engine, "Opposition Agent", seat="B")
-        self.prepare(session, mana={"U": 2, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 2})
         self.cast(session, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(session).kind)
         self.assertEqual(["pilot:A"], session.pending_principals())

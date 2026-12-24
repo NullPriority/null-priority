@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
@@ -54,15 +55,12 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Red Watcher", seat="B")
         green = self.add(game.engine, "Fern Folio", zone="library", ref="green-private-pick")
         red = self.add(game.engine, "Cinder Folio", zone="library", ref="foreign-color-pick")
-        self.assert_closed(game, spell)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell)
         self.cast_for(game, "A", spell)
         ring = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (ring.kind, list(ring.actors)))
         self.assertEqual("library", game.state.cards[green.object_id].zone)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
         return game, bearer, green, red
 
     def test_search_sees_new_legendary_bearer_and_keeps_foreign_colors_ineligible(self):
@@ -94,8 +92,7 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         if choice is not None and choice.kind == "semantic.search":
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [green.ref]}).ok)
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [red.ref]}).ok)
-            result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.resolve(game)
         for miss in (green, red):
             self.assertEqual("library", game.state.cards[miss.object_id].zone)

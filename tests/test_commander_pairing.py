@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 from quorune.ability_fragments import (
     PartnerWithSpec,
     ability_fragment_from_dict,
@@ -21,6 +24,11 @@ from quorune.commander_pairing import (
     PARTNER_WITH_SEARCH_CAPABILITY_ID,
     PARTNER_WITH_SEARCH_MECHANIC_ID,
     PARTNER_WITH_SEARCH_TEMPLATE_ID,
+    CommanderPairingDeclaration,
+    PAIRING_CAPABILITY_BY_KIND,
+    PartnerReference,
+    partner_effect_matches,
+    printed_partner_effect_matches,
     CommanderPairingError,
     CommanderPairingKind,
     commander_pairing_declaration,
@@ -58,6 +66,8 @@ from quorune.rules.spell_cast_events import SpellCastEvent
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 PAIRING_FIXTURE = ROOT / "tests" / "fixtures" / "commander-pairing-cards.json"
@@ -83,10 +93,7 @@ class CommanderPairingTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def registry_for(self, *names: str) -> SemanticRegistry:
         registry = SemanticRegistry(include_builtin_packs=False)
@@ -130,8 +137,7 @@ class CommanderPairingTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in tuple(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         session.engine.permissions.invalidate_current()
         session.engine.state.pending_decision = None
         session.engine.state.priority_player = None
@@ -160,8 +166,7 @@ class CommanderPairingTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in tuple(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         engine = session.engine
         engine.permissions.invalidate_current()
         engine.state.pending_decision = None
@@ -243,17 +248,15 @@ class CommanderPairingTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target_seat]},
         )
-        self.assertTrue(selected.ok, selected.summary)
         for seat in "ABCD":
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
         return source, partner
 
@@ -266,29 +269,88 @@ class CommanderPairingTests(unittest.TestCase):
             commanders=[name],
         )
 
+    def test_public_reservation_and_shuffle(self):
+        names = ("Thrasios, Triton Hero", "Tymna the Weaver")
+        registry = self.registry_for(*names)
+        rest = ("Wilson, Refined Grizzly", "Flaming Fist", "Zellix, Sanity Flayer",
+                "Toothy, Imaginary Friend", "Harbor Archivist", "Harbor Reach",
+                "Harbor Curator, Tidekeeper", "Rose Tyler")
+
+        def setup(seats, seed):
+            deck = pairing_deck(*names)
+            deck.entries[1].board = "mainboard"
+            deck.entries.extend(DeckEntry(name) for name in rest)
+            import quorune.commander as setup_owner
+            register = setup_owner._register_commander_deck
+            shuffle = setup_owner.random.Random.shuffle
+            trace = []
+
+            def registered(*args, **kwargs):
+                result = register(*args, **kwargs)
+                trace.append("registered")
+                return result
+
+            def shuffled(rng, cards):
+                trace.append("shuffle")
+                return shuffle(rng, cards)
+
+            with patch.object(setup_owner, "_register_commander_deck", registered), patch.object(
+                    setup_owner.random.Random, "shuffle", shuffled):
+                state = initial_commander_state(
+                    self.db, dict.fromkeys(seats, deck), semantics=registry,
+                    config=GameConfig(seed=seed, semantic_policy="trusted_only"))
+            self.assertEqual(["registered"] * len(seats) + ["shuffle"] * len(seats), trace)
+            orders = {}
+            occupied = []
+            for seat in seats:
+                zones = state.players[seat].zones
+                command = zones["command"]
+                library = zones["library"]
+                occupied.extend(key for zone in zones.values() for key in zone)
+                self.assertEqual(2, len(command))
+                for i, key in enumerate(command, 1):
+                    card = state.cards[key]
+                    self.assertEqual((seat, "command", names[i - 1], f"{seat}{i:02d}"),
+                                     (card.owner, card.zone, card.printed_name, card.ref))
+                    self.assertTrue(card.is_commander)
+                    self.assertEqual(f"commander:{seat}:{i}", card.commander_designation_id)
+                    self.assertCountEqual(seats, card.known_to)
+                    self.assertCountEqual(seats, card.revealed_to)
+                cards = [state.cards[key] for key in library]
+                self.assertCountEqual(rest, [card.printed_name for card in cards])
+                for card in cards:
+                    self.assertEqual((seat, "library"), (card.owner, card.zone))
+                    self.assertFalse(card.is_commander)
+                    self.assertIsNone(card.commander_designation_id)
+                    self.assertEqual([], card.known_to)
+                    self.assertEqual([], card.revealed_to)
+                orders[seat] = tuple(card.printed_name for card in cards)
+            self.assertEqual(len(seats) * (2 + len(rest)), len(state.cards))
+            self.assertCountEqual(list(state.cards), occupied)
+            return orders
+
+        for seats in ("AB", "ABCD"):
+            with self.subTest(players=len(seats)):
+                first = setup(seats, 903061)
+                self.assertEqual(first, setup(seats, 903061))
+                other = setup(seats, 903062)
+                for seat in seats:
+                    self.assertNotEqual(first[seat], rest)
+                    self.assertNotEqual(first[seat], other[seat])
+                self.assertEqual(len(seats), len(set(first.values())))
+
     def test_printed_commander_permission_requires_exact_printed_source(self):
         from quorune.carddb import CardRecord
 
-        source = CardRecord(
+        source = minimal_card_record(
             oracle_id="ae7513fb-e5c1-4279-86dc-000000002311",
             name="Harbor Curator, Tidekeeper",
             mana_cost="{2}",
             mana_value=2,
             type_line="Legendary Planeswalker — Curator",
             oracle_text="",
-            power=None,
-            toughness=None,
             loyalty="3",
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2026-08-07",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
         def declarations(text: str):
@@ -345,14 +407,9 @@ class CommanderPairingTests(unittest.TestCase):
         self.assertNotIn(None, public_ids)
         self.assertEqual(len(public_ids), 4)
         for principal in tuple(session.pending_principals()):
-            action = session.act(principal, {"a": "keep"})
-            self.assertTrue(action.ok, action.summary)
+            action = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "printed-commander-setup"
-            session.save(target)
-            replay = replay_record(target, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "printed-commander-setup")
         self.assertEqual(replay["final_state_hash"], expected_hash)
 
     def test_trusted_solo_commander_preserves_ordinary_printed_types(self):
@@ -407,6 +464,63 @@ class CommanderPairingTests(unittest.TestCase):
         # Compatibility sessions can still construct fixtures without a canonical catalog.
         result = initial_commander_state(self.db, {"A": deck, "B": deck}, semantics=registry)
         self.assertEqual(result.commander_oracle_ids["A"], [oracle_id])
+
+    def test_partner_effect_matrix_is_distinct_from_pair_permission(self):
+        kind = CommanderPairingKind
+        generic = (
+            kind.PARTNER, kind.PARTNER_WITH, kind.PARTNER_CHARACTER_SELECT,
+            kind.PARTNER_FATHER_AND_SON, kind.PARTNER_FRIENDS_FOREVER,
+            kind.PARTNER_SURVIVORS,
+        )
+        for actual in kind:
+            declaration = CommanderPairingDeclaration(
+                actual, PAIRING_CAPABILITY_BY_KIND[actual], "fixture",
+                "Named Partner Beta" if actual is kind.PARTNER_WITH else None,
+            )
+            with self.subTest(actual=actual):
+                self.assertEqual(
+                    actual in generic, partner_effect_matches(PartnerReference(), declaration)
+                )
+                for requested in kind:
+                    self.assertEqual(
+                        actual is requested,
+                        partner_effect_matches(PartnerReference(requested), declaration),
+                        requested,
+                    )
+        names = ("Thrasios, Triton Hero", "Bjorna, Nightfall Alchemist")
+        registry = self.registry_for(*names)
+        cards = tuple(self.db.lookup(name) for name in names)
+        for card in cards:
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+        with self.assertRaises(CommanderPairingError):
+            validate_commander_pair(self.db, registry, cards)
+        for card in reversed(cards):
+            self.assertTrue(printed_partner_effect_matches(
+                self.db, registry, card, PartnerReference()
+            ))
+
+    def test_partner_effect_with_name_and_missing_authority(self):
+        kind = CommanderPairingKind.PARTNER_WITH
+        names = ("Named Partner Alpha", "Named Partner Beta")
+        registry = self.registry_for(*names)
+        card = self.db.lookup(names[0])
+        reference = PartnerReference(kind, names[1].lower())
+        self.assertTrue(printed_partner_effect_matches(self.db, registry, card, reference))
+        self.assertFalse(printed_partner_effect_matches(self.db, None, card, reference))
+        self.assertFalse(printed_partner_effect_matches(
+            self.db, registry, card, PartnerReference(kind, names[0])
+        ))
+        self.assertFalse(partner_effect_matches(
+            PartnerReference(), CommanderPairingDeclaration(
+                kind, PAIRING_CAPABILITY_BY_KIND[kind], "fixture"
+            )
+        ))
+        with self.assertRaises(ValueError):
+            PartnerReference("partner")
+        with self.assertRaises(ValueError):
+            PartnerReference(CommanderPairingKind.PARTNER, names[0])
 
     def test_pairing_keywords_compile_as_exact_typed_setup_declarations(self):
         expected = {
@@ -580,9 +694,7 @@ class CommanderPairingTests(unittest.TestCase):
                         mechanic_ids=(PARTNER_WITH_SEARCH_MECHANIC_ID,),
                     ),
                 )
-        registry_value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependencies = (
             "library.search.partner_with_named_to_hand",
             "target.revalidate_resolution",
@@ -836,14 +948,13 @@ class CommanderPairingTests(unittest.TestCase):
         before_shuffle = session.state.players["B"].stats.get(
             "shuffle_count", 0
         )
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [partner.ref],
             },
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         self.assertEqual("hand", partner.zone)
         self.assertEqual(
             before_shuffle + 1,
@@ -852,25 +963,20 @@ class CommanderPairingTests(unittest.TestCase):
         self.assertEqual("battlefield", source.zone)
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "partner-with-private-search"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "partner-with-private-search")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         stale = self.partner_search_session(702_124_103)
         _stale_source, stale_partner = self._begin_partner_search(stale)
         stale.engine.move_card(stale_partner.object_id, "graveyard", log=False)
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act(
+        rejected = scenario.rejected_action_without_message(self, stale.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [stale_partner.ref],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
         self.assertEqual("graveyard", stale_partner.zone)
 
@@ -926,14 +1032,13 @@ class CommanderPairingTests(unittest.TestCase):
             log=False,
         )
         self.assertNotEqual(old_logical_id, old_source.logical_object_id)
-        selected = persistent.act(
+        selected = scenario.accepted_action(self, persistent.act,
             "pilot:B",
             {
                 "action_id": "choose",
                 "search_cards": [partner.ref],
             },
         )
-        self.assertTrue(selected.ok, selected.summary)
         self.assertEqual("hand", partner.zone)
         self.assertEqual("C", old_source.controller)
 
@@ -969,21 +1074,19 @@ class CommanderPairingTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        activated = session.act(
+        activated = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": actions[0]["id"], "targets": ["B"]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         for _ in range(12):
             if not engine.state.stack:
                 break
             principals = session.pending_principals()
             self.assertTrue(principals)
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 principals[0],
                 {"action_id": "pass"},
             )
-            self.assertTrue(passed.ok, passed.summary)
         else:
             self.fail("Partner with draw interaction did not resolve")
 
@@ -1004,11 +1107,7 @@ class CommanderPairingTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "partner-with-target-draw"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "partner-with-target-draw")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_engine_create_shares_pairing_registry_with_setup(self):

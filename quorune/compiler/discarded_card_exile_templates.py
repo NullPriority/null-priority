@@ -37,7 +37,7 @@ def restrict_linked_discard_exile(nodes, *, oracle_text, source_name, residuals,
         return nodes
 
     def reject(node):
-        if DISCARD_EXILE_MECHANIC not in node.mechanics:
+        if DISCARD_EXILE_MECHANIC not in node.mechanics or node.template_id == "linked-discarded-card-graveyard-exile-v1":
             return node
         residual_id = append_residual(
             residuals, kind="trigger_linked_ability", text=node.text, span=node.span,

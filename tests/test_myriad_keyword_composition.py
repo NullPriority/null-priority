@@ -1,4 +1,6 @@
 """CR702.116b: each printed Myriad instance survives keyword composition."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -55,7 +57,7 @@ class MyriadKeywordCompositionCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 record=replace(query_record(text),type_line='Creature — Squirrel',keywords=('Flying','Myriad'))
                 self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='combat.entry.lifecycle.fixed_public').update(
             status='blocked',blockers=['Myriad lifecycle owner withdrawn'])
         blocked=CapabilityRegistry(raw)
@@ -202,7 +204,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual('exact',report.status,report.material_residuals)
         node, = report.faces[0].nodes
         self.assertIn(CAPABILITY,node.capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != CAPABILITY]
         denied = CapabilityRegistry(raw)
         denied.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -221,9 +223,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
         def witness():
             game,_,token = self._scene()
             effect = self.add(game.engine,self.TARGET,zone='hand')
-            self.assert_closed(game,effect)
-            self.prepare(game,mana={'W':1})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, effect, mana={'W':1})
             self.cast(game,'A',effect)
             self.assertEqual('semantic.target',self.resolve(game).kind)
             self.target(game,'A',[token.ref])
@@ -254,9 +254,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
         game,_,_ = self._scene()
         raid = self.add(game.engine,self.RAID,ref='myriad-original-attacker')
         raid.acquired_control_turn_count = -1
-        self.assert_closed(game,raid)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, raid)
         self.attack(game,[(raid,'B')])
         self.assertEqual('semantic.choice',self.resolve(game).kind)
         made = game.act('pilot:A',{'action_id':'choose','attacking':{'myriad:C':'create','myriad:D':'decline'}})
@@ -282,9 +280,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
                 source = self.add(game.engine,self.EXILE_ALL if case=='batch' else self.TARGET,seat=seat,zone='hand')
                 ordinary = self.add(game.engine,self.ORDINARY,ref='ordinary-exile-contrast')
                 foreign_token = self._token(game,'Borrowed Gull',seat='B')
-                self.assert_closed(game,source)
-                self.prepare(game,actor=seat,active=seat,mana={'W':1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, actor=seat, active=seat, mana={'W':1})
                 self.cast(game,seat,source)
                 if case != 'batch':
                     self.assertEqual('semantic.target',self.resolve(game).kind)
@@ -304,8 +300,7 @@ class TriggeredTokenMovementProtectionTests(InheritedNativeFixture, unittest.Tes
         ability = self.add(game.engine,self.ACTIVATE,ref='independent-activation')
         for card in (batch,ability):
             self.assert_closed(game,card)
-        self.prepare(game,mana={'W':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'W':1})
         self.cast(game,'A',batch)
         self.assertEqual('choice.apnap',self.resolve(game).kind)
         pending = game.packet('pilot:A',full=True)['decision']['ctx']

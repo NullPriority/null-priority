@@ -1,0 +1,2537 @@
+{
+  "groups": [
+    {
+      "families": [
+        "F01",
+        "F02"
+      ],
+      "evidence": "The prompt asks for creature targets, but the producer issues ReferenceSetChoice with a dynamic maximum. Do not substitute a grouped target map for that array.",
+      "operations": [
+        "p2_b2_21_nyssa_sonic_booster_choose_targets"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02"
+      ],
+      "evidence": "The answer is target_players with exactly two distinct references in the player domain.",
+      "operations": [
+        "p2_b4_44_biomantic_mastery"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02",
+        "F10"
+      ],
+      "evidence": "The issued target_keys array permits a distinct subset of battlefield and player references. Even division is calculated by the server.",
+      "operations": [
+        "p2_b4_50_fireball_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02",
+        "F40"
+      ],
+      "evidence": "The prompt offers up to one nonland permanent per opposing controller to exile until source departure. Each optional cards array belongs to the current opponent scope.",
+      "operations": [
+        "p2_b2_39_bronzebeak_foragers_etb"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies controller relation actor.",
+      "operations": [
+        "amass",
+        "blight"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a refs array.",
+      "operations": [
+        "artifact_reanimate",
+        "choose_target_player_graveyard_exile",
+        "p2_b2_23_charnel_serenade_reanimate",
+        "p2_b2_32_concoct_reanimate"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies public visibility.",
+      "operations": [
+        "choose_creature_damage_redirection_next_turn",
+        "p2_b3_23_rise_and_shine_resolve",
+        "p2_b3_33_cryptek_activate",
+        "p2_b3_36_horus_heresy_ch3",
+        "p2_b3_39_archpriest_combat_trigger",
+        "p2_b3_39_mana_cannons_trigger",
+        "p2_b3_44_declaration_in_stone_resolve",
+        "p2_b3_46_familys_favor_attack",
+        "p2_b3_50_sizzling_soloist",
+        "p2_b4_06_urge_to_feed",
+        "p2_b4_07_celestial_judgment",
+        "p2_b4_41_gwafa_hazid_bribe",
+        "p2_b5_24_thwip"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array.",
+      "operations": [
+        "choose_creature_sacrifice_look_top_x",
+        "choose_other_creature_sacrifice_reveal_lesser",
+        "p2_b1_w05_shaun_attack_copy_synth",
+        "p2_b2_02_three_dog_attack",
+        "p2_b2_07_unexplained_absence_exile_cloak",
+        "p2_b2_15_renegade_silent_end_step",
+        "p2_b2_17_curse_of_fenric_ch1",
+        "p2_b2_18_master_formed_anew_body_thief",
+        "p2_b4_17_ride_the_avalanche_trigger",
+        "p2_b4_26_channeled_force_resolve",
+        "p2_b4_26_crystalline_resonance_cycle_copy",
+        "p2_b4_47_karmic_justice_trigger",
+        "p2_b5_11_galion_elvenkings_butler",
+        "p2_b5_13_vow_to_erebor_equip",
+        "p2_b5_17_tricksters_stratagem_connive",
+        "p2_b5_32_strategic_intervention",
+        "p2_b5_33_stunning_shot",
+        "p2_b5_33_stunning_shot_tap_stun",
+        "p2_b5_36_requiting_hex_additional_cost",
+        "p2_b6_12_black_suns_twilight",
+        "p2_b6_36_gandalf_tap_untap",
+        "p2_b6_36_gix_counters_lifelink",
+        "p2_b6_47_sokenzan_smelter",
+        "p2_b7_14_resolute_strike",
+        "p2_b7_18_back_for_more_fight",
+        "p2_b7_27_lilianas_scrounger",
+        "yangchen_chapter_one_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies controller relation actor.",
+      "operations": [
+        "choose_creatures_for_next_attack_turn"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies producer-specific lower and upper bounds. The adapter probe yields a refs array.",
+      "operations": [
+        "choose_dwarf_equipment",
+        "choose_untap_lands",
+        "p2_b5_06_common_goal",
+        "p2_b5_14_heroic_teamwork",
+        "p2_b5_30_murdocks_crusade",
+        "p2_b5_54_crashing_wave_stun",
+        "p2_b7_13_meteor_swarm"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies controller relation opponent.",
+      "operations": [
+        "choose_fame_or_fortune"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies owner relation actor.",
+      "operations": [
+        "choose_library_arrival_to_battlefield"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies controller relation actor.",
+      "operations": [
+        "choose_modified_token_copy",
+        "daretti_exchange"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "The shared operation contains card selectors whose zones derive from current candidate rows plus a graveyard selection in a separate branch.",
+      "operations": [
+        "choose_option"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array.",
+      "operations": [
+        "choose_paid_creature_untap",
+        "choose_subtype_taps_for_attack_result",
+        "p2_b1_w02_havoc_eater_etb",
+        "p2_b1_w06_yao_guai_etb_destroy_total_mv_x",
+        "p2_b2_17_day_of_doctor_ch4",
+        "p2_b3_20_brimaz_end_step_proliferate",
+        "p2_b4_20_living_lore_combat_damage",
+        "p2_b4_27_decoy_gambit",
+        "p2_b4_42_read_the_runes",
+        "p2_b4_48_lorthos_the_tidemaker_attacks",
+        "p2_b5_15_cruel_alliance_teamwork",
+        "p2_b5_28_hulks_thunderclap",
+        "p2_b5_38_donatello_science_lesson",
+        "p2_b5_39_leos_guidance",
+        "p2_b5_53_chong_and_lily_nomads_saga_targets",
+        "p2_b5_54_crashing_wave",
+        "p2_b5_54_crashing_wave_waterbend",
+        "p2_b6_15_caparocti_tap_cost",
+        "p2_b6_35_elrond_scry_counters",
+        "p2_b7_34_invert"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "choose_permanents_to_keep_by_type",
+        "p2_b2_40_strax_grenades",
+        "p2_b3_06_zygon_infiltrator_body_print"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a matching minimum and maximum. The adapter probe yields a refs array.",
+      "operations": [
+        "choose_tap_permanents_by_source_counters",
+        "p2_b4_25_open_into_wonder",
+        "p2_b4_45_blatant_thievery",
+        "p2_b7_28_mass_manipulation"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "Distinct ObjectChoice branches identify a battlefield or exiled object. The issuer selects the active domain.",
+      "operations": [
+        "choose_temporary_copy_subject"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a refs array.",
+      "operations": [
+        "choose_untap_creature",
+        "fixed_bolster",
+        "p2_b1_w05_motherlode_reflexive_target",
+        "p2_b2_08_clavileno_attack_bless",
+        "p2_b2_10_blink_shuffle_investigate",
+        "p2_b2_10_xolatoyac_flood_land",
+        "p2_b2_17_curse_of_fenric_ch2",
+        "p2_b2_17_curse_of_fenric_ch3",
+        "p2_b2_22_tegan_brave_heart",
+        "p2_b2_26_dalek_emperor_sacrifice",
+        "p2_b2_28_eleventh_hour_ch3",
+        "p2_b2_30_flood_of_mars_attack",
+        "p2_b2_31_etchings_sacrifice_indestructible",
+        "p2_b2_32_vault_87_ch2",
+        "p2_b3_09_guff_rewrites_history_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies producer-specific lower and upper bounds. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds. The descriptor specifies controller relation actor.",
+      "operations": [
+        "copy_all_tokens",
+        "populate",
+        "populate_with_haste"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies controller relation actor.",
+      "operations": [
+        "encode_cipher"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies public visibility. The descriptor specifies owner relation you, controller relation you.",
+      "operations": [
+        "etb_mana_spent_graveyard_return"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies owner relation you.",
+      "operations": [
+        "exile_library_top_until_same_name",
+        "offer_repeated_library_exile_card"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies controller relation actor.",
+      "operations": [
+        "exploit",
+        "offer_soulbond_pair"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies public visibility.",
+      "operations": [
+        "linked_borg_assimilation",
+        "spend_linked_exile_to_graveyard_token"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b1_w05_admiral_brass_reanimate_pirate",
+        "p2_b1_w06_mirko_end_step_reanimate_finality",
+        "p2_b2_09_narfi_chapter_1_exile",
+        "p2_b4_22_revival_experiment",
+        "p2_b4_35_gyrus_attack_reanimate",
+        "p2_b5_07_first_contact",
+        "p2_b5_17_scout_the_city_look_around_pick",
+        "p2_b6_17_druidic_ritual_creature",
+        "p2_b6_17_druidic_ritual_land",
+        "p2_b6_58_deathbonnet_hulk_upkeep",
+        "p2_b7_09_demilich_attack",
+        "p2_b7_19_experimental_overload"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref.",
+      "operations": [
+        "p2_b2_09_hakbal_combat_merfolk_explore",
+        "p2_b2_37_midnight_crusader_shuttle_villainous",
+        "p2_b3_01_the_rani_mark_token",
+        "p2_b3_20_dromokas_command_modal",
+        "p2_b3_27_enter_the_god_eternals",
+        "p2_b3_45_exotic_pets",
+        "p2_b4_15_hurl_through_hell",
+        "p2_b4_23_willowdusk_essence_seer",
+        "p2_b4_30_zenith_flare",
+        "p2_b4_33_prismatic_strands_flashback",
+        "p2_b4_37_arahbo_eminence",
+        "p2_b4_38_fortunate_few",
+        "p2_b4_39_leonin_arbiter_ignore",
+        "p2_b4_39_magus_of_the_abyss_upkeep",
+        "p2_b4_40_grab_the_reins",
+        "p2_b4_49_capricious_efreet_upkeep",
+        "p2_b4_51_magus_of_the_arena",
+        "p2_b4_53_order_of_succession_choose",
+        "p2_b4_54_reincarnation",
+        "p2_b4_54_serene_master",
+        "p2_b4_57_death_mutation",
+        "p2_b4_59_nemesis_trap_resolve",
+        "p2_b4_60_ray_of_command",
+        "p2_b5_02_whirlpool_whelm",
+        "p2_b5_03_edge_of_autumn_cycling",
+        "p2_b5_04_light_years",
+        "p2_b5_05_a_good_day_to_die",
+        "p2_b5_05_cantankerous_captain",
+        "p2_b5_06_common_goal_target",
+        "p2_b5_06_dathon_shaka",
+        "p2_b5_06_dathon_temba",
+        "p2_b5_08_im_a_doctor_not_a",
+        "p2_b5_08_laan_noonien_singh_security",
+        "p2_b5_09_shields_up",
+        "p2_b5_12_gnashing_of_teeth",
+        "p2_b5_13_vow_to_erebor",
+        "p2_b5_14_beast_mode",
+        "p2_b5_15_cruel_alliance",
+        "p2_b5_15_doomfall_exile_creature",
+        "p2_b5_16_helicarrier_strike",
+        "p2_b5_17_scout_the_city_bring_down",
+        "p2_b5_17_tricksters_stratagem",
+        "p2_b5_20_claim_the_kingdom_fourth_plan",
+        "p2_b5_20_claim_the_kingdom_landfall",
+        "p2_b5_21_hulk_smash",
+        "p2_b5_22_panther_pounce",
+        "p2_b5_25_vision_of_love_pay_artifact",
+        "p2_b5_25_widows_bite_deathtouch",
+        "p2_b5_25_widows_bite_minus_two",
+        "p2_b5_27_doorman",
+        "p2_b5_29_hyperions_atomic_vision",
+        "p2_b5_33_team_tactics",
+        "p2_b5_35_wisecrack",
+        "p2_b5_36_requiting_hex",
+        "p2_b5_40_manhole_missile",
+        "p2_b5_40_mikey_mona_counters_pick",
+        "p2_b5_41_study_the_classics",
+        "p2_b5_42_heartless_act_destroy",
+        "p2_b5_42_heartless_act_remove",
+        "p2_b5_43_sold_out",
+        "p2_b5_44_bumi_bash_target",
+        "p2_b5_44_razor_rings",
+        "p2_b5_45_combustion_man",
+        "p2_b5_45_joo_dee_sacrifice",
+        "p2_b5_46_rokus_mastery",
+        "p2_b5_46_stand_united",
+        "p2_b5_47_desperate_plea_additional_cost",
+        "p2_b5_48_earth_rumble",
+        "p2_b5_54_fatal_fissure",
+        "p2_b5_54_fatal_fissure_earthbend",
+        "p2_b5_59_fiery_annihilation",
+        "p2_b5_60_band_together",
+        "p2_b6_03_fire_prophecy",
+        "p2_b6_03_necrotic_wound",
+        "p2_b6_04_dragons_fire_target",
+        "p2_b6_04_pigment_storm",
+        "p2_b6_05_stolen_vitality",
+        "p2_b6_07_pyrophobia",
+        "p2_b6_10_insatiable_appetite",
+        "p2_b6_10_killing_glare",
+        "p2_b6_11_flame_spill",
+        "p2_b6_23_battlefield_improvisation",
+        "p2_b6_23_misthioss_fury",
+        "p2_b6_57_voltage_surge",
+        "p2_b6_60_scrap_welder",
+        "p2_b6_60_soul_transfer_exile_target"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies owner relation opponent.",
+      "operations": [
+        "p2_b2_25_sontaran_general_battalion",
+        "p2_b3_08_desecrate_reality_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b2_39_bronzebeak_foragers_activate"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies owner relation you.",
+      "operations": [
+        "p2_b2_43_bygone_marvels_descend_copy"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b2_49_veronica_attacks_loot",
+        "p2_b4_02_flood_of_tears_put",
+        "p2_b5_40_manhole_missile_tuck",
+        "p2_b7_23_draconic_roar_reveal_cost"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a scalar ref.",
+      "operations": [
+        "p2_b3_01_the_seventh_doctor_attack",
+        "p2_b4_56_widespread_panic",
+        "p2_b5_15_doomfall_exile_hand_card",
+        "p2_b5_25_vision_of_love_pay_discard",
+        "p2_b6_15_case_crimson_pulse_etb"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies owner relation self.",
+      "operations": [
+        "p2_b3_08_desecrate_reality_adamant"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies owner relation actor.",
+      "operations": [
+        "p2_b3_26_cruel_revival"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a scalar ref.",
+      "operations": [
+        "p2_b3_35_neyam_shai_murad_combat_damage",
+        "p2_b4_09_ghouls_night_out",
+        "p2_b4_22_ruxa_return_vanilla",
+        "p2_b4_24_niko_chapter_3",
+        "p2_b4_30_tayam_mill_return",
+        "p2_b4_34_road_of_return",
+        "p2_b4_54_reincarnation_return",
+        "p2_b5_01_vengeful_rebirth",
+        "p2_b5_04_genesis_return",
+        "p2_b5_34_too_evil_to_stay_dead",
+        "p2_b5_39_donnie_april_return",
+        "p2_b5_40_mikey_mona_regrow_pick",
+        "p2_b6_60_scrap_welder_target",
+        "p2_b6_60_soul_transfer_return_target"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b3_36_horus_heresy_ch1",
+        "p2_b3_46_identity_thief_attack",
+        "p2_b4_08_dark_salvation"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor marks actor-private selection.",
+      "operations": [
+        "p2_b3_40_grell_philosopher_trigger",
+        "p2_b3_51_zndrsplts_judgment"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor marks actor-private selection. The descriptor specifies controller relation you.",
+      "operations": [
+        "p2_b3_43_contractual_safeguard_addendum",
+        "p2_b3_43_contractual_safeguard_spread"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b4_02_falkenrath_gorger_madness_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a matching minimum and maximum. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b4_05_sinister_waltz"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b4_05_sudden_salvation"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies producer-specific lower and upper bounds. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b4_06_biogenic_upgrade"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b4_06_urge_to_feed_tap_vampires",
+        "p2_b4_10_sigardian_zealot_combat"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a matching minimum and maximum. The adapter probe yields a refs array. The descriptor specifies public visibility.",
+      "operations": [
+        "p2_b4_08_empty_the_laboratory"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies producer-specific lower and upper bounds. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b4_09_hour_of_eternity"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies owner relation self.",
+      "operations": [
+        "p2_b4_17_song_of_inspiration"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b4_20_muse_vortex"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b4_21_reconstruct_history",
+        "p2_b4_28_ever_after",
+        "p2_b5_26_call_damage_control_return",
+        "p2_b6_36_gix_return_creatures",
+        "p2_b6_37_oracle_of_tragedy_shuffle"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies producer-specific lower and upper bounds. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b4_26_channeled_force_additional_cost",
+        "p2_b7_36_jagged_poppet_dealt_damage",
+        "p2_b7_36_jagged_poppet_hellbent",
+        "p2_b7_38_rakdoss_return"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies exactly one. The adapter probe yields a scalar ref.",
+      "operations": [
+        "p2_b4_34_runic_repetition"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies different bounds across branches. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b4_55_tempt_with_immortality"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b5_16_mister_hyde_remove_counter",
+        "p2_b5_31_rhinos_rampage",
+        "p2_b5_60_time_to_feed_fighter",
+        "p2_b6_30_foray_of_orcs",
+        "p2_b6_39_sunder_transform"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies different bounds across branches. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b5_23_terrific_team_up",
+        "p2_b7_08_closing_statement",
+        "p2_b7_17_rookie_mistake"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies owner relation self.",
+      "operations": [
+        "p2_b5_28_grim_reaper_attacks"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies controller relation opponent.",
+      "operations": [
+        "p2_b5_31_rhinos_rampage_rival",
+        "p2_b5_57_vengeful_villagers",
+        "p2_b5_60_time_to_feed",
+        "p2_b6_30_foray_of_orcs_damage",
+        "p2_b6_39_sunder_destroy"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "One reference selector spans battlefield and stack. Preserve the exact issued object reference even when labels coincide.",
+      "operations": [
+        "p2_b5_36_magical_hack",
+        "p2_b7_05_aether_gust"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies public visibility. The descriptor specifies controller relation opponent.",
+      "operations": [
+        "p2_b5_37_metamorphose"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies producer-specific lower and upper bounds. The adapter probe yields a refs array. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b5_57_waterbenders_restoration",
+        "p2_b6_08_defend_the_celestus",
+        "p2_b6_09_giant_opportunity_sacrifice"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b5_60_band_together_attackers",
+        "p2_b6_30_storm_the_seedcore",
+        "p2_b6_40_tandem_takedown"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b6_02_bleed_dry",
+        "p2_b6_06_goma_fada_vanguard",
+        "p2_b6_06_grave_strength",
+        "p2_b6_17_faerie_fencing",
+        "p2_b6_21_purphoross_intervention_target",
+        "p2_b6_21_steer_clear",
+        "p2_b6_22_auditore_ambush_bounce",
+        "p2_b6_22_thunder_salvo",
+        "p2_b6_27_fear_fire_foes",
+        "p2_b6_31_ents_fury",
+        "p2_b6_31_ents_fury_opponent",
+        "p2_b6_32_pippins_bravery",
+        "p2_b6_33_you_cannot_pass",
+        "p2_b6_34_lay_down_arms",
+        "p2_b6_34_volcanic_spite",
+        "p2_b6_36_gix_sacrifice_greatest",
+        "p2_b6_38_angelic_intervention",
+        "p2_b6_40_tandem_takedown_target",
+        "p2_b6_41_anoint_with_affliction",
+        "p2_b6_41_compleat_devotion",
+        "p2_b6_42_hexgold_slash",
+        "p2_b6_43_enlarge",
+        "p2_b6_46_ob_nixiliss_cruelty",
+        "p2_b6_47_blessed_defiance",
+        "p2_b6_49_multiple_choice_bounce_creature",
+        "p2_b6_50_wizard_mentor",
+        "p2_b6_51_engulfing_slagwurm",
+        "p2_b6_52_moonlight_hunt",
+        "p2_b6_53_spark_of_creativity",
+        "p2_b6_53_tragic_lesson_return_land",
+        "p2_b6_54_tawnoss_tinkering",
+        "p2_b6_56_maeve_insidious_singer",
+        "p2_b6_59_kamis_flare",
+        "p2_b7_02_burn_the_accursed",
+        "p2_b7_03_burning_hands",
+        "p2_b7_03_consuming_tide",
+        "p2_b7_04_searing_blood",
+        "p2_b7_07_choose_your_weapon",
+        "p2_b7_09_devouring_tendrils",
+        "p2_b7_10_exponential_growth",
+        "p2_b7_11_flunk",
+        "p2_b7_21_redcap_melee",
+        "p2_b7_23_draconic_roar",
+        "p2_b7_25_flames_of_the_raze_boar",
+        "p2_b7_25_homing_lightning",
+        "p2_b7_26_settle_the_score",
+        "p2_b7_31_wakeroot_elemental",
+        "p2_b7_33_blood_for_bones_cost",
+        "p2_b7_37_orzhov_pontiff_haunt"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b6_12_black_suns_twilight_reanimate"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b6_13_blood_on_the_snow_return",
+        "p2_b6_46_miraculous_recovery"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array.",
+      "operations": [
+        "p2_b6_18_ill_timed_explosion_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b6_19_kaervek_the_punisher"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b6_20_projektor_inspector_discard",
+        "p2_b6_37_oracle_of_tragedy_discard",
+        "p2_b6_53_tragic_lesson_choose",
+        "p2_b6_53_tragic_lesson_discard",
+        "p2_b7_01_tainted_indulgence_discard",
+        "p2_b7_19_pollywog_symbiote_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds. The descriptor specifies controller relation self.",
+      "operations": [
+        "p2_b6_26_corporeal_projection",
+        "p2_b6_26_corporeal_projection_target",
+        "p2_b6_27_elrond_ring_bearer",
+        "p2_b6_29_bill_ferny_horse",
+        "p2_b6_40_porcelain_zealot",
+        "p2_b6_45_feast_on_the_fallen"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds. The descriptor specifies controller relation opponent.",
+      "operations": [
+        "p2_b6_32_nimble_hobbit_tap"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor specifies owner relation you.",
+      "operations": [
+        "p2_b6_35_unseal_the_necropolis_return"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the graveyard domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b6_49_not_forgotten",
+        "p2_b7_18_back_for_more",
+        "p2_b7_22_exhume",
+        "p2_b7_32_gruesome_menagerie",
+        "p2_b7_33_blood_for_bones"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice uses schema_extras for subset maxima where supplied. Total count alone cannot validate every subset.",
+      "operations": [
+        "put_cards_from_hand"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "ObjectChoice in the battlefield domain specifies exactly one. The adapter probe yields a refs array. The descriptor specifies public visibility. The descriptor specifies controller relation actor.",
+      "operations": [
+        "tempt_with_the_ring"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F03"
+      ],
+      "evidence": "An ObjectChoice uses a mode-dependent zone tuple alongside scalar selection. Respect branch-specific references.",
+      "operations": [
+        "p2_b3_49_obscura_charm"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F03",
+        "F35"
+      ],
+      "evidence": "The active counter mode narrows the singleton target_ref to battlefield references. Other modes may include players.",
+      "operations": [
+        "p2_b4_52_marath_activated"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07"
+      ],
+      "evidence": "The optional hand entry descriptor has bounds zero to one. build_action_form normalizes it to one scalar card reference or omission for decline.",
+      "operations": [
+        "put_card_from_hand"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08"
+      ],
+      "evidence": "ReferenceSetChoice fixes one card and OrderingChoice requests a permutation in a separate branch.",
+      "operations": [
+        "convoked_creatures_connive"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08"
+      ],
+      "evidence": "ObjectChoice and OrderingChoice both use cards. The order branch carries bottom-to-top direction.",
+      "operations": [
+        "discard_hands_then_draw"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F09",
+        "F18"
+      ],
+      "evidence": "The shared pile workflow includes library selections, a partition and a graveyard ordering with explicit direction. Each stage has a separate response.",
+      "operations": [
+        "public_library_piles"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F11"
+      ],
+      "evidence": "Hand selection carries first-to-last order. The decision map uses separate per-card choices.",
+      "operations": [
+        "sylvan_library_settle"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F12",
+        "F13"
+      ],
+      "evidence": "Payment branches combine optional mana controls, hand or permanent reference costs, zero-or-unit-size selection and an independent bottom ordering. Preserve cost dependencies.",
+      "operations": [
+        "offer_optional_mana_payment"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F17",
+        "F18"
+      ],
+      "evidence": "The search requests distinct chosen_refs from library and graveyard in top-to-bottom order with matching dynamic minimum and maximum. Ordering is required by the prompt but the descriptor lacks order metadata. Verify keyboard reordering.",
+      "operations": [
+        "p2_b5_27_doomsday"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F18"
+      ],
+      "evidence": "Hand ObjectChoice provides position-dependent ordering metadata for library placement. Some placement branches omit order.",
+      "operations": [
+        "fixed_hand_putback",
+        "hand_library_redraw",
+        "put_hand_cards_on_library_top"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F19"
+      ],
+      "evidence": "The shared handler reaches ObjectChoice and ReferenceSetChoice alongside bottom ordering and cast-or-decline branches. Individual requests use only their own issued fields.",
+      "operations": [
+        "choose_objects"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F40"
+      ],
+      "evidence": "Composition departure emits an ordered cards array and a separate one-card reference array via schema extras. The single selection retains its array shape.",
+      "operations": [
+        "composition_departure_order"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F08",
+        "F41"
+      ],
+      "evidence": "Library ObjectChoice carries selection_order before face-down entry. Never expose an unprojected face.",
+      "operations": [
+        "cloak_library_cards"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F09",
+        "F18"
+      ],
+      "evidence": "Fixed library selection includes separate ObjectChoice and LibraryPartitionChoice branches. Picking cards and ordering destination piles are distinct answers.",
+      "operations": [
+        "fixed_library_selection"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F09",
+        "F18"
+      ],
+      "evidence": "A scry branch requests a bottom_refs subset of library references. It does not issue two ordered destination arrays. Verify within-pile ordering separately.",
+      "operations": [
+        "p2_b4_15_netherese_focus_beam",
+        "p2_b4_24_zaffai_magecraft",
+        "p2_b6_48_interpret_the_signs",
+        "p2_b7_08_contact_other_plane",
+        "p2_b7_12_graven_lore",
+        "p2_b7_23_riddle_of_lightning"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F09",
+        "F23"
+      ],
+      "evidence": "An opponent receives an actor-private pile_1 selection from zero to all their creatures. The prompt assigns the complement to pile two.",
+      "operations": [
+        "p2_b3_48_make_an_example"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F09",
+        "F23"
+      ],
+      "evidence": "A graveyard targets array precedes an opponent's pile_1 array of exiled references. Either pile may be empty. Only submit the requested subset.",
+      "operations": [
+        "p2_b4_31_boneyard_parley"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F10"
+      ],
+      "evidence": "The life_gain_opponent field selects one player when eligible. Damage division is a separate concern.",
+      "operations": [
+        "p2_b4_50_fiery_justice_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "ReferenceSetChoice accepts zero through the legal artifact count in the sacrifice step. The subsequent target step is independent.",
+      "operations": [
+        "p2_b2_21_nyssa_sonic_booster_sac"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "The behold cost uses a zone-dependent ObjectChoice. Cost completion and any required reveal remain server-owned.",
+      "operations": [
+        "p2_b5_28_hulks_thunderclap_behold"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13",
+        "F16"
+      ],
+      "evidence": "A graveyard exile cost requests four instant or sorcery references. Check the issued bound before submitting the alternative cast.",
+      "operations": [
+        "p2_b7_09_demilich_graveyard_cast"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13",
+        "F21"
+      ],
+      "evidence": "Ward payment may carry object references, accompanying card descriptions or a separate boolean pay field. Follow the issued cost branch.",
+      "operations": [
+        "ward_counter_unless_pay"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "A single descriptor draws from both hand and graveyard zones. Only the issued references are eligible for inspection and selection.",
+      "operations": [
+        "choose_hand_or_graveyard_land_entry",
+        "choose_hand_or_graveyard_spacecraft_entry",
+        "p2_b7_20_agonizing_remorse"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a matching minimum and maximum. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation actor.",
+      "operations": [
+        "connive",
+        "p2_b2_13_great_intelligence_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum and a producer-specific upper bound. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation actor.",
+      "operations": [
+        "discard_draw_up_to",
+        "reveal_colored_hand_then_effect"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation actor.",
+      "operations": [
+        "draw_optional_land",
+        "p2_b2_09_hakbal_attack_land_or_draw",
+        "p2_b2_09_nicanzil_explore_land_put_tapped",
+        "put_artifact_from_hand",
+        "put_land_from_hand"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "A private hand inspection has individual card branches and a distinct ReferenceSetChoice requiring exactly three cards.",
+      "operations": [
+        "fixed_hand_inspection"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation you.",
+      "operations": [
+        "discard_nonland_reflexive_counters",
+        "loot_committed_spell_discard_life"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation you.",
+      "operations": [
+        "narset_optional_discard_reflexive",
+        "optional_hand_nonland_plot_three"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "Separate hand and battlefield selection fields are present. Rebuild the selection against the current viewer and issued domain after each step.",
+      "operations": [
+        "p2_b1_19_dispersal_bounce_and_discard",
+        "p2_b2_12_doomsday_confluence_resolve",
+        "p2_b3_42_change_of_plans"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation self.",
+      "operations": [
+        "p2_b2_01_taggerdy_battalion_entry",
+        "p2_b2_36_gallifrey_upkeep_put",
+        "p2_b5_37_metamorphose_put"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation actor, controller relation actor.",
+      "operations": [
+        "p2_b2_14_memory_worm_discard_draw_counter"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a matching minimum and maximum. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation you.",
+      "operations": [
+        "p2_b2_35_thrill_kill_squad_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation actor.",
+      "operations": [
+        "p2_b3_19_azors_gateway_activate",
+        "recruit"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the exile domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor marks actor-private selection.",
+      "operations": [
+        "p2_b3_22_rashmi_and_ragavan_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a scalar ref. The descriptor marks actor-private selection.",
+      "operations": [
+        "p2_b5_17_tricksters_stratagem_connive_discard",
+        "p2_b5_24_timeline_inquiry_discard"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14"
+      ],
+      "evidence": "ObjectChoice in the hand domain specifies a zero minimum with an upper bound of at most one. The adapter probe yields a refs array. The descriptor marks actor-private selection.",
+      "operations": [
+        "p2_b6_01_battlefield_scavenger_loot"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F17"
+      ],
+      "evidence": "The same-name search allows a subset from the specified player's graveyard, hand and library. Verify candidate visibility for each viewer.",
+      "operations": [
+        "p2_b6_55_test_of_talents_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F18"
+      ],
+      "evidence": "The library ObjectChoice chooses from the supplied inspection or reveal. Candidate disclosure and destination are per request.",
+      "operations": [
+        "announced_revealed_permanents",
+        "cast_x_nonland_entry",
+        "choose_looked_creature_to_battlefield",
+        "fomori_vault",
+        "inspect_target_library",
+        "opponent_life_loss_top_exile_choice",
+        "p2_b1_24_lonis_sac_x_clues_reveal_put",
+        "p2_b3_06_wilfred_mott_upkeep",
+        "p2_b3_21_woodwurm_attack",
+        "p2_b3_24_expand_the_sphere",
+        "p2_b3_30_muzzio_look_x",
+        "p2_b4_29_selective_adaptation",
+        "p2_b4_52_mayael_activated",
+        "p2_b6_08_adventure_awaits",
+        "p2_b7_30_thassas_intervention",
+        "p2_b7_42_dimir_charm",
+        "reveal_until_optional_shrine_entry",
+        "vivid_reveal_until_permanents_entry_bottom"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F40"
+      ],
+      "evidence": "An actor-private cards descriptor selects hand references for linked exile. The link and visibility of the exiled card require independent evidence.",
+      "operations": [
+        "choose_artifact_imprint",
+        "choose_creature_imprint",
+        "choose_linked_instant_imprint",
+        "choose_linked_mana_imprint",
+        "choose_linked_nonland_imprint"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F42"
+      ],
+      "evidence": "ReferenceSetChoice requires exactly the supplied count from the disclosed opposing hand. The linked exile duration is tracked separately.",
+      "operations": [
+        "opposing_hand_creatures_until_source_departure"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "An ObjectChoice branch explicitly carries rules_may_fail_to_find. Observe the current branch and distinguish an allowed empty result from an unavailable search.",
+      "operations": [
+        "artifact_search_exchange",
+        "search_paid_equipment_or_vehicle",
+        "transmute_artifact"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "The search combines library and graveyard references in a single cards descriptor. Respect which zones the server includes.",
+      "operations": [
+        "p2_b2_46_the_five_doctors_search"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "The library search issues an ObjectChoice over eligible basic lands. Selection counts may depend on costs or state and must come from the issued bounds.",
+      "operations": [
+        "p2_b3_15_hithlain_rope_search_basic_land",
+        "p2_b4_07_celebrate_the_harvest",
+        "p2_b4_19_wild_endeavor",
+        "p2_b4_51_from_the_ashes_search",
+        "p2_b5_03_edge_of_autumn",
+        "p2_b5_04_light_years_search",
+        "p2_b5_23_restorative_technique",
+        "p2_b5_42_turtle_tracks_search",
+        "p2_b7_10_emergent_sequence"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "A prompted library search offers ObjectChoice for eligible references. Any type or mana-value constraints remain producer-specific.",
+      "operations": [
+        "p2_b4_45_fireminds_foresight",
+        "p2_b5_55_lo_and_li_search",
+        "p2_b7_05_masterminds_acquisition_search",
+        "p2_b7_34_invent",
+        "p2_b7_37_momir_vig_green"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "An Ally search uses zones derived from the current search mode and a bounded reference answer.",
+      "operations": [
+        "p2_b5_51_tale_of_momo"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17"
+      ],
+      "evidence": "Search eligibility branches on library and graveyard availability. The chosen_ref field uses the currently supplied zone tuple.",
+      "operations": [
+        "p2_b7_38_dovins_dismissal"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17",
+        "F19"
+      ],
+      "evidence": "The chooser receives library references in a search branch and a distinct CastOrDeclineChoice in a casting branch. The reference alone never authorizes casting.",
+      "operations": [
+        "distinct_monocolor_search_cast",
+        "search_library_for_qualified_cast"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17",
+        "F40"
+      ],
+      "evidence": "Aura attachment uses an ObjectChoice over SEARCH_ZONES. Only the references supplied for the current search can be selected.",
+      "operations": [
+        "boonweaver_search_aura_attach"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F17",
+        "F47"
+      ],
+      "evidence": "The vote workflow also issues reference arrays. A search stage has a maximum derived from votes. Another stage has an exact count. Neither field is a ballot.",
+      "operations": [
+        "p2_b3_19_travel_through_caradhras_vote"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F18",
+        "F41"
+      ],
+      "evidence": "The producer can select from either hand or library before manifest. Future face-down knowledge follows the projection.",
+      "operations": [
+        "manifest_card"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F18",
+        "F45"
+      ],
+      "evidence": "A roll-dependent branch uses ObjectChoice for a library reference. The submitted choice contains no computed roll.",
+      "operations": [
+        "p2_b3_41_journey_to_the_lost_city_upkeep",
+        "p2_b7_06_arcane_investigator"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F19"
+      ],
+      "evidence": "Object selection precedes or accompanies a distinct CastOrDeclineChoice. Use the nested cast fields only on the issued branch.",
+      "operations": [
+        "cast_discarded_card_after_source_counters",
+        "exile_fixed_library_tops_and_cast",
+        "offer_fixed_top_exile_cast"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F19"
+      ],
+      "evidence": "Hand references identify eligible cast opportunities in a bounded resolution window. This field alone does not confirm a cast.",
+      "operations": [
+        "p2_b2_13_great_intelligence_hand_cast",
+        "p2_b3_33_epistolary_librarian_attack"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F19"
+      ],
+      "evidence": "A card reference is selected for a resolving cast opportunity. This classification concerns the chooser only. It does not establish the legality or completion of a later cast.",
+      "operations": [
+        "p2_b3_17_summons_of_saruman_cast_choice",
+        "p2_b3_31_sanwell_tap_exile",
+        "p2_b3_32_anrakyr_the_traveller_attack"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F19",
+        "F45"
+      ],
+      "evidence": "A roll-dependent cast opportunity uses a hand card_ref or exiled cast_copy_refs. Use only the issued candidate set and limits.",
+      "operations": [
+        "p2_b4_11_arcane_endeavor_cast",
+        "p2_b7_16_wizards_spellbook"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F20"
+      ],
+      "evidence": "The producer supplies a zero-to-candidate-count ReferenceSetChoice of stack_refs to identify affected spells or abilities. New target answers remain separate.",
+      "operations": [
+        "p2_b1_18_boltbender_retarget_any_number"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F20"
+      ],
+      "evidence": "A zero-to-one ReferenceSetChoice of new_targets permits an empty answer to retain the prior target.",
+      "operations": [
+        "p2_b2_20_bill_potts_copy"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F20"
+      ],
+      "evidence": "The replicate trigger requests an optional targets array bounded by the copy count. Do not infer a full per-copy reassignment editor from this field.",
+      "operations": [
+        "p2_b2_34_exterminate_replicate_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F20"
+      ],
+      "evidence": "The copy prompt allows a replacement target selection via ObjectChoice. The server supplies candidate zones and decides whether the original target remains.",
+      "operations": [
+        "p2_b4_21_pyromancers_goggles_copy",
+        "p2_b7_29_lucky_clover"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F20"
+      ],
+      "evidence": "ObjectChoice requests a singleton target_ref in the battlefield and player domains. Copy payment is separate.",
+      "operations": [
+        "p2_b5_03_chain_lightning"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F21"
+      ],
+      "evidence": "Source selection uses REPRESENTED_DAMAGE_SOURCE_ZONES and an issued reference. This field identifies the damage source.",
+      "operations": [
+        "choose_damage_source",
+        "choose_eye_for_an_eye_source"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F21"
+      ],
+      "evidence": "A replacement effect uses an ObjectChoice over graveyard references. The authoritative replacement remains separate from the chosen card.",
+      "operations": [
+        "p2_b3_35_out_of_the_tombs_draw_replacement",
+        "p2_b4_20_living_lore_etb_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F21"
+      ],
+      "evidence": "The replacement descriptor requests the source permanent to copy as an object selection. This is distinct from editing targets of a stack copy.",
+      "operations": [
+        "p2_b4_35_wall_of_stolen_identity_clone",
+        "p2_b4_42_progenitor_mimic_clone",
+        "p2_b4_46_gigantoplasm_clone",
+        "p2_b5_07_dominion_saboteur"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23"
+      ],
+      "evidence": "The affected seat receives a controller-scoped kept_creature_refs array with a dynamic maximum. Selection order follows the server's active-player sequence.",
+      "operations": [
+        "p2_b6_26_covetous_elegy"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23",
+        "F24",
+        "F47"
+      ],
+      "evidence": "The secret council request assigns a voter by index and requires one creature via an actor-private descriptor. A voter index is distinct from a simultaneous ballot barrier. Verify actual viewer scopes before admission.",
+      "operations": [
+        "p2_b3_18_trap_the_trespassers"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23",
+        "F45"
+      ],
+      "evidence": "Separate battlefield sacrifice and graveyard return fields belong to the ordered multiplayer procedure with an intervening die result. Select only the current field.",
+      "operations": [
+        "p2_b4_13_danse_macabre"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23",
+        "F46"
+      ],
+      "evidence": "Separate singleton choices are issued for controller and opponent in a coin procedure. Only the reference belongs to each response.",
+      "operations": [
+        "p2_b3_57_mogg_assassin"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F24",
+        "F47"
+      ],
+      "evidence": "Simultaneous actors receive a secret_vote request for zero or one battlefield creature. Ballots are actor-private. Keep this separate from public votes and ordinary secret choice aggregation.",
+      "operations": [
+        "p2_b2_03_vault_11_secret_vote"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F26",
+        "F46"
+      ],
+      "evidence": "Own and opposing creature fields are separate in a flip workflow with a pay-to-repeat branch. A flip does not authorize another payment.",
+      "operations": [
+        "p2_b3_52_crooked_scales_flip"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F33"
+      ],
+      "evidence": "ObjectChoice in the stack domain specifies exactly one. The adapter probe yields a scalar ref.",
+      "operations": [
+        "p2_b5_01_scattering_stroke",
+        "p2_b5_12_thranduils_decree",
+        "p2_b5_18_we_say_thee_nay"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F33"
+      ],
+      "evidence": "ObjectChoice in the stack domain specifies one required reference with a candidate-dependent upper bound capped at one. The adapter probe yields possible scalar and array controls. Inspect actual issued bounds.",
+      "operations": [
+        "p2_b6_36_gandalf_copy_spell",
+        "p2_b6_55_test_of_talents"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F34",
+        "F47"
+      ],
+      "evidence": "The ring_choose stage issues a creature selection after a public ballot. Choosing a Ring-bearer is distinct from the ballot and the counter outcome.",
+      "operations": [
+        "p2_b3_14_galadriel_vote"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F35"
+      ],
+      "evidence": "Proliferate uses ReferenceSetChoice with zero through all issued objects. Only references are returned. Counter interpretation is authoritative.",
+      "operations": [
+        "p2_b3_24_expand_the_sphere_proliferate",
+        "proliferate"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F36"
+      ],
+      "evidence": "A command-zone ObjectChoice requests a commander_ref to move into hand. This is separate from commander damage and tax presentation.",
+      "operations": [
+        "p2_b4_29_netherborn_altar"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F40"
+      ],
+      "evidence": "An ObjectChoice field selects issued objects in an attachment or detachment step. Attachment legality and timing remain server-owned.",
+      "operations": [
+        "attach_source_to_created_token",
+        "attach_source_to_death_return",
+        "choose_controlled_attachment_set",
+        "choose_entry_aura_created_token",
+        "choose_equipment_unattachment_protection",
+        "create_token_then_attach_source",
+        "create_token_then_offer_entry_aura_attachment",
+        "offer_entry_aura_attachment_to_created_token",
+        "p2_b6_23_battlefield_improvisation_attach"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F40"
+      ],
+      "evidence": "The cards field chooses an object to exile in a source-bound workflow. The server owns the duration and any return.",
+      "operations": [
+        "choose_champion_exile",
+        "p2_b2_33_idris_imprint_etb"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F40"
+      ],
+      "evidence": "The cards selection is linked to exile until source departure. The chosen references alone do not supply a durable link.",
+      "operations": [
+        "p2_b1_14_steamboat_attack_process_exiled",
+        "p2_b1_14_steamboat_etb_exile"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F42"
+      ],
+      "evidence": "The cards selection identifies a graveyard spell for a later casting permission. Resolve its availability from current offers.",
+      "operations": [
+        "p2_b2_05_mission_briefing_choose_graveyard_spell"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F42"
+      ],
+      "evidence": "The optional hand selection identifies an object for exile with suspend. The resulting delayed status needs separate projection evidence.",
+      "operations": [
+        "suspend_nonland_from_hand"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F43"
+      ],
+      "evidence": "The wish branch offers zero or one authorized outside-zone reference. Profile admission and outside-card visibility must be checked independently.",
+      "operations": [
+        "p2_b7_05_masterminds_acquisition_wish"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F45"
+      ],
+      "evidence": "The graveyard creature selection participates in a two-die reanimation workflow. A die outcome is separate from the chosen reference.",
+      "operations": [
+        "p2_b4_14_grave_endeavor_return"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F45"
+      ],
+      "evidence": "The producer requests target_ref for a spell with a d20 table. This maps the input only.",
+      "operations": [
+        "p2_b7_11_faridehs_fireball"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F46"
+      ],
+      "evidence": "A single battlefield object is selected in a coin-flip operation. The reference is independent of the authorized flip result.",
+      "operations": [
+        "p2_b3_54_goblin_archaeologist_activate",
+        "p2_b3_58_risky_move_gain_control"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F47"
+      ],
+      "evidence": "The public vote workflow issues a separate graveyard cards array for zero through two available cards in return_choose.",
+      "operations": [
+        "p2_b3_16_sail_into_the_west_vote"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F47"
+      ],
+      "evidence": "The target_ref is an instant or sorcery on the stack. Voting is a distinct stage, independent of the reference field.",
+      "operations": [
+        "p2_b6_56_split_decision"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18"
+      ],
+      "evidence": "The producer issues OrderingChoice over library references. Use the issued direction, including any position-dependent reversal.",
+      "operations": [
+        "look_reorder_top",
+        "order_library_top",
+        "order_target_library_then_offer_shuffle"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18"
+      ],
+      "evidence": "Revealed library prefix uses OrderingChoice for cards before placement. Read the issued ordering metadata.",
+      "operations": [
+        "opponent_land_prefix_to_graveyard"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F18"
+      ],
+      "evidence": "OrderingChoice uses cards for library placement. The transfer starts outside the library. Direction depends on the issued descriptor.",
+      "operations": [
+        "order_battlefield_creatures_to_owner_bottom",
+        "put_graveyard_targets_in_library"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F20"
+      ],
+      "evidence": "The shared stack workflow has OrderingChoice for order and separate target assignment branches. The ordering answer never substitutes for a target assignment.",
+      "operations": [
+        "copy_stack_item",
+        "retarget_stack_item"
+      ]
+    },
+    {
+      "families": [
+        "F08",
+        "F40"
+      ],
+      "evidence": "OrderingChoice requests order for the Role attachment sequence. Only the issued permutation belongs in the reply.",
+      "operations": [
+        "create_attached_role_batch",
+        "create_role_token"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "A bounded target_refs or bounce_target_refs array selects battlefield objects from zero through the issued maximum. Distinctness and cross-selection rules remain authoritative. Registered prepare arguments do not bind.",
+      "operations": [
+        "anthousa_heroic_animate_lands",
+        "multi_bounce_roiling_waters",
+        "sparkmages_gambit_damage_cant_block",
+        "warriors_lesson_grant_combat_damage_draw"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F29"
+      ],
+      "evidence": "One battlefield target_ref must satisfy the current attacking or blocking condition. Combat legality is evaluated by the server. Registered prepare arguments do not bind.",
+      "operations": [
+        "attacker_blocker_burn_freeze_activate",
+        "ride_down_destroy_blocker_grant_trample"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F29"
+      ],
+      "evidence": "The forced-block workflow separates a scalar defending_player from one eligible target_creature_ref in that player’s scope. Registered prepare arguments do not bind.",
+      "operations": [
+        "avalanche_tusker_force_block_self"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F14",
+        "F23"
+      ],
+      "evidence": "A scalar player selection and an affected hand-card selection are different stages. One branch requires an exact discard count and the other one eligible disclosed card. Registered prepare arguments do not bind.",
+      "operations": [
+        "blightning_damage_and_discard_two",
+        "diplomacy_of_the_wastes_hand_discard_warrior_life_loss"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F23"
+      ],
+      "evidence": "The affected player chooses private hand references. Preserve the issued one-card field or exact fallback count and do not disclose unchosen candidates. Registered prepare arguments do not bind.",
+      "operations": [
+        "bounce_discard_owner_card_choice",
+        "creeping_dread_upkeep_discard_match_life_loss",
+        "nightsnare_opponent_discard_two"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F14",
+        "F23"
+      ],
+      "evidence": "A battlefield target_ref precedes a conditional hand discard_ref belonging to the affected player. Registered prepare arguments do not bind.",
+      "operations": [
+        "bounce_nonland_then_owner_discards_if_zombie"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14"
+      ],
+      "evidence": "selected_card_ref permits zero or one eligible creature from hand at the end step. Registered prepare arguments do not bind.",
+      "operations": [
+        "briarbridge_patrol_end_step_put_creature"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "One battlefield reference is requested as a target. The producer-specific creature, controller, type or land filters must remain attached to the issued offer. Registered prepare arguments do not bind.",
+      "operations": [
+        "bring_low_counter_scaled_damage",
+        "crown_of_empires_tap_or_steal",
+        "destroy_the_evidence_destroy_land_mill_to_land",
+        "grisly_spectacle_destroy_nonartifact_creature_mill",
+        "gruul_ragebeast_etb_fight",
+        "hubris_bounce_creature_and_auras",
+        "mark_for_death_must_block_and_restrict_others",
+        "predators_rapport_gain_life_power_plus_toughness",
+        "public_execution_destroy_and_shrink_others",
+        "starfall_damage_creature_and_enchantment_controller",
+        "stone_giant_fling_smaller_ally"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "A singleton target_ref covers battlefield and player references in the same candidate set. Damage and any replacement are server results. Registered prepare arguments do not bind.",
+      "operations": [
+        "burn_from_within",
+        "incinerate_burn_no_regeneration",
+        "red_suns_zenith_damage_exile_shuffle"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "An additional cost selects exactly one battlefield creature to sacrifice or an enchantment to return. Commit through the cost owner. Registered prepare arguments do not bind.",
+      "operations": [
+        "cabal_therapy_flashback_sacrifice_creature",
+        "floodtide_serpent_attack_cost"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "Exile-cost ObjectChoice uses the graveyard. Keep the singleton exiled_card_ref distinct from an exiled_refs array of one or more. Registered prepare arguments do not bind.",
+      "operations": [
+        "corpse_lunge_exile_gy_power_burn",
+        "corpseweft_exile_graveyard_zombie_horror"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F35"
+      ],
+      "evidence": "Bolster asks for one chosen_creature_ref from eligible creatures. The browser uses the issued tie candidates. Registered prepare arguments do not bind.",
+      "operations": [
+        "dragonscale_general_end_step_bolster"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F13"
+      ],
+      "evidence": "additional_sacrifice_refs permits zero through the number of eligible battlefield references. The resulting token count is server-owned. Registered prepare arguments do not bind.",
+      "operations": [
+        "emrakuls_evangel_mass_sacrifice_tokens"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F21"
+      ],
+      "evidence": "One creature target_ref is followed by a temporary prevention or shield effect. No independent allocation is implied. Registered prepare arguments do not bind.",
+      "operations": [
+        "enshrouding_mist_pump_shield",
+        "lithomancers_focus_pump_colorless_shield"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23"
+      ],
+      "evidence": "The affected seat selects a single attacking creature via sacrifice_ref after the relevant modal branch. Check the context and payload call convention before admission.",
+      "operations": [
+        "escalate_blessed_alliance_sacrifice"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F03",
+        "F13"
+      ],
+      "evidence": "Borrowed Malevolence has an enumerated modes branch and one mode-specific target field at a time. Fully bound cast modes and targets can auto-continue. Check both-mode continuation independently. Call binding alone leaves issuance unverified.",
+      "operations": [
+        "escalate_borrowed_malevolence"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "The graveyard creature reference is distinct from a battlefield creature or scalar damage recipient. Each role keeps its own field. Registered prepare arguments do not bind.",
+      "operations": [
+        "foul_renewal_regrow_creature_shrink",
+        "morgue_burst_regrow_creature_deal_power_damage"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02",
+        "F23"
+      ],
+      "evidence": "A scalar player selection is followed by that seat’s sacrifice fields. Each issued artifact, land or creature role stays separate. Registered prepare arguments do not bind.",
+      "operations": [
+        "foul_tongue_invocation_dragon_reveal_edict",
+        "structural_collapse_sacrifice_artifact_land_damage"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F46"
+      ],
+      "evidence": "coin_call offers heads and tails. The caller never supplies the winning result. A separate battlefield target_ref applies only if requested. Registered prepare arguments do not bind.",
+      "operations": [
+        "goblin_bangchuckers_coin_flip_burn"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F23"
+      ],
+      "evidence": "The affected player supplies one controlled creature sacrifice_ref independently of the regrowth subject. Registered prepare arguments do not bind.",
+      "operations": [
+        "grave_exchange_regrow_creature_and_edict"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F11"
+      ],
+      "evidence": "Linked roles split the first subject from a dependent opposing or controlled creature. Preserve role order and use only the current candidate set. Registered prepare arguments do not bind.",
+      "operations": [
+        "grim_contest_toughness_mutual_damage",
+        "searing_blaze_landfall_burn"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F20",
+        "F33"
+      ],
+      "evidence": "The copy workflow chooses a stack reference. A new_targets branch requires as many references as the original list across permitted domains. Registered prepare arguments do not bind.",
+      "operations": [
+        "izzet_guildmage_copy_instant_or_sorcery"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F13",
+        "F14"
+      ],
+      "evidence": "The controller’s optional self_discard_refs count and a scalar player choice constrain a later exact-sized target_discard_refs request. Verify disclosure separately. Registered prepare arguments do not bind.",
+      "operations": [
+        "last_rites_self_discard_strip_nonland"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F03",
+        "F14"
+      ],
+      "evidence": "A scalar mode leads to different player, battlefield or revealed-hand fields. Only show candidates for the issued mode. Registered prepare arguments do not bind.",
+      "operations": [
+        "mardu_charm_choose_one"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14"
+      ],
+      "evidence": "chosen_nonland_ref permits zero or one disclosed card before the alternate discard procedure. Registered prepare arguments do not bind.",
+      "operations": [
+        "nightsnare_choose_nonland"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "selected_refs allows a bounded subset of graveyard cards. Review the distinct instant and sorcery constraints as well as the total. Registered prepare arguments do not bind.",
+      "operations": [
+        "pull_from_the_deep_regrow_spells_exile"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F07",
+        "F12"
+      ],
+      "evidence": "A scalar pay_mana option and one creature target_ref occur in separate payment and resolution branches. Registered prepare arguments do not bind.",
+      "operations": [
+        "quiet_contemplation_tap_freeze"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F18"
+      ],
+      "evidence": "The damage branch chooses one battlefield reference. The later scry_put_bottom decision uses top or bottom option strings. Registered prepare arguments do not bind.",
+      "operations": [
+        "rage_of_purphoros_creature_burn_no_regen_scry"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F42"
+      ],
+      "evidence": "A single graveyard creature reference identifies the delayed reanimation subject. Follow the recorded incarnation through the delay. Registered prepare arguments do not bind.",
+      "operations": [
+        "rescue_from_the_underworld_delayed_reanimate"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F08",
+        "F35"
+      ],
+      "evidence": "Incremental Growth asks for three distinct target_refs. Their positions assign different counter quantities. Verify ordered editing before exposing this branch. Registered prepare arguments do not bind.",
+      "operations": [
+        "scaled_counters_incremental_growth"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F13",
+        "F14"
+      ],
+      "evidence": "revealed_dragon_ref permits zero or one hand card. Separate the optional cost disclosure from the counter outcome at entry. Registered prepare arguments do not bind.",
+      "operations": [
+        "scaleguard_sentinels_dragon_reveal_cost",
+        "scaleguard_sentinels_dragon_reveal_entry_counter"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F14"
+      ],
+      "evidence": "Two optional graveyard target fields distinguish instant and sorcery cards. The later discard_ref is a separate single selection. Registered prepare arguments do not bind.",
+      "operations": [
+        "shreds_of_sanity_regrow_discard_exile"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F12",
+        "F23",
+        "F33"
+      ],
+      "evidence": "One stack spell reference can lead to a pay or decline option for the spell controller. Preserve the current payer. Registered prepare arguments do not bind.",
+      "operations": [
+        "silumgars_scorn_dragon_reveal_counter"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F21"
+      ],
+      "evidence": "One or two target_refs identify creature damage sources for prevention. The issued values identify references only. Registered prepare arguments do not bind.",
+      "operations": [
+        "soul_parry_prevent_damage_dealt"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F07",
+        "F35"
+      ],
+      "evidence": "A yes or no put_counter option precedes a potential battlefield or player target_ref. Read accumulated charge counters separately. Registered prepare arguments do not bind.",
+      "operations": [
+        "sphinx_bone_wand_charge_counter_burn"
+      ]
+    },
+    {
+      "families": [
+        "F02"
+      ],
+      "evidence": "After milling, creature_ref and land_ref identify single graveyard choices in distinct roles. Registered prepare arguments do not bind.",
+      "operations": [
+        "sudden_reclamation_mill_and_regrow"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F14",
+        "F17"
+      ],
+      "evidence": "A single graveyard target establishes the name. The search stage permits a subset of matching references across authorized zones. Registered prepare arguments do not bind.",
+      "operations": [
+        "surgical_extraction_exile_named_copies"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14",
+        "F23"
+      ],
+      "evidence": "The trigger controller’s yes or no may_discard option is separate from the damaged player’s hand discard_ref. Registered prepare arguments do not bind.",
+      "operations": [
+        "swamp_combat_discard_trigger"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F03"
+      ],
+      "evidence": "Mana-spent branches offer a player option or up to one graveyard reanimate_target_ref. Availability depends on the issued branch. Registered prepare arguments do not bind.",
+      "operations": [
+        "torrent_of_souls_mana_spent_reanimate_anthem"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18",
+        "F41"
+      ],
+      "evidence": "The library manifest_ref selects one looked-at card. The other_placement option supplies top or bottom without disclosing a hidden face. Registered prepare arguments do not bind.",
+      "operations": [
+        "write_into_being_look_manifest_order"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02",
+        "F23"
+      ],
+      "evidence": "A scalar defending_player selects an opponent. A separate target_card_ref identifies one eligible graveyard card within that scope. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "attack_defender_graveyard_reanimate"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F07",
+        "F28"
+      ],
+      "evidence": "An optional target_ref selects at most one other attacking creature controlled by the chooser. Reveal and exile are server results. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "fireflux_squad_attack_exile_reveal"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F05",
+        "F14",
+        "F18"
+      ],
+      "evidence": "A creature_type vocabulary choice precedes reveal_refs, a distinct subset of eligible looked-at references. Keep private candidates separate from the revealed subset. Verify live issuance and recovery separately.",
+      "operations": [
+        "for_the_ancestors_choose_and_look"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F04",
+        "F42"
+      ],
+      "evidence": "The target_ref field requests one battlefield creature. The subtype-dependent modifier is computed by the rules owner. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "loyalty_subtype_shrink_eot"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F40"
+      ],
+      "evidence": "A public equipment_ref selection permits zero or one controlled battlefield Equipment for the new token. Retain the empty attachment option. Verify live issuance and recovery separately.",
+      "operations": [
+        "nahiri_create_kor_soldier_optional_attach"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14",
+        "F40"
+      ],
+      "evidence": "An actor-private equipment_ref selector permits up to one owned Equipment in hand or graveyard. Completion accepts an empty or single-reference sequence. Verify live issuance and recovery separately.",
+      "operations": [
+        "nahiri_put_equipment_from_hand_or_graveyard"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14",
+        "F28"
+      ],
+      "evidence": "Zara privately offers zero or one creature from the defending hand. Completion accepts a scalar card reference or omission and rejects even an empty list. The form adapter uses the projected operation to preserve this scalar contract. Live issuance and recovery remain separate checks.",
+      "operations": [
+        "p2_b1_w02_zara_attack"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F17",
+        "F40"
+      ],
+      "evidence": "The private imprint search accepts a cards sequence of zero or one eligible library land. An empty sequence still shuffles. Track the resulting link separately and verify live issuance and recovery.",
+      "operations": [
+        "strata_scythe_imprint_etb"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F17"
+      ],
+      "evidence": "selected_card_refs accepts a subset of eligible library lands. An empty list defaults to decline. Searching and finding zero requires do_search=true, which the issued object field cannot express. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "trench_gorger_etb_land_exile"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F20"
+      ],
+      "evidence": "TargetAssignmentChoice accepts an ordered targets list of the original length or omission to retain all originals. Every target must be legal. Distinct originals require distinct replacements. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "battlemages_bracers_choose_copy_targets"
+      ]
+    }
+  ]
+}

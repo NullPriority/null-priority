@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -26,6 +28,8 @@ from quorune.record import (
 )
 from quorune.targets import TargetGroup
 from quorune.util import stable_json
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -158,7 +162,7 @@ class EntryCopyContractTests(unittest.TestCase):
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
         import json
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(r for r in raw['capabilities'] if r['id'] == 'zone.entry.fixed_copy')
         row.update(status='blocked', blockers=['Independent copy-entry dependency mutation'])
         registry = CapabilityRegistry(raw)
@@ -181,10 +185,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Entry copy', [DeckEntry('Generic Bound Commander',1,'commander'), DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -218,8 +219,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
                 offer = self.ready(session, source, {})
                 self.assertEqual(f"play-land:{source.ref}", offer["id"])
                 self.checkpoint(session)
-                result = session.act("pilot:A", {"action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"]})
                 self.assertEqual("replacement.order", session.state.pending_decision.kind)
                 self.assertEqual("hand", session.state.cards[source.object_id].zone)
                 self.assertEqual(("pilot:A",), tuple(session.pending_principals()))
@@ -280,8 +280,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {'U':1,'C':3})
         self.checkpoint(session)
         before = len(session.state.players['A'].zones['hand'])
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
         self.assertEqual('replacement.order', decision.kind)
@@ -324,8 +323,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         self.add(engine, 'Generic Bound Counter Doubler', ref='copy-entry-doubler')
         action = self.ready(session, source, {'U':1,'C':3})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         choice = next(c for c in options if target.ref in c['id'] and not c['id'].startswith('decline:'))
@@ -365,8 +363,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         actions = session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         activation = next(a for a in actions if a['id'].startswith('activate:'+current.ref+':'))
         amount = session.state.players['A'].mana_pool.get('C',0)
-        accepted = session.act('pilot:A', {'action_id':activation['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':activation['id'],'pay':'auto'})
         self.assertEqual(amount+2,session.state.players['A'].mana_pool.get('C',0))
         self.assertTrue(current.tapped)
         self.replay(session,load=True)
@@ -383,8 +380,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
                 target.annotations[MORPH_FACE_DOWN_ANNOTATION] = face_down_characteristics('morph')
             action = self.ready(session,source,{'U':1,'C':3})
             self.checkpoint(session)
-            accepted = session.act('pilot:A', {'action_id':action['id'],'pay':'auto'})
-            self.assertTrue(accepted.ok,accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':action['id'],'pay':'auto'})
             self.assertEqual('replacement.order',self.resolve(session).kind)
             options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
             choice = next(c for c in options if c['id'].startswith('decline:') == (not face_down))
@@ -413,8 +409,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         foreign = self.add(engine,'Hill Giant',seat='B',ref='foreign-copy-source')
         action = self.ready(session,source,{'U':1,'C':2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order',self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         self.assertTrue(any(own.ref in c['id'] for c in options))
@@ -448,8 +443,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         attach_objects(engine.state.cards, aura, body, source_timestamp=engine._next_zone_timestamp())
         action = self.ready(session,source,{'U':2,'C':1})
         self.checkpoint(session)
-        accepted = session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual('replacement.order',self.resolve(session).kind)
         options = session.packet('pilot:A',full=True)['decision']['ctx']['options']
         choice = next(c for c in options if aura.ref in c['id'] and not c['id'].startswith('decline:'))
@@ -465,8 +459,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         rejected = session.act('pilot:C',{'action_id':'choose','aura_target':body.ref})
         self.assertFalse(rejected.ok)
         self.assertEqual(unchanged,authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A',{'action_id':'choose','aura_target':body.ref})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','aura_target':body.ref})
         self.resolve(session)
         current = session.state.cards[source.object_id]
         self.assertEqual('battlefield',current.zone)
@@ -520,9 +513,11 @@ class CopyObjectLifecycleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls.prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls.prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int):
@@ -532,6 +527,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
             self.zimone,
             players=2,
             seed=seed,
+            prepared_rules_by_players=self.prepared_rules_by_players,
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -636,6 +632,32 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         copied = self.copy_spell(engine, original)
 
         self.assertEqual([referred.object_id], copied.referred_object_ids)
+
+    def test_copy_inherits_announcement_but_starts_its_own_resolution(self):
+        engine = self.make_session(70713).engine
+        original = self.put_spell_on_stack(engine, "A", "Chaos Warp", ref="S-fresh-resolution")
+        paid = self.card(engine, "B", "Sol Ring")
+        original.referred_object_ids = [paid.object_id]
+        original.modes = ["mode_1", "mode_1_repeat_2"]
+        original.x_value = 4
+        original.context.update({
+            "semantic_frame": {"choice": "private-answer"},
+            "currently_resolving": True, "declared_scalar_amounts": {"amount": 8},
+            "target_groups_current": {"stale": ["B"]}, "targets_revalidated": True,
+        })
+        clone = engine._copy_stack_item(controller="B", target=original, targets=[],
+                                        target_groups={}, reason="fresh resolution")
+        self.assertEqual(("B", "B"), (clone.controller, engine.state.cards[clone.card_object_id].owner))
+        self.assertEqual((4, ["mode_1", "mode_1_repeat_2"], [paid.object_id]),
+                         (clone.x_value, clone.modes, clone.referred_object_ids))
+        self.assertFalse(clone.context["targets_revalidated"])
+        for key in ("semantic_frame", "currently_resolving", "declared_scalar_amounts", "target_groups_current"):
+            self.assertIn(key, original.context)
+            self.assertNotIn(key, clone.context)
+        original.modes.clear()
+        original.referred_object_ids.clear()
+        self.assertEqual(["mode_1", "mode_1_repeat_2"], clone.modes)
+        self.assertEqual([paid.object_id], clone.referred_object_ids)
 
     def test_countered_spell_copy_reaches_graveyard_then_ceases(self):
         engine = self.make_session(70702).engine
@@ -773,7 +795,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         self.assertEqual("battlefield", copy_object.zone)
         self.assertEqual("token", copy_object.object_kind)
         self.assertTrue(copy_object.is_token)
-        self.assertEqual(
+        self.assertNotEqual(
             stack_incarnation,
             copy_object.logical_object_id,
         )
@@ -785,6 +807,30 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 for event in engine.state.events
             ),
         )
+
+    def test_spell_copy_legacy_entry_keeps_only_its_own_stack_identity(self):
+        from quorune.model import GameState
+
+        engine = self.make_session(70705).engine
+        engine.state.permanent_entry_identity_version = None
+        original = self.put_spell_on_stack(
+            engine, "A", "Sol Ring", ref="S-legacy-permanent-copy-source",
+        )
+        copied = self.copy_spell(engine, original)
+        historical = engine.state.to_dict()
+        self.assertNotIn("permanent_entry_identity_version", historical)
+        restored = GameState.from_dict(historical)
+        self.assertIsNone(restored.permanent_entry_identity_version)
+        source_id = restored.cards[original.card_object_id].logical_object_id
+        copy_id = restored.cards[copied.card_object_id].logical_object_id
+        self.assertNotEqual(source_id, copy_id)
+        engine._begin_resolve_item(copied, [], "battlefield")
+        token = engine.state.cards[copied.card_object_id]
+        self.assertEqual(("battlefield", "token", copy_id),
+                         (token.zone, token.object_kind, token.logical_object_id))
+        self.assertEqual([original.ref], [item.ref for item in engine.state.stack])
+        self.assertEqual(source_id, engine.state.cards[original.card_object_id].logical_object_id)
+        self.assertEqual("stack", engine.state.cards[original.card_object_id].zone)
 
     def test_chosen_permanent_spell_copy_uses_public_stack_identity(self):
         engine = self.make_session(70713).engine
@@ -900,7 +946,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        first = session.act(
+        first = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "pass",
@@ -908,8 +954,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 "reason": "Pass priority to test copy-object replay.",
             },
         )
-        self.assertTrue(first.ok, first.summary)
-        second = session.act(
+        second = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "pass",
@@ -917,18 +962,9 @@ class CopyObjectLifecycleTests(unittest.TestCase):
                 "reason": "Allow the copied spell to resolve.",
             },
         )
-        self.assertTrue(second.ok, second.summary)
         self.assertEqual("outside", copy_object.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "copy-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "copy-record")
 
 
 class EntryCopySelectorRuntimeTests(unittest.TestCase):
@@ -967,16 +1003,17 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
         session = self.session(524001)
         engine = session.engine
         source = self.add(engine, 'Masterwork of Ingenuity', zone='hand')
+        from quorune.attachments import attach_objects
         equipment = self.add(engine, 'Echo Circlet', seat='B', ref='selected-equipment')
         enemy_body = self.add(engine, 'Generic Bound Body', seat='B', ref='enemy-equipped-body')
-        equipment.attached_to = enemy_body.object_id
+        attach_objects(engine.state.cards, equipment, enemy_body,
+                       source_timestamp=equipment.zone_timestamp, players=engine.state.players)
         body = self.add(engine, 'Generic Bound Body', ref='copier-equip-recipient')
         other = self.add(engine, 'Sol Ring', seat='B', ref='ineligible-mana-artifact')
         private = self.add(engine, 'Generic Bound Body', seat='C', zone='hand', ref='copy-private-hand')
         action = self.ready(session, source, {'C': 2})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         session = self.replay(session, load=True)
         engine = session.engine
@@ -1066,8 +1103,7 @@ class EntryCopySelectorRuntimeTests(unittest.TestCase):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         cast = next(row for row in actions if row.get('card') == source.ref and row['id'].startswith('cast:'))
-        accepted = session.act('pilot:A', {'action_id': cast['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': cast['id'], 'pay': 'auto'})
         self.assertEqual('replacement.order', self.resolve(session).kind)
         session = self.replay(session, load=True)
         engine = session.engine
@@ -1154,7 +1190,7 @@ class EntryCopySelectorContractTests(unittest.TestCase):
         for name in ('Masterwork of Ingenuity', 'Clever Impersonator', 'Deceptive Frostkite', "Sakashima's Protege"):
             with self.subTest(name=name):
                 EntryCopySelectorRuntimeTests.assert_original_closed(self, name)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         card = self.db.lookup('Clever Impersonator')
         for missing in (None, 'zone.entry.fixed_copy', 'state_query.permanent.public_state_predicate'):
             changed = deepcopy(raw)

@@ -1,33 +1,23 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.same_turn_life_gain_loss import CAPABILITY, FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 class SameTurnLifeGainLossTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-turn-life-gain-loss.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/same-turn-life-gain-loss-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Life gain subscriptions", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="same-turn-life-gain-loss.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "same-turn-life-gain-loss-cards.json",
+        ),
+        deck_name="Life gain subscriptions",
+    )
 
     def test_native_life_watch_template_validates_the_complete_second_activation(self):
         record = self.db.lookup("Vizkopa Guildmage", fuzzy=False)
@@ -60,8 +50,7 @@ class SameTurnLifeGainLossTests(InheritedNativeFixture, unittest.TestCase):
             offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next(row for row in offers if row["id"].startswith(f"activate:{source.ref}:")
                          and "whenever you gain life" in row["label"].casefold())
-            result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
             self.assertIsNone(self.resolve(game))
         self.assertEqual(2, sum(trigger.active and FIELD in trigger.condition for trigger in game.state.delayed_triggers))
 
@@ -77,8 +66,7 @@ class SameTurnLifeGainLossTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("trigger.order", decision.kind)
             refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
             self.assertEqual(2, len(refs))
-            ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-            self.assertTrue(ordered.ok, ordered.summary)
+            ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life["A"] + 3, game.state.players["A"].life)
@@ -94,8 +82,7 @@ class SameTurnLifeGainLossTests(InheritedNativeFixture, unittest.TestCase):
             decision = game.state.pending_decision
             offered = decision.payload_by_actor["A"]
             cards = [row["id"] for row in offered["hand"][:offered["count"]]]
-            discarded = game.act("pilot:A", {"action_id": "discard", "cards": cards})
-            self.assertTrue(discarded.ok, discarded.summary)
+            discarded = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "discard", "cards": cards})
             self.until(game, b_upkeep)
         self.assertFalse(any(trigger.active and FIELD in trigger.condition for trigger in game.state.delayed_triggers))
         self.replay(game, load=True)

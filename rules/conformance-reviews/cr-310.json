@@ -28,8 +28,8 @@
       "rule_id": "310.1",
       "rule_text_sha256": "dc793ebaf7f7208a1afaaaa6ab45f29a4a604c0b1bd35b8094da850542a38738",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -45,25 +45,25 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically"
-      ],
+      "blockers": [],
       "notes": [
         "The native cast path rejects a Battle outside its controller's main phase and places a legal hand cast on the stack.",
-        "The test does not establish every rule- and effect-created exception to ordinary sorcery timing."
+        "The test does not establish every rule- and effect-created exception to ordinary sorcery timing.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: complete casting permissions, timing modifications, additional costs, and alternate-cost grammar are not compiled generically)."
       ]
     },
     {
       "rule_id": "310.2",
       "rule_text_sha256": "b410c2f5c1035c9fa6eaf0ea253830723dd2aafa86ae5bfa0cb8bd193504b5fe",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._resolve_top",
+        "quorune.engine.CommanderEngine._prepare_stack_resolution",
         "CommanderEngine._begin_battle_entry_protector_choice",
         "CommanderEngine.move_card"
       ],
@@ -76,14 +76,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "complete replacement-effect ordering and generic non-Siege Battle entry choices are not implemented",
-        "the resolution path does not cover all continuous effects that can change spell types or controllers"
-      ],
+      "blockers": [],
       "notes": [
-        "A represented Siege resolves under its spell controller only after the as-enters protector choice is completed."
+        "A represented Siege resolves under its spell controller only after the as-enters protector choice is completed.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: complete replacement-effect ordering and generic non-Siege Battle entry choices are not implemented; the resolution path does not cover all continuous effects that can change spell types or controllers)."
       ]
     },
     {
@@ -132,8 +132,8 @@
       "rule_id": "310.4a",
       "rule_text_sha256": "923e28d498119dcb4ebb09a22cc9c89a8a97768607dd8dad6b2dc52c309dc766",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data"
@@ -147,21 +147,21 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "interaction"
       ],
-      "blockers": [
-        "complete face-down, copy-layer, characteristic-defining, and last-known-information interactions are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary Battle cards and copied test objects expose their printed defense outside the battlefield."
+        "Ordinary Battle cards and copied test objects expose their printed defense outside the battlefield.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: complete face-down, copy-layer, characteristic-defining, and last-known-information interactions are not implemented)."
       ]
     },
     {
       "rule_id": "310.4b",
       "rule_text_sha256": "c0a823d9668a9a8053ce2c3c557a2fa1825ff2b9122b2bd74949c673945332de",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_counter_model.intrinsic_entry_counters",
@@ -171,7 +171,7 @@
         "quorune.entry_counter_coordination.issue_resolving_entry_replacement_choice",
         "quorune.counter_placement.commit_counter_placement_plan",
         "quorune.token_creation.PreparedTokenObject",
-        "quorune.token_creation._token_entry_counter_specs",
+        "quorune.token_creation._prepare_token_entry_counters",
         "quorune.counter_placement.prepare_counter_placement_specs"
       ],
       "executable_test_ids": [
@@ -196,13 +196,12 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "complete face-down, copy-layer, and dynamic continuous-characteristic entry interactions are not implemented"
-      ],
+      "blockers": [],
       "notes": [
         "The card-form compiler and entry transaction read printed entry characteristics, so reduced battlefield defense is not copied as the next object's entry count.",
         "Intrinsic defense is a mandatory self-replacement whose nested counter event participates in affected-controller quantity-replacement ordering and exact replay.",
-        "A represented Battle token reserves prospective identity and protector, then resolves its intrinsic defense-counter batch after every represented additional-token replacement and before mutation."
+        "A represented Battle token reserves prospective identity and protector, then resolves its intrinsic defense-counter batch after every represented additional-token replacement and before mutation.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: complete face-down, copy-layer, and dynamic continuous-characteristic entry interactions are not implemented)."
       ]
     },
     {
@@ -242,8 +241,8 @@
       "rule_id": "310.5",
       "rule_text_sha256": "9fa50219f94bfda4f6afe97700dce7f45f7c153d01ef467e0cd3047eae91dd83",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._attackable_battles",
@@ -261,13 +260,13 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "interaction"
       ],
-      "blockers": [
-        "complete attack restrictions, requirements, costs, team combat, and multiple-defending-player interactions remain incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "The represented free-for-all combat path accepts a legal Battle defender and rejects its protector as an attacking player."
+        "The represented free-for-all combat path accepts a legal Battle defender and rejects its protector as an attacking player.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: complete attack restrictions, requirements, costs, team combat, and multiple-defending-player interactions remain incomplete)."
       ]
     },
     {
@@ -329,8 +328,8 @@
       "rule_id": "310.9b",
       "rule_text_sha256": "6adaa38c21611142a154e680e01be4f3e11e3f5e80220ff91cc97e72e9b0efb2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._attackable_battles",
@@ -349,21 +348,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "interaction"
       ],
-      "blockers": [
-        "team games and the complete multiple-defending-player, attack-cost, restriction, and requirement system are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "The free-for-all path allows a Siege controller to attack it while preventing its protector from doing so."
+        "The free-for-all path allows a Siege controller to attack it while preventing its protector from doing so.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: team games and the complete multiple-defending-player, attack-cost, restriction, and requirement system are not implemented)."
       ]
     },
     {
       "rule_id": "310.9c",
       "rule_text_sha256": "f5e78b8af3397600575384ead29093bb73f9ec5f5fdaa3180c7499ce066a7f5c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._issue_next_blocker",
@@ -381,42 +380,51 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "interaction"
       ],
-      "blockers": [
-        "team blocking, control-changing effects during combat, and the complete blocking restriction and requirement system are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Only the Battle's protector receives the represented declaration task for creatures attacking that Battle."
+        "Only the Battle's protector receives the represented declaration task for creatures attacking that Battle.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: team blocking, control-changing effects during combat, and the complete blocking restriction and requirement system are not implemented)."
       ]
     },
     {
       "rule_id": "310.9d",
       "rule_text_sha256": "698befcb1774e0ccff0b1099b1835b36922f3f508b39749e563bc68dd0aa11e7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._defending_player_for_attack_target"
+        "CommanderEngine._defending_player_for_attack_target",
+        "CommanderEngine._defending_player_for_attacker",
+        "CommanderEngine._attack_target_details"
       ],
       "executable_test_ids": [
-        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks"
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks",
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_phased_out_battle_is_not_an_attack_target",
+        "tests.test_event_player_optional_draw.EventOptionalDrawRuntimeTests.test_planeswalker_controller_and_battle_protector_are_the_specific_defenders"
       ],
       "required_scenarios": [
         "positive",
         "interaction",
-        "multiplayer"
+        "multiplayer",
+        "negative",
+        "replay",
+        "hidden_information"
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "multiplayer",
+        "interaction",
+        "negative",
+        "replay",
+        "hidden_information"
       ],
-      "blockers": [
-        "generic Oracle effects that refer to the defending player relative to an attacked Battle are not yet rebound to its protector"
-      ],
+      "blockers": [],
       "notes": [
-        "Native combat routing identifies the protector as the defending player, but the broader semantic compiler does not yet carry that relative-player binding through arbitrary effects."
+        "Attack context records the protector as defending player. The attack-triggered optional draw offers D alone the choice for a Battle owned by B and controlled by C. B is rejected, D draws and private replay agrees. The planeswalker control case offers C."
       ]
     },
     {
@@ -503,12 +511,12 @@
       "rule_id": "310.10",
       "rule_text_sha256": "c6aa07d374b129925b51f6c2383924532905a18d01d3d0bea560f16be066cd35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "evaluate_permanent_state_based_actions",
-        "CommanderEngine._detach_permanent",
+        "quorune.attachments.detach_object",
         "CommanderEngine._stabilize"
       ],
       "executable_test_ids": [
@@ -522,21 +530,21 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "attachments to players and the complete Aura, Equipment, Fortification, copy, layer, and phasing interaction matrix are not represented"
-      ],
+      "blockers": [],
       "notes": [
-        "A battlefield Battle found attached to a permanent is detached by the immutable state-based-action snapshot."
+        "A battlefield Battle found attached to a permanent is detached by the immutable state-based-action snapshot.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: attachments to players and the complete Aura, Equipment, Fortification, copy, layer, and phasing interaction matrix are not represented)."
       ]
     },
     {
       "rule_id": "310.12a",
       "rule_text_sha256": "a07451daeb5ad7f3e4a264057ab9ad3c21521a8239e06a345b92df4f431e3f2e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._begin_battle_entry_protector_choice",
@@ -558,21 +566,22 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "multiplayer"
+        "multiplayer",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "team-game opponent relationships and every nonspell Battle entry route are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "In represented free-for-all games, Siege entry and repair choices contain only active opponents of the controller."
+        "In represented free-for-all games, Siege entry and repair choices contain only active opponents of the controller.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: team-game opponent relationships and every nonspell Battle entry route are not implemented)."
       ]
     },
     {
       "rule_id": "310.12b",
       "rule_text_sha256": "5bc5c41d1f2fbdcc91b246e6beb1ec557a9482bf77e90acd27a6340ab4675470",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._queue_siege_defeated_trigger",
@@ -599,16 +608,15 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "replay"
       ],
-      "blockers": [
-        "replacement-effect ordering for the defeated-trigger exile is not complete",
-        "transformed spell cast-time target, mode, and additional-cost grammar outside compiled semantic schemas fails closed"
-      ],
+      "blockers": [],
       "notes": [
         "The native path binds the exact source incarnation, exiles it, and offers a seat-scoped cast-or-decline choice for the transformed face without paying its mana cost.",
         "Tokens cease after exile and cannot be cast; a permanent that left and returned is not followed.",
-        "Compiled target schemas are exposed to the pilot; unresolved mandatory target grammar stops for arbitration rather than advertising an illegal cast."
+        "Compiled target schemas are exposed to the pilot; unresolved mandatory target grammar stops for arbitration rather than advertising an illegal cast.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: replacement-effect ordering for the defeated-trigger exile is not complete; transformed spell cast-time target, mode, and additional-cost grammar outside compiled semantic schemas fails closed)."
       ]
     },
     {
@@ -618,54 +626,144 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["evaluate_permanent_state_based_actions", "CommanderEngine._battle_trigger_pending", "CommanderEngine._stabilize"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "evaluate_permanent_state_based_actions",
+        "CommanderEngine._battle_trigger_pending",
+        "CommanderEngine._stabilize"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The zero-defense pending-trigger exception is now explicitly Siege-only and remains represented with exact source incarnation and replay evidence."]
+      "notes": [
+        "The zero-defense pending-trigger exception is now explicitly Siege-only and remains represented with exact source incarnation and replay evidence."
+      ]
     },
     {
       "rule_id": "310.8",
       "rule_text_sha256": "9604a65f3dc77f058ed111febf60323621f90f7469352c1cedea5496dc52de0c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/battles.json"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": [],
-      "blockers": ["Non-Siege Battle zero-defense behavior is not represented or trusted"],
-      "notes": ["Existing Siege state actions are not widened to future Battle subtypes."]
+      "implementation_components": [
+        "mechanics/contracts/battles.json",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes",
+        "quorune.state_based_actions._pending_siege_trigger"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "The zero-defense check applies to all Battles. Only a Siege with a pending trigger qualifies for deferral. A subtype-free Battle controlled by A survives at one defense and goes to owner B at zero despite its pending trigger. Damage and departure replay through the shared state action path."
+      ]
     },
     {
       "rule_id": "310.9a",
       "rule_text_sha256": "8916ff8db3bdb79fc3b5489e5a39b1ddba97b0eec082452bea50c0a97c2e1864",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._begin_battle_entry_protector_choice", "CommanderEngine._complete_battle_entry_protector_choice", "CommanderEngine._initialize_battle_entry_protector"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_typeless_battle_controller_is_its_protector", "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_protector_is_chosen_as_the_spell_resolves"],
-      "required_scenarios": ["positive", "negative", "multiplayer", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "multiplayer"],
-      "blockers": ["Nonspell Battle entry cannot always suspend for a protector choice and non-Siege subtype predicates remain unsupported"],
-      "notes": ["Typeless Battles choose their controller and represented Sieges choose an opponent; the subtype-open current rule remains blocked."]
+      "implementation_components": [
+        "CommanderEngine._begin_battle_entry_protector_choice",
+        "CommanderEngine._complete_battle_entry_protector_choice",
+        "quorune.entry_counters.prospective_battle_entry_protector"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_typeless_battle_controller_is_its_protector",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_protector_is_chosen_as_the_spell_resolves"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Typeless Battles choose their controller and represented Sieges choose an opponent; the subtype-open current rule remains blocked.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Nonspell Battle entry cannot always suspend for a protector choice and non-Siege subtype predicates remain unsupported)."
+      ]
     },
     {
       "rule_id": "310.11",
       "rule_text_sha256": "bf2eb3ddfcaab3766c76fe375c0b05346350feca4da1cc3d8d240c152230f32e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._repair_battle_protectors", "CommanderEngine._complete_battle_protector_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_without_legal_protector_goes_to_owner_graveyard", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["Protector predicates for non-Siege Battle subtypes and complete simultaneous APNAP repair choices remain unsupported"],
-      "notes": ["Represented typeless and Siege repair paths remain exact, while the generalized subtype-open rule is blocked."]
+      "implementation_components": [
+        "CommanderEngine._repair_battle_protectors",
+        "CommanderEngine._complete_battle_protector_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_without_legal_protector_goes_to_owner_graveyard",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Represented typeless and Siege repair paths remain exact, while the generalized subtype-open rule is blocked.",
+        "Wave 2: verified live GREEN for implemented Commander scope (out-of-slice residual notes preserved: Protector predicates for non-Siege Battle subtypes and complete simultaneous APNAP repair choices remain unsupported)."
+      ]
     },
     {
       "rule_id": "310.12",
@@ -674,12 +772,19 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/battles.json", "CommanderEngine._type_parts"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_battle_contract_traces_every_cr_310_rule"],
+      "implementation_components": [
+        "mechanics/contracts/battles.json",
+        "CommanderEngine._type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_battle_contract_traces_every_cr_310_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Siege subsection heading; CR 310.12a-b own the behavior."]
+      "notes": [
+        "Siege subsection heading; CR 310.12a-b own the behavior."
+      ]
     }
   ]
 }

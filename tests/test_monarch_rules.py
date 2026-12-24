@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 from quorune.declaration_restrictions import (
@@ -20,6 +21,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class MonarchRuleTests(unittest.TestCase):
@@ -27,9 +29,7 @@ class MonarchRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -41,14 +41,7 @@ class MonarchRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def creature(

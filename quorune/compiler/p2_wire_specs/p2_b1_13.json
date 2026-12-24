@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b1-13-paladin-danse-steel-maverick",
+      "card_name": "Paladin Danse, Steel Maverick",
+      "face_name": "Paladin Danse, Steel Maverick",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile Paladin Danse: Each creature you control that's an artifact or Human gains indestructible until end of turn."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b1-13-paladin-danse-indestructible-v1",
+          "effects": [
+            {
+              "op": "p2_b1_13_paladin_danse_indestructible",
+              "p2_b1_13_version": 1,
+              "keyword": "Indestructible"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-13",
+            "cr-602-activated-abilities",
+            "cr-611-2c-locked-affected-set",
+            "indestructible"
+          ],
+          "capability_deps": [
+            "activation.grant_indestructible.controlled_artifact_or_human_eot",
+            "activation.source_zone_change.fixed",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "permanent.indestructible.ordinary"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PaladinDanseIndestructibleHandler and create_resolution_continuous_effect; awaiting trust-prom promotion of activation.grant_indestructible.controlled_artifact_or_human_eot."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-13-enhanced-surveillance",
+      "card_name": "Enhanced Surveillance",
+      "face_name": "Enhanced Surveillance",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may look at an additional two cards each time you surveil."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b1-13-enhanced-surveillance-surveil-bonus-v1",
+          "effects": [
+            {
+              "op": "p2_b1_13_enhanced_surveillance_surveil_bonus",
+              "p2_b1_13_version": 1,
+              "additional_looks": 2,
+              "optional": true
+            }
+          ],
+          "mechanics": [
+            "p2-b1-13",
+            "surveil",
+            "cr-701-25b-surveil-modifier"
+          ],
+          "capability_deps": [
+            "static.surveil.optional_additional_two_cards",
+            "library.surveil.fixed_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via surveil_grant_keywords_for_card feeding SurveilChoiceHandler._optional_grants; awaiting trust-prom promotion of static.surveil.optional_additional_two_cards."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-13-tangletrove-kelp",
+      "card_name": "Tangletrove Kelp",
+      "face_name": "Tangletrove Kelp",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each combat, other Clues you control become 6/6 Plant creatures in addition to their other types until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b1-13-tangletrove-kelp-animate-clues-v1",
+          "effects": [
+            {
+              "op": "p2_b1_13_tangletrove_kelp_animate_clues",
+              "p2_b1_13_version": 1,
+              "power": 6,
+              "toughness": 6,
+              "add_card_types": [
+                "Creature"
+              ],
+              "add_subtypes": [
+                "Plant"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b1-13",
+            "cr-507-beginning-of-combat-step",
+            "cr-603-handling-triggered-abilities",
+            "cr-611-2c-locked-affected-set",
+            "cr-613-interaction-of-continuous-effects"
+          ],
+          "capability_deps": [
+            "trigger.combat_begin.animate_other_clues_6_6_plant_eot",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TangletroveKelpAnimateHandler and create_resolution_continuous_effect_components; awaiting trust-prom promotion of trigger.combat_begin.animate_other_clues_6_6_plant_eot."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b1-13-dusk_legion_sergeant",
+      "card_name": "Dusk Legion Sergeant",
+      "face_name": "Dusk Legion Sergeant",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{B}, Sacrifice this creature: Each nontoken Vampire creature you control gains persist until end of turn."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b1-13-dusk_legion_sergeant-grant-persist-v1",
+          "effects": [
+            {
+              "op": "p2_b1_13_dusk_legion_sergeant_grant_persist",
+              "p2_b1_13_version": 1,
+              "keyword": "Persist"
+            }
+          ],
+          "mechanics": [
+            "p2-b1-13",
+            "cr-602-activated-abilities",
+            "cr-611-2c-locked-affected-set",
+            "cr-702-79-persist",
+            "persist"
+          ],
+          "capability_deps": [
+            "activation.grant_persist.controlled_nontoken_vampires_eot",
+            "activation.source_zone_change.fixed",
+            "counter.producer.effect_entry",
+            "counter.producer.persist",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DuskLegionSergeantPersistHandler and DeathReturnWithCounterHandler; awaiting trust-prom promotion of activation.grant_persist.controlled_nontoken_vampires_eot."
+        }
+      ]
+    }
+  ]
+}

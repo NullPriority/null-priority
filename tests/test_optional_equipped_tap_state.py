@@ -1,4 +1,5 @@
 """Sword of the Paruns uses live attachment status and an untargeted choice."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -72,14 +73,12 @@ class OptionalEquippedTapStateNativeTests(InheritedNativeFixture, unittest.TestC
         ], [commander])
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return result
 
     def reject(self, game, seat, command):
         initial = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(initial, authoritative_state_hash(game.state))
 
     def ability(self, game, gear, *, equip=False, seat="A"):

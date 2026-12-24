@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.direct_target import (
     DirectPermanentTargetSpec,
@@ -32,6 +34,8 @@ from quorune.target_numeric import (
     TargetNumericComparison,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 TARGET_CAPABILITY = "target.permanent.characteristic_predicate"
@@ -45,7 +49,7 @@ REGISTRY_PATH = (
 
 def current_capabilities() -> CapabilityRegistry:
     registry = CapabilityRegistry(
-        json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -57,7 +61,7 @@ def record(
     suffix: int,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Mana Value Target {suffix}",
         mana_cost="{1}{B}",
@@ -66,17 +70,8 @@ def record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -310,7 +305,7 @@ class FixedManaValueTargetCompilerTests(unittest.TestCase):
             "Destroy target creature with mana value 3 or less.",
             suffix=202_003_200,
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         target = next(
             row for row in value["capabilities"] if row["id"] == TARGET_CAPABILITY
         )
@@ -352,10 +347,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_current_copy_derived_mana_value_governs_offer_command_and_resolution(
         self,
@@ -564,6 +556,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         )
         self.assertIn(low.ref, legal_refs())
         low.counters.clear()
+        low.keyword_counter_timestamps.clear()
         self.assertIn(temporarily_high.ref, legal_refs())
         engine.apply_effect(
             {
@@ -654,11 +647,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         self.assertNotIn(item, engine.state.stack)
         self.assertEqual("battlefield", high.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-power-target"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-power-target")
         self.assertEqual(len(engine.seats), replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

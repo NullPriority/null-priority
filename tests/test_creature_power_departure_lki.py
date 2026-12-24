@@ -12,13 +12,11 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_paid_entry_copy as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CreaturePowerDepartureRuntimeTests(unittest.TestCase):
@@ -40,13 +38,9 @@ class CreaturePowerDepartureRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/event-player-subject-cards.json',
             ROOT / 'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT / 'tests/fixtures/creature-power-departure-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Power departure witness', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Power departure witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def resolve_response(self, session, card):
         for _ in range(48):

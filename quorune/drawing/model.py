@@ -5,7 +5,11 @@ from typing import Any, Mapping, Sequence
 
 from .captured_hand import CaptureDrawnHandCard
 from ..rules.faction_trigger_model import CountFactionDraw, FACTION_AFTER_DRAW_ACTION
-from ..replacement.operations import EXILE_TURN_PLAY_DRAW_RESULT, WIN_INSTEAD_OF_EMPTY_DRAW
+from ..replacement.operations import (
+    EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+    WIN_INSTEAD_OF_EMPTY_DRAW,
+)
 from ..rules.opponent_draw_result import ObserveOpponentDraw, OPPONENT_DRAW_OBSERVER_ACTION
 from ..rules.opponent_draw_followup import CountDistinctOpponentDraw, DISTINCT_DRAW_ACTION
 
@@ -422,11 +426,15 @@ class DrawEventResolution:
     discard_followup: QueuedDraw | None = None
     scheduled_grant_id: str | None = None
     library_choice_effect_id: str | None = None
+    linked_exile_source_object_id: str | None = None
+    linked_exile_source_logical_object_id: str | None = None
+    linked_exile_ability_pair: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind not in {
             "draw",
             EXILE_TURN_PLAY_DRAW_RESULT,
+            LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
             WIN_INSTEAD_OF_EMPTY_DRAW,
             "prevented",
             "prohibited",
@@ -490,6 +498,17 @@ class DrawEventResolution:
             _stable_string(self.library_choice_effect_id, field="Library-choice draw effect")
         elif self.library_choice_effect_id is not None:
             raise DrawError("Only a library-choice draw may carry its replacement effect identity")
+        linked_exile_values = (
+            self.linked_exile_source_object_id,
+            self.linked_exile_source_logical_object_id,
+            self.linked_exile_ability_pair,
+        )
+        if self.kind == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
+            _stable_string(self.linked_exile_source_object_id, field="Linked draw exile source object ID")
+            _stable_string(self.linked_exile_source_logical_object_id, field="Linked draw exile source incarnation")
+            _stable_string(self.linked_exile_ability_pair, field="Linked draw exile ability pair")
+        elif any(value is not None for value in linked_exile_values):
+            raise DrawError("Only a linked draw exile result may carry linked exile source data")
         if self.kind == "discard_or_mill":
             if (
                 not isinstance(self.discard_followup, QueuedDraw)
@@ -701,6 +720,7 @@ def _draw_resolution(event: ReplaceableEvent) -> DrawEventResolution:
         raise DrawError("A draw-to-win replacement requires the empty-library occurrence")
     if kind in {
         EXILE_TURN_PLAY_DRAW_RESULT,
+        LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
         WIN_INSTEAD_OF_EMPTY_DRAW,
         "prevented",
         "prohibited",
@@ -773,6 +793,9 @@ def _draw_resolution(event: ReplaceableEvent) -> DrawEventResolution:
         discard_followup=discard_followup,
         scheduled_grant_id=payload.get("scheduled_grant_id"),
         library_choice_effect_id=payload.get("library_choice_effect_id"),
+        linked_exile_source_object_id=payload.get("linked_exile_source_object_id"),
+        linked_exile_source_logical_object_id=payload.get("linked_exile_source_logical_object_id"),
+        linked_exile_ability_pair=payload.get("linked_exile_ability_pair"),
         post_draw_actions=tuple(
             drawn_card_action_from_dict(action)
             for action in post_action_values

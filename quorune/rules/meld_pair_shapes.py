@@ -31,6 +31,10 @@ def meld_pair_runtime_dependencies(program):
 
     if not any(map(uses_meld_pair, nested_effects((program.effects, program.handlers)))):
         return ()
+    from .mishra_claimed_by_gix import mishra_attack_meld_runtime_dependencies
+
+    if mishra_deps := mishra_attack_meld_runtime_dependencies(program):
+        return mishra_deps
     required = meld_pair_activation_node_capabilities(program.effects, program.target_schema, program.cost_schema)
     if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
             or program.event_condition is not None or len(program.handlers) != 1):

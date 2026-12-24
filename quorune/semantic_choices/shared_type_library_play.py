@@ -11,9 +11,9 @@ from ..rules.shared_type_library_play_model import (
     ResolvingSharedTypeLibraryPlayIntent, revealed_shared_type_card, unissued_shared_type_play,
 )
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _bottom_revealed_card(query, *, actor, stack_ref, reason, identity):
@@ -46,14 +46,15 @@ def prepare_shared_type_play(effect, context):
             ),) if mandatory else ()
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue(reason="The revealed card cannot be " + ("cast" if mandatory else "played")))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"{selection.title()} the revealed card without paying its mana cost?",
-            choice=CastOrDeclineChoice(options, selection=selection),
-            public_context=FrozenMap({"stack": context.stack_ref, "cast_options": list(options)}),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="The revealed card cannot be " + ("cast" if mandatory else "played"),
+        )
+    return requested_preparation(
+        prompt=f"{selection.title()} the revealed card without paying its mana cost?",
+        choice=CastOrDeclineChoice(options, selection=selection),
+        public_context=FrozenMap({"stack": context.stack_ref, "cast_options": list(options)}),
         continuation_effect=FrozenMap({**effect, "_stack_ref": context.stack_ref,
             "_options_fingerprint": discover_options_fingerprint(options)}),
     )
@@ -86,9 +87,11 @@ def complete_shared_type_play(continuation, response, query):
         legal = [option for option in options if requested is None or option["id"] == requested]
         if len(legal) != 1:
             raise ValueError("Choose one issued face and price")
-        return SemanticChoiceCompletion(intents=(ResolvingSharedTypeLibraryPlayIntent(
-            actor, continuation.stack_ref, unissued_shared_type_play(effect),
-            effect["_options_fingerprint"], FrozenMap({**selected, "cost_option": legal[0]["id"]}),
-        ),))
+        return intent_completion(
+            intent=ResolvingSharedTypeLibraryPlayIntent(
+                actor, continuation.stack_ref, unissued_shared_type_play(effect),
+                effect["_options_fingerprint"], FrozenMap({**selected, "cost_option": legal[0]["id"]}),
+            ),
+        )
     except (ValueError, TypeError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc

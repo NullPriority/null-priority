@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 from ..entry_copy import copiable_oracle_id
 
 from dataclasses import dataclass
@@ -121,16 +122,7 @@ class DrawRevealPolicy:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "policy_id": self.policy_id,
-            "source_object_id": self.source_object_id,
-            "source_ref": self.source_ref,
-            "source_logical_object_id": self.source_logical_object_id,
-            "source_zone_change_counter": self.source_zone_change_counter,
-            "source_controller": self.source_controller,
-            "player": self.player,
-            "optional": self.optional,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "DrawRevealPolicy":

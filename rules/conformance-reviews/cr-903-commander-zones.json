@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 903.9 — Commander zone movement",
+  "family": "CR 903.9 \u2014 Commander zone movement",
   "cases": [
     {
       "rule_id": "903.9",
@@ -110,27 +110,43 @@
       "rule_id": "903.9c",
       "rule_text_sha256": "e995bec35991f35b3cdd2d8d9af60a9ded646301ccaf85c2d79b581d5cc63051",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.commander_zones.commander_hand_library_replacement_effect",
-        "quorune.commander_zones.pending_commander_zone_state_choices"
+        "quorune.commander_zones.capture_composed_commander_zone_components",
+        "quorune.commander_zones.commander_hand_library_replacement_effects",
+        "quorune.composition_commander_replacement_model.commander_component_destinations",
+        "quorune.composition_departure_commit._prepare"
       ],
       "executable_test_ids": [
-        "tests.test_fixed_public_zone_moves.CommanderZoneMoveModelTests.test_commander_zone_choice_model_mutations_fail_closed"
+        "tests.test_rules_b12w2_closure.B12w2MeldCommanderReplacementTests.test_b12w2_903_9c_meld_component_unsummon_accepts_command_zone",
+        "tests.test_rules_b12w2_closure.B12w2MeldCommanderReplacementTests.test_b12w2_903_9c_meld_component_griptide_accept_and_decline",
+        "tests.test_composition_commander_replacement.CommanderComponentReplacementModelTests.test_commander_rule_can_apply_again_after_later_destination_replacements",
+        "tests.test_composition_commander_replacement.CommanderComponentReplacementModelTests.test_component_codec_and_operation_reject_unknown_duplicate_or_nondesignated_returns",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_griptide_accept_orders_remaining_parts_and_keeps_commander_separate",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_griptide_decline_orders_all_physical_cards_into_library",
+        "tests.test_composition_commander_replacement.CompositionCommanderReplacementTests.test_actual_unsummon_returns_only_physical_commander_to_command"
       ],
       "required_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "melded and merged permanent component movement is not represented by the current one-card physical commander boundary"
-      ],
+      "blockers": [],
       "notes": [
-        "The current owner requires one physical designated commander object. Meld and merge component distribution must gain a typed multi-object owner before CR 903.9c can pass."
+        "Verified live in B12-w2: Designated Hanweir Garrison commander melded into Hanweir, the Writhing Township preserves physical designation, offers private replacement.order to owner on Unsummon/Griptide, accepts command zone while non-commander enters hand/library, declines with private ordering into library, and replays exactly."
       ]
     }
   ]

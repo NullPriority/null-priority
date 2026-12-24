@@ -1,9 +1,12 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
+from native_database_fixture import native_database_teardown
 
 
 class SourceDamageDeathCompilerTests(unittest.TestCase):
@@ -13,7 +16,7 @@ class SourceDamageDeathCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever a creature dealt damage by this creature this turn dies, put a +1/+1 counter on this creature.'
         record = query_amount_record(text, suffix=365207002, type_line='Creature — Vampire')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'trigger.event.source_damage_death_history').update(
             status='blocked', blockers=['History binding withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)
@@ -81,10 +84,7 @@ class SourceDamageDeathActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Damage-death', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live
@@ -157,16 +157,14 @@ class SourceDamageDeathActionTests(unittest.TestCase):
                     {'source': source.ref, 'target': blocker.ref, 'amount': 5}]}
             else:
                 response = {'action_id': 'pass'}
-            accepted = session.act(session.pending_principals()[0], response)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], response)
             if session.state.stack:break
         self.assertEqual('graveyard', session.state.cards[blocker.object_id].zone)
         self.assertEqual(1, len(session.state.stack))
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         hand = set(session.state.players['A'].zones['hand'])
         session = self.replay(session, load=True)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'choice': 'apply'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'choice': 'apply'})
         self.resolve(session)
         drawn = set(session.state.players['A'].zones['hand']) - hand
         self.assertEqual(1, len(drawn))

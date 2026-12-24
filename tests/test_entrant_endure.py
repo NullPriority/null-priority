@@ -1,39 +1,31 @@
 """Native Endure for the original entrant with the original source's counters."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import entrant_endure
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class EntrantEndureTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Warden of the Grove"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "entrant-endure.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/entrant-endure-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Endure from the original entrant", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="entrant-endure.sqlite3",
+        sources=("entrant-endure-cards.json",),
+        deck_name="Endure from the original entrant",
+    )
 
     def scene(self, seed, *, source_zone="battlefield"):
         game = self.session(seed)
@@ -51,13 +43,11 @@ class EntrantEndureTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def receive(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        rejected = game.act("pilot:" + actor, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def enter(self, game, source, entrant, *, reserve=None):
@@ -202,7 +192,7 @@ class EntrantEndureTests(InheritedNativeFixture, unittest.TestCase):
         profile = "commander_review"
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual([True, True], [node.exact for node in ir.faces[0].nodes])
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         record = next(row for row in data["capabilities"] if row["id"] == entrant_endure.CAPABILITY)
         record.update(status="blocked", blockers=["withheld original-entrant Endure authority"])
         registry = CapabilityRegistry(data)

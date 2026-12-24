@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, load_assets, make_session, pass_current
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.casting_payment_keywords import (
@@ -40,6 +43,8 @@ from quorune.semantic_runtime.cast_costs import (
     affinity_handler_descriptor,
     default_cast_cost_component_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -62,7 +67,7 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
         mana_cost: str = "{5}",
         type_line: str = "Creature — Fixture",
     ) -> CardRecord:
-        return CardRecord(
+        return minimal_card_record(
             oracle_id="00000000-0000-4000-8000-000000000126",
             name="Casting Payment Fixture",
             mana_cost=mana_cost,
@@ -71,21 +76,12 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
             oracle_text=text,
             power="3" if "Creature" in type_line else None,
             toughness="3" if "Creature" in type_line else None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
             keywords=keywords,
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
             legalities={
                 "traditional": "legal",
                 "commander_duel": "legal",
                 "commander_review": "legal",
             },
-            faces=(),
-            raw={},
         )
 
     def compile(self, text: str, *, keywords: tuple[str, ...]):
@@ -124,7 +120,7 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 witness()
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         blocked = next(row for row in raw["capabilities"] if row["id"] == SPELL_PAYMENT_GRANT_CAPABILITY)
         blocked.update(status="blocked", blockers=["Withdraw spell payment grant authority"])
         registry = CapabilityRegistry(raw)
@@ -155,10 +151,16 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
         for malformed in ({"turn_sequence": True}, {"kinds": ["convoke", "convoke"]}, {"kinds": ["trample"]}):
             with self.assertRaises(ValueError):
                 NextSpellPaymentWindow.from_dict({**valid, **malformed})
-        with mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None):
+        with (
+            mock.patch(
+                "quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE",
+                None,
+            ),
+            mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None),
+        ):
             with self.assertRaises(AssertionError):
                 witness()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NEXT_SPELL_PAYMENT_CAPABILITY)
         owner.update(status="blocked", blockers=["Withdraw next spell payment authority"])
         altered = CapabilityRegistry(raw)
@@ -314,9 +316,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -720,8 +720,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"a": "cast", **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "cast", **response})
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             game_dir = Path(temporary) / directory
@@ -867,22 +866,17 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "cast", "card": spell.ref, "cost_option": "evoke"},
         )
-        self.assertTrue(result.ok, result.summary)
         for _ in range(8):
             if spell.zone == "graveyard":
                 break
             pass_current(session)
         self.assertEqual("graveyard", spell.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "evoke-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "evoke-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -918,8 +912,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         hidden = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="private-grant-control")
         for card in (provider, ring, other):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer = build_cast_offer(engine, "A", ring)
         self.assertEqual("payable", offer.status)
         refs = offer.cost_options[0].to_dict()["choice_schema"]["convoke_cards"]["legal_refs"]
@@ -954,10 +947,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
                 else:
                     payer = self.add(engine, "Generic Bound Growth", zone="graveyard", ref="own-delve-card")
                     foreign = self.add(engine, "Generic Bound Growth", seat="C", zone="graveyard", ref="other-delve-card")
-                self.assert_closed(session, provider)
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={"W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, provider, spell, mana={"W": 1})
                 field = f"{kind}_cards"
                 offer = build_cast_offer(engine, "A", spell)
                 self.assertEqual("payable", offer.status)
@@ -988,8 +978,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         spell = self.add(engine, "Baleful Strix", zone="hand")
         for card in (provider, spell):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1})
         self.assertEqual({"W", "U", "B", "R", "G"}, set(engine._effective_card_data(provider)["colors"]))
         self.assertEqual(("G",), engine.card_record(provider).color_identity)
         offer = build_cast_offer(engine, "A", spell)
@@ -1010,8 +999,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(rejected.ok, rejected.summary)
         self.assertIn("spell payment ability was lost", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[provider.object_id].tapped)
         self.assertEqual("stack", session.state.cards[spell.object_id].zone)
         self.replay(session, load=True)
@@ -1028,17 +1016,14 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
                 room.shared_type_doors = SharedTypeDoors(faces, (face,))
                 payer = self.add(engine, "Generic Bound Body", ref="room-convoke-creature")
                 spell = self.add(engine, "Lone Missionary", zone="hand")
-                self.assert_closed(session, room)
-                self.prepare(session, mana={"C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, room, mana={"C": 1})
                 offer = build_cast_offer(engine, "A", spell)
                 if face == "Prop Room":
                     self.assertEqual("unpayable", offer.status)
                     continue
                 self.assertEqual("payable", offer.status)
                 command = {"action_id": f"cast:{spell.ref}", "convoke_cards": [payer.ref], "pay": "auto"}
-                accepted = session.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertTrue(session.state.cards[payer.object_id].tapped)
                 self.replay(session, load=True)
 
@@ -1048,8 +1033,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         action_id = f"activate:{source.ref}:{ability.ability_id}"
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         self.assertIn(action_id, {row["id"] for row in actions})
-        activated = session.act("pilot:A", {"action_id": action_id, "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id, "pay": "auto"})
         self.assertIsNone(self.resolve(session))
 
     def test_actual_wand_grant_is_redundant_and_consumed_with_or_without_convoke(self):
@@ -1067,8 +1051,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         following = self.add(engine, "Ichor Wellspring", zone="hand")
         for card in (first, second, spell, following):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1})
         self.activate_next_spell_payment(session, first)
         self.activate_next_spell_payment(session, second)
         self.assertEqual(["convoke"], session.state.players["A"].stats[NEXT_SPELL_PAYMENT_FIELD]["kinds"])
@@ -1083,8 +1066,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(rejected.ok, rejected.summary)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertIn(NEXT_SPELL_PAYMENT_FIELD, game.state.players["A"].stats)
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(bool(selected), game.state.cards[payer.object_id].tapped)
                 self.assertNotIn(NEXT_SPELL_PAYMENT_FIELD, game.state.players["A"].stats)
                 self.assertEqual(["convoke"], game.state.stack[-1].context["next_spell_payment_grants"])
@@ -1107,8 +1089,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         spell = self.add(engine, "Sol Ring", zone="hand")
         for card in (source, bounce, spell):
             self.assert_closed(session, card)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(source, "B")])
         self.assertEqual(1, self.trigger_count(session, source))
         self.cast(session, "B", bounce, [source.ref])
@@ -1132,11 +1113,8 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
         self.add(engine, "Island")
         artifact = self.add(engine, "Generic Bound Mentor", ref="archway-improvise-artifact")
         spell = self.add(engine, "Lone Missionary", zone="hand")
-        self.assert_closed(session, archway)
-        self.prepare(session, mana={"U": 1, "W": 1})
-        self.checkpoint(session)
-        played = session.act("pilot:A", {"action_id": f"play-land:{archway.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        scenario.prepare_checkpoint(self, session, archway, mana={"U": 1, "W": 1})
+        played = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"play-land:{archway.ref}"})
         self.assertFalse(session.state.cards[archway.object_id].tapped)
         self.activate_next_spell_payment(session, archway)
         self.assertEqual(["improvise"], session.state.players["A"].stats[NEXT_SPELL_PAYMENT_FIELD]["kinds"])
@@ -1176,8 +1154,7 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
                 spell = self.add(engine, "Lone Missionary", zone="hand")
                 for card in (wand, archway, artifact, spell):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"U": 1})
                 self.activate_next_spell_payment(session, wand)
                 self.activate_next_spell_payment(session, archway)
                 self.assertEqual(["convoke", "improvise"], session.state.players["A"].stats[NEXT_SPELL_PAYMENT_FIELD]["kinds"])
@@ -1196,9 +1173,8 @@ class BattlefieldSpellPaymentGrantTests(InheritedNativeFixture, unittest.TestCas
                 else:
                     self.assertEqual({"convoke_cards": [payer.ref], "improvise_cards": [artifact.ref]},
                                      option["recommended_payment_refs"])
-                result = session.act("pilot:A", {"action_id": f"cast:{spell.ref}",
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{spell.ref}",
                     "convoke_cards": [payer.ref], "improvise_cards": [artifact.ref], "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
                 self.assertTrue(session.state.cards[payer.object_id].tapped)
                 self.assertTrue(session.state.cards[artifact.object_id].tapped)
                 self.assertNotIn(NEXT_SPELL_PAYMENT_FIELD, session.state.players["A"].stats)

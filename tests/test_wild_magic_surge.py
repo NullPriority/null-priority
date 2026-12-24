@@ -1,21 +1,16 @@
 import json
 from dataclasses import replace
-from pathlib import Path
 from random import Random
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.target_controller_library_reveal import TARGET_CONTROLLER_REVEAL_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 SOURCE = "Wild Magic Surge"
@@ -24,17 +19,11 @@ REVEALS = {"library.reveal", "library.top.reveal"}
 
 
 class WildMagicSurgeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "wild-magic-surge.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/wild-magic-surge-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Matching permanent library prefix", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="wild-magic-surge.sqlite3",
+        sources=("wild-magic-surge-cards.json",),
+        deck_name="Matching permanent library prefix",
+    )
 
     def scene(self, seed, target_name, library, *, response=False, aura_recipients=False, replacement=False,
               positions_known=False):

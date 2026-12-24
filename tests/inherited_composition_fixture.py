@@ -1,4 +1,5 @@
 """Shared fixture/actions; deliberately not a unittest TestCase."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile
 from pathlib import Path
 from common import ROOT
@@ -8,6 +9,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 class InheritedNativeFixture:
     register_fixture_cards_on_add=True
@@ -49,8 +51,7 @@ class InheritedNativeFixture:
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Inherited compositions',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_requires_capability(self, oracle_id, capability):
         """Check exact compilation, then remove just the named capability and recompile."""
@@ -62,8 +63,18 @@ class InheritedNativeFixture:
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
-        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != capability]
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        excluded = {capability}
+        while True:
+            added = {
+                entry["id"]
+                for entry in raw["capabilities"]
+                if entry["id"] not in excluded and excluded.intersection(entry.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
+        raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] not in excluded]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
         denied = compile_oracle_card(record, capability_registry=withheld, capability_profile="commander_review")
@@ -83,7 +94,7 @@ class InheritedNativeFixture:
         self.assertEqual("exact", before.status, before.material_residuals)
         self.assertIn(capability, {key for face in before.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == capability)
         self.assertEqual("trusted", row["status"])
         row.update(status="blocked", blockers=["Withheld in dependency test"])

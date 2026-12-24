@@ -1,43 +1,34 @@
 """Private, resolution-bound draw and discard transactions."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "variable.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "inherited-rule-composition-cards.json",
-            "precons-finish-cards.json", "draw-rules-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Variable", [DeckEntry(commander, 1, "commander"),
-                                               DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='variable.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'inherited-rule-composition-cards.json',
+            'precons-finish-cards.json',
+            'draw-rules-cards.json',
+        ),
+        deck_name='Variable',
+        land='Generic Bound Plains',
+    )
 
     def choose(self, game, **payload):
         command = {"action_id": "choose", **payload}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def exercise(self, name, before, after, *, decline=False, restricted=False):
         record = self.db.lookup(name, fuzzy=False)
@@ -52,8 +43,7 @@ class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Spirit of the Labyrinth")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "U": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 1})
         self.cast(game, "A", source)
         hand = set(game.state.players["A"].zones["hand"])
         self.assertGreater(len(hand), 1)
@@ -115,8 +105,7 @@ class VariableDrawTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         action = BoundEffectProgramRuntimeTests.ready(self, game, source, {"C": 5, "U": 2})
         self.checkpoint(game)
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         before = set(game.state.players["A"].zones["hand"])
         self.resolve(game)

@@ -1,5 +1,7 @@
 """CR702.72 originals through normal registration, commands and records."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -14,17 +16,16 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.generated_program_identity import generated_ability_id
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ChampionCompilerTests(unittest.TestCase):
@@ -36,7 +37,7 @@ class ChampionCompilerTests(unittest.TestCase):
         record=replace(query_record('Champion a creature'),type_line='Creature — Human',keywords=('Champion',))
         self.assertEqual('exact',compile_oracle_card(record,
             capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for capability in ('keyword.champion.linked_exile','zone.exile.linked_ability_pair',
@@ -106,13 +107,9 @@ class ChampionNativeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'champion.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                ROOT/'tests/fixtures/champion-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Champion originals',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Champion originals', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,name):
         record=self.db.lookup(name)
@@ -127,8 +124,7 @@ class ChampionNativeTests(unittest.TestCase):
         selected=self.add(session.engine,'Generic Bound Body',seat='B',ref='champion-borrowed') if victim else None
         if selected is not None:session.engine.change_control(selected.object_id,'A',reason='pre-action borrowed permanent')
         response=self.add(session.engine,'Unsummon',zone='hand',ref='champion-return-source')
-        self.prepare(session,mana={'G':4,'U':4,'W':4,'R':4,'C':20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G':4,'U':4,'W':4,'R':4,'C':20})
         return session,source,selected,response
 
     def test_native_entry_exiles_borrowed_creature_and_return_uses_its_owner(self):
@@ -200,6 +196,119 @@ class ChampionNativeTests(unittest.TestCase):
         self.assertEqual('exile',session.state.cards[kindred.object_id].zone)
         self.replay(session,load=True)
 
+    def test_championed_relation_tracks_exact_exile_through_replay_and_return(self):
+        from quorune.champion_state import championed_relation
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import LinkedAbilityExile
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+
+        session, source, selected, response = self.fixture(702_072_108)
+        ir = compile_oracle_card(self.db.lookup('Changeling Titan'), capability_registry=self.registry)
+        entry, = (node for face in ir.faces for node in face.nodes
+                  if node.event == 'permanent.enter.self' and node.effects
+                  and node.effects[0]['op'] == 'choose_champion_exile')
+        pair = entry.effects[0]['ability_pair']
+        self.cast(session, 'A', source)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        original = ContinuousObjectIdentity(source.object_id, session.state.cards[source.object_id].logical_object_id)
+        prior = session.state.cards[selected.object_id].logical_object_id
+        result = session.act('pilot:A', {'action_id': 'choose', 'cards': [selected.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(session))
+        current = session.state.cards[selected.object_id]
+        exiled = ExiledObjectIdentity(selected.object_id, selected.ref, current.logical_object_id)
+        self.assertNotEqual(prior, exiled.logical_object_id)
+        expected = LinkedAbilityExile(original, pair, exiled)
+        for snapshot in (session, self.replay(session, load=True)):
+            before = authoritative_state_hash(snapshot.state)
+            def query(src=original, binding=pair, identity=exiled):
+                return championed_relation(snapshot.engine, source=src, ability_pair=binding, exiled=identity)
+            self.assertEqual(expected, query())
+            self.assertIsNone(query(src=replace(original, logical_object_id='different-incarnation')))
+            self.assertIsNone(query(src=replace(original, object_id='different-source')))
+            self.assertIsNone(query(binding=pair + ':other'))
+            self.assertIsNone(query(identity=replace(exiled, logical_object_id=prior)))
+            self.assertEqual(before, authoritative_state_hash(snapshot.state))
+            for seat in 'ABCD':
+                packet = json.dumps(snapshot.packet('pilot:' + seat, full=True))
+                self.assertIn(selected.ref, packet)
+                if seat != 'A':
+                    self.assertNotIn(response.ref, packet)
+        self.cast(session, 'A', response, [source.ref])
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('battlefield', session.state.cards[selected.object_id].zone)
+        self.assertIsNone(championed_relation(session.engine, source=original, ability_pair=pair, exiled=exiled))
+
+    def test_other_link_from_same_source_is_not_champion(self):
+        from quorune.champion_state import championed_relation
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_state import current_linked_ability_exile, exile_for_linked_ability
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+
+        session, source, selected, _ = self.fixture(702_072_109)
+        self.cast(session, 'A', source)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        original = ContinuousObjectIdentity(source.object_id, session.state.cards[source.object_id].logical_object_id)
+        unrelated = 'other:front:n1'
+        exile_for_linked_ability(session.engine, card=session.state.cards[selected.object_id],
+                                 source=original, ability_pair=unrelated, reason='independent linked ability')
+        card = session.state.cards[selected.object_id]
+        exiled = ExiledObjectIdentity(card.object_id, card.ref, card.logical_object_id)
+        self.assertEqual((exiled,), current_linked_ability_exile(
+            session.engine, source=original, ability_pair=unrelated))
+        for binding in (unrelated, 'champion:source:front:n1', 'champion:', ''):
+            self.assertIsNone(championed_relation(
+                session.engine, source=original, ability_pair=binding, exiled=exiled))
+
+    def test_redirected_champion_move_does_not_create_a_relation(self):
+        from quorune.champion_state import championed_relation
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_model import LINKED_ABILITY_EXILE_ANNOTATION
+        from quorune.linked_exile_return_model import ExiledObjectIdentity
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        session, source, selected, _ = self.fixture(702_072_110)
+        self.cast(session, 'A', source)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        original = ContinuousObjectIdentity(source.object_id, session.state.cards[source.object_id].logical_object_id)
+        move = ZoneTransitionOwner.move_cards_simultaneously
+        redirected = []
+
+        def redirect(owner, changes, **kwargs):
+            if tuple(changes) == ((selected.object_id, 'exile'),):
+                redirected.append(selected.object_id)
+                changes = ((selected.object_id, 'hand'),)
+            return move(owner, changes, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, 'move_cards_simultaneously', redirect):
+            result = session.act('pilot:A', {'action_id': 'choose', 'cards': [selected.ref]})
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual([selected.object_id], redirected)
+        moved = session.state.cards[selected.object_id]
+        self.assertEqual('hand', moved.zone)
+        self.assertNotIn(LINKED_ABILITY_EXILE_ANNOTATION, moved.annotations)
+        self.assertIsNone(championed_relation(
+            session.engine, source=original, ability_pair='champion:source:front:n1',
+            exiled=ExiledObjectIdentity(moved.object_id, moved.ref, moved.logical_object_id)))
+
+    def test_missing_direct_link_rolls_back_then_allows_retry(self):
+        session, source, selected, _ = self.fixture(702_072_111)
+        self.cast(session, 'A', source)
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        before = authoritative_state_hash(session.state)
+        command = {'action_id': 'choose', 'cards': [selected.ref]}
+        with patch('quorune.linked_ability_exile_state.record_linked_ability_exile', return_value=()) as omit:
+            result = session.act('pilot:A', command)
+        omit.assert_called_once()
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertEqual('battlefield', session.state.cards[selected.object_id].zone)
+        self.assertEqual('semantic.choice', session.state.pending_decision.kind)
+        retry = scenario.accepted_action(self, session.act, 'pilot:A', command)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('exile', session.state.cards[selected.object_id].zone)
+
     def test_exile_link_omission_mutant_is_killed(self):
         self.test_native_entry_exiles_borrowed_creature_and_return_uses_its_owner()
         with patch('quorune.linked_ability_exile_state.record_linked_ability_exile',return_value=()),self.assertRaises(AssertionError):
@@ -250,8 +359,7 @@ class ChampionNativeTests(unittest.TestCase):
             self.add(session.engine,'Generic Champion Destination Replacement',seat=seat,ref='champion-destination-'+seat)
         self.prepare(session,mana={'G':4,'C':20});self.checkpoint(session)
         self.cast(session,'A',source);self.assertEqual('semantic.choice',self.resolve(session).kind)
-        result=session.act('pilot:A',{'action_id':'choose','cards':[]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[]})
         self.assertEqual('replacement.order',session.state.pending_decision.kind)
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone)
         session=self.replay(session,load=True)

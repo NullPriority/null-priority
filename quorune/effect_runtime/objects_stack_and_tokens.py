@@ -412,6 +412,31 @@ def _apply_create_token(
                 raise GameRuleError(str(exc)) from exc
             return apply_copy_recipe(host, effect, actor=actor, reason=reason, bound_reference=reference) if reference else []
         return apply_copy_recipe(host, effect, actor=actor, reason=reason)
+    from ..rad_counter_model import (
+        TOTAL_RAD_COUNTERS_FIELD,
+        total_rad_counters_for_state,
+        validate_vault_12_chapter_2_token_effect,
+    )
+
+    if TOTAL_RAD_COUNTERS_FIELD in effect:
+        try:
+            validate_vault_12_chapter_2_token_effect(effect, actor=controller)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        live_count = total_rad_counters_for_state(host.state)
+        if live_count == 0:
+            return ()
+        return host.create_token(
+            controller,
+            name=str(effect["name"]),
+            quantity=live_count,
+            tapped=False,
+            characteristics=dict(effect.get("characteristics") or {}),
+            reason=reason,
+            replacement_selections=tuple(
+                effect.get("_replacement_selections") or ()
+            ),
+        )
     copy_source = effect.get("copy_of")
     token_name = (
         str(effect["name"])
@@ -427,12 +452,29 @@ def _apply_create_token(
         copy_of=copy_source,
         characteristics=dict(effect.get("characteristics") or {}),
         temporary_keywords=list(effect.get("temporary_keywords") or []),
-        aura_target_ref=effect.get("aura_target_ref"),
+        # None means an omitted instruction to the internal planner. An
+        # explicit unresolved recipient must never open a fresh choice.
+        aura_target_ref=("" if "aura_target_ref" in effect and effect["aura_target_ref"] is None
+                         else effect.get("aura_target_ref")),
         reason=reason,
         replacement_selections=tuple(
             effect.get("_replacement_selections") or ()
         ),
     )
+    chars = effect.get("characteristics") or {}
+    if (
+        copy_source is None
+        and token_name in {"Clue", "Clue Token"}
+        and isinstance(chars, Mapping)
+        and chars.get("activated_ability_profile") == "two_sac_draw_card_v1"
+        and int(effect.get("quantity", 1)) >= 1
+    ):
+        _record_and_dispatch_investigate(
+            host,
+            controller=controller,
+            count=int(effect.get("quantity", 1)),
+            reason=reason,
+        )
     if reflexive is not None:
         from ..rules.reflexive_triggers import enqueue_token_creation_reflexive
         from ..rules.token_creation_reflexive import committed_token_creation_triggers
@@ -440,6 +482,41 @@ def _apply_create_token(
         if committed_token_creation_triggers(host, reflexive[1], created, creator=actor):
             enqueue_token_creation_reflexive(host, *reflexive)
     return created
+
+
+def _record_and_dispatch_investigate(
+    host: Any,
+    *,
+    controller: str,
+    count: int,
+    reason: str,
+) -> None:
+    """Record per-turn investigate actions and emit ``keyword_action.investigate`` triggers."""
+    from ..trigger_processing import enqueue_trigger_batch
+
+    player = host.state.players.get(controller)
+    if player is None:
+        return
+    tracker = player.stats.setdefault("investigated_count_by_turn", {})
+    turn_key = str(host.state.turn_sequence)
+    trigger_batch: list[Any] = []
+    for _ in range(count):
+        previous = int(tracker.get(turn_key, 0))
+        tracker[turn_key] = previous + 1
+        host._dispatch_semantic_event(
+            "keyword_action.investigate",
+            {
+                "player": controller,
+                "controller": controller,
+                "first_time_this_turn": previous == 0,
+                "investigated_count_before": previous,
+                "investigated_count_after": previous + 1,
+                "reason": reason,
+            },
+            trigger_batch=trigger_batch,
+        )
+    if trigger_batch:
+        enqueue_trigger_batch(host, trigger_batch)
 
 
 def _apply_create_token_batch(
@@ -790,16 +867,16 @@ def _apply_copy_until_end_of_turn(
             count=1,
             flags=re.IGNORECASE,
         )
-    from ..replacement.face_status_copy import COPY_HISTORY_FIELD
-    clock = host._next_zone_timestamp() if COPY_HISTORY_FIELD in source.annotations else 0
+    from ..entry_results import temporary_copy_timestamp
+    clock = temporary_copy_timestamp(host, (source,))
     _record_temporary_copy(source, characteristics, timestamp=clock)
     _log_temporary_copy(host, actor, source, target.ref, reason)
     return source.ref
 
 
 def _commit_temporary_creature_copies(host, actor, target_ref, recipients, values, reason):
-    from ..replacement.face_status_copy import COPY_HISTORY_FIELD
-    clock = host._next_zone_timestamp() if any(COPY_HISTORY_FIELD in recipient.annotations for recipient in recipients) else 0
+    from ..entry_results import temporary_copy_timestamp
+    clock = temporary_copy_timestamp(host, recipients)
     for recipient in recipients:
         _record_temporary_copy(recipient, copy.deepcopy(values), timestamp=clock)
     for recipient in recipients:
@@ -1008,6 +1085,12 @@ def _apply_grant_keyword_until_end_of_turn(
 
     if tyvar_elf_emblem.FIELD in effect:
         return tyvar_elf_emblem.apply(host, effect, actor=actor, operation=operation, reason=reason)
+    from ..rules import query_temporary_keywords
+
+    if query_temporary_keywords.QUERY_TEMP_KEYWORD_FIELD in effect:
+        return query_temporary_keywords.apply_query_temporary_keyword(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
     op = operation
     card = host._resolve_object(
         actor,
@@ -1055,6 +1138,27 @@ def _apply_modify_stats_until_end_of_turn(
     reason: str,
 ) -> Any:
     op = operation
+    if "cards" in effect:
+        if "card" in effect:
+            raise GameRuleError("Temporary stat modification requires card or cards, not both")
+        refs = effect["cards"]
+        if (
+            not isinstance(refs, list)
+            or len(refs) > 6
+            or any(type(ref) is not str or not ref for ref in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise GameRuleError("Temporary stat modification target group is malformed")
+        return [
+            _apply_modify_stats_until_end_of_turn(
+                host,
+                {**{k: v for k, v in effect.items() if k != "cards"}, "card": ref},
+                actor=actor,
+                operation=operation,
+                reason=reason,
+            )
+            for ref in refs
+        ]
     card = host._resolve_object(
         actor,
         str(effect["card"]),
@@ -1065,10 +1169,22 @@ def _apply_modify_stats_until_end_of_turn(
     power = int(effect.get("power", 0))
     toughness = int(effect.get("toughness", 0))
     from ..rules.current_combat_blocker_count import CURRENT_BLOCKER_COUNT_FIELD, resolve_current_blocker_bonus
+    from ..rules.defending_land_power_pump import (
+        FIELD as DEFENDING_LAND_PUMP_FIELD,
+        resolve_defending_land_power_pump,
+    )
 
     if CURRENT_BLOCKER_COUNT_FIELD in effect:
         try:
             power = toughness = resolve_current_blocker_bonus(host, effect, card, actor=actor)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if not power:
+            return card.ref
+    if DEFENDING_LAND_PUMP_FIELD in effect:
+        try:
+            power = resolve_defending_land_power_pump(host, effect, card, actor=actor)
+            toughness = 0
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         if not power:
@@ -1200,6 +1316,12 @@ def _apply_grant_cast_permission(
     from ..impulse_access import apply_chosen_impulse_access
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, apply_temporary_cast_timing
     from ..rules.land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, grant_turn_land_plays
+    from ..rules.library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_FIELD, grant_library_top_life_play_turn,
+    )
+
+    if LIBRARY_TOP_LIFE_PLAY_TURN_FIELD in effect:
+        return grant_library_top_life_play_turn(host, effect, actor=actor, reason=reason)
 
     from ..rules.resolved_graveyard_creature_cast import FIELD as GRAVEYARD_CREATURE_CAST_FIELD, grant_one_graveyard_creature_cast
     from ..rules import linked_death_cast
@@ -1235,6 +1357,14 @@ def _apply_counter(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.overseer_vault_76 import (
+        OVERSEER_COMBAT_FIELD,
+        OVERSEER_REFLEXIVE_EFFECT_FIELD,
+        apply_overseer_effect,
+    )
+
+    if OVERSEER_COMBAT_FIELD in effect or OVERSEER_REFLEXIVE_EFFECT_FIELD in effect:
+        return apply_overseer_effect(host, effect, actor=actor, operation=operation, reason=reason)
     op = operation
     card = host._resolve_object(actor, str(effect["card"]), zones={"battlefield"})
     name = str(effect.get("counter") or "+1/+1")
@@ -1306,6 +1436,12 @@ def _apply_counter_all_subtype(
     reason: str,
 ) -> Any:
     op = operation
+    from ..rules import query_counter_placement
+
+    if query_counter_placement.QUERY_COUNTER_FIELD in effect:
+        return query_counter_placement.apply_query_counter_placement(
+            host, effect, actor=actor, operation=operation, reason=reason,
+        )
     seat = str(effect.get("player") or actor)
     subtype = str(effect.get("subtype") or "").casefold()
     counter_name = str(effect.get("counter") or "+1/+1")
@@ -1562,6 +1698,10 @@ HANDLERS = {
     'create_token_if_no_controlled_subtype': _apply_create_token_if_no_controlled_subtype,
     'delayed_trigger': _apply_delayed_trigger,
     CAST_ENTRY_COUNTER: apply_next_creature_cast_entry,
+    __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_CH1_OPERATION")).BRYNHILDR_CH1_OPERATION:
+        __import__("quorune.rules.summon_brynhildr", fromlist=("apply_brynhildr_exile_top")).apply_brynhildr_exile_top,
+    __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_OPERATION")).BRYNHILDR_HASTE_OPERATION:
+        __import__("quorune.rules.summon_brynhildr", fromlist=("apply_next_creature_cast_haste")).apply_next_creature_cast_haste,
     'schedule_fixed_object_action': apply_delayed_object_action,
     'resolve_fixed_object_action': apply_delayed_object_action,
     'grant_cast_permission': _apply_grant_cast_permission,
@@ -1572,6 +1712,10 @@ HANDLERS = {
     'note': _apply_note,
     'reorder_top': _apply_reorder_top,
     'transform': _apply_transform,
+    'player_draw_mana_tax': __import__("quorune.rules.player_draw_mana_tax", fromlist=("apply_draw_mana_tax",)).apply_draw_mana_tax,
+    'etb_mana_spent_graveyard_return': __import__("quorune.rules.etb_mana_spent_return", fromlist=("apply_etb_mana_spent_return",)).apply_etb_mana_spent_return,
+    **__import__("quorune.rules.ashling_the_limitless", fromlist=("ASHLING_EFFECT_HANDLERS",)).ASHLING_EFFECT_HANDLERS,
+    **__import__("quorune.rules.unbound_flourishing", fromlist=("UNBOUND_FLOURISHING_EFFECT_HANDLERS",)).UNBOUND_FLOURISHING_EFFECT_HANDLERS,
 }
 
 

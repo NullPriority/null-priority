@@ -1,40 +1,28 @@
 """Actual targeted shields count even unpreventable damage at their application."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import PropertyMock, patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.damage_modifier_state import DamagePreventionShield
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.prevention_component_shapes import TARGET_FULL_COUNTER_CAPABILITY, TARGET_FULL_COUNTER_TEMPLATE
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class FullDamageCounterAftermathTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "full-damage-counter-aftermath.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "unpreventable-damage-cards.json",
-            fixtures / "full-damage-counter-aftermath-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Instant-speed counter aftermath", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="full-damage-counter-aftermath.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "unpreventable-damage-cards.json",
+            "full-damage-counter-aftermath-cards.json",
+        ),
+        deck_name="Instant-speed counter aftermath",
+    )
 
     def _exercise_damage(self, *, unpreventable, replay=True):
         game = self.session(61512010 + unpreventable)

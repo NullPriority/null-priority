@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 from public_state_action_support import PublicStateActionFixture
 
@@ -99,8 +100,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==creature.ref)
-        accepted=session.act('pilot:A',{'action_id':cast['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':cast['id'],'pay':'auto'})
         self.assertFalse(any(item.kind=='triggered_ability' for item in session.state.stack))
         self.resolve(session)
         self.assertEqual(life['B']+2,session.state.players['B'].life)
@@ -228,8 +228,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         actions=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         cast=next(row for row in actions if row.get('card')==draw.ref)
-        accepted=session.act('pilot:A',{'action_id':cast['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':cast['id'],'pay':'auto'})
         while session.state.priority_player!='C':
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         accepted=session.act('pilot:C',{'action_id':'concede','choices':{'confirm_concede':True}})
@@ -309,8 +308,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
                         command={'action_id':'block','blocks':{source.ref:attacker.ref} if blocking else {}}
                     elif decision.kind=='priority':command={'action_id':'pass'}
                     else:self.fail('Unexpected combat decision '+decision.kind)
-                    accepted=session.act(session.pending_principals()[0],command)
-                    self.assertTrue(accepted.ok,accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0],command)
                 else:self.fail('Committed damage combat did not reach main phase')
                 self.assertTrue(pending_checked)
                 if name=='Fear of Failed Tests':

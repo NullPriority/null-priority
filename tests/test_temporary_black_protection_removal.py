@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -139,8 +141,7 @@ class TemporaryBlackProtectionRemovalTests(InheritedNativeFixture, unittest.Test
             self.add(game.engine, "Swamp", ref=f"black-removal-swamp-{n}")
         for card in (snitch, target, murder, shock):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast(game, "A", snitch)
         self.resolve(game)
         self.priority(game, "A")
@@ -178,8 +179,7 @@ class TemporaryBlackProtectionRemovalTests(InheritedNativeFixture, unittest.Test
         game = self.session(74098212)
         snitch = self.add(game.engine, SNITCH)
         target = self.add(game.engine, PALADIN, seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.remove_protection(game, snitch, target)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"R"}, self.protection_colors(game, target))
@@ -194,8 +194,7 @@ class TemporaryBlackProtectionRemovalTests(InheritedNativeFixture, unittest.Test
         target = self.add(game.engine, PALADIN, seat="B")
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.remove_protection(game, snitch, target)
         self.cast(game, "B", bounce, [target.ref])
         self.resolve_top(game)
@@ -244,7 +243,7 @@ class TemporaryBlackProtectionRemovalTests(InheritedNativeFixture, unittest.Test
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

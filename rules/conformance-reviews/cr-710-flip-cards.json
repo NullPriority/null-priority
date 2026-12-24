@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 710 — Flip Cards",
+  "cases": [
+    {
+      "rule_id": "710",
+      "rule_text_sha256": "b33c67370641079261781b10d2d01c0b340aba68bfead97ffe5207658617e4cf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 710 Flip Cards."
+      ]
+    },
+    {
+      "rule_id": "710.1",
+      "rule_text_sha256": "88bc60526e08716532aeb66d42ca91ca2a232a471004c1bf8f9eded755b8107f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical frame definition of flip cards with upright normal and upside-down alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "710.1a",
+      "rule_text_sha256": "accecf2cde8fc2c0ad7fd2c11c83ba52422ef9d0d669451b4d9cf70a61591ce7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Describes the top-half normal characteristics of a flip card."
+      ]
+    },
+    {
+      "rule_id": "710.1b",
+      "rule_text_sha256": "ce0402af45f1c4aea6ae0e05dac2b8dcbeca8be4da2d82bd4aab69a9faed482b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried",
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_retained_program_and_copy",
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_merged_copy_binding"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Bottom-half alternative characteristics apply only while on the battlefield and flipped."
+      ]
+    },
+    {
+      "rule_id": "710.1c",
+      "rule_text_sha256": "8b5961338b95582c6c5baf081660b86f9aa157fc3460b04b62e11efd94b25b84",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_retained_program_and_copy",
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_departed_program_and_copy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Color and mana cost do not change when a permanent flips; external continuous effects still apply."
+      ]
+    },
+    {
+      "rule_id": "710.2",
+      "rule_text_sha256": "d4297befc7704ec531d633b7ea6a4b909e6d2b5b941cebb80e9e7fc35e7db308",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried",
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_departed_program_and_copy",
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_retained_program_and_copy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Flip cards have only normal characteristics off the battlefield or before flipping, and alternative ones once flipped."
+      ]
+    },
+    {
+      "rule_id": "710.3",
+      "rule_text_sha256": "6792d9d976d813ee98039da7ccf25bf615a8deb53e3253e20cac7ef8dc81d079",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_buried"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical tabletop clarity rule for visually distinguishing flipped from unflipped permanents."
+      ]
+    },
+    {
+      "rule_id": "710.4",
+      "rule_text_sha256": "36907ce454b4fd97a2b4edbc4372998600b1f0fcc4940b94b54e2cecc8c522c0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_integrated_flip.IntegratedFlipTests.test_repair283_integrated_flip_IntegratedFlipTests_departed",
+        "tests.test_closure273_join_transform.FlipTests.test_buried_flip"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Flipping is one-way while on the battlefield and resets with no memory upon leaving."
+      ]
+    },
+    {
+      "rule_id": "710.5",
+      "rule_text_sha256": "e95140b7f604e9049ff02abea3f9c019006443b06cf36b709b6b4f3539c71f79",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.copied_flip_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_710_5_flip_card_alternative_name_is_individually_choosable"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both normal and alternative flipped names are individually selectable via choose_rules_name and OracleNameChoice; joined names are rejected."
+      ]
+    }
+  ]
+}

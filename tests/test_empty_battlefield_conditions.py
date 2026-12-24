@@ -1,4 +1,5 @@
 """Pinned CR603.4/400.7: empty public board and source sacrifice."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from quorune.continuous_conditions import FixedPublicStateConditionSpec,FixedPub
 from quorune.characteristic_fragments import CharacteristicQuantityScope
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 FIXTURE=ROOT/'tests/fixtures/empty-battlefield-condition-cards.json'
 
 class EmptyBattlefieldConditionModelTests(unittest.TestCase):
@@ -34,8 +36,7 @@ class EmptyBattlefieldConditionCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'empty-board.sqlite3'
         build_fixture_database([FIXTURE],path);cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     def test_actual_original_has_complete_normal_admission_and_both_material_triggers(self):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -53,7 +54,7 @@ class EmptyBattlefieldConditionCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='trigger.condition.fixed_public_state').update(status='blocked',blockers=['condition owner withdrawn'])
         reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))

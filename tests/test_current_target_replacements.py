@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2b-c/h, 611.2c, 614.15: choose one current-target result."""
 
@@ -13,7 +15,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -21,6 +22,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as attachment_controls
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 ADMITTED = ("Flare of Faith", "Regent's Authority", "Will of the All-Hunter",
@@ -109,7 +111,7 @@ class CurrentTargetReplacementCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for missing in ("resolution.effect.current_target_self_replacement", "resolution.effect.public_condition",
                         "target.revalidate_resolution", "continuous.resolution.fixed_characteristics_until_end_of_turn"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == missing).update(status="blocked", blockers=["owner withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             with self.subTest(missing=missing):self.assertNotEqual("exact", self.compile(text, registry).status)
@@ -150,20 +152,13 @@ class CurrentTargetReplacementRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-replacements.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/current-target-replacement-cards.json"], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current replacement witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='target-replacements.sqlite3',
+        sources=('bound-effect-program-cards.json', 'current-target-replacement-cards.json'),
+        deck_name='Current replacement witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def setup_spell(self, seed, name, recipient, *, controls=(), response=None, night=None):
         session = self.session(seed)

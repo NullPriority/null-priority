@@ -89,7 +89,5 @@ def apply_cipher_context(face, context, *, capability_registry, capability_profi
         active_zone='exile', event='characteristics.evaluate', lowerable=True, exact=not extra,
         template_id='cipher-exile-grant-v1', handlers=({'handler_id': CIPHER_GRANT_HANDLER, 'schema_version': 1,
             'event': 'characteristics.evaluate'},), mechanics=('cipher',), residual_ids=extra,
-        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+        **gate.node_capabilities(),))
     return replace(face, nodes=tuple(nodes), residuals=tuple(residuals))

@@ -1,5 +1,6 @@
 """Native replay preserves ordinary and sequential Proliferate choices."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
@@ -25,26 +27,19 @@ FRANK = "Agent Frank Horrigan"
 
 
 class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "source-entry-attack-proliferate.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "proliferate-replay-order-cards.json",
-            fixtures / "source-attack-alone-cards.json",
-            fixtures / "activation-paid-creature-subtype-cards.json",
-            fixtures / "attacking-card-entry-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry and attack proliferation", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="source-entry-attack-proliferate.sqlite3",
+        sources=(
+            "proliferate-replay-order-cards.json",
+            "source-attack-alone-cards.json",
+            "activation-paid-creature-subtype-cards.json",
+            "attacking-card-entry-cards.json",
+        ),
+        deck_name="Entry and attack proliferation",
+    )
 
     def _act(self, game, *, actor="A", **command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _offer(self, game, *, actor="A"):
         self.assertEqual(("pilot:" + actor,), tuple(game.pending_principals()))
@@ -109,8 +104,7 @@ class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.Test
         game.state.players["B"].poison = 1
         for source in (frank, fervor):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 5, "B": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 1, "G": 1})
         self.cast_for(game, "A", frank)
         entry_key = self._stop_at_proliferate(game, frank, "permanent.enter")
         self.assertIn("trample", game.engine._combat_keywords(game.state.cards[frank.object_id]))
@@ -160,8 +154,7 @@ class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.Test
         self.add(game.engine, "Plains", seat="B", ref="blink-plains")
         for source in (frank, flash, blink, theft):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(frank, "D")])
         self._stop_at_proliferate(game, frank, "creature.attacks")
         for _ in range(2):
@@ -201,8 +194,7 @@ class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.Test
         receiver.counters["charge"] = 1
         for source in (frank, nephilim):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(nephilim, "B")])
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         self._act(game, action_id="choose", targets=[frank.ref])
@@ -222,17 +214,11 @@ class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.Test
 
 
 class OriginalProliferateReplayOrderTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "proliferate-order.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/proliferate-replay-order-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Proliferate order", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="proliferate-order.sqlite3",
+        sources=("proliferate-replay-order-cards.json",),
+        deck_name="Proliferate order",
+    )
 
     def test_actual_thrummingbird_choice_order_survives_checkpoint_and_resume(self):
         game = self.session(70134091)
@@ -243,8 +229,7 @@ class OriginalProliferateReplayOrderTests(InheritedNativeFixture, unittest.TestC
         second = self.add(game.engine, "Island", seat="C", ref="a-countered-permanent")
         for permanent in (first, second):
             permanent.counters["charge"] = 1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(bird, "B")])
         self.until(game, lambda current: self.trigger_count(current, bird) == 1)
         pending = self.resolve(game)
@@ -292,8 +277,7 @@ class SequentialProliferateReplayTests(InheritedNativeFixture, unittest.TestCase
         ], [cls.commander])
 
     def command(self, game, actor="A", **command):
-        result = game.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
         return result
 
     def activation_offer(self, game, source):

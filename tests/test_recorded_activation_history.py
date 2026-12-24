@@ -1,5 +1,6 @@
 """Use actual cycling to establish the discard event before activating."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -15,9 +16,7 @@ class RecordedActivationHistoryTests(ActivatedOracleFixture, unittest.TestCase):
         source = self.add(game.engine, "Gilt-Blade Prowler")
         source.acquired_control_turn_count = -1
         cycle = self.add(game.engine, "Drifting Meadow", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         ability, = game.engine._activated_abilities(source)
         action = f"activate:{source.ref}:{ability.ability_id}"
         before = authoritative_state_hash(game.state)

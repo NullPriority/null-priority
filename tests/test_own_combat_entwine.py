@@ -1,4 +1,7 @@
 """The original own-combat Entwine uses normal offers, payment and replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,8 +11,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import EXTRA_COMBAT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -45,12 +46,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "own-combat-entwine.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Own combat", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Own combat', land='Generic Bound Plains')
 
     def compile_original(self, *, text=None, registry=None):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -68,7 +64,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["mode_1", "mode_2"], list(resolution.target_schema["modes"]))
         for cap in (CAP, EXTRA_COMBAT_CAPABILITY, "casting.additional_cost.entwine_fixed_modes"):
             with self.subTest(cap=cap):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == cap)
                 row.update(status="blocked", blockers=["Scoped original-card control"])
                 self.assertNotEqual("exact", self.compile_original(registry=CapabilityRegistry(raw)).status)
@@ -96,9 +92,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Mountain", ref=f"own-combat-mountain-{index}")
         for index in range(4):
             self.add(game.engine, "Plains", ref=f"own-combat-plains-{index}")
-        self.assert_closed(game, source)
-        self.prepare(game, active=active)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active=active)
         return game, source, attacker, ally, opponent, rock, private
 
     def offer(self, game, source):
@@ -109,8 +103,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def has_double_strike(self, game, card):
@@ -133,8 +126,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {**cast, "cost_option": cheap})
         self.reject(game, "A", {**cast, "pay": "manual", "payment": {"W": 3, "R": 2}})
         self.reject(game, "C", cast)
-        result = game.act("pilot:A", cast)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", cast)
         self.assertEqual(["mode_1", "mode_2"], game.state.stack[-1].modes)
         self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (attacker, ally, opponent, rock)))
         game = self.replay(game, load=True)

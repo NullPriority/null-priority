@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,28 +14,40 @@ from quorune.record import (
     replay_record,
 )
 from quorune.turn_step_owner import TURN_STEPS
+from common import assert_saved_fixture_replay
 
 
 class InteractionKernelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int) -> CommanderSession:
+        decks = {"A": self.zimone, "B": self.mishra}
+        config = GameConfig(
+            seed=seed,
+            profile="commander_duel",
+            auto_pass_empty_priority=False,
+        )
+        if 2 not in self._prepared_rules_by_players:
+            self._prepared_rules_by_players[2] = CommanderSession.prepare_rules(
+                self.db,
+                decks,
+                review_profile=config.review_profile,
+            )
         session = CommanderSession.create(
             self.db,
-            {"A": self.zimone, "B": self.mishra},
+            decks,
             first_player="A",
             seed=seed,
-            config=GameConfig(
-                seed=seed,
-                profile="commander_duel",
-                auto_pass_empty_priority=False,
-            ),
+            config=config,
+            prepared_rules=self._prepared_rules_by_players[2],
         )
         keep_all(session)
         session.engine.permissions.invalidate_current()
@@ -91,6 +104,8 @@ class InteractionKernelTests(unittest.TestCase):
 
     @staticmethod
     def resolve_top(engine):
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.priority_player = None
         engine._prepare_stack_resolution()
 
@@ -126,11 +141,9 @@ class InteractionKernelTests(unittest.TestCase):
             "exile_cards": [pitch.ref],
         }
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", {**command, "exile_cards": [force.ref]})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:A", {**command, "exile_cards": [force.ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("exile", session.state.cards[pitch.object_id].zone)
         self.assertEqual(pitch_option["id"], session.state.stack[-1].context["cost_option"])
         for _ in range(4):
@@ -424,7 +437,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual([delayed.ref], [trigger.ref for trigger in matches])
         engine._start_trigger_batch(matches, after="grant_priority")
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -433,7 +446,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact payment is not payable.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.players["A"].in_game)
         self.assertEqual("B", engine.state.winner)
 
@@ -470,7 +482,7 @@ class InteractionKernelTests(unittest.TestCase):
         engine._start_trigger_batch(matches, after="grant_priority")
         self.resolve_top(engine)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -479,8 +491,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact cost is payable.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.players["A"].in_game)
         self.assertEqual(
             0, sum(engine.state.players["A"].mana_pool.values())
@@ -546,7 +556,7 @@ class InteractionKernelTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -555,8 +565,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "The delayed Pact payment is not payable.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(engine.state.players["A"].in_game)
         self.assertFalse(engine.state.game_over)
         elimination = next(
@@ -581,11 +589,7 @@ class InteractionKernelTests(unittest.TestCase):
             )
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "four-player-active-pact-loss"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "four-player-active-pact-loss")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_pithing_needle_name_and_ability_suppression(self):
@@ -599,7 +603,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.set_window(engine, "B")
         engine._cast("B", {"card": needle.ref})
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -608,7 +612,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Name the visible activated-ability engine.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "Sensei's Divining Top",
             needle.annotations["chosen_name"],
@@ -667,7 +670,7 @@ class InteractionKernelTests(unittest.TestCase):
         )
         self.assertEqual("graveyard", canker.zone)
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -676,7 +679,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Increase the existing public charge counter.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, artifact.counters["charge"])
 
     def test_soul_guide_lantern_self_entry_target(self):
@@ -699,7 +701,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual(
             "semantic.target", engine.state.pending_decision.kind
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -708,7 +710,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Exile the only legal graveyard card.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(engine)
         self.assertEqual("exile", grave_card.zone)
 
@@ -755,7 +756,7 @@ class InteractionKernelTests(unittest.TestCase):
         self.assertEqual("builtin:storm", storm_trigger.semantic_key)
         self.assertEqual(2, storm_trigger.context["copy_count"])
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -764,7 +765,6 @@ class InteractionKernelTests(unittest.TestCase):
                 "reason": "Assign one storm copy to each exposed spell.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         copies = [
             item
             for item in engine.state.stack

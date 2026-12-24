@@ -1,5 +1,6 @@
-"""Distinct names and their resolving, ordinary-price copies from outside the game."""
+"""Resolving casts of Oracle, public-zone and noted graveyard card copies."""
 from dataclasses import dataclass
+from enum import Enum
 import json
 from pathlib import Path
 from types import MappingProxyType
@@ -7,8 +8,9 @@ from uuid import UUID
 
 from ..discover_model import discover_options_fingerprint
 from ..errors import GameRuleError
-from ..replacement.immutable import FrozenMap, thaw_value
+from ..replacement.immutable import FrozenMap, immutable_fingerprint, thaw_value
 from .library_selection import LibrarySelectionObjectIdentity
+from .linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, LINKED_EXILE_COPY_AUTHORITY
 
 
 MARKER = "distinct_named_card_copy"
@@ -224,61 +226,459 @@ def create_named_copy(host, intent):
     return (copied.ref,)
 
 
-def _option_pairs(host, item, actor, ref):
+_SERIES = "resolving_card_copy_series_v1"
+
+
+class CopyCastOrigin(Enum):
+    # The outside key also participates in legacy payment IDs and option hashes.
+    ORACLE_OUTSIDE = ("named-outside", "outside", "paid")
+    EXILE = ("copy-exile", "exile", "paid")
+    EXILED_GRAVEYARD = ("graveyard-copy", "exile", "free")
+    LINKED_EXILE = (LINKED_EXILE_CAST_PRODUCER, "exile", "free")
+    GRAVEYARD = ("copy-graveyard", "graveyard", "paid")
+    GRAVEYARD_LKI = ("copy-noted", "graveyard", "free")
+
+    def __init__(self, prefix, zone, payment):
+        self.prefix = prefix
+        self.zone = zone
+        self.payment = payment
+
+
+def _identity(card):
+    return LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref)
+
+
+def _public_original(host, identity, zone, *, single_face=True):
+    if not isinstance(identity, LibrarySelectionObjectIdentity):
+        raise GameRuleError("Copy creation requires an original incarnation")
+    card = host.state.cards.get(identity.object_id)
+    if (card is None or not card.is_card_object or _identity(card) != identity
+            or card.zone != zone or card.face_down or (single_face and card.active_face is not None)
+            or card.object_id not in host.state.players[card.owner].zones[zone]):
+        raise GameRuleError("The public copy original changed incarnation or zone")
+    record = host.card_record(card)
+    if record is None or (single_face and (record.faces or record.layout != "normal")):
+        raise GameRuleError("Resolving card copies require a supported single-face original")
+    return card
+
+
+@dataclass(frozen=True, slots=True)
+class GraveyardNote:
+    """Server-owned CR 707.14 values captured immediately before departure."""
+
+    original: LibrarySelectionObjectIdentity
+    oracle_id: str
+    owner: str
+    values: FrozenMap
+
+    def __post_init__(self):
+        if (not isinstance(self.original, LibrarySelectionObjectIdentity)
+                or not isinstance(self.values, FrozenMap)
+                or any(type(field) is not str or not field for field in
+                       (self.oracle_id, self.owner, self.values.get("name"), self.values.get("type_line")))):
+            raise ValueError("A graveyard note needs the original card and its copiable values")
+
+        from ..copy_value_types import validate_copy_fields
+
+        from ..characteristic_evaluation import type_parts
+
+        validate_copy_fields(self.values)
+        if not {"instant", "sorcery"}.intersection(type_parts(self.values["type_line"])[0]):
+            raise ValueError("Only an instant or sorcery can supply this graveyard note")
+
+    @classmethod
+    def capture(cls, host, identity):
+        card = _public_original(host, identity, "graveyard")
+        values = FrozenMap(host._copyable_characteristics(card))
+        try:
+            return cls(identity, card.oracle_id, card.owner, values)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
+
+    def to_dict(self):
+        return {"original": self.original.to_dict(), "oracle_id": self.oracle_id,
+                "owner": self.owner, "values": thaw_value(self.values)}
+
+    @classmethod
+    def from_dict(cls, raw):
+        if not isinstance(raw, dict) or set(raw) != {"original", "oracle_id", "owner", "values"}:
+            raise ValueError("Invalid graveyard note")
+        return cls(LibrarySelectionObjectIdentity.from_dict(raw["original"]),
+                   raw["oracle_id"], raw["owner"], FrozenMap(raw["values"]))
+
+    def create_copy(self, host, actor):
+        from ..model import CardInstance
+
+        # Pass a detached identity to the existing copy owner. The physical card
+        # may now be face down or have changed zones again. Never look it up.
+        source = CardInstance(
+            object_id=self.original.object_id, ref=self.original.ref, oracle_id=self.oracle_id,
+            printed_name=self.values["name"], owner=self.owner, controller=self.owner, zone="graveyard",
+        )
+        return host._create_copy_object(
+            controller=actor, source=source, characteristics=thaw_value(self.values),
+            object_kind="card_copy", zone="graveyard",
+        )
+
+
+def _series_parent(host, item, actor):
+    if (item is None or item is not _item_by_ref(host, item.ref)
+            or item.kind not in {"spell", "spell_copy", "activated_ability", "activated_ability_copy",
+                                 "triggered_ability", "triggered_ability_copy"}
+            or item.context.get("currently_resolving") is not True
+            or actor != item.controller or actor not in host.active_seats
+            or HISTORY in item.context or PENDING in item.context):
+        raise GameRuleError("A card copy needs its own resolving controller and parent")
+    if item.semantic_key is not None:
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or is_closed_named_copy_program(program)):
+            raise GameRuleError("The public copy parent lost its original program")
+    return item
+
+
+def require_graveyard_copy_program(host, *, item, actor, scope=None):
+    """Recheck the same instruction at creation, offer and suspended payment."""
+    from .graveyard_copy_cast_model import GRAVEYARD_COPY_OPERATION, validate_graveyard_copy_effect
+
+    _series_parent(host, item, actor)
+    program = host.semantics.get(item.semantic_key) if item.semantic_key is not None else None
+    if program is None:
+        raise GameRuleError("A free graveyard copy needs an original program")
+    effects = tuple(effect for effect in program.effects if effect.get("op") == GRAVEYARD_COPY_OPERATION
+                    and (scope is None or effect.get("scope") == scope))
+    if len(effects) != 1:
+        raise GameRuleError("The resolving program does not authorize the copy scope")
+    try:
+        validate_graveyard_copy_effect(effects[0])
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError("The original copy program changed") from exc
+    return effects[0]
+
+
+def begin_copy_series(host, *, item, actor, origin, originals):
+    """Internal effect boundary. The resolving owner supplies the authorized
+    order and sources, never the submitted cast response. Create them all
+    before asking the first question, even if the first cost moves an original.
+    """
+    from .fuse import split_face_names
+
+    selectable = origin is CopyCastOrigin.EXILED_GRAVEYARD
+    count = 1
+    if selectable:
+        count = require_graveyard_copy_program(host, item=item, actor=actor)["copies"]
+    else:
+        _series_parent(host, item, actor)
+    if (_SERIES in item.context or not isinstance(originals, tuple) or not originals
+            or not isinstance(origin, CopyCastOrigin) or origin is CopyCastOrigin.ORACLE_OUTSIDE):
+        raise GameRuleError("Expected one ordered public copy instruction")
+    if origin is CopyCastOrigin.LINKED_EXILE:
+        raise GameRuleError("Linked copy creation requires its original link receipt")
+    noted = origin is CopyCastOrigin.GRAVEYARD_LKI
+    if noted:
+        if not all(isinstance(note, GraveyardNote) for note in originals):
+            raise GameRuleError("Noted copies require captured graveyard characteristics")
+    else:
+        for identity in originals:
+            original = _public_original(host, identity, origin.zone, single_face=False)
+            if not selectable:
+                record = host.card_record(original)
+                if original.active_face is not None or not (
+                    (record.layout == "normal" and not record.faces)
+                    or (record.layout in {"modal_dfc", "transform"} and len(record.faces) == 2)
+                    or split_face_names(record) is not None
+                ):
+                    raise GameRuleError("Unsupported ordered copy original")
+        if selectable and len({identity.object_id for identity in originals}) != len(originals):
+            raise GameRuleError("Repeated copies must come from the original instruction's count")
+    with host.transaction():
+        copies = tuple(
+            original.create_copy(host, actor) if noted else host.create_card_copy(actor, original.object_id)
+            for original in originals for _ in range(count)
+        )
+        if selectable:
+            # The existing choice continuation owns the ordered remainder. Its
+            # controller can choose any copy next, including the last one first.
+            # Keeping a second fixed-order cursor would invalidate that choice.
+            from ..zone_object_state import mark_resolving_graveyard_copy
+
+            for card in copies:
+                mark_resolving_graveyard_copy(card, item.ref)
+            return tuple(card.ref for card in copies)
+        entries = [{"copy": _identity(card).to_dict(), "oracle_id": card.oracle_id,
+                    "values": immutable_fingerprint(card.annotations["copy_overrides"])}
+                   for card in copies]
+        instruction = {"actor": actor, "parent": item.stack_id, "origin": origin.name,
+                       "program": item.semantic_key, "entries": entries}
+        item.context[_SERIES] = {**instruction, "binding": immutable_fingerprint(instruction), "decisions": []}
+        return (pending_copy_ref(host, item=item, actor=actor),)
+
+
+def _series_cursor(host, item, actor):
+    _series_parent(host, item, actor)
+    series = item.context.get(_SERIES)
+    if (not isinstance(series, dict)
+            or set(series) != {"actor", "parent", "origin", "program", "entries", "binding", "decisions"}
+            or series["program"] != item.semantic_key
+            or series["binding"] != immutable_fingerprint({
+                key: value for key, value in series.items() if key not in {"binding", "decisions"}
+            })
+            or series["parent"] != item.stack_id or series["actor"] != actor
+            or type(series["origin"]) is not str):
+        raise GameRuleError("The resolving copy instruction changed")
+    origin = CopyCastOrigin.__members__.get(series["origin"])
+    entries, decisions = series["entries"], series["decisions"]
+    if (origin not in (CopyCastOrigin.EXILE, CopyCastOrigin.GRAVEYARD, CopyCastOrigin.GRAVEYARD_LKI)
+            or not isinstance(entries, list) or not entries or not isinstance(decisions, list)
+            or any(choice not in ("cast", "decline") for choice in decisions)
+            or len(decisions) >= len(entries)):
+        raise GameRuleError("No further public copy decision is available")
+    try:
+        identities = [LibrarySelectionObjectIdentity.from_dict(row["copy"]) for row in entries]
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError("The ordered copy identities are unavailable") from exc
+    if len({identity.object_id for identity in identities}) != len(entries):
+        raise GameRuleError("A copy cannot be offered twice")
+    index = len(decisions)
+    identity, entry = identities[index], entries[index]
+    card = host.state.cards.get(identity.object_id)
+    if (card is None or _identity(card) != identity or not card.is_card_copy or card.face_down
+            or card.owner != actor or card.controller != actor or card.zone != origin.zone
+            or card.object_id not in host.state.players[actor].zones[origin.zone]
+            or card.oracle_id != entry.get("oracle_id")
+            or immutable_fingerprint(card.annotations.get("copy_overrides")) != entry.get("values")):
+        raise GameRuleError("The offered card copy changed before settlement")
+    return card, origin
+
+
+def pending_copy_ref(host, *, item, actor):
+    """Resume a controller's next decision from authoritative checkpoint state."""
+    card, _ = _series_cursor(host, item, actor)
+    return card.ref
+
+
+def _pending_cast(host, item, actor, ref):
+    if item is None or _SERIES not in item.context:
+        return _pending_card(host, item, actor, ref), CopyCastOrigin.ORACLE_OUTSIDE
+    card, origin = _series_cursor(host, item, actor)
+    if card.ref != ref:
+        raise GameRuleError("Only the next copy in this instruction can be settled")
+    return card, origin
+
+
+def _option_pairs(host, actor, copied, origin):
     from .casting.proposal import build_cast_offer
 
-    copied = _pending_card(host, item, actor, ref)
-    proposal = build_cast_offer(host, actor, copied, resolving_payment="paid", resolving_origin="outside")
-    if proposal.offer is None:
-        return ()
-    offer = proposal.offer.to_dict(include_fingerprint=False)
-    return tuple(({
-        **price, "id": f"named-outside:{copied.ref}:{price['id']}", "card": copied.ref,
-        "label": f"{copied.printed_name} — {price.get('label', offer['label'])}",
-    }, price["id"]) for price in offer["cost_options"])
+    from .casting.face_queries import offered_cast_methods
+
+    record = host.card_record(copied)
+    names = (None,)
+    if origin in (CopyCastOrigin.EXILE, CopyCastOrigin.GRAVEYARD) and record.layout in {
+        "modal_dfc", "transform", "split",
+    }:
+        names = tuple(name for method, name in offered_cast_methods(host, copied) if method is None)
+    pairs = []
+    for name in names:
+        proposal = build_cast_offer(host, actor, copied, face_name=name,
+                                    resolving_payment=origin.payment, resolving_origin=origin.zone)
+        if proposal.offer is None:
+            continue
+        offer = proposal.offer.to_dict(include_fingerprint=False)
+        suffix = f":face:{name}" if name is not None else ""
+        for price in offer["cost_options"]:
+            pairs.append(({
+                **price, "id": f"{origin.prefix}:{copied.ref}{suffix}:{price['id']}", "card": copied.ref,
+                **({"face": name} if name is not None else {}),
+                "label": f"{name or copied.printed_name} — {price.get('label', offer['label'])}",
+            }, price["id"]))
+    return tuple(pairs)
 
 
 def cast_options(host, *, item, actor, ref):
-    return tuple(option for option, _ in _option_pairs(host, item, actor, ref))
+    card, origin = _pending_cast(host, item, actor, ref)
+    return tuple(option for option, _ in _option_pairs(host, actor, card, origin))
+
+
+def exile_copy_origin(card):
+    from .graveyard_copy_cast_model import GRAVEYARD_COPY_PARENT_FIELD
+
+    linked = LINKED_EXILE_COPY_AUTHORITY in card.annotations
+    graveyard = GRAVEYARD_COPY_PARENT_FIELD in card.annotations
+    if linked == graveyard:
+        raise GameRuleError("An offered copy needs exactly one current casting grant")
+    return CopyCastOrigin.LINKED_EXILE if linked else CopyCastOrigin.EXILED_GRAVEYARD
+
+
+def _require_exile_copy(host, card, actor):
+    if (card is None or card.face_down or not card.is_card_copy or card.zone != "exile"
+            or card.controller != actor or card.owner != actor or actor not in host.active_seats
+            or card.object_id not in host.state.players[actor].zones["exile"]):
+        raise GameRuleError("The offered copy left its controller's public exile")
+    return exile_copy_origin(card)
+
+
+def _copy_progress(card, actor, parent):
+    """The v5 exile-cast wire carries one copy and its resolving parent."""
+    from ..discover_model import ExileCastProgress
+
+    return ExileCastProgress(None, (_identity(card),), card.ref, actor, "free", parent)
+
+
+def exile_copy_options(host, *, item, actor, refs, origin):
+    """Price the ordered remainder using each producer's existing proof."""
+    from ..discover_casting import discover_cast_options
+
+    if origin not in (CopyCastOrigin.EXILED_GRAVEYARD, CopyCastOrigin.LINKED_EXILE):
+        raise GameRuleError("Only authorized free copies can use an exile offer")
+    by_ref = {card.ref: card for card in host.state.cards.values()
+              if card.is_card_copy and card.zone == origin.zone and card.owner == actor}
+    options = []
+    for ref in refs:
+        card = by_ref.get(ref)
+        if _require_exile_copy(host, card, actor) is not origin:
+            raise GameRuleError("A resolving copy changed its controller, visibility or grant")
+        progress = _copy_progress(card, actor, item.ref)
+        options.extend(discover_cast_options(host, item=item, actor=actor,
+                                             effect={"progress": progress.to_dict()}))
+    return tuple(options)
+
+
+def _matches_exile_response(cast, ref):
+    return (cast.get("card", ref) == ref and cast.get("from", "exile") == "exile"
+            and cast.get("cast_method") is None
+            and type(cast.get("x", 0)) is int and cast.get("x", 0) == 0)
+
+
+def select_copy_cast(*, actor, stack_ref, refs, options, cast, query):
+    """Choose one offered object. Leave its siblings in their original order."""
+    from collections.abc import Mapping
+    from ..discover_model import DiscoverCastIntent
+
+    if not isinstance(cast, Mapping):
+        raise ValueError("A resolving copy cast requires a price selection")
+    selected = cast.get("cost_option")
+    matches = tuple(row for row in options if selected is None or row["id"] == selected)
+    if len(matches) != 1:
+        raise ValueError("Select one current copy and its price")
+    option, = matches
+    ref = option["card"]
+    card = query.object(ref, zones=("exile",))
+    if ref not in refs or card is None or not _matches_exile_response(cast, ref):
+        raise ValueError("The cast must use the offered exiled copy and zero X")
+    group = tuple(row for row in options if row["card"] == ref)
+    intent = DiscoverCastIntent(
+        actor, stack_ref, _copy_progress(card, actor, stack_ref),
+        discover_options_fingerprint(group), FrozenMap({**cast, "cost_option": option["id"]}),
+    )
+    return intent, tuple(row for row in refs if row != ref)
+
+
+def _settle_exile_offer(host, intent):
+    # Retain the original option hashes, faces, replacement continuation and
+    # payment IDs for both existing producers. This lookup validates the
+    # resolving parent and copy stamp (or linked receipt) before pricing.
+    from ..discover_casting import _discover_cast_option_pairs, require_discover_resolution
+
+    progress = intent.progress
+    if progress.copy_parent_ref != intent.stack_ref or progress.supplier != intent.actor:
+        raise GameRuleError("A copy can only be cast by its resolving controller")
+    item = require_discover_resolution(host, actor=intent.actor, stack_ref=intent.stack_ref, progress=progress)
+    pairs = _discover_cast_option_pairs(host, item=item, actor=intent.actor, effect={"progress": progress.to_dict()})
+    card = host.state.cards[progress.candidate.object_id]
+    origin = _require_exile_copy(host, card, intent.actor)
+    if origin is CopyCastOrigin.EXILED_GRAVEYARD:
+        require_graveyard_copy_program(host, item=item, actor=intent.actor)
+    option = _selected_price(intent, pairs)
+    response = thaw_value(intent.response)
+    if not _matches_exile_response(response, card.ref):
+        raise GameRuleError("The chosen exiled copy, price or casting method changed")
+    if option.get("face") is not None:
+        response["face"] = option["face"]
+    with host.transaction():
+        _commit_copy(host, item, intent, card, origin, response, option["id"])
 
 
 def execute_settlement(host, intent):
-    item = _require_resolving_item(host, _item_by_ref(host, intent.stack_ref), intent.actor)
-    card = _pending_card(host, item, intent.actor, intent.ref)
-    if intent.response is None:
-        from ..game_object_store import GameObjectStore
+    from ..discover_model import DiscoverCastIntent
 
-        GameObjectStore(host).commit(removals=(card.object_id,))
-    else:
-        pairs = _option_pairs(host, item, intent.actor, intent.ref)
-        if discover_options_fingerprint(tuple(option for option, _ in pairs)) != intent.options_fingerprint:
-            raise GameRuleError("The named copy cast choices changed")
-        response = thaw_value(intent.response)
-        price_id = response.get("cost_option")
-        if (response.get("card", intent.ref) != intent.ref or response.get("from", "outside") != "outside"
-                or response.get("face") is not None or response.get("cast_method") is not None):
-            raise GameRuleError("The chosen named copy or casting method changed")
-        matching = tuple(price for offer, price in pairs if price_id in (None, offer["id"]))
-        if len(matching) != 1:
-            raise GameRuleError("Choose one currently issued price for the named copy")
-        response.update(card=intent.ref, cost_option=matching[0], auto_pay=True)
-        response["from"] = "outside"
-        from .resolving_cast_payments import commit_resolving_cast
+    if isinstance(intent, DiscoverCastIntent):
+        return _settle_exile_offer(host, intent)
+    item = _item_by_ref(host, intent.stack_ref)
+    card, origin = _pending_cast(host, item, intent.actor, intent.ref)
+    if origin is CopyCastOrigin.ORACLE_OUTSIDE:
+        if intent.response is None:
+            from ..game_object_store import GameObjectStore
 
-        commit_resolving_cast(host, actor=intent.actor, response=response, origin="outside",
-                              payment_id=f"{item.ref}:named-outside:{card.logical_object_id}",
-                              force_without_mana_cost=False, replacement_selections=intent.replacement_selections)
+            GameObjectStore(host).commit(removals=(card.object_id,))
+        else:
+            _cast_copy(host, item, intent, card, origin)
+        del _item_by_ref(host, intent.stack_ref).context[PENDING]
+        return None
+
+    # A declined in-game copy remains until the normal state-based check.
+    # Payment retries can restore the stack's stored objects, so reacquire
+    # the parent before recording the decision or offering the next copy.
+    with host.transaction():
+        if intent.response is not None:
+            _cast_copy(host, item, intent, card, origin)
+        parent = _series_parent(host, _item_by_ref(host, intent.stack_ref), intent.actor)
+        series = parent.context[_SERIES]
+        series["decisions"].append("decline" if intent.response is None else "cast")
+        index = len(series["decisions"])
+        if index < len(series["entries"]):
+            return (pending_copy_ref(host, item=parent, actor=intent.actor),)
+    return ()
+
+
+def _selected_price(intent, pairs):
+    if discover_options_fingerprint(tuple(option for option, _ in pairs)) != intent.options_fingerprint:
+        raise GameRuleError("The card copy cast choices changed")
+    price_id = intent.response.get("cost_option")
+    face = intent.response.get("face")
+    matching = tuple(price for offer, price in pairs if price_id in (None, offer["id"])
+                     and face in (None, offer.get("face")))
+    if len(matching) != 1:
+        raise GameRuleError("Choose one currently issued price for the copy")
+    return matching[0]
+
+
+def _cast_copy(host, item, intent, card, origin):
+    pairs = _option_pairs(host, intent.actor, card, origin)
+    selected = _selected_price(intent, tuple((offer, (offer, price)) for offer, price in pairs))
+    offer, price = selected
+    response = thaw_value(intent.response)
+    if (response.get("card", intent.ref) != intent.ref or response.get("from", origin.zone) != origin.zone
+            or response.get("cast_method") is not None):
+        raise GameRuleError("The chosen copy or casting method changed")
+    if offer.get("face") is not None:
+        response["face"] = offer["face"]
+    _commit_copy(host, item, intent, card, origin, response, price)
+
+
+def _commit_copy(host, item, intent, card, origin, response, price):
+    from .resolving_cast_payments import commit_resolving_cast
+
+    before = {row.ref for row in host.state.stack}
+    response.update(card=card.ref, cost_option=price, auto_pay=True)
+    response["from"] = origin.zone
+    commit_resolving_cast(host, actor=intent.actor, response=response, origin=origin.zone,
+                          payment_id=f"{item.ref}:{origin.prefix}:{card.logical_object_id}",
+                          force_without_mana_cost=origin.payment == "free",
+                          replacement_selections=intent.replacement_selections)
+    spell = host.state.cards[card.object_id]
+    row = next((row for row in host.state.stack if row.ref not in before and row.card_object_id == spell.object_id
+                and row.kind == "spell" and row.context.get("cast_origin") == origin.zone), None)
+    if (spell.zone != "stack" or row is None or spell.owner != intent.actor
+            or row.controller != intent.actor):
+        raise GameRuleError("The card copy did not become an actual spell")
+    if origin is CopyCastOrigin.ORACLE_OUTSIDE:
         from ..zone_object_state import mark_cast_named_outside_copy
 
-        spell = host.state.cards[card.object_id]
-        if spell.zone != "stack" or not any(
-            row.card_object_id == spell.object_id and row.kind == "spell"
-            and row.context.get("cast_origin") == "outside" for row in host.state.stack
-        ):
-            raise GameRuleError("The named copy did not become an actual spell")
         mark_cast_named_outside_copy(spell, intent.stack_ref)
-    # A replacement-driven payment retry may restore the stack's stored objects.
-    del _item_by_ref(host, intent.stack_ref).context[PENDING]
+    elif row.default_destination == "battlefield":
+        from ..zone_object_state import mark_resolving_graveyard_copy
+
+        mark_resolving_graveyard_copy(spell, intent.stack_ref, zone="stack")
 
 
 @dataclass(frozen=True, slots=True)

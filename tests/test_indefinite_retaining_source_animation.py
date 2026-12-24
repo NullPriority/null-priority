@@ -1,33 +1,22 @@
 """Keep the animated enchantment's original types and its current zone duration."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class IndefiniteRetainingSourceAnimationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "indefinite-retaining-source-animation.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "indefinite-retaining-source-animation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Retaining source animation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="indefinite-retaining-source-animation.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "indefinite-retaining-source-animation-cards.json",
+        ),
+        deck_name="Retaining source animation",
+    )
 
     def test_shoopuf_retains_enchantment_and_landfall_until_it_changes_zones(self):
         game = self.session(60367740)
@@ -40,12 +29,10 @@ class IndefiniteRetainingSourceAnimationTests(InheritedNativeFixture, unittest.T
         hand = game.state.players["A"].zones["hand"]
         spare = next(object_id for object_id in hand if object_id not in {land.object_id, blink.object_id})
         game.engine.move_card(spare, "library", log=False, semantic_events=False)
-        self.prepare(game, mana={"C": 5, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "G": 2})
         offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in offered if row["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(({"enchantment", "creature"}, {"beast"}),
                          game.engine._effective_type_parts(game.state.cards[source.object_id])[:2])
@@ -53,8 +40,7 @@ class IndefiniteRetainingSourceAnimationTests(InheritedNativeFixture, unittest.T
             game.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness")
         ))
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         self.target(game, "A", [source.ref])
         self.resolve_top(game)
         self.assertEqual(8, game.engine._numeric_stat(source.object_id, "power"))

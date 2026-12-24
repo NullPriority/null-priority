@@ -24,6 +24,10 @@ from .linked_loyalty_exile import (
 )
 from ..rules.linked_creature_settlement import FIELD as LINKED_CREATURE_SETTLEMENT, CHOICE_OFFERED as LINKED_CREATURE_OFFERED
 from ..rules.linked_death_upkeep import FIELD as LINKED_DEATH_UPKEEP, OFFERED as LINKED_DEATH_UPKEEP_OFFERED
+from ..rules.nonland_discard_cast import (
+    NONLAND_DISCARD_CAST_FIELD,
+    NONLAND_DISCARD_OFFERED_FIELD,
+)
 from ..rules.controlled_return import CONTROLLED_RETURN_FIELD
 from ..rules.controller_damage_redirection import (
     CHOICE_FIELD as DAMAGE_REDIRECTION_CHOICE, CHOSEN as DAMAGE_REDIRECTION_CHOSEN,
@@ -83,7 +87,6 @@ from ..semantic_runtime.intents import (
 from ..zone_trigger_events import ZoneTransitionKind
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ReferenceSetChoice,
     ScalarChoice,
@@ -91,8 +94,8 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _controlled_creature_choice_snapshot(effect, rows, *, resolved_player=None):
@@ -216,6 +219,7 @@ class PublicObjectChoiceHandler:
         LINKED_LOYALTY_EXILE_FIELD,
         LINKED_LOYALTY_CHOICE_OFFERED, LINKED_CREATURE_SETTLEMENT, LINKED_CREATURE_OFFERED,
         LINKED_DEATH_UPKEEP, LINKED_DEATH_UPKEEP_OFFERED, "binding_id",
+        NONLAND_DISCARD_CAST_FIELD, NONLAND_DISCARD_OFFERED_FIELD,
         "meld_pair",
         "meld_choice_candidates",
         "schema_version",
@@ -253,6 +257,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import prepare_meld_partner
 
             return prepare_meld_partner(effect, context)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import prepare_linked_exile_reanimate
+
+            return prepare_linked_exile_reanimate(effect, context)
         if "_committed_token_sweep" in effect:
             from .token_sweep import prepare_token_sweep
 
@@ -262,6 +270,7 @@ class PublicObjectChoiceHandler:
             return prepare_linked_settlement(effect,context)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return prepare_linked_loyalty_exile(effect, context)
         if is_selected_conditional_exile(effect):
@@ -323,10 +332,9 @@ class PublicObjectChoiceHandler:
         refs, redirection_incarnations, resolved_player = _eligible_public_choice_refs(effect, context)
         if not refs:
             _controlled_creature_choice_snapshot(effect, (), resolved_player=resolved_player)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no eligible public objects"),
+                reason="no eligible public objects",
             )
         selector = dict(effect.get("selector") or {})
         minimum = min(
@@ -351,29 +359,27 @@ class PublicObjectChoiceHandler:
             if row is not None
         )
         zones = tuple(dict.fromkeys(row.zone for row in rows))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=str(
-                    effect.get("prompt")
-                    or "Choose the required public object(s)."
-                ),
-                choice=ObjectChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    zones=zones or ("battlefield",),
-                    minimum=minimum,
-                    maximum=maximum,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in rows
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=str(
+                effect.get("prompt")
+                or "Choose the required public object(s)."
+            ),
+            choice=ObjectChoice(
+                field_name="objects",
+                legal_refs=refs,
+                zones=zones or ("battlefield",),
+                minimum=minimum,
+                maximum=maximum,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": [
+                        {"id": row.ref, "name": row.printed_name}
+                        for row in rows
+                    ],
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -405,6 +411,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import complete_meld_partner
 
             return complete_meld_partner(continuation, response, query)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import complete_linked_exile_reanimate
+
+            return complete_linked_exile_reanimate(continuation, response, query)
         if "_committed_token_sweep" in effect:
             from .token_sweep import complete_token_sweep
 
@@ -414,6 +424,7 @@ class PublicObjectChoiceHandler:
             return complete_linked_settlement_order(continuation,response,query)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return complete_linked_loyalty_exile(continuation, response, query)
         if is_selected_conditional_exile(effect):
@@ -510,14 +521,19 @@ def _prepare_announced_linked_copy(effect, context):
         raise SemanticChoiceError("Only the resolving controller chooses the linked copy")
     _amount, candidates = _announced_linked_copy_rows(effect, context.query)
     if not candidates:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No linked creature card has the paid mana value"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Choose a linked creature card to copy.",
-            choice=ObjectChoice(field_name="objects", zones=("exile",), minimum=1, maximum=1,
-                                legal_refs=tuple(row.ref for _, row in candidates)),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
-                "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]})),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No linked creature card has the paid mana value",
+        )
+    return requested_preparation(
+        prompt="Choose a linked creature card to copy.",
+        choice=ObjectChoice(
+            field_name="objects",
+            zones=("exile",),
+            legal_refs=tuple(row.ref for _, row in candidates),
+        ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+            "objects": [{"id": row.ref, "name": row.printed_name} for _, row in candidates]}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -560,16 +576,20 @@ def _prepare_spared_permanent(effect, context):
     minimum, kinds = _validate_spare_permanent(effect, context.query, context.stack_ref, context.actor)
     rows = _spare_choice_rows(context.query, kinds)
     if not rows:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No eligible creature or planeswalker" if minimum else "No eligible creature"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=effect["prompt"],
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(row.ref for row in rows),
-                                zones=("battlefield",), minimum=minimum, maximum=1),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
-                                      "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No eligible creature or planeswalker" if minimum else "No eligible creature",
+        )
+    return requested_preparation(
+        prompt=effect["prompt"],
+        choice=ObjectChoice(
+            field_name="objects",
+            legal_refs=tuple(row.ref for row in rows),
+            zones=("battlefield",),
+            minimum=minimum,
         ),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_objects",
+                                  "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         continuation_effect=FrozenMap({**effect, "_choice_actor": context.actor, "_stack_label": context.stack_label,
             "_spare_offered_incarnations": {row.ref: row.logical_object_id for row in rows}}),
     )
@@ -599,9 +619,11 @@ def _complete_spared_permanent(continuation, response, query):
             raise SemanticChoiceError("The permanent to spare changed since the choice was offered")
         exclusion = OrderedIncarnationExclusion(((row.object_id, row.logical_object_id),))
     spec = AffectedPermanentSetSpec(query=ObjectQuerySpec(zones=("battlefield",), types_any=tuple(kinds)))
-    return SemanticChoiceCompletion(intents=(DestroyPermanentSetIntent(
-        actor=actor, reason=str(effect["_stack_label"]), spec=spec, ordered_exclusion=exclusion,
-    ),))
+    return intent_completion(
+        intent=DestroyPermanentSetIntent(
+            actor=actor, reason=str(effect["_stack_label"]), spec=spec, ordered_exclusion=exclusion,
+        ),
+    )
 
 
 def _complete_selected_public_objects(query, continuation, response, effect) -> SemanticChoiceCompletion:
@@ -842,7 +864,7 @@ class SpringheartLandfallChoiceHandler:
             quantity=1,
             characteristics=FrozenMap(
                 {
-                    "type_line": "Token Creature â€” Insect",
+                    "type_line": "Token Creature — Insect",
                     "colors": ["G"],
                     "power": "1",
                     "toughness": "1",
@@ -880,31 +902,28 @@ class SpringheartLandfallChoiceHandler:
             and context.query.cost_is_affordable(context.actor, requirements)
         )
         if not can_copy:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                preparation_intents=(self._insect(context.actor, context.stack_label),),
-                auto_continue=AutoContinue(reason="the copy option is unavailable"),
+                intent=self._insect(context.actor, context.stack_label),
+                reason="the copy option is unavailable",
             )
         assert source is not None and attached is not None
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Pay {1}{G} to create a token copy of the enchanted "
-                    "creature, or create a 1/1 Insect."
-                ),
-                choice=ScalarChoice(
-                    field_name="pay",
-                    legal_values=(True, False),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "cost": requirements,
-                        "attached_creature": attached.ref,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Pay {1}{G} to create a token copy of the enchanted "
+                "creature, or create a 1/1 Insect."
+            ),
+            choice=ScalarChoice(
+                field_name="pay",
+                legal_values=(True, False),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "cost": requirements,
+                    "attached_creature": attached.ref,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -928,7 +947,7 @@ class SpringheartLandfallChoiceHandler:
         actor = str(effect["_choice_actor"])
         label = str(effect["_stack_label"])
         if not bool(response.get("pay", False)):
-            return SemanticChoiceCompletion(intents=(self._insect(actor, label),))
+            return intent_completion(intent=self._insect(actor, label))
         requirements = {
             str(key): int(value)
             for key, value in dict(effect.get("_requirements") or {}).items()
@@ -977,6 +996,7 @@ class ProliferateChoiceHandler:
     rule_references: tuple[str, ...] = (
         "CR 701.34",
         "CR 701.34a",
+        "CR 701.34b",
         "CR 122.1",
     )
     capability_dependencies: tuple[str, ...] = (
@@ -987,6 +1007,10 @@ class ProliferateChoiceHandler:
         "_legal_refs",
         "_stack_label",
         "_source_ref",
+        "_thg_poison_pending_teams",
+        "_thg_poison_recipients",
+        "_thg_poison_subjects",
+        "_thg_poison_choose_phase_out",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -1012,6 +1036,13 @@ class ProliferateChoiceHandler:
             from .proliferate_phase_out import prepare_counter_phase_out_choice
 
             return prepare_counter_phase_out_choice(effect, context)
+        from ..rules.proliferate_team_poison import (
+            is_team_poison_repeat_effect,
+            prepare_team_poison_choice,
+        )
+
+        if is_team_poison_repeat_effect(effect):
+            return prepare_team_poison_choice(effect, context)
         try:
             if uses_proliferate_phase_out(effect):
                 validate_proliferate_phase_out(effect)
@@ -1033,25 +1064,23 @@ class ProliferateChoiceHandler:
             if context.query.player_counters(seat)
         )
         refs = (*objects, *players)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose any number of permanents and/or players with "
-                    "counters to proliferate."
-                ),
-                choice=ReferenceSetChoice(
-                    field_name="objects",
-                    legal_refs=refs,
-                    minimum=0,
-                    maximum=len(refs),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose any number of permanents and/or players with "
+                "counters to proliferate."
+            ),
+            choice=ReferenceSetChoice(
+                field_name="objects",
+                legal_refs=refs,
+                minimum=0,
+                maximum=len(refs),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -1078,6 +1107,15 @@ class ProliferateChoiceHandler:
             from .proliferate_phase_out import complete_counter_phase_out_choice
 
             return complete_counter_phase_out_choice(continuation, response, query)
+        from ..rules.proliferate_team_poison import (
+            build_team_poison_repeat_effect,
+            complete_team_poison_choice,
+            is_team_poison_repeat_effect,
+            shared_poison_conflicts,
+        )
+
+        if is_team_poison_repeat_effect(continuation.effect):
+            return complete_team_poison_choice(continuation, response, query)
         choose_phase_out = uses_proliferate_phase_out(continuation.effect)
         if choose_phase_out:
             try:
@@ -1140,20 +1178,33 @@ class ProliferateChoiceHandler:
                     )
                 )
         actor = str(continuation.effect["_choice_actor"])
-        return SemanticChoiceCompletion(
-            intents=(
-                ProliferateIntent(
+        stack_label = str(continuation.effect["_stack_label"])
+        source_ref = (
+            str(continuation.effect["_source_ref"])
+            if continuation.effect.get("_source_ref") is not None
+            else None
+        )
+        shared_poison_groups = getattr(query, "shared_poison_groups", ())
+        conflicts = shared_poison_conflicts(subjects, shared_poison_groups)
+        if conflicts:
+            return SemanticChoiceCompletion(
+                repeat_effect=build_team_poison_repeat_effect(
+                    subjects=subjects,
+                    conflicts=conflicts,
                     actor=actor,
-                    subjects=tuple(subjects),
+                    stack_label=stack_label,
+                    source_ref=source_ref,
                     choose_phase_out=choose_phase_out,
-                    reason=str(continuation.effect["_stack_label"]),
-                    source_ref=(
-                        str(continuation.effect["_source_ref"])
-                        if continuation.effect.get("_source_ref") is not None
-                        else None
-                    ),
-                ),
+                )
             )
+        return intent_completion(
+            intent=ProliferateIntent(
+                actor=actor,
+                subjects=tuple(subjects),
+                choose_phase_out=choose_phase_out,
+                reason=stack_label,
+                source_ref=source_ref,
+            ),
         )
 
 

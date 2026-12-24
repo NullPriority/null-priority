@@ -104,6 +104,20 @@ def program_dependencies(program):
 
 def copy_prohibited(host, item):
     """The producer remains a legal target. Copy attempts do not create it."""
+    if item.kind in {"spell", "spell_copy"}:
+        # An event can retain an earlier stack object after the physical
+        # card leaves or is recast. Never consult the new object's flags.
+        if item.context.get("cant_be_copied") is True:
+            return True
+        state = getattr(host, "state", None)
+        if state is None or not item.card_object_id:
+            return False
+        card = state.cards.get(item.card_object_id)
+        return bool(card is not None and card.zone == "stack"
+                    and card.annotations.get("cant_be_copied") is True
+                    and any((live.stack_id, live.ref, live.kind, live.card_object_id)
+                            == (item.stack_id, item.ref, item.kind, item.card_object_id)
+                            for live in state.stack))
     registry = getattr(host, "semantics", None)
     program = registry.get(item.semantic_key) if registry is not None else None
     return (item.kind == "activated_ability" and program is not None
@@ -111,7 +125,7 @@ def copy_prohibited(host, item):
 
 
 def active_copy_scope(host, item, *, protected):
-    if not protected or item.context.get("currently_resolving") is not True:
+    if item.kind != "activated_ability" or not protected or item.context.get("currently_resolving") is not True:
         return None
     program = host.semantics.get(item.semantic_key)
     x = item.x_value

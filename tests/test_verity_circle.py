@@ -1,5 +1,6 @@
 """Verity Circle watches real opponent tap transitions outside attack declaration."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -60,8 +61,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(prior, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         return game
 
@@ -78,9 +78,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
             body.acquired_control_turn_count = -1
         hidden = self.add(game.engine, "Grizzly Bears", zone="library", ref="verity-private-top")
         self.assertEqual(hidden.object_id, game.state.players["A"].zones["library"][-1])
-        self.assert_closed(game, circle)
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, circle, active="B")
         hand = len(game.state.players["A"].zones["hand"])
 
         self._tap_elf_for_green(game, "A", own)
@@ -93,8 +91,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda state: state.state.pending_decision is not None
                    and state.state.pending_decision.kind == "combat.attackers")
         attackers = {"action_id": "attack", "attackers": {bear.ref: "C", vigilant.ref: "C"}}
-        result = game.act("pilot:B", attackers)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", attackers)
         self.assertTrue(game.state.cards[bear.object_id].tapped)
         self.assertFalse(game.state.cards[vigilant.object_id].tapped)
         self.assertEqual(0, self.trigger_count(game, circle))

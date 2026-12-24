@@ -1,16 +1,12 @@
 """Opposing creature death uses sealed final battlefield toughness for one draw."""
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -18,22 +14,16 @@ ORIGINAL = "Massacre Girl, Known Killer"
 
 
 class OpponentCreatureDeathLowToughnessDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "opponent-creature-death-low-toughness-draw.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "opponent-creature-death-low-toughness-draw-cards.json",
-            fixtures / "source-combat-damage-or-death-proliferate-cards.json",
-            fixtures / "creature-power-at-most-controlled-islands-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent death and final toughness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-creature-death-low-toughness-draw.sqlite3",
+        sources=(
+            "opponent-creature-death-low-toughness-draw-cards.json",
+            "source-combat-damage-or-death-proliferate-cards.json",
+            "creature-power-at-most-controlled-islands-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Opponent death and final toughness",
+    )
 
     def test_complete_original_keeps_menace_wither_and_a_private_death_draw(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -60,8 +50,7 @@ class OpponentCreatureDeathLowToughnessDrawTests(InheritedNativeFixture, unittes
         exchange = self.add(game.engine, "Reins of Power", zone="hand")
         for card in (source, own, other, fight, exchange):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "B": 2, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "B": 2, "G": 1, "U": 2})
         self.cast_for(game, "A", source, reserve={"C": 2, "G": 1, "U": 2})
         self.resolve_top(game)
         self.assertIn("wither", game.engine._combat_keywords(game.state.cards[own.object_id]))
@@ -100,8 +89,7 @@ class OpponentCreatureDeathLowToughnessDrawTests(InheritedNativeFixture, unittes
         shrink = self.add(game.engine, "Disfigure", zone="hand")
         for card in (source, destroy, shrink):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 2})
         before = set(game.state.players["A"].zones["hand"])
         self.cast_for(game, "A", destroy, [other.ref], reserve={"B": 1})
         self.resolve_top(game)

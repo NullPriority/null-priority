@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -127,10 +129,7 @@ class SourceAttackOpponentSubtypeAbsenceTests(InheritedNativeFixture, unittest.T
         self.add(game.engine, "Fervor")
         self.add(game.engine, "Island", ref="one-blue-source")
         self.add(game.engine, "Island", ref="second-blue-source")
-        self.assert_closed(game, archer)
-        self.assert_closed(game, kindred)
-        self.prepare(game, mana={"B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, archer, kindred, mana={"B": 1})
         self.cast(game, "A", archer)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(archer, "B"), (other, "C")])
@@ -181,7 +180,7 @@ class SourceAttackOpponentSubtypeAbsenceTests(InheritedNativeFixture, unittest.T
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

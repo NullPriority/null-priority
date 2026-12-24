@@ -419,7 +419,7 @@ test("@browser-rules @T16 @T20 @T29 preserves a staged attack across rendering s
       });
       observer.observe(document, { subtree: true, childList: true });
     });
-  }, undefined, ["/tabletop", "/tabletop", "/", "/"], undefined, clickMove, "default");
+  }, undefined, ["/tabletop", "/tabletop", "/", "/"], undefined, clickMove, "quiet");
   const [defender, attacker, classicC, classicD] = pages;
   const classicSeats = [classicC, classicD];
   const cues = () => defender.evaluate(() => (window as unknown as { testDamageCues: Array<{
@@ -1858,7 +1858,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
 test("@browser-rules @T13 @T19 retries an accepted command once after context loss during an uncertain response", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const { contexts, pages } = await startPlaytestPod(browser, impulseDuel, 6710, { width: 1366, height: 768 },
-    undefined, undefined, undefined, ["/tabletop", "/"]);
+    undefined, undefined, useQuietTable, ["/tabletop", "/"]);
   const [host, peer] = pages;
   try {
     await requireManualPriority(pages);

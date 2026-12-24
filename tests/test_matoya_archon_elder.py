@@ -1,5 +1,6 @@
 """One private draw follows each committed scry or surveil by Matoya's controller."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +9,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
 from scripts.build_test_database import build_fixture_database
 
@@ -47,11 +45,7 @@ class MatoyaArchonElderTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "matoya-archon-elder.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(MATOYA, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Matoya, Archon Elder', land='Generic Bound Plains')
 
     def test_matoya_draws_after_each_controller_choice_without_leaking_the_looked_card(self):
         game = self.session(9173260)

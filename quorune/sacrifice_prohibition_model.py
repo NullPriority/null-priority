@@ -53,9 +53,23 @@ class ResolvedSacrificeProhibition:
 
 
 def sacrifice_is_prohibited(state, subject) -> bool:
+    from .all_player_turn_rule_model import collect_registered_game_rule_effects
+    from .semantic_runtime.static_control_14_runtime import is_static_sacrifice_prohibited
+
+    if is_static_sacrifice_prohibited(state, subject):
+        return True
+    effects = getattr(state, "continuous_effects", None) or ()
+    entries = collect_registered_game_rule_effects(effects)
+    if entries is not None:
+        return any(
+            entry.kind == "sacrifice_prohibition"
+            and entry.spec.subject.object_id == subject.object_id
+            and entry.spec.subject.logical_object_id == subject.logical_object_id
+            for entry in entries
+        )
     return any(
         isinstance(effect, ResolvedSacrificeProhibition)
         and effect.subject.object_id == subject.object_id
         and effect.subject.logical_object_id == subject.logical_object_id
-        for effect in getattr(state, "continuous_effects", None) or ()
+        for effect in effects
     )

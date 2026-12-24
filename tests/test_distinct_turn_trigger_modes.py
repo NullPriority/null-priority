@@ -1,25 +1,21 @@
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.modal_selection import (
     DISTINCT_TURN_TRIGGER_MODES_CAPABILITY,
     DISTINCT_TURN_TRIGGER_MODES_FIELD,
 )
 from quorune.turn_history_model import TRIGGER_MODE_CHOSEN_EVENT
-from scripts.build_test_database import build_fixture_database
 
 
 FIXTURE = ROOT / "tests/fixtures/distinct-turn-trigger-mode-cards.json"
@@ -28,18 +24,11 @@ ALLIANCE_NAME = "Gala Greeters"
 
 
 class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "distinct-turn-trigger-modes.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Distinct trigger modes",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='distinct-turn-trigger-modes.sqlite3',
+        sources=('bound-effect-program-cards.json', 'distinct-turn-trigger-mode-cards.json'),
+        deck_name='Distinct trigger modes',
+    )
 
     def _cast_tokens(self, session, spell, *, count, seat="A"):
         offered = self.action(session, seat, spell)
@@ -54,8 +43,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         batch, = session.state.pending_trigger_batches
         refs = [item.ref for item in batch.groups[0].items]
         self.assertEqual(count, len(refs))
-        result = session.act("pilot:" + seat, {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, {"action_id": "order", "triggers": refs})
 
     def _assert_modes(self, session, expected, *, seat="A"):
         self.assertEqual("semantic.target", session.state.pending_decision.kind)
@@ -113,9 +101,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         for i in range(2):
             self.add(engine, "Island", seat="B", ref=f"judgment-payment-{i}")
         self.add(engine, "Sol Ring", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 4, "U": 2})
 
         self._artefact_activation(session, "B", crypts[0], "C")
         self.assertEqual("exile", session.state.cards[foreign.object_id].zone)
@@ -169,9 +155,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         cards = [self.add(engine, "Think Twice", zone="graveyard", ref=f"judgment-flash-{i}") for i in range(2)]
         self.add(engine, "Sol Ring")
         self.add(engine, "Island")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "U": 1})
         self._flashback(session, cards[0])
         self._assert_modes(session, MODES)
         self._choose(session, "mode_2")
@@ -237,9 +221,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Generic Bound Plains")
         self.add(session.engine, "Sol Ring")
         private = self.add(session.engine, "Unsummon", seat="D", zone="hand", ref="greeters-hidden")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 7, "G": 2, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 7, "G": 2, "W": 2})
         self.cast(session, "A", source)
         self.settle(session)
         self.assertEqual([], self._mode_events(session))
@@ -312,9 +294,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         entrant = self.add(session.engine, "Grizzly Bears", zone="hand")
         next_entrant = self.add(session.engine, "Grizzly Bears", zone="hand", ref="greeters-next-creature")
         blink = self.add(session.engine, "Ephemerate", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 2, "G": 2, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "G": 2, "W": 1})
         self.cast(session, "A", entrant)
         self.resolve_top(session)
         self._assert_modes(session, MODES)
@@ -352,9 +332,7 @@ class DistinctTurnTriggerModeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", seat="B", ref="greeters-island-1")
         self.add(session.engine, "Island", seat="B", ref="greeters-island-2")
         self.add(session.engine, "Sol Ring", seat="B")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "G": 1, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 5, "G": 1, "W": 1})
         life = session.state.players["A"].life
         self._cast_tokens(session, burst, count=2)
         self._order(session, count=2)

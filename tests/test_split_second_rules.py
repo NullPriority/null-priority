@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -18,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SplitSecondCompilerTests(unittest.TestCase):
@@ -35,7 +37,7 @@ class SplitSecondCompilerTests(unittest.TestCase):
         self.assertTrue(SplitSecondHandler().validate(valid))
         for changes in ({'schema_version':True},{'event':'battlefield'},{'extra':1}):
             with self.assertRaises(SemanticNodeError):SplitSecondHandler().validate({**valid,**changes})
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in raw['capabilities'] if r['id']==SPLIT_SECOND_CAPABILITY);row.update(status='blocked',blockers=['stack priority owner unavailable'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Split second\nDraw a card.'),type_line='Instant',keywords=('Split second',)),capability_registry=registry).status)
@@ -54,10 +56,8 @@ class SplitSecondRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'split-second.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/split-second-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Split second',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Split second')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

@@ -190,10 +190,24 @@ fn begin_face<'py>(card: &Value<'py>, values: &Value<'py>) -> PyResult<()> {
     annotate_history(card, &current.call_method1("apply", (mode, form))?)
 }
 
+// The retained composition already contributes a timestamped layer 1a effect.
+// The legacy unscoped representation assigns timestamp zero and would lose to it.
+fn uses_temporary_history(card: &Value<'_>) -> PyResult<bool> {
+    Ok(card
+        .getattr("annotations")?
+        .contains(copy_key(card.py())?)?
+        || !card.getattr("permanent_composition")?.is_none())
+}
+
 fn temporary<'py>(card: &Value<'py>, values: &Value<'py>, timestamp: &Value<'py>) -> PyResult<()> {
     let py = card.py();
     let annotations = card.getattr("annotations")?;
-    if annotations.contains(copy_key(py)?)? {
+    if uses_temporary_history(card)? {
+        if !card.getattr("permanent_composition")?.is_none() && timestamp.extract::<i64>()? <= 0 {
+            return Err(PyValueError::new_err(
+                "A temporary copy of a composed permanent requires its effect timestamp",
+            ));
+        }
         let mode = attr(py, MODEL, "CopyExpiry")?.getattr("END_OF_TURN")?;
         let next = history(card)?.call_method1("apply", (mode, scoped_form(values, timestamp)?))?;
         return annotate_history(card, &next);
@@ -314,6 +328,10 @@ impl EntryCopyIdentity {
     #[staticmethod]
     fn begin<'py>(card: &Value<'py>, values: &Value<'py>) -> PyResult<()> {
         begin_face(card, values)
+    }
+    #[staticmethod]
+    fn requires_temporary_timestamp(card: &Value<'_>) -> PyResult<bool> {
+        uses_temporary_history(card)
     }
     #[staticmethod]
     fn temporary<'py>(

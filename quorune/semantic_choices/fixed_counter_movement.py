@@ -17,9 +17,9 @@ from .counter_movement_quantities import (
     prepare_missing_counter_kinds,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _IDENTITIES = ("from_identity", "to_identity")
@@ -79,13 +79,15 @@ def _available_counter_kinds(effect, query):
 def _prepare_chosen_movement(pinned, context, *, optional):
     kinds = _available_counter_kinds(pinned, context.query) if pinned is not None else ()
     if not kinds:
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(pinned or {}),
-            auto_continue=AutoContinue("The original objects cannot move a counter"))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="You may choose a counter to move." if optional else "Choose a counter to move.",
-            choice=ScalarChoice(field_name="counter_kind", legal_values=kinds, optional=optional),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
-                                      "source": pinned["from_ref"], "recipient": pinned["to_ref"]})),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(pinned or {}),
+            reason="The original objects cannot move a counter",
+        )
+    return requested_preparation(
+        prompt="You may choose a counter to move." if optional else "Choose a counter to move.",
+        choice=ScalarChoice(field_name="counter_kind", legal_values=kinds, optional=optional),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
+                                  "source": pinned["from_ref"], "recipient": pinned["to_ref"]}),
         continuation_effect=FrozenMap({**pinned, _OFFERED_KINDS: kinds}),
     )
 
@@ -106,7 +108,7 @@ def _complete_chosen_movement(continuation, response, query, *, optional):
         return SemanticChoiceCompletion()
     if type(kind) is not str or kind not in offered or kind not in _available_counter_kinds(pinned, query):
         raise SemanticChoiceError("Choose one currently movable offered counter kind")
-    return SemanticChoiceCompletion(intents=(_intent(pinned, continuation.stack_ref, counter_name=kind),))
+    return intent_completion(intent=_intent(pinned, continuation.stack_ref, counter_name=kind))
 
 
 def _all_source_counter_quantities(effect, query):
@@ -127,17 +129,15 @@ def _prepare_all_source_movement(effect, pinned, context):
     quantities = _all_source_counter_quantities(pinned, context.query) if pinned is not None else ()
     if not any(context.query.counter_placement_allowed(pinned["to_ref"], name, amount)
                for name, amount in quantities):
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(pinned or effect),
-            auto_continue=AutoContinue("The original objects cannot move their counters"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(pinned or effect),
+            reason="The original objects cannot move their counters",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"Move all counters from {pinned['from_ref']} onto {pinned['to_ref']}?",
-            choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
-                                      "source": pinned["from_ref"], "recipient": pinned["to_ref"]}),
-        ),
+    return requested_preparation(
+        prompt=f"Move all counters from {pinned['from_ref']} onto {pinned['to_ref']}?",
+        choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
+                                  "source": pinned["from_ref"], "recipient": pinned["to_ref"]}),
         continuation_effect=pinned,
     )
 
@@ -155,12 +155,14 @@ def _complete_all_source_movement(continuation, response, query):
     quantities = _all_source_counter_quantities(pinned, query)
     if choice == "decline" or not quantities:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(MoveCounterSetIntent(
-        actor=actor, from_ref=pinned["from_ref"], from_identity=pinned["from_identity"],
-        to_ref=pinned["to_ref"], to_identity=pinned["to_identity"], amounts=FrozenMap(dict(quantities)),
-        reason="Move all counters from the original permanent", source_ref=continuation.stack_ref,
-        all_to_creature=True,
-    ),))
+    return intent_completion(
+        intent=MoveCounterSetIntent(
+            actor=actor, from_ref=pinned["from_ref"], from_identity=pinned["from_identity"],
+            to_ref=pinned["to_ref"], to_identity=pinned["to_identity"], amounts=FrozenMap(dict(quantities)),
+            reason="Move all counters from the original permanent", source_ref=continuation.stack_ref,
+            all_to_creature=True,
+        ),
+    )
 
 
 def _intent(effect, stack_ref, *, counter_name="+1/+1"):
@@ -214,22 +216,21 @@ class FixedCounterMovementHandler:
         if spec.form == SOURCE_RECEIVES_MISSING_KINDS:
             return prepare_missing_counter_kinds(pinned, context)
         if pinned is None:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original objects cannot move a +1/+1 counter"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original objects cannot move a +1/+1 counter",
             )
         if not spec.optional:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=pinned, preparation_intents=(_intent(pinned, context.stack_ref),),
-                auto_continue=AutoContinue("Move the counter between the original objects"),
+            return automatic_preparation(
+                continuation_effect=pinned,
+                intent=_intent(pinned, context.stack_ref),
+                reason="Move the counter between the original objects",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Move a +1/+1 counter from {pinned['from_ref']} onto {pinned['to_ref']}?",
-                choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
-                    "source": pinned["from_ref"], "recipient": pinned["to_ref"]}),
-            ),
+        return requested_preparation(
+            prompt=f"Move a +1/+1 counter from {pinned['from_ref']} onto {pinned['to_ref']}?",
+            choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
+                "source": pinned["from_ref"], "recipient": pinned["to_ref"]}),
             continuation_effect=pinned,
         )
 
@@ -255,4 +256,4 @@ class FixedCounterMovementHandler:
             raise SemanticChoiceError("The original counter movement requires move or decline")
         if choice == "decline" or not can_move_plus_one_counter(pinned, query):
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(intents=(_intent(pinned, continuation.stack_ref),))
+        return intent_completion(intent=_intent(pinned, continuation.stack_ref))

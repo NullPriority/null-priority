@@ -64,7 +64,8 @@ def bind(host,item,raw):
         raise ValueError('Dragon draw lost its original sealed attack declaration')
     from .attack_batches import _sealed_rows
     from ..qualified_attack_model import ATTACK_FACT_PREFIX
-    rows=_sealed_rows(context);event=AttackTransitionEvent.from_dict(context.get('attack_transition'))
+    rows, _groups = _sealed_rows(context)
+    event = AttackTransitionEvent.from_dict(context.get('attack_transition'))
     facts=native_port_c10_dragon_attack_facts(context,rows,event,ATTACK_FACT_PREFIX)
     if facts is None:
         raise ValueError('The attack count differs from its original declaration')

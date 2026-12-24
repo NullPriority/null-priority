@@ -1,5 +1,7 @@
 """Native ordered rewards from a retained combat-damaged player."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,11 +12,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_damaged_player_metrics import CAPABILITY, OBSERVATION, DamagedPlayerMetrics
 from scripts.build_test_database import build_fixture_database
 
@@ -27,13 +27,18 @@ class CombatDamagedPlayerMetricsTests(InheritedNativeFixture, unittest.TestCase)
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "combat-damaged-player-metrics.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/combat-damaged-player-metric-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Actual damaged-player comparisons", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 35),
-        ], [commander])
+        fixture = path.with_suffix(".json")
+        fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{
+            "oracle_id": "4c2c8cc6-bb90-468a-867b-db56f4eb7e59", "name": "Planet Killer",
+            "type_line": "Artifact Creature â€” Construct", "power": "9", "toughness": "9",
+            "mana_cost": "{8}", "cmc": 8, "colors": [], "color_identity": [], "layout": "normal",
+            "keywords": ["Flying", "Indestructible"], "legalities": {"commander": "legal"},
+            "oracle_text": "Flying, indestructible\nThis creature attacks each combat if able.\n"
+                           "Whenever this creature deals combat damage to a player, put a +1/+1 counter "
+                           "on it for each land that player controls.",
+        }]}), encoding="utf8")
+        build_fixture_database([ROOT / "tests/fixtures/combat-damaged-player-metric-cards.json", fixture], path)
+        native_fixture.finish_native_database(cls, path, deck_name='Actual damaged-player comparisons', land_count=35)
 
     def source(self, game, *, zone="battlefield"):
         source = self.add(game.engine, ANGELS, zone=zone)
@@ -73,13 +78,11 @@ class CombatDamagedPlayerMetricsTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", selection).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", selection)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", selection)
         if seats:
-            result = game.act("pilot:A", {"action_id": "choose", "attacking": {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": {
                 f"myriad:{seat}:0": seat for seat in seats
             }})
-            self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
 
     def assert_private(self, game, before):
@@ -136,6 +139,53 @@ class CombatDamagedPlayerMetricsTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.assertTrue(all(game.state.cards[card.object_id].zone == "outside" for card in copies))
         self.replay(game, load=True)
+
+    def test_planet_killer_forced_combat_and_damaged_player_lands(self):
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition("Damage", [DeckEntry("Planet Killer", 1)], []))
+        self.assertEqual(1, report["fully_playable_cards"], report["cards"])
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+        blockers = report["strict_binding_blockers"]
+        if blockers:
+            self.assertEqual(["format_profile:capability_inventory_incomplete:commander_review"], blockers)
+            self.assertFalse(report["trusted_only_ready"])
+        for count, life in ((0, 40), (2, 40), (3, 9)):
+            with self.subTest(lands=count, life=life):
+                game = self.session(510_116_020 + count)
+                source = self.add(game.engine, "Planet Killer", zone="hand")
+                self.assert_closed(game, source)
+                self.add(game.engine, "Fervor")
+                self.add_lands(game, "B", count)
+                self.add_lands(game, "C", 5)
+                self.add(game.engine, "Island", seat="B", zone="hand", ref="hidden-land")
+                game.state.players["B"].life = life
+                self.start(game, mana={"C": 8})
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                source = game.state.cards[source.object_id]
+                self.assertTrue({"flying", "indestructible"} <= set(game.engine._combat_keywords(source)))
+                self.until(game, lambda s: s.state.pending_decision is not None
+                           and s.state.pending_decision.kind == "combat.attackers")
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "attack", "attackers": {}}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.attack(game, [(source, "B")])
+                self.until(game, lambda s: bool(s.state.stack))
+                trigger, = game.state.stack
+                self.assertEqual("B", trigger.context[OBSERVATION]["player"])
+                self.assertEqual(life - 9, game.state.players["B"].life)
+                if life > 9:
+                    for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn("hidden-land", json.dumps(game.packet(principal, full=True)))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(count, game.state.cards[source.object_id].counters.get("+1/+1", 0))
+                self.replay(game, load=True)
 
     def lethal_witness(self):
         game = self.session(510_116_011)

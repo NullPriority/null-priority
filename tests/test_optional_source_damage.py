@@ -1,4 +1,6 @@
 """Native choices for announced-player damage and its printed fallback."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -28,25 +31,18 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-damage.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "greatest-power-affected-sacrifice-cards.json",
-            fixtures / "optional-source-damage-cards.json",
-            fixtures / "ward-discard-replay-cards.json",
-            fixtures / "event-player-modifier-cards.json",
-            fixtures / "target-land-controller-choice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        ruler = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Optional source damage", [
-            DeckEntry(ruler, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [ruler])
+    setUpClass = bound_native_database_setup(
+        filename="optional-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "greatest-power-affected-sacrifice-cards.json",
+            "optional-source-damage-cards.json",
+            "ward-discard-replay-cards.json",
+            "event-player-modifier-cards.json",
+            "target-land-controller-choice-cards.json",
+        ),
+        deck_name="Optional source damage",
+    )
 
     def test_actual_blazing_uses_the_new_creature_controller_even_if_the_accepted_damage_is_prevented(self):
         game = self.session(61127245)
@@ -76,8 +72,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:C", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(lives, tuple(game.state.players[seat].life for seat in "BC"))
         self.assertEqual("battlefield", game.state.cards[creature.object_id].zone)
@@ -94,8 +89,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.prepare(game, actor="A", active="B", mana={"R": 1})
                 legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertFalse(any(row["id"].startswith(f"activate:{monolith.ref}:") for row in legal))
-                self.prepare(game, actor="A", active="A", mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"R": 1})
                 legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 action, = [row for row in legal if row["id"].startswith(f"activate:{monolith.ref}:")]
                 activated = game.act("pilot:A", {"action_id": action["id"], "targets": [recipient.ref]})
@@ -110,8 +104,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                chosen = game.act("pilot:B", command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertIsNone(self.resolve(game))
                 if not accept:
                     self.assertEqual(life, game.state.players["B"].life)
@@ -193,6 +186,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         witness = None
         if prevent:
             witness = self.add(game.engine, "The Wanderer", seat="B", ref="NONCOMBAT-PREVENTION")
+            witness.counters["loyalty"] = 5
             self.assert_closed(game, witness)
         discard = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="CAST-DISCARD")
         hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="UNRELATED-HAND")
@@ -220,8 +214,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:" + rejected, command).ok)
         self.assertFalse(game.act("pilot:" + seat, {**command, "choice": "draw_or_discard_another"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertIsNone(self.resolve(game))
 
     def test_risk_factor_acceptance_suppresses_the_draw_even_when_damage_is_prevented(self):
@@ -248,8 +241,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["A"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
         self.choice(game, "C", hidden)
         old_life = game.state.players["C"].life
@@ -307,7 +299,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         ):
             changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_card(changed).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"] == OPTIONAL_SOURCE_DAMAGE_CAPABILITY)
         selected.update(status="blocked", blockers=["Withhold the reviewed damage choice."])
         registry = CapabilityRegistry(raw)
@@ -330,6 +322,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game,card)
         if prevent:
             ward=self.add(game.engine,"The Wanderer",seat="C",ref="PREVENT-ACCEPTED-DAMAGE")
+            ward.counters["loyalty"] = 5
             self.assert_closed(game,ward)
         game.state.config.semantic_policy="trusted_only"
         self.prepare(game,mana={"C":2,"R":2})
@@ -432,8 +425,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def scene(self, seed, *, short=False, exile=False):
@@ -465,8 +457,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
         for seat in ("A", "D"):
             self.reject(game, seat, {"action_id": "choose", "targets": ["A" if seat == "A" else "C"]})
-        target = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(target.ok, target.summary)
+        target = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         return game, source, response
 
     def choose_branch(self, game, option):
@@ -482,8 +473,7 @@ class CombustibleGearhulkTests(InheritedNativeFixture, unittest.TestCase):
         ):
             self.reject(game, seat, command)
         game = self.replay(game, load=True)
-        result = game.act("pilot:C", {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "choice": option})
         return game
 
     def test_actual_gearhulk_draws_three_privately_for_its_controller_and_replays(self):

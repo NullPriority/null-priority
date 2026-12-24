@@ -38,7 +38,10 @@ def evolve_entrant_trigger_context(host, context):
     return {EVOLVE_ENTRANT_CONTEXT: entrant.to_dict()}
 
 
-def evolve_event_condition_holds(host, source, context):
+GREATER_POWER_ENTRY_FIELD = "other_controlled_entrant_power_greater_than_source"
+
+
+def evolve_event_condition_holds(host, source, context, *, power_only=False):
     expected_source = context.get("source_logical_object_id")
     resolving = expected_source is not None
     if resolving and (type(expected_source) is not str or not expected_source):
@@ -58,7 +61,13 @@ def evolve_event_condition_holds(host, source, context):
         recipient = evolve_characteristics(host, entered)
     else:
         recipient = observation.last_known
-    return recipient is not None and evolve_condition_holds(evolve_characteristics(host, source), recipient)
+    if recipient is None:
+        return False
+    if power_only:
+        # The event already established a different creature entered under this controller.
+        # Recheck only the power comparison using that incarnation, even after departure.
+        return observation.reference != source.ref and recipient.power > host._numeric_stat(source.object_id, "power")
+    return evolve_condition_holds(evolve_characteristics(host, source), recipient)
 
 
 def pin_evolve_entrant_departures(host, cards, *, error_type=GameRuleError):

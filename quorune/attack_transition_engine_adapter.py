@@ -72,6 +72,11 @@ class EngineAttackTransitionQuery(AttackTransitionQuery):
     def priority_epoch(self) -> int:
         return self._engine.state.priority_epoch
 
+    def shared_combat(self):
+        from .rules.team_combat import TeamCombat
+        sides = TeamCombat.read(self._engine)
+        return sides if sides.shared else None
+
     def active_player(self) -> str:
         active = self._engine.state.active_player
         if type(active) is not str or not active:
@@ -86,16 +91,14 @@ class EngineAttackTransitionQuery(AttackTransitionQuery):
         return self._attacker_ids
 
     def trigger_source_object_ids(self) -> Sequence[str]:
-        active = self.active_player()
-        source_ids = []
-        for object_id in self._engine.state.players[active].zones["battlefield"]:
-            card = self._engine.state.cards[object_id]
-            if card.phased_out:
-                continue
-            participant = self.participant(object_id)
-            if participant.trigger_specs:
-                source_ids.append(object_id)
-        return tuple(source_ids)
+        from .rules.team_combat import TeamCombat
+        sides = TeamCombat.read(self._engine)
+        return tuple(card.object_id for _, card in sides.controllers(self._engine, sides.attacking)
+                     if not card.phased_out and self.participant(card.object_id).trigger_specs)
+
+    def _attacking_controllers(self):
+        sides = self.shared_combat()
+        return sides.attacking if sides else (self.active_player(),)
 
     def _fragments(self, object_id: str) -> tuple[Any, ...]:
         cached = self._fragment_cache.get(object_id)
@@ -106,7 +109,7 @@ class EngineAttackTransitionQuery(AttackTransitionQuery):
             card is None
             or card.zone != "battlefield"
             or card.phased_out
-            or card.controller != self.active_player()
+            or card.controller not in self._attacking_controllers()
         ):
             raise AttackTransitionError(
                 "Every attack-transition participant must be a current "
@@ -151,7 +154,7 @@ class EngineAttackTransitionQuery(AttackTransitionQuery):
             card is None
             or card.zone != "battlefield"
             or card.phased_out
-            or card.controller != self.active_player()
+            or card.controller not in self._attacking_controllers()
         ):
             raise AttackTransitionError(
                 "Every attack-transition participant must be a current "
@@ -198,9 +201,20 @@ class EngineAttackTransitionQuery(AttackTransitionQuery):
             raise AttackTransitionError(
                 "Every declared attacker requires public recipient context"
             )
+        from .combat_relationship_state import sealed_attack_recipient
+        target = self._engine.state.combat.attackers.get(attacker_object_id)
+        if not sealed_attack_recipient(self._engine, attacker_object_id, target, context):
+            raise AttackTransitionError("Stale attack recipient")
         expected = {"target", "kind", "defending_player"}
         if context.get("kind") != "player":
             expected.add("logical_object_id")
+        if context.get("kind") == "battle" and "battle_controller" in context:
+            battle = self._engine._battle_for_attack_target(context.get("target"))
+            if battle is None or battle.controller != context["battle_controller"]:
+                raise AttackTransitionError("Battle controller changed during declaration")
+            expected.add("battle_controller")
+            if context.get("dual") == "yes":
+                expected.add("dual")
         if set(context) != expected:
             raise AttackTransitionError(
                 "Attack recipient context has a closed field set"
@@ -274,6 +288,35 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         event = build_attack_transition(query)
         if event is None:
             return ()
+        from .rules.attack_batches import declared_attack_groups, direct_player_attack_facts, seal_attack_declaration
+        from .rules.qualified_attacks import attack_characteristic_context
+        from .saddle import SADDLED_ATTACK_FIELD, is_saddled
+
+        groups = declared_attack_groups(event)
+        members = tuple(groups.members())
+        characteristic_contexts = {}
+        from .rules.qualified_attacks import (
+            NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD, controlled_dinosaur_ids,
+        )
+
+        observe_dinosaurs = any(
+            NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
+            for program in engine.semantics.programs_for_event("creature.attacks")
+        )
+        dinosaur_ids = {}
+        saddled_attackers = set()
+        for member, _recipient in members:
+            card = engine.state.cards.get(member.object_id)
+            if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
+                raise AttackTransitionError("A declared attacker changed incarnation during capture")
+            characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
+            if observe_dinosaurs:
+                if card.controller not in dinosaur_ids:
+                    dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
+                if not dinosaur_ids[card.controller].difference((card.object_id,)):
+                    characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
+            if is_saddled(card):
+                saddled_attackers.add(member.object_id)
         occurrences = derive_attack_keyword_trigger_occurrences(event)
         mentor_occurrences = derive_mentor_trigger_occurrences(event)
         counter_occurrences = derive_attack_counter_trigger_occurrences(
@@ -314,58 +357,33 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         semantic_trigger_refs: list[str] = []
         from .ring_triggers import ring_attack_stack_items
         stack_items.extend(ring_attack_stack_items(engine, event))
-        participants = {
-            participant.object_id: participant
-            for participant in event.participants
-        }
-        from .rules.qualified_attacks import attack_characteristic_context
-        from .saddle import SADDLED_ATTACK_FIELD, is_saddled
-        characteristic_contexts = {assignment.attacker_object_id:
-            attack_characteristic_context(engine, engine.state.cards[assignment.attacker_object_id])
-            for assignment in event.assignments}
-        saddled_attackers = frozenset(object_id for object_id in characteristic_contexts
-            if is_saddled(engine.state.cards[object_id]))
-        from .rules.attack_batches import direct_player_attack_facts, seal_attack_declaration
         from .attack_batch_model import ATTACK_BATCH_CONTEXT, DIRECT_PLAYER_ATTACK_EVENT
         from .qualified_attack_model import ATTACK_RECIPIENT_KIND_FIELD
-        declaration_context = ({ATTACK_BATCH_CONTEXT:seal_attack_declaration(event,characteristic_contexts)}
+        declaration_context = ({ATTACK_BATCH_CONTEXT:seal_attack_declaration(groups, characteristic_contexts)}
             if any(characteristic_contexts.values()) else {})
         semantic_sources, declaration_refs = _begin_attack_event_discovery(engine, event, stack_items)
         semantic_trigger_refs.extend(declaration_refs)
-        for assignment in event.assignments:
-            source = engine.state.cards.get(
-                assignment.attacker_object_id
-            )
-            if source is None:
-                raise AttackTransitionError(
-                    "A sealed attacker disappeared before trigger discovery"
-                )
+        # Discovery may change the live battlefield. The completed declaration
+        # still identifies each original attacker and its original recipient.
+        for source, recipient in members:
             semantic_trigger_refs.extend(
                 engine._dispatch_semantic_event(
                     "creature.attacks",
                     {
                         "event_id": event.transition_id,
-                        "card": source.ref,
-                        "defender": assignment.recipient.reference,
-                        "defending_player": (
-                            assignment.recipient.defending_player
-                        ),
-                        "controller": participants[
-                            assignment.attacker_object_id
-                        ].controller,
+                        "card": source.reference,
+                        "defender": recipient.reference,
+                        "defending_player": recipient.defending_player,
+                        "controller": source.controller,
                         "types": ["creature"],
-                        "keywords": list(
-                            participants[
-                                assignment.attacker_object_id
-                            ].keywords
-                        ),
-                        "attacking_alone": len(event.assignments) == 1,
-                        "attacker_count": len(event.assignments),
+                        "keywords": list(source.keywords),
+                        "attacking_alone": len(groups.assignments) == 1,
+                        "attacker_count": len(groups.assignments),
                         "attack_transition": event.to_dict(),
                         **({SADDLED_ATTACK_FIELD: True} if source.object_id in saddled_attackers else {}),
-                        **characteristic_contexts[assignment.attacker_object_id],
+                        **characteristic_contexts[source.object_id],
                         **declaration_context,
-                        **({ATTACK_RECIPIENT_KIND_FIELD: assignment.recipient.kind.value} if declaration_context else {}),
+                        **({ATTACK_RECIPIENT_KIND_FIELD: recipient.kind.value} if declaration_context else {}),
                     },
                     sources=semantic_sources,
                     trigger_batch=stack_items,
@@ -375,7 +393,7 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
 
         semantic_trigger_refs.extend(dispatch_player_or_walker_attacked(engine, event, semantic_sources, stack_items))
         if engine.semantics.programs_for_event(DIRECT_PLAYER_ATTACK_EVENT):
-            for facts in direct_player_attack_facts(event, getattr(engine.state, "initiative", None)):
+            for facts in direct_player_attack_facts(groups, getattr(engine.state, "initiative", None)):
                 semantic_trigger_refs.extend(engine._dispatch_semantic_event(
                     DIRECT_PLAYER_ATTACK_EVENT, facts, sources=semantic_sources, trigger_batch=stack_items,
                 ))
@@ -414,7 +432,19 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
             participant.object_id for participant in event.participants
         ],
     )
+    from .semantic_runtime.static_control_01_runtime import collect_nerd_rage_attack_triggers
+    stack_items.extend(collect_nerd_rage_attack_triggers(engine, event))
     return tuple(stack_items)
+
+
+def _controller_matches_occurrence(item: Any, occurrence_controller: str) -> bool:
+    """Allow cross-controller resolution only for explicit stack copies (CR 707.10)."""
+    if item.controller == occurrence_controller:
+        return True
+    context = getattr(item, "context", None)
+    return getattr(item, "kind", None) == "triggered_ability_copy" or (
+        isinstance(context, Mapping) and bool(context.get("copied_from_stack"))
+    )
 
 
 def prepare_attack_keyword_trigger_resolution(
@@ -438,7 +468,7 @@ def prepare_attack_keyword_trigger_resolution(
         except (TypeError, AttackTransitionError) as exc:
             raise StateInvariantError(str(exc)) from exc
         if (
-            occurrence.controller != item.controller
+            not _controller_matches_occurrence(item, occurrence.controller)
             or occurrence.source.object_id != item.source_object_id
         ):
             raise StateInvariantError(
@@ -480,7 +510,7 @@ def prepare_attack_keyword_trigger_resolution(
         except (TypeError, AttackTransitionError) as exc:
             raise StateInvariantError(str(exc)) from exc
         if (
-            occurrence.controller != item.controller
+            not _controller_matches_occurrence(item, occurrence.controller)
             or occurrence.source.object_id != item.source_object_id
         ):
             raise StateInvariantError(
@@ -509,14 +539,19 @@ def prepare_attack_keyword_trigger_resolution(
     except (TypeError, AttackTransitionError) as exc:
         raise StateInvariantError(str(exc)) from exc
     if (
-        occurrence.controller != item.controller
+        not _controller_matches_occurrence(item, occurrence.controller)
         or occurrence.source.object_id != item.source_object_id
     ):
         raise StateInvariantError(
             "An attack-keyword trigger no longer matches its stack identity"
         )
     try:
-        resolve_attack_keyword_trigger(engine, occurrence, stack_ref=item.ref)
+        resolve_attack_keyword_trigger(
+            engine,
+            occurrence,
+            stack_ref=item.ref,
+            controller=item.controller,
+        )
     except AttackTransitionError as exc:
         raise StateInvariantError(str(exc)) from exc
     engine._begin_resolve_item(

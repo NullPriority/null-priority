@@ -1,0 +1,554 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR reviewed parent headings",
+  "cases": [
+    {
+      "rule_id": "107",
+      "rule_text_sha256": "db3e00462f89e96b78d764f0689a386216a61b23ba77e4fb0d711f2b393796fc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_107"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Numbers and Symbols heading groups 18 direct children beginning at 107.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "118",
+      "rule_text_sha256": "b88fc5fc4765148eb545962cddf4f19e4ca0380a533c047005f567a77695dcfd",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_118"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Costs heading groups 14 direct children beginning at 118.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "309",
+      "rule_text_sha256": "97e12692f9dcb892cc873f9e37bfb431e1678f4dcb71d5fd2745def4f09b23ec",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_309"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Dungeons heading groups 7 direct children beginning at 309.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "610",
+      "rule_text_sha256": "5bce2e0b324b69ac2de8bd525b36d991a0e1e9991823533450b16b091119c656",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_610"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The One-Shot Effects heading groups 5 direct children beginning at 610.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "613",
+      "rule_text_sha256": "d8aaf49ea9fc6a001ac5de811f6a8b3dc5db00ab8b432296e6f35ec543e3f912",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_613"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Interaction of Continuous Effects heading groups 11 direct children beginning at 613.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.57",
+      "rule_text_sha256": "d4a33d5b78bccebe3f16843dc30e6c0f73b4eb6efb4e7114ddfebde7fa2c9954",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_57"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Discover heading groups 3 direct children beginning at 701.57a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.58",
+      "rule_text_sha256": "8d77768365ddba0edb3595e715a97fae2a9f1180a862ce9f223476407f4b862d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_58"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Cloak heading groups 8 direct children beginning at 701.58a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.60",
+      "rule_text_sha256": "f5ebb28614ebb0ee63cbc3903b00e91341c2cb637def377a5eeb899671d3cc2f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_60"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Suspect heading groups 4 direct children beginning at 701.60a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.61",
+      "rule_text_sha256": "41134e804651829e823b064626cecec9b9a7cb9c3b1be92c967c6c0485409f84",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_61"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Forage heading groups 1 direct children beginning at 701.61a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.62",
+      "rule_text_sha256": "9864f6192a6083b4db7b442ffffbca7487307fb4d30cadd6446f99804ef7cc17",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_62"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Manifest Dread heading groups 2 direct children beginning at 701.62a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.63",
+      "rule_text_sha256": "9ae9cca0759f9cbb2581147878ab3b98e689f73716cb575c5b78800668040a52",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_63"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Endure heading groups 2 direct children beginning at 701.63a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.66",
+      "rule_text_sha256": "50f77753a71629d3a566020c3480d4a4786e394fbabd7e8af45b64ed91477564",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_66"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Earthbend heading groups 2 direct children beginning at 701.66a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.67",
+      "rule_text_sha256": "19d6b836f8f25bf521a6937d295bf71fa7f144c65abe8d47b4eca1e4515f585e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_67"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Waterbend heading groups 3 direct children beginning at 701.67a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.68",
+      "rule_text_sha256": "f4ba436410ceedd1c59153461f68598889cfb25578c82d13ab453493d700dfb1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_68"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Blight heading groups 4 direct children beginning at 701.68a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "701.72",
+      "rule_text_sha256": "47680e9a0bbc6d3efc94f82653adb79f6cc9a9d5068a8607e9b3e1252362c44d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_701_72"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Assimilate heading groups 3 direct children beginning at 701.72a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.166",
+      "rule_text_sha256": "d2f1b255f66b72c2e450f3989067e340aec49985a654204882fbc89ee903dadf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_166"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Bargain heading groups 4 direct children beginning at 702.166a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.170",
+      "rule_text_sha256": "a0f0539ade59619774a220da2cc85050e20658f25e5e644224f645d953f91898",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_170"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Plot heading groups 6 direct children beginning at 702.170a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.171",
+      "rule_text_sha256": "0ce4ab5f45d69b62ed6bde543b776e056fa35abfd389a71bb9d00e6da6b6cadb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_171"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Saddle heading groups 3 direct children beginning at 702.171a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.172",
+      "rule_text_sha256": "34e49d9951a7b52a801ad53dd785a91835c6c1ab860060691769e93dfd779ff9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_172"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Spree heading groups 2 direct children beginning at 702.172a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.174",
+      "rule_text_sha256": "1a596a091cc5094358959b5822212e1da981cfde00b89c95e0e5fdee07ef8dba",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_174"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Gift heading groups 12 direct children beginning at 702.174a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.175",
+      "rule_text_sha256": "9c6e4b6ca54616393f2dd8e47ce06dec3cd017402faedc73d2165f36865f43dd",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_175"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Offspring heading groups 2 direct children beginning at 702.175a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.176",
+      "rule_text_sha256": "914faf99763eb541c94583524b395bfc07237884dfa1a1fb62bf21d60e7388aa",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_176"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Impending heading groups 1 direct children beginning at 702.176a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "702.177",
+      "rule_text_sha256": "76cfbe813be26901e4cb403b308b6fcff2a1edf4f5abc899b8a24f87cf718209",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_702_177"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Exhaust heading groups 2 direct children beginning at 702.177a. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "706",
+      "rule_text_sha256": "1852504817546852f413f518ca18f32594f2be6d5e6785379d727fe704b2630b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_706"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Rolling a Die heading groups 8 direct children beginning at 706.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "724",
+      "rule_text_sha256": "29cf71ae822f0b5f722ce6aa4a77c46b14aa92de28428c595206ed4452b817ce",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_724"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Controlling Another Player heading groups 9 direct children beginning at 724.1. Each child requires separate evidence."
+      ]
+    },
+    {
+      "rule_id": "731",
+      "rule_text_sha256": "f7efb002eda72748193ca37bd791808c0cddfb09a164cf155864ba2847c5d751",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_731"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Merging with Permanents heading groups 3 direct children beginning at 731.1. Each child requires separate evidence."
+      ]
+    }
+  ]
+}

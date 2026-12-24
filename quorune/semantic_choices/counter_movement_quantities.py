@@ -7,9 +7,9 @@ from ..fixed_counter_movement_model import (
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCounterSetIntent, counter_set_controllers_match
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 QUANTITIES_FIELDS = ("offered_counter_amounts", "selected_counter_amounts")
@@ -69,10 +69,10 @@ def _counter_set_intent(effect, amounts, stack_ref):
 
 def prepare_missing_counter_kinds(pinned, context):
     amounts = _live_counter_amounts(pinned, context.query) if pinned is not None else FrozenMap()
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(pinned or {}),
-        preparation_intents=(_counter_set_intent(pinned, amounts, context.stack_ref),) if amounts else (),
-        auto_continue=AutoContinue("Move one of each missing counter kind"),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(pinned or {}),
+        intents=(_counter_set_intent(pinned, amounts, context.stack_ref),) if amounts else (),
+        reason="Move one of each missing counter kind",
     )
 
 
@@ -85,21 +85,20 @@ def prepare_counter_movement_quantities(effect, pinned, context):
     else:
         amounts = _live_counter_amounts(pinned, context.query) if pinned is not None else FrozenMap()
         if not amounts:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue("The original permanents have no counters to move"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original permanents have no counters to move",
+            )
         choice_effect = FrozenMap({**pinned, _OFFERED: amounts, _SELECTED: {}})
     kind, _, minimum = _amount_offer(choice_effect, context.query)
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt=f"How many {kind} counters do you want to move?",
-            choice=ScalarChoice(field_name="amount", value_type="integer", minimum=minimum,
-                                maximum=choice_effect[_OFFERED][kind]),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
-                "source": pinned["from_ref"], "recipient": pinned["to_ref"],
-            }),
-        ),
+    return requested_preparation(
+        prompt=f"How many {kind} counters do you want to move?",
+        choice=ScalarChoice(field_name="amount", value_type="integer", minimum=minimum,
+                            maximum=choice_effect[_OFFERED][kind]),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": FIXED_COUNTER_MOVEMENT_OPERATION,
+            "source": pinned["from_ref"], "recipient": pinned["to_ref"],
+        }),
         continuation_effect=choice_effect,
     )
 
@@ -122,4 +121,4 @@ def complete_counter_movement_quantities(continuation, response, query):
     amounts = FrozenMap({name: count for name, count in selected.items() if count})
     if not amounts:
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(_counter_set_intent(effect, amounts, continuation.stack_ref),))
+    return intent_completion(intent=_counter_set_intent(effect, amounts, continuation.stack_ref))

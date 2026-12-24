@@ -1,4 +1,6 @@
 """Pinned player Aura rulings: current scope, layered characteristics and attack rules."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -23,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.enchanted_player_model import (EnchantedPlayerAttackRequirementSpec,
     ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY as CHARACTERISTICS,ENCHANTED_PLAYER_ATTACK_CAPABILITY as ATTACK)
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 SPLENDOR='Creatures enchanted player controls lose all abilities and have base power and toughness 1/1.'
 CONFORMITY='Nonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.'
@@ -93,7 +96,7 @@ class EnchantedPlayerStaticCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CHARACTERISTICS,SPLENDOR),('continuous.characteristics.fixed_public_setting',SPLENDOR),
                 (ATTACK,HUNT),('combat.declaration.typed_components',HUNT),(ATTACHED_ACTIVATION,ARREST),('variant.monarch.designate',SPLENDOR)):
@@ -126,8 +129,7 @@ class EnchantedPlayerStaticNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Enchanted player',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def stats(self,session,card):return tuple(session.engine._numeric_stat(card.object_id,k) for k in ('power','toughness'))
 
@@ -222,8 +224,7 @@ class EnchantedPlayerStaticNativeTests(unittest.TestCase):
     def test_actual_splendor_and_creature_depart_together_without_restoring_lookback_death_trigger(self):
         session=self.session(303622035);aura=self.add(session.engine,'Overwhelming Splendor',zone='hand')
         body=self.add(session.engine,'Doomed Traveler',seat='B');sweep=self.add(session.engine,'Planar Cleansing',zone='hand')
-        self.assert_closed(session,aura);self.assert_closed(session,body);self.assert_closed(session,sweep)
-        self.prepare(session,mana={'C':9,'W':5});self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, body, sweep, mana={'C':9,'W':5})
         self.cast_for(session,'A',aura,['B'],reserve={'C':3,'W':3});self.assertIsNone(self.resolve(session))
         self.cast(session,'A',sweep);self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[aura.object_id].zone);self.assertEqual('graveyard',session.state.cards[body.object_id].zone)

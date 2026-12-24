@@ -1,35 +1,23 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "land-entry-putting-player.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/land-entry-putting-player-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Land entry player", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='land-entry-putting-player.sqlite3',
+        sources=('land-entry-putting-player-cards.json',),
+        deck_name='Land entry player',
+    )
 
     def play_land(self, game, seat, card):
         self.priority(game, seat)
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["action"] == "play_land" and row.get("card") == card.ref]
-        result = game.act(f"pilot:{seat}", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": offer["id"]})
 
     def entry_context(self, trace, card):
         context, = [
@@ -44,8 +32,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(6020020 + (version is None))
                 game.state.battlefield_entry_player_version = version
                 swamp = self.add(game.engine, "Swamp", seat="B", zone="hand")
-                self.prepare(game, actor="B", active="B")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="B", active="B")
                 with patch.object(game.engine, "_dispatch_semantic_event",
                                   wraps=game.engine._dispatch_semantic_event) as trace:
                     self.play_land(game, "B", swamp)
@@ -66,8 +53,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         for card in (urborg, arbor, flicker):
             self.assert_closed(game, card)
         previous_identity = arbor.logical_object_id
-        self.prepare(game, mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "C": 1})
         self.cast_for(game, "A", flicker, [arbor.ref])
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
@@ -85,9 +71,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(6020023)
         growth = self.add(game.engine, "Rampant Growth", seat="C", zone="hand")
         swamp = self.add(game.engine, "Swamp", seat="C", zone="library", ref="searched-swamp")
-        self.assert_closed(game, growth)
-        self.prepare(game, actor="C", active="C", mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, growth, actor="C", active="C", mana={"G": 1, "C": 1})
         self.cast_for(game, "C", growth)
         pending = self.resolve(game)
         self.assertEqual(("semantic.search", ["C"]), (pending.kind, pending.actors))
@@ -105,9 +89,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         burgeoning = self.add(game.engine, "Burgeoning", seat="B")
         played = self.add(game.engine, "Swamp", zone="hand", ref="played-swamp")
         placed = self.add(game.engine, "Swamp", seat="B", zone="hand", ref="placed-swamp")
-        self.assert_closed(game, burgeoning)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, burgeoning)
         self.play_land(game, "A", played)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
@@ -129,9 +111,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
             for i in range(2)
         ]
         other = self.add(game.engine, "Swamp", seat="B", zone="graveyard", ref="other-graveyard-swamp")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"G": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"G": 1, "C": 3})
         self.cast_for(game, "A", spell)
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
@@ -148,12 +128,10 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         awaken = self.add(game.engine, "Awaken the Woods", seat="B", zone="hand")
         for card in (urborg, awaken):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B", mana={"G": 2, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"G": 2, "C": 2})
         self.priority(game, "B")
         offer = self.action(game, "B", awaken)
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto", "x": 2})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto", "x": 2})
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
             self.resolve_top(game)
@@ -171,11 +149,10 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_creature_spell_records_its_resolving_controller_as_the_putting_player(self):
         game = self.session(6020027)
         bears = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand")
-        self.assert_closed(game, bears)
-        self.prepare(game, actor="D", active="D", mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bears, actor="D", active="D", mana={"G": 1, "C": 1})
         self.cast_for(game, "D", bears)
-        spell_identity = game.state.cards[bears.object_id].logical_object_id
+        spell_card = game.state.cards[bears.object_id]
+        spell_identity = spell_card.logical_object_id
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
             self.resolve_top(game)
@@ -185,7 +162,14 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         ]
         entry, = entries
         self.assertEqual(("D", "D"), (entry["putting_player"], entry["controller"]))
-        self.assertEqual(spell_identity, entry["card_object_identity"])
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        expected_counter = permanent_entry_counter(
+            int(spell_identity.rsplit("@", 1)[1]),
+            game.state.permanent_entry_identity_version,
+        )
+        expected_identity = f"{bears.object_id}@{expected_counter}"
+        self.assertEqual(expected_identity, entry["card_object_identity"])
+        self.assertEqual(game.state.cards[bears.object_id].logical_object_id, entry["card_object_identity"])
         self.replay(game, load=True)
 
     def test_actual_pilgrimage_pins_the_actor_of_the_one_land_placed_from_the_search(self):
@@ -193,9 +177,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Nissa's Pilgrimage", seat="C", zone="hand")
         first = self.add(game.engine, "Forest", seat="C", zone="library", ref="first-forest")
         second = self.add(game.engine, "Forest", seat="C", zone="library", ref="second-forest")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="C", active="C", mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="C", active="C", mana={"G": 1, "C": 2})
         self.cast_for(game, "C", spell)
         pending = self.resolve(game)
         self.assertEqual(("semantic.search", ["C"]), (pending.kind, pending.actors))
@@ -213,9 +195,7 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(6020029)
         source = self.add(game.engine, "Elvish Rejuvenator", seat="D", zone="hand")
         swamp = self.add(game.engine, "Swamp", seat="D", zone="library", ref="top-swamp")
-        self.assert_closed(game, source)
-        self.prepare(game, actor="D", active="D", mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, actor="D", active="D", mana={"G": 1, "C": 2})
         self.cast_for(game, "D", source)
         pending = self.resolve(game)
         self.assertEqual(["D"], pending.actors)
@@ -234,12 +214,10 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         urborg = self.add(game.engine, "Urborg, Tomb of Yawgmoth", seat="D")
         for card in (temple, urborg):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 3})
         actions = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith(f"activate:{temple.ref}:")]
-        result = game.act("pilot:C", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": offer["id"], "pay": "auto"})
         with patch.object(game.engine, "_dispatch_semantic_event",
                           wraps=game.engine._dispatch_semantic_event) as trace:
             self.resolve_top(game)
@@ -256,14 +234,12 @@ class LandEntryPuttingPlayerTests(InheritedNativeFixture, unittest.TestCase):
         arbor = self.add(game.engine, "Dryad Arbor", zone="graveyard")
         for card in (source, arbor):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.until(game, lambda state: state.state.pending_decision.kind == "combat.attackers")
         result = game.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [arbor.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [arbor.ref]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
         with patch.object(game.engine, "_dispatch_semantic_event",

@@ -269,9 +269,15 @@ def _project_middle(session, before, record, moving_id, outlet_id, holds):
                 fact, object_incarnation=None if origin is None else f"{moving_id}@{identities[origin] + 2 * index}",
                 target=new_targets.get(fact.target, fact.target),
             ))
+    counter_ts_v2 = getattr(state, "keyword_counter_timestamp_version", None) == 2
+    ts_step = 3 if counter_ts_v2 else 2
     moving.zone_change_counter += 2 * extra
-    state.timestamp_sequence += 2 * extra
-    moving.zone_timestamp = moving.acquired_control_timestamp = state.timestamp_sequence
+    state.timestamp_sequence += ts_step * extra
+    moving.zone_timestamp = moving.acquired_control_timestamp = state.timestamp_sequence - int(counter_ts_v2)
+    if counter_ts_v2 and moving.keyword_counter_timestamps:
+        moving.keyword_counter_timestamps = {
+            name: state.timestamp_sequence for name in moving.keyword_counter_timestamps
+        }
     if not ping_count:
         state.players[record.object_id].life -= extra
     return interval.reopen(

@@ -1,5 +1,6 @@
 """Exercise independent hexproof and colored damage prevention through the same spell."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from dataclasses import replace
@@ -9,11 +10,8 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controller_color_damage_protection import (
     CAPABILITY, TEMPLATE, controller_color_damage_protection_node_capabilities,
 )
@@ -44,12 +42,7 @@ class ControllerColorDamageProtectionTests(InheritedNativeFixture, unittest.Test
             files.append(file)
         path = folder / "controller-color-damage-protection.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(SURGE, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Surge of Salvation', land='Generic Bound Plains')
 
     def test_surge_of_salvation_grants_hexproof_and_prevents_nontargeted_red_damage_to_its_creatures(self):
         game = self.session(311671)

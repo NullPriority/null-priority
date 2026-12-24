@@ -1,19 +1,16 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 """CR 400.7d/702.33e/707.10: results consume the linked paid count."""
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.multikicker_model import FixedManaMultikickerSpec, MULTIKICKER_FIELD
 from quorune.multikicker_result_amounts import MULTIKICKER_AMOUNT_CAPABILITY, resolve_multikicker_amount
 from quorune.oracle_ir import compile_oracle_card
@@ -22,8 +19,8 @@ from quorune.query_effect_amount_model import PublicQueryAmountError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Spell Contortion', 'Deathforge Shaman', 'Wolfbriar Elemental',
          'Lightkeeper of Emeria')
@@ -89,22 +86,13 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
     action = controls.CompoundDamageRuntimeTests.action
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'multikicker-results.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/multikicker-result-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Linked Multikicker results',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='multikicker-results.sqlite3',
+        sources=('bound-effect-program-cards.json', 'multikicker-result-cards.json'),
+        deck_name='Linked Multikicker results',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast_multikicker(self, session, source, count, *, targets=()):
         source = session.state.cards[source.object_id]
@@ -116,8 +104,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def resolve_object(self, session, object_id):
         for _ in range(48):
@@ -158,8 +145,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
             bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             session.state.players['B'].mana_pool['U'] = 1
-            self.prepare(session, mana={'C': 6, 'W': 5})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 6, 'W': 5})
             self.cast_multikicker(session, source, count)
             self.assertEqual(7 - count, sum(session.state.players['A'].mana_pool.values()))
             self.resolve_object(session, source.object_id)
@@ -186,8 +172,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
             bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             session.state.players['B'].mana_pool['U'] = 1
-            self.prepare(session, mana={'C': 2, 'G': 4})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 4})
             self.cast_multikicker(session, source, count)
             self.resolve_object(session, source.object_id)
             self.cast(session, 'B', bounce, [session.state.cards[source.object_id].ref])
@@ -210,8 +195,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
             bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
             session.state.players['B'].mana_pool['U'] = 1
-            self.prepare(session, mana={'C': 4, 'R': 3})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 4, 'R': 3})
             self.cast_multikicker(session, source, count)
             pending = self.resolve(session)
             self.assertEqual('semantic.target', pending.kind)
@@ -236,8 +220,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='contortion-private')
         session.state.players['B'].mana_pool['R'] = 2
         session.state.players['D'].mana_pool['G'] = 1
-        self.prepare(session, mana={'C': 4, 'U': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'U': 3})
         self.cast(session, 'D', victim, [body.ref])
         target = next(item for item in session.state.stack if item.card_object_id == victim.object_id)
         # Return priority through actual passes to cast the original counter.
@@ -278,8 +261,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
             body = self.add(session.engine, 'Generic Bound Body', seat='D')
             private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand', ref='paid-contortion-private')
             session.state.players['D'].mana_pool.update({'C': 2, 'G': 1})
-            self.prepare(session, mana={'C': 4, 'U': 3})
-            self.checkpoint(session)
+            scenario.prepare_checkpoint(self, session, mana={'C': 4, 'U': 3})
             self.cast(session, 'D', victim, [body.ref])
             target = next(item for item in session.state.stack if item.card_object_id == victim.object_id)
             while session.state.priority_player != 'A':
@@ -309,8 +291,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         counter = self.add(session.engine, 'Stifle', seat='B', zone='hand')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
         session.state.players['B'].mana_pool['U'] = 1
-        self.prepare(session, mana={'C': 3, 'W': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'W': 4})
         self.cast_multikicker(session, source, 3)
         self.resolve_object(session, source.object_id)
         trigger, = session.state.stack

@@ -1,5 +1,6 @@
 """Native opponent death and live Treasure upkeep threshold witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,13 +11,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.upkeep_game_win import UPKEEP_TREASURE_THRESHOLD_CAPABILITY, treasure_count_win_condition
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Revel in Riches"
@@ -46,19 +45,14 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
             controls.append(path)
         database = folder / "revel.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json", *controls, fixtures / FIXTURE], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Treasure upkeep", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Treasure upkeep")
 
     def next_upkeep(self, game, seat):
         order = game.state.turn_order
         predecessor = order[order.index(seat) - 1]
         game.state.current_turn = TurnEntry("before-revel-upkeep", predecessor)
         game.state.last_normal_turn_player = predecessor
-        self.prepare(game, active=predecessor, actor=predecessor)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active=predecessor, actor=predecessor)
 
         def is_upkeep(current):
             return current.state.active_player == seat and current.state.step == "upkeep"
@@ -67,9 +61,8 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         if not is_upkeep(game):
             principal, = game.pending_principals()
             choice = game.packet(principal, full=True)["decision"]["ctx"]
-            result = game.act(principal, {"action_id": "discard",
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
                 "cards": [row["id"] for row in choice["hand"][:choice["count"]]]})
-            self.assertTrue(result.ok, result.summary)
             self.until(game, is_upkeep)
 
     @staticmethod
@@ -95,9 +88,7 @@ class RevelTreasureUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         friendly = self.add(game.engine, "Grizzly Bears", ref="revel-own-bear")
         first = self.add(game.engine, "Murder", zone="hand", ref="revel-first-murder")
         second = self.add(game.engine, "Murder", zone="hand", ref="revel-second-murder")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 6, "B": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "B": 5})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", first, [enemy.ref])
@@ -217,10 +208,7 @@ class OpposingMonarchUpkeepTokenNativeTests(InheritedNativeFixture, unittest.Tes
         synthetic.write_text(json.dumps({**data, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "opponent-monarch.sqlite3"
         build_fixture_database([original, synthetic], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original opposing monarchy", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Original opposing monarchy")
 
     def _begin_upkeep(self, seed, holder):
         game = self.session(seed)

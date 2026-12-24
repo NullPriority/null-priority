@@ -25,22 +25,24 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckDefinition
 
+from . import artwork_type_policy as typography
+from .artwork_typography import TypographyProfile, typography_prompt
 from .artwork_recipe_library import ArtworkRecipeLibrary, IngredientRequest, RecipeScope, recipe_matches, register_recipe_library
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection, StudioFocus
-from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card
+from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
-    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief,
+    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item,
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
-from .artwork_template_management import deck_frame_reference
+from .artwork_portrait_render import render_backing, render_portrait
 from .deck_artwork_feedback import FeedbackRender
 from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
-    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader, artwork_preview_webp,
+    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PortraitReader, artwork_preview_webp,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
     portrait_retry_canvas, portrait_size, portrait_text_matches, printed_layout,
@@ -80,6 +82,10 @@ class ArtworkRuntime(RequestRuntime, Protocol):
 
 class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
+
+
+class TypographyRequest(RevisionCheck):
+    profile: TypographyProfile
 
 
 class RestoreArtwork(RevisionCheck):
@@ -168,12 +174,14 @@ class SourcePrinting(StrictModel):
 
 
 class RecipeSourcePrinting(StrictModel):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     oracle: _ORACLE
     face: int = Field(ge=0, le=15, strict=True)
     source_printing: SourcePrinting
 
 
 class RecipeFace(StrictModel):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     oracle: _ORACLE
     face: int = Field(ge=0, le=15, strict=True)
 
@@ -191,6 +199,7 @@ class QueueRecipeRequest(RevisionCheck):
 
 
 class GenerateRequest(FaceRequest):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     submission_id: _ID | None = None
     flavor_text: str = Field(default="", max_length=160)
     source_printing: SourcePrinting | None = None
@@ -312,7 +321,10 @@ class OwnedArtworkDeck:
     cards: CardDatabase
 
     def face_choices(self) -> list[dict]:
-        return saved_deck_artwork_faces(self.cards, self.definition.entries)
+        choices = saved_deck_artwork_faces(self.cards, self.definition.entries)
+        for card in choices:
+            card["copy_count"] = sum(self.definition.entries[i].quantity for i in card["entry_indices"])
+        return choices
 
     def artwork_card_choices(self) -> list[dict]:
         choices = self.face_choices()
@@ -325,7 +337,6 @@ class OwnedArtworkDeck:
             faces = [_face_fields(self.cards, card["oracle"], index) for index in range(len(card["faces"]))]
             card["type_lines"] = [face["type_line"] for face in faces]
             card["boards"] = list(dict.fromkeys(entry.board for entry in entries))
-            card["copy_count"] = sum(entry.quantity for entry in entries)
             card["mana_value"] = self.cards.by_oracle_id(card["oracle"]).mana_value
             card["layout_names"] = [face["layout_name"] for face in faces]
             if faces and faces[0]["shared_print"]:
@@ -339,7 +350,7 @@ class OwnedArtworkDeck:
         if card is None or not 0 <= face < len(card["faces"]):
             raise ArtworkNotFound("This card face is outside the saved deck.")
         if copy_number is not None:
-            count = sum(self.definition.entries[index].quantity for index in card["entry_indices"])
+            count = card["copy_count"]
             if count < 2 or not 1 <= copy_number <= count:
                 raise ArtworkNotFound("This card copy is outside the saved deck.")
 
@@ -518,80 +529,31 @@ def _generate_candidate(
     failure = "generation_failed"
     draft = None
     text_check_warning = False
+    check = None
     try:
         authorize()
         direction = ArtworkDirection.from_brief(theme)
         flavor = store.studio_flavor(owned.key, candidate)
         if kind == FULL_CARD_KIND:
+            profile = typography.pinned(store, owned.key, candidate)
             manual_review = _manual_text_review(printed, direction)
             assert generate_portrait is not None and (read_portrait is not None or manual_review)
-            prompt = (
-                "Use the native image generation tool to return exactly one finished card PNG. "
-                + PRINT_TRIM_PROMPT
-                + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
-                "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
-                "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
-                + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
-                + (direction.composition_guidance + "\n\n" if direction.composition_guidance else "")
-                + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless,
-                                  flavor_text=flavor, integrated_lettering=direction.integrated_lettering)
-            )
-            if reference:
-                prompt += "\nReference or franchise direction: " + reference
-            if subject:
-                prompt += "\nVisual direction: " + subject
             layers = store.studio_layers(owned.key, candidate)
             if layers is not None:
                 assert edit_portrait is not None
                 failure = "layer_proof_failed"
 
-                def authorized_render(**kwargs):
-                    authorize()
-                    return generate_portrait(**kwargs)
-
-                def authorized_edit(**kwargs):
-                    authorize()
-                    return edit_portrait(**kwargs)
-
-                if "composite" in layers:
-                    composite = store.studio_layer_image(owned.key, candidate, "composite")
-                else:
-                    composite = render_layered_card(
-                        render=authorized_render, edit=authorized_edit, original=original,
-                        subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
-                        direction=direction,
-                        notes="\n".join(value for value in (reference, subject) if value),
-
-                        save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
-                    )
+                composite = render_backing(store, owned.key, candidate, attempt, authorize, layers,
+                                           generate_portrait, edit_portrait, original, printed, name,
+                                           direction, reference, subject)
                 authorize()
                 store.finish_generation(owned.key, candidate, attempt, None,
                                         failure="lettering_required", draft_png=composite)
                 return _private({"candidate": candidate, "status": "failed", "failure": "lettering_required"})
-            elif original is not None:
-                assert edit_portrait is not None
-                if direction.creative_distance is None:
-                    prompt += (
-                        "\nUse the attached original Magic printing to identify the character and composition. "
-                        "Reimagine the illustration, frame, and lettering together as one complete new card face."
-                    )
-                prompt += (
-                    "\nUse only the pinned game fields above. The source may include flavor text, a set mark, "
-                    "or credits outside those fields."
-                )
-                edit_pair = getattr(provider, "edit_template_card", None)
-                example = deck_frame_reference(store, direction) if callable(edit_pair) else None
-                if example:
-                    prompt += (
-                        "\nImage 1 supplies the subject according to creative distance. Image 2 is the fixed frame "
-                        "and typography sample only. Match its band shapes, fills, title treatment, ornament and "
-                        "alignment, subject to explicit overrides. Ignore its scene, words, symbols and stats."
-                    )
-                    rendered = edit_pair(image=original, style=example, prompt=prompt)
-                else:
-                    rendered = edit_portrait(image=original, prompt=prompt)
-            else:
-                rendered = generate_portrait(prompt=prompt)
+            rendered, attached, prompt = render_portrait(
+                store, provider, generate_portrait, edit_portrait, original, printed, direction,
+                profile, name, flavor, reference, subject,
+            )
             authorize()
             failure = "text_check_failed"
             draft = clean_artwork_png(rendered)
@@ -606,18 +568,30 @@ def _generate_candidate(
                     + "Preserve the complete card text and symbols.\n\n" + prompt
                 )
                 authorize()
-                repaired = edit_portrait(image=portrait_retry_canvas(draft), prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
+                if edit_portrait:
+                    repaired, attached = typography.render(edit_portrait, profile, correction, image=portrait_retry_canvas(draft))
+                else:
+                    repaired, attached = typography.render(generate_portrait, profile, correction)
                 authorize()
                 draft = clean_artwork_png(repaired)
                 png = fit_generated_portrait(draft)
             failure = "text_check_failed"
+            reading = None
+
+            def capture(image):
+                nonlocal reading
+                reading = read_portrait(image)
+                return reading
+
             try:
                 text_check_warning = manual_review or not (
-                    portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
-                    else portrait_text_matches(png, printed, read_portrait, name)
+                    portrait_text_matches(png, printed, capture, name, flavor_text=flavor) if flavor
+                    else portrait_text_matches(png, printed, capture, name)
                 )
             except PortraitVerificationUnavailable:
                 text_check_warning = True
+            check = typography.proof(profile, png, printed, name, attached=attached, reading=reading)
+            text_check_warning = text_check_warning or typography.needs_review(check)
             draft = None
         else:
             kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
@@ -647,9 +621,11 @@ def _generate_candidate(
         png = None
     store.finish_generation(
         owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
-        draft_png=draft, text_check_warning=text_check_warning,
+        draft_png=draft, text_check_warning=text_check_warning, typography_check=check,
     )
     result = {"candidate": candidate, "status": "ready" if png else "failed"}
+    if png and check:
+        result["typography_check"] = check
     if png and text_check_warning:
         result["text_check_warning"] = True
     if png is None and kind == FULL_CARD_KIND:
@@ -741,7 +717,9 @@ def _register_recipe_generation_routes(
             approved.add((oracle, face))
         faces = []
         shared_prints = set()
+        copy_counts = {}
         for choice in owned.face_choices():
+            copy_counts[choice["oracle"]] = choice["copy_count"]
             oracle = choice["oracle"]
             for index in range(len(choice["faces"])):
                 fields = _face_fields(owned.cards, oracle, index)
@@ -755,14 +733,25 @@ def _register_recipe_generation_routes(
         if brief == "":
             raise ArtworkConflict("Choose a recipe before generating drafts.")
         if body.faces is not None:
-            selected = {(entry.oracle, entry.face) for entry in body.faces}
-            if not brief or len(selected) != len(body.faces) or not selected.issubset(faces):
+            allowed = set(faces)
+            selected = []
+            for entry in body.faces:
+                count = copy_counts.get(entry.oracle, 0)
+                if (entry.oracle, entry.face) not in allowed or (
+                    entry.copy_number is not None and (count < 2 or entry.copy_number > count)
+                ):
+                    raise ArtworkConflict("Choose a card face and copy in this deck.")
+                item = recipe_item(entry.oracle, entry.copy_number)
+                selected.append((item, entry.face))
+                if entry.oracle in shared_prints:
+                    shared_prints.add(item)
+            if not brief or len(set(selected)) != len(selected):
                 raise ArtworkConflict("Select distinct card faces in this deck and choose a recipe.")
-            faces = [key for key in faces if key in selected]
+            faces = selected
         included = set(faces)
         sources = {}
         for source in body.source_printings:
-            key = (source.oracle, source.face)
+            key = (recipe_item(source.oracle, source.copy_number), source.face)
             if key not in included or key in sources:
                 raise ArtworkConflict("Choose one base printing for each face in this run.")
             sources[key] = _source_printing(source.source_printing)
@@ -777,7 +766,8 @@ def _register_recipe_generation_routes(
 
         async def render_faces() -> None:
             while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
-                brief, oracle, face = item
+                brief, destination, face = item
+                oracle, number = recipe_destination(destination)
                 candidate = None
                 ok = False
                 try:
@@ -788,12 +778,12 @@ def _register_recipe_generation_routes(
                     require_format(FULL_CARD_KIND, _manual_text_review(printed, direction))
                     # A deck recipe transfers styling. Each card retains its own name and game fields.
                     presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
-                    override = await run_in_threadpool(library.source_printing, run, oracle, face)
+                    override = await run_in_threadpool(library.source_printing, run, destination, face)
                     while True:
                         try:
                             generation = await run_in_threadpool(
                                 store.begin_generation, owned.key, oracle, face, "", presentation=presentation,
-                                use_original_printing=override is None, art_direction=brief,
+                                use_original_printing=override is None, art_direction=brief, copy_number=number,
                                 source_printing=override.to_dict() if override else None,
                                 pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
                             )
@@ -812,7 +802,7 @@ def _register_recipe_generation_routes(
                     await run_in_threadpool(library.stop, owned.key)
                 except (KeyError, RuntimeError, ValueError):
                     pass
-                await run_in_threadpool(library.settle_face, run, lease, oracle, face, candidate, ok)
+                await run_in_threadpool(library.settle_face, run, lease, destination, face, candidate, ok)
 
         async def run_batch() -> None:
             pending_limit = _artwork_queue_limit(runtime, owned.key.owner)
@@ -888,6 +878,7 @@ def _register_studio_proof_routes(
         layout = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
                        if label == "Rules panel"), "")
         return _private({**_artwork_image(owned.cards, image), "lettering_style": style, "lettering_layout": layout,
+                         "typography": typography.pinned(store, owned.key, candidate).model_dump(),
                          "flavor_text": store.studio_flavor(owned.key, candidate)})
 
     @router.put("/candidates/{candidate}/lettering", dependencies=write)
@@ -925,8 +916,11 @@ def _register_studio_proof_routes(
                 warning = True
             except (ValueError, binascii.Error) as exc:
                 raise HTTPException(422, str(exc)) from exc
-            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning)
-            return {"candidate": candidate, "status": "ready", **({"text_check_warning": True} if warning else {})}
+            check = typography.proof(typography.pinned(store, owned.key, candidate), result, printed, name)
+            warning = warning or typography.needs_review(check)
+            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning, typography_check=check)
+            return {"candidate": candidate, "status": "ready", "typography_check": check,
+                    **({"text_check_warning": True} if warning else {})}
 
         return _private(await run_in_threadpool(apply))
 
@@ -998,7 +992,7 @@ def _register_generation_routes(
         except ValidationError as exc:
             raise HTTPException(422, "Choose a saved card face and a supported artwork source.") from exc
         owned.check_revision(body)
-        owned.require_face(body.oracle, body.face)
+        owned.require_face(body.oracle, body.face, body.copy_number)
         requested_face = body.face
         fields = artwork_creation_fields(owned.cards, body.oracle, requested_face)
         body = body.model_copy(update={"face": fields["index"]}) if fields["index"] != requested_face else body
@@ -1044,6 +1038,7 @@ def _register_generation_routes(
                 store.begin_generation, owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
                 use_original_printing=body.use_original_printing, art_direction=direction, layered=body.layered,
                 source_png=source_png, source_printing=override.to_dict() if override else None,
+                copy_number=body.copy_number,
                 flavor=" ".join(body.flavor_text.split()), submission_id=body.submission_id, pending_limit=limit, queued=True,
             )
         except ArtworkConflict:
@@ -1090,7 +1085,10 @@ def _register_generation_routes(
 
     @router.get("/candidates/{candidate}/status")
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        return _private(store.generation_status(owned.key, candidate))
+        # Keep polling compact and backward compatible. The owner workspace carries the proof.
+        status = store.generation_status(owned.key, candidate)
+        status.pop("typography_check", None)
+        return _private(status)
 
     _register_studio_proof_routes(router, store, owned_deck, read_portrait=read_portrait)
 
@@ -1512,6 +1510,26 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
                             background=BackgroundTask(path.unlink, missing_ok=True))
 
 
+def _register_typography_routes(router: APIRouter, store: ArtworkStore, owned_deck, write) -> None:
+    @router.get("/typography")
+    def read_typography(owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        with store.connection() as db:
+            profile = typography.current(db, owned.key)
+        return _private(typography.view(profile))
+
+    @router.post("/typography/preview", dependencies=write)
+    def preview_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        return _private(typography.view(body.profile))
+
+    @router.put("/typography", dependencies=write)
+    def save_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        result = typography.view(body.profile)
+        typography.save(store, owned.key, body.profile)
+        return _private(result)
+
+
 def register_deck_artwork_routes(
     app: FastAPI, storage: Path, *, provider: ArtworkProvider | None = None,
     codex_pairing: CodexArtworkPairing | None = None,
@@ -1631,8 +1649,13 @@ def register_deck_artwork_routes(
             PrintedCardFace.from_view(fields), direction.for_pass(), _display_name(display_name, fields),
             borderless=direction.borderless, integrated_lettering=direction.integrated_lettering,
         )
+        with store.connection() as db:
+            profile = (direction.typography or typography.current(db, owned.key)).resolved(direction.integrated_lettering)
+        prompt += "\n\n" + typography_prompt(profile)
         guidance = (ARTWORK_DIRECTION_PRIORITY if direction.parts else "", direction.composition_guidance)
         return _private({"card": fields, "prompt": "\n\n".join(filter(None, (*guidance, prompt)))})
+
+    _register_typography_routes(router, store, owned_deck, write)
 
     @router.put("/theme", dependencies=write)
     def save_theme(body: ThemeRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
@@ -1648,6 +1671,8 @@ def register_deck_artwork_routes(
     _register_batch_routes(router, batches, owned_deck, provider=provider, codex_pairing=codex_pairing)
     register_artwork_direction_routes(router, store, owned_deck)
     register_recipe_library(router, store, owned_deck)
+    from .creator_templates import register_creator_templates
+    register_creator_templates(app, router, store, owned_deck)
 
     _register_storage_routes(router, store, owned_deck, write)
     editor = getattr(provider, "edit_illustration", None)

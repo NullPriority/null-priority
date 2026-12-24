@@ -1,36 +1,25 @@
 """The printed Saga's final chapter carries a copiable attack ability."""
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.trigger_processing import enqueue_trigger_batch
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "quoted-saga-token.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json", "coming-of-galactus-pinned-cards.json",
-                "summon-fat-chocobo-cards.json",
-            )], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saga quoted token",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='quoted-saga-token.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'coming-of-galactus-pinned-cards.json',
+            'summon-fat-chocobo-cards.json',
+        ),
+        deck_name='Saga quoted token',
+    )
 
     def test_original_galactus_last_chapter_creates_its_copiable_land_attack_and_replays(self):
         game = self.session(7144041)
@@ -80,9 +69,7 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
         saga = self.add(game.engine, "Summon: Fat Chocobo", zone="hand")
         land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="wark-land")
         bystander = self.add(game.engine, "Generic Bound Commander", ref="wark-bystander")
-        self.assert_closed(game, saga)
-        self.prepare(game, mana={"G": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, saga, mana={"G": 5})
         self.cast(game, "A", saga)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, game.state.cards[saga.object_id].counters["lore"])
@@ -93,8 +80,7 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land_offer = next(row for row in offers if row.get("card") == land.ref and row.get("kind") != "cast")
-        acted = game.act("pilot:A", {"action_id": land_offer["id"]})
-        self.assertTrue(acted.ok, acted.summary)
+        acted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_offer["id"]})
         self.assertEqual(1, self.trigger_count(game, token))
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

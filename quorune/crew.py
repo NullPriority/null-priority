@@ -1,10 +1,11 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed ordinary Crew descriptors and aggregate-power cost coordination.
 
 The represented grammar is the printed ``Crew N`` family from CR 702.122a.
-Effects that prohibit a creature from crewing, alternative crew costs, granted
-or copied Crew, and "becomes crewed" triggers remain separate capabilities.
+This owner consumes effective Crew restrictions and payment snapshots.
+Compiler admission for restrictions, grants and triggers is separate.
 """
 
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 from .ability_fragment_primitives import (
+    CANT_CREW_VEHICLES_KIND, CrewProhibitionSpec,
     CREW_POWER_BONUS_KIND, CREW_TOUGHNESS_KIND, CrewPowerBonusSpec, CrewToughnessSpec,
 )
 from .object_query import exact_numeric_characteristic
@@ -25,6 +27,8 @@ if TYPE_CHECKING:
 
 CREW_HANDLER_ID = "ability.activated.crew.v1"
 CREW_MECHANIC_ID = "crew"
+CREW_PROHIBITION_HANDLER = "ability.static.cant-crew-vehicles.v1"
+CREW_PROHIBITION_CAPABILITY = "activation.crew.prohibition"
 RESOLVED_CREW_EVENT = "vehicle.crewed"
 RESOLVED_CREW_CAPABILITY = "trigger.event.resolved_vehicle_crew"
 RESOLVED_CREW_VARIANT = "fixed_source_crew_resolution"
@@ -88,12 +92,7 @@ class OrdinaryCrewAbilitySpec:
         return f"Crew {self.threshold}"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-            "threshold": self.threshold,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(
@@ -229,6 +228,15 @@ class CrewCandidate:
         if type(self.power) is not int:
             raise CrewAbilityError("Crew candidate power must be an integer")
 
+    def to_dict(self) -> dict[str, Any]:
+        return _value_record_to_dict(self, __class__)
+
+    @classmethod
+    def from_dict(cls, row: Mapping[str, Any]) -> CrewCandidate:
+        _exact_fields(row, {"object_id", "object_ref", "logical_object_id", "power"},
+                      field="Crew payer")
+        return cls(**row)
+
     @property
     def ref(self) -> str:
         """Compatibility projection for the existing action-offer facade."""
@@ -264,7 +272,11 @@ class CrewCostPlan:
         if type(self.total_power) is not int:
             raise CrewAbilityError(f"{label} total power must be an integer")
         identities = [candidate.object_id for candidate in self.selected]
-        if len(identities) != len(set(identities)):
+        if self.source_object_id in identities:
+            raise CrewAbilityError(f"{label} cannot pay for itself")
+        if (len(identities) != len(set(identities))
+                or len({payer.object_ref for payer in self.selected}) != len(identities)
+                or len({payer.logical_object_id for payer in self.selected}) != len(identities)):
             raise CrewAbilityError(f"{label} candidates must be distinct")
         if self.total_power != sum(
             candidate.power for candidate in self.selected
@@ -281,15 +293,84 @@ class CrewCostPlan:
             "total_power": self.total_power,
             "source_logical_object_id": self.source_logical_object_id,
             ("crewed_by" if self.kind == "crew" else "saddled_by"): [
-                {
-                    "object_id": candidate.object_id,
-                    "object_ref": candidate.object_ref,
-                    "logical_object_id": candidate.logical_object_id,
-                    "power": candidate.power,
-                }
-                for candidate in self.selected
+                candidate.to_dict() for candidate in self.selected
             ],
         }
+
+
+@dataclass(frozen=True, slots=True)
+class CrewPaymentReceipt:
+    """Read one activation's paid identities without consulting live permanents.
+
+    The stack context already stores both the Crew plan and the independent
+    selected-cost snapshots. Keep those wire records intact for replay. Neither
+    the turn-wide payment relation nor a copied activation is a new payment.
+    """
+
+    activation_ref: str
+    source_incarnation: str
+    payers: tuple[CrewCandidate, ...]
+
+    @classmethod
+    def from_activation(cls, item: Any) -> CrewPaymentReceipt:
+        source = item.context.get("source_logical_object_id")
+        if not all(type(value) is str and value for value in (source, item.ref)):
+            raise CrewAbilityError("Crew resolution requires its activation and source")
+        # Both saved source fields can agree while belonging to another object.
+        # Bind to the stack item's physical source even after it has left play.
+        physical, _, generation = source.rpartition("@")
+        if (not physical or physical != item.source_object_id
+                or re.fullmatch(r"0|[1-9][0-9]*", generation) is None):
+            raise CrewAbilityError("Crew source incarnation differs from its activation")
+        if item.kind == "activated_ability_copy":
+            return cls(item.ref, source, ())
+        raw = item.context.get("crew")
+        if item.kind != "activated_ability" or not isinstance(raw, Mapping):
+            raise CrewAbilityError("Missing original Crew payment")
+        _exact_fields(raw, {"threshold", "total_power", "source_logical_object_id", "crewed_by"},
+                      field="Crew payment")
+        if source != raw["source_logical_object_id"]:
+            raise CrewAbilityError("Crew payment belongs to a different source")
+        rows = raw["crewed_by"]
+        refs = item.context.get("cost_objects")
+        snapshots = item.context.get("cost_object_snapshots")
+        if (not all(isinstance(values, (list, tuple)) for values in (rows, refs, snapshots))
+                or len(rows) != len(refs) or len(rows) != len(snapshots)):
+            raise CrewAbilityError("Crew payment must match the selected objects")
+        selected = []
+        for row, ref, snapshot in zip(rows, refs, snapshots, strict=True):
+            if not isinstance(row, Mapping) or not isinstance(snapshot, Mapping):
+                raise CrewAbilityError("Crew payment requires a payer and snapshot")
+            candidate = CrewCandidate.from_dict(row)
+            counter = snapshot.get("zone_change_counter")
+            if (candidate.object_ref != ref or snapshot.get("ref") != ref
+                    or candidate.object_id != snapshot.get("object_id")
+                    or snapshot.get("category") != "permanent"
+                    or snapshot.get("zone") != "battlefield"
+                    or snapshot.get("controller") != item.controller
+                    or type(counter) is not int or counter < 0
+                    or candidate.logical_object_id != f"{candidate.object_id}@{counter}"):
+                raise CrewAbilityError("Crew payer differs from the cost snapshot")
+            selected.append(candidate)
+        plan = CrewCostPlan(
+            seat=item.controller, source_object_id=item.source_object_id,
+            source_logical_object_id=source, threshold=raw["threshold"],
+            selected=tuple(selected), total_power=raw["total_power"],
+        )
+        return cls(item.ref, source, plan.selected)
+
+
+def crew_contribution_allowed(
+    fragments: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Can this creature crew Vehicles under its effective abilities (CR 702.122d)?"""
+    allowed = True
+    for fragment in fragments:
+        if fragment["kind"] == CANT_CREW_VEHICLES_KIND:
+            # A second grant must validate independently, in either layer order.
+            CrewProhibitionSpec.from_dict(fragment["value"])
+            allowed = False
+    return allowed
 
 
 def crew_candidates(
@@ -301,6 +382,8 @@ def crew_candidates(
 ) -> tuple[CrewCandidate, ...]:
     """Return current Crew or Saddle cost candidates in zone order."""
 
+    if kind not in {"crew", "saddle"}:
+        raise CrewAbilityError("Unknown power tap cost")
     if not isinstance(seat, str) or seat not in host.state.players:
         raise CrewAbilityError(f"{kind.title()} seat is unavailable")
     if (
@@ -337,10 +420,13 @@ def crew_candidates(
             for fragment in fragments if fragment["kind"] == CREW_POWER_BONUS_KIND
         )
         bonus = sum(spec.amount for spec in bonuses if crew or spec.saddle_mounts)
-        if (bonus or substitutes_toughness) and source_has_cost_subtype is None:
+        prohibited = crew and not crew_contribution_allowed(fragments)
+        if (bonus or substitutes_toughness or prohibited) and source_has_cost_subtype is None:
             source_data = host._effective_card_data(source)
             _, source_subtypes, _ = host._type_parts(str(source_data.get("type_line") or ""))
             source_has_cost_subtype = ("vehicle" if crew else "mount") in source_subtypes
+        if prohibited and source_has_cost_subtype:
+            continue
         characteristic = "toughness" if source_has_cost_subtype and substitutes_toughness else "power"
         contribution = exact_numeric_characteristic(card, effective, characteristic)
         if contribution is None:
@@ -382,19 +468,21 @@ def _record_crew_payment(host, plan) -> None:
             target_object_incarnation=plan.source_logical_object_id)
 
 
-def _record_crew_resolution(host, item, source) -> dict[str, object]:
+def _record_crew_resolution(host, item) -> dict[str, object]:
     from .turn_history_model import CREW_RESOLVED_HISTORY
 
     if getattr(host.state.turn_history, "crew_history_version", None) != 1:
         return {}
-    paid = item.context.get("crew", {}).get("crewed_by", ()) if item.kind == "activated_ability" else ()
-    count = len(paid)
-    incarnation = source.logical_object_id
+    receipt = CrewPaymentReceipt.from_activation(item)
+    count = len(receipt.payers)
+    incarnation = receipt.source_incarnation
     first = not any(event.object_incarnation == incarnation
                     for event in host._current_turn_history(CREW_RESOLVED_HISTORY))
     host._record_turn_history(CREW_RESOLVED_HISTORY, actor=item.controller,
                               object_incarnation=incarnation, amount=count)
-    return {"first_crew_this_turn": first, "crew_paid_creature_count": count}
+    # Only the public, activation-local count enters the existing trigger wire.
+    return {"resolved_ability": receipt.activation_ref,
+            "first_crew_this_turn": first, "crew_paid_creature_count": count}
 
 
 def dispatch_resolved_crew(host, item) -> None:
@@ -411,7 +499,7 @@ def dispatch_resolved_crew(host, item) -> None:
     if (source is None or source.zone != "battlefield" or source.phased_out
             or source.logical_object_id != item.context.get("source_logical_object_id")):
         return
-    history = _record_crew_resolution(host, item, source)
+    history = _record_crew_resolution(host, item)
     from .rules.crew_capability_shapes import FIRST_CREW_DRAW_CAPABILITY
 
     subscriptions = (
@@ -421,7 +509,7 @@ def dispatch_resolved_crew(host, item) -> None:
     if any(event_has_capability_subscriber(host, RESOLVED_CREW_EVENT, capability) for capability in subscriptions):
         host._dispatch_semantic_event(RESOLVED_CREW_EVENT, {
             "card": source.ref, "controller": source.controller,
-            "resolved_ability": item.ref, **history,
+            **(history or {"resolved_ability": item.ref}),
         })
 
 
@@ -615,6 +703,8 @@ __all__ = [
     "CREW_HANDLER_ID",
     "CREW_MECHANIC_ID",
     "CrewAbilityError",
+    "CANT_CREW_VEHICLES_KIND",
+    "CrewPaymentReceipt",
     "CrewCandidate",
     "CrewCostHost",
     "CrewCostPlan",
@@ -623,6 +713,7 @@ __all__ = [
     "commit_crew_cost",
     "compile_ordinary_crew_ability",
     "crew_candidates",
+    "crew_contribution_allowed",
     "ordinary_crew_handler_descriptor",
     "pay_crew_cost",
     "prepare_crew_cost",

@@ -7,11 +7,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Enchant creature\nWhen this Aura enters, put a +1/+1 counter on enchanted creature.\n'
       'Enchanted creature has "Whenever this creature attacks, double the number of +1/+1 counters on it. '
@@ -28,9 +26,7 @@ class LevelUpGrantedAttackTests(InheritedNativeFixture,unittest.TestCase):
             'colors':['G'],'color_identity':['G'],'keywords':['Enchant']}
         cards.append(source);fixture=folder/'level-up.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'level-up.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Level Up',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Level Up')
 
     def test_original_aura_and_quoted_trigger_require_native_grammar(self):
         source=self.db.lookup('Level Up',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

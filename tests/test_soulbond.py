@@ -1,5 +1,7 @@
 """Independent pinned CR 702.95 pairing and complete source contracts."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -19,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SoulbondCompilerTests(unittest.TestCase):
@@ -47,7 +50,7 @@ class SoulbondCompilerTests(unittest.TestCase):
         record = replace(query_record(text), keywords=('Soulbond',))
         caps = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=caps).status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cid in ('pairing.soulbond','continuous.soulbond.paired_grant'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cid).update(status='blocked', blockers=['omitted Soulbond owner'])
@@ -202,15 +205,9 @@ class SoulbondRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/event-player-subject-cards.json',
             ROOT / 'tests/fixtures/conditional-copy-value-cards.json',
             ROOT / 'tests/fixtures/aggregated-zone-event-triggers.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Soulbond', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Soulbond', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_wingcrafter_has_complete_normal_binding(self):
         card = self.db.lookup('Wingcrafter')
@@ -244,8 +241,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         partner = self.add(session.engine, "Generic Bound Body", ref="paired-damage-partner")
         unrelated = self.add(session.engine, "Generic Bound Body", ref="unpaired-damage-recipient")
         sweep = self.add(session.engine, "Blasphemous Act", zone="hand", ref="paired-damage-sweep")
-        self.prepare(session, mana={"R": 2, "C": 14})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"R": 2, "C": 14})
         self.cast(session, "A", donna)
         pairing = self.resolve(session)
         self.assertEqual("semantic.choice", pairing.kind)
@@ -263,8 +259,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         triggers = session.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
         self.assertEqual(2, len(triggers))
         command = {"action_id": "order", "triggers": [row["id"] for row in reversed(triggers)]}
-        outcome = session.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, session.act, "pilot:A", command)
         for player in ("B", "C"):
             self.assertEqual("semantic.target", session.state.pending_decision.kind)
             if player == "B":
@@ -291,8 +286,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Wingcrafter', zone='hand', ref='soulbond-source')
         partner = self.add(session.engine, 'Generic Bound Body', ref='soulbond-partner')
         enemy = self.add(session.engine, 'Generic Bound Body', seat='B', ref='enemy-soulbond-candidate')
-        self.prepare(session, mana={'U':2, 'C':4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':2, 'C':4})
         self.cast(session, 'A', source)
         decision = self.resolve(session)
         self.assertIsNotNone(decision, 'A normal Soulbond entry must offer a real pairing choice')
@@ -305,8 +299,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         command = {'action_id':'choose', 'cards':[partner.ref]}
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         for card in (source, partner):
             self.assertIn('flying', session.engine._combat_keywords(session.state.cards[card.object_id]))
@@ -318,8 +311,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Wingcrafter', ref='old-soulbond-source')
         older = self.add(session.engine, 'Generic Bound Body', ref='old-unpaired-creature')
         entrant = self.add(session.engine, 'Generic Bound Body', zone='hand', ref='entering-creature')
-        self.prepare(session, mana={'W':4,'C':12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W':4,'C':12})
         self.cast(session, 'A', entrant)
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
@@ -330,8 +322,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {'action_id':'choose','cards':[older.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {'action_id':'choose','cards':[]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id':'choose','cards':[]})
         self.assertIsNone(self.resolve(session))
         self.assertFalse(session.state.soulbond_pairs)
         self.assertNotIn('flying', session.engine._combat_keywords(source))
@@ -341,8 +332,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         session = self.session(702_095_003)
         source = self.add(session.engine, 'Wingcrafter', zone='hand', ref='departing-soulbond')
         partner = self.add(session.engine, 'Generic Bound Body', ref='surviving-partner')
-        self.prepare(session, mana={'U':2,'C':4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':2,'C':4})
         self.cast(session, 'A', source)
         self.assertIsNotNone(self.resolve(session))
         self.assertTrue(session.act('pilot:A', {'action_id':'choose','cards':[partner.ref]}).ok)
@@ -368,8 +358,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Wingcrafter', zone='hand', ref='ability-loss-source')
         partner = self.add(session.engine, 'Generic Bound Body', ref='ability-loss-partner')
         spell = self.add(session.engine, 'Humble', zone='hand', ref='remove-source-abilities')
-        self.prepare(session, mana={'U':3,'W':3,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':3,'W':3,'C':8})
         self.cast(session, 'A', source)
         self.resolve_spell(session, source)
         self.assertEqual(1, len(session.state.stack))
@@ -412,8 +401,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         session = self.session(702_095_006)
         first = self.add(session.engine, 'Wingcrafter', ref='paired-wingcrafter')
         second = self.add(session.engine, 'Wolfir Silverheart', zone='hand', ref='paired-wolfir')
-        self.prepare(session, mana={'G':4,'C':12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G':4,'C':12})
         self.cast(session, 'A', second)
         decision = self.resolve(session)
         self.assertIsNotNone(decision)
@@ -461,8 +449,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         session = self.session(702_095_008)
         source = self.add(session.engine, 'Deadeye Navigator', zone='hand', ref='paired-navigator')
         partner = self.add(session.engine, 'Generic Bound Body', ref='blink-pair-recipient')
-        self.prepare(session, mana={'U':8,'C':20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':8,'C':20})
         self.cast(session, 'A', source)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.assertTrue(session.act('pilot:A', {'action_id':'choose','cards':[partner.ref]}).ok)
@@ -527,8 +514,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, 'Doom Weaver', zone='hand', ref='paired-doom-weaver')
         partner = self.add(session.engine, 'Generic Bound Body', ref='doomed-recipient')
         spell = self.add(session.engine, 'Murder', zone='hand', ref='destroy-paired-recipient')
-        self.prepare(session, mana={'B':8,'C':20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'B':8,'C':20})
         self.cast(session, 'A', source)
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         self.assertTrue(session.act('pilot:A', {'action_id':'choose','cards':[partner.ref]}).ok)
@@ -545,8 +531,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         session = self.session(702_095_017)
         source = self.add(session.engine, 'Wingcrafter', ref='simultaneous-soulbond-source')
         spell = self.add(session.engine, 'Raise the Alarm', zone='hand', ref='two-entering-creatures')
-        self.prepare(session, mana={'W':4,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W':4,'C':8})
         self.cast(session, 'A', spell)
         decision = self.resolve(session)
         self.assertEqual('trigger.order', decision.kind)
@@ -569,8 +554,7 @@ class SoulbondRuntimeTests(unittest.TestCase):
         session, source, partner = self.paired_fixture(702_095_018)
         free = self.add(session.engine, 'Generic Bound Body', ref='new-token-partner')
         spell = self.add(session.engine, 'Cackling Counterpart', zone='hand', ref='copy-soulbond-creature')
-        self.prepare(session, mana={'U':6,'C':12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':6,'C':12})
         self.cast(session, 'A', spell, [source.ref])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == 'battlefield']

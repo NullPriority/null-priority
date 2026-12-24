@@ -1,4 +1,5 @@
 """CR 605.3b/608.2c: counter depletion is a post-mana resolution result."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -20,6 +21,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_fixed_mana_abilities as actions
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 
 LANDS=('Hickory Woodlot','Saprazzan Skerry','Peat Bog','Sandstone Needle','Remote Farm','Gemstone Mine')
 
@@ -65,8 +67,7 @@ class DepletingManaNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Depleting mana sources',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def finish(self,s,private):
         for seat in 'ABCD':
@@ -126,7 +127,7 @@ class DepletingManaNativeTests(unittest.TestCase):
         self.finish(s,private)
 
     def test_depletion_capability_blocker_and_omitted_result_mutant_are_detected(self):
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']==CAP).update(status='blocked',blockers=['missing result owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         ir=compile_oracle_card(self.db.lookup('Gemstone Mine',fuzzy=False),capability_registry=registry)

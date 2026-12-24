@@ -1,5 +1,6 @@
 """Committed occurrences feed the existing public condition consumers."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,9 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.public_state_queries import fixed_public_state_condition
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnHistory, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
@@ -26,6 +25,7 @@ from quorune.turn_history import committed_token_count, prospective_cast_history
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
+from native_database_fixture import finish_bound_native_database
 
 
 _VOID = "a nonland permanent left the battlefield this turn or a spell was warped this turn"
@@ -107,12 +107,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
             "committed-occurrence-history-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed occurrences", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Committed occurrences")
 
     def _actions(self, session, seat="A"):
         return session.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -124,8 +119,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": row["id"], "cost_option": option, "pay": "auto"}
         if reserve:
             command["reserve"] = reserve
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_actual_countered_warp_and_ordinary_cast_are_distinct_for_void(self):
         for index, warped in enumerate((False, True)):
@@ -193,8 +187,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                 choice = {"action_id": "choose", "card": discard.ref}
                 self.assertFalse(session.act("pilot:D", choice).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", choice)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
                 self.replay(session)
@@ -209,8 +202,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(engine, "Generic Bound Growth", seat="B", zone="graveyard", ref="departed-instant")
         for card in (anchor, relic, exile, flashback):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 5, "W": 1, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "W": 1, "U": 1})
         activation_prefix = "activate:" + anchor.ref + ":"
         self.assertFalse(any(row["id"].startswith(activation_prefix) for row in self._actions(session)))
         self.cast_for(session, "A", exile, ["B"], reserve={"C": 2, "U": 1})
@@ -234,8 +226,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.end_step(session)
         self.assertTrue(any(item.source_object_id == relic.object_id for item in session.state.stack))
@@ -257,9 +248,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                 if copy_spell:
                     reflection = self.add(engine, "Reflections of Littjara", zone="hand")
                     bear = self.add(engine, "Grizzly Bears", zone="hand")
-                    self.assert_closed(session, reflection)
-                    self.prepare(session, mana={"C": 5, "U": 1, "G": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, reflection, mana={"C": 5, "U": 1, "G": 1})
                     self.cast_for(session, "A", reflection, reserve={"C": 1, "G": 1})
                     self.assertEqual("replacement.order", self.resolve(session).kind)
                     ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -270,8 +259,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.cast(session, "A", bear)
                 else:
                     alarm = self.add(engine, "Raise the Alarm", zone="hand")
-                    self.prepare(session, mana={"C": 1, "W": 1})
-                    self.checkpoint(session)
+                    scenario.prepare_checkpoint(self, session, mana={"C": 1, "W": 1})
                     self.cast(session, "A", alarm)
                 self.assertIsNone(self.resolve(session))
                 self.assertEqual(1 if copy_spell else 2, sum(

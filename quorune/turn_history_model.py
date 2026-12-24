@@ -172,6 +172,7 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
     rules_names: tuple[str, ...] | None = None
     spell_colors: tuple[str, ...] | None = None
     treasure_mana_spent: int | None = None
+    has_x_cost: bool | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_snapshot_shareable", None)
@@ -209,12 +210,18 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         ):
             raise ValueError("As-cast spell colors require their canonical cast identity")
         if self.treasure_mana_spent is not None and (
-            self.kind != "spell_cast" or type(self.treasure_mana_spent) is not int
+            self.kind not in ("spell_cast", "permanent_entered")
+            or (self.kind == "permanent_entered" and self.token is True)
+            or type(self.treasure_mana_spent) is not int
             or self.treasure_mana_spent < 1
             or type(self.actor) is not str or not self.actor
             or type(self.object_incarnation) is not str or not self.object_incarnation
         ):
-            raise ValueError("Treasure mana expenditure requires an exact completed cast")
+            raise ValueError("Treasure mana expenditure requires an exact completed cast or non-token permanent entry")
+        if self.has_x_cost is not None and (
+            self.kind != "spell_cast" or type(self.has_x_cost) is not bool
+        ):
+            raise ValueError("Spell X-cost history requires a boolean on a spell_cast event")
         if self.kind == "permanent_died":
             if (type(self.actor) is not str or not self.actor
                 or type(self.object_incarnation) is not str or not self.object_incarnation
@@ -375,6 +382,8 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
             payload["spell_colors"] = list(self.spell_colors)
         if self.treasure_mana_spent is None:
             payload.pop("treasure_mana_spent")
+        if self.has_x_cost is None:
+            payload.pop("has_x_cost")
         return payload
 
     @classmethod
@@ -497,8 +506,15 @@ class TurnHistory:
     entry_creature_subtype_history_version: int | None = None
     combat_phase_history_version: int | None = field(default=None, kw_only=True)
     combat_phases_begun: int | None = field(default=None, kw_only=True)
+    first_combat_progress: str | None = field(default=None, kw_only=True)
 
     def _validate_envelope(self) -> None:
+        if self.first_combat_progress is not None:
+            from .rules.combat_window import FIRST_COMBAT_PROGRESS
+
+            if (self.combat_phase_history_version is None or type(self.first_combat_progress) is not str
+                    or self.first_combat_progress not in FIRST_COMBAT_PROGRESS):
+                raise ValueError("Invalid first combat progress")
         if self.combat_phase_history_version is not None or self.combat_phases_begun is not None:
             from _quorune_rules_native import native_validate_combat_phase_count
 
@@ -669,6 +685,8 @@ class TurnHistory:
             "schema_version": self.schema_version,
             "turn_sequence": self.turn_sequence,
             "events": [event.to_dict() for event in self.events],
+            **({"first_combat_progress": self.first_combat_progress}
+               if self.first_combat_progress is not None else {}),
             **({"combat_phase_history_version": 1, "combat_phases_begun": self.combat_phases_begun}
                if self.combat_phase_history_version is not None else {}),
             **({"arrival_history_version":1} if self.arrival_history_version is not None else {}),
@@ -732,6 +750,8 @@ class TurnHistory:
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
         _validate_serialized_spell_cast_values(data)
+        if "first_combat_progress" in data and data["first_combat_progress"] is None:
+            raise ValueError("Missing first combat progress")
         if "combat_phase_history_version" in data or "combat_phases_begun" in data:
             from _quorune_rules_native import native_validate_combat_phase_count
 
@@ -790,6 +810,7 @@ class TurnHistory:
             permanent_entry_token_history_version=data.get("permanent_entry_token_history_version"),
             entry_creature_subtype_history_version=data.get("entry_creature_subtype_history_version"),
             combat_phase_history_version=data.get("combat_phase_history_version"),
+            first_combat_progress=data.get("first_combat_progress"),
             combat_phases_begun=data.get("combat_phases_begun"),
             creature_spell_counter_history_version=data.get("creature_spell_counter_history_version"),
             graveyard_type_history_version=data.get("graveyard_type_history_version"),

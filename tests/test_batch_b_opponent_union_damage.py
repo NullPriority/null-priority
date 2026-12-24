@@ -1,4 +1,5 @@
 """Original opponent/creature/planeswalker target-domain and loyalty witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,13 +7,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_capability_shapes import fixed_damage_node_capabilities
 from quorune.rules.opponent_damage_target import opponent_damage_target_template
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class OpponentUnionDamageWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -35,10 +34,7 @@ class OpponentUnionDamageWitnesses(InheritedNativeFixture, unittest.TestCase):
         database = folder / "opponent-union-damage.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
                                 ROOT / "tests/fixtures/nicol-bolas-god-pharaoh-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opposing target domains", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Opposing target domains")
 
     def test_source_parser_consumes_the_whole_typed_target_clause(self):
         text = ("Umbral Strategist deals 7 damage to target opponent, creature an opponent controls, "
@@ -64,9 +60,7 @@ class OpponentUnionDamageWitnesses(InheritedNativeFixture, unittest.TestCase):
         artifact = self.add(game.engine, "Umbral Marker", seat="D", ref="ARTIFACT")
         source.counters["loyalty"] = 7
         opposing_walker.counters["loyalty"] = 9
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":")
                       and (row.get("cost_summary") or {}).get("loyalty") == -4)
@@ -82,8 +76,7 @@ class OpponentUnionDamageWitnesses(InheritedNativeFixture, unittest.TestCase):
             result = game.act("pilot:A", {"action_id": action["id"], "targets": [ref]})
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": action["id"], "targets": ["B"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "targets": ["B"]})
         game.engine.move_card(source.object_id, "graveyard", reason="Lose the original planeswalker")
         self.checkpoint(game)
         game = self.replay(game, load=True)

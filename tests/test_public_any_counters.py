@@ -1,5 +1,7 @@
 """CR122.1/122.2/611.3: any-kind presence and individual counter totals."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import itertools
@@ -10,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.object_predicate import PermanentStatePredicateSpec,ObjectQuerySpec,ObjectQueryError
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.record import authoritative_state_hash
@@ -21,6 +21,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicAnyCounterModelTests(unittest.TestCase):
@@ -62,7 +63,7 @@ class PublicAnyCounterModelTests(unittest.TestCase):
     def test_capability_withdrawal_preserves_any_counter_and_total_residuals(self):
         for cap,text in (('state_query.permanent.any_counter',"Defender\nAs long as this creature has a counter on it, it can attack as though it didn't have defender."),
                 ('quantity_expression.public_counter_total',"Defender\nAs long as there are two or more counters among creatures you control, this creature can attack as though it didn't have defender.")):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn counter query'])
             ir=compile_oracle_card(record(text,'Creature'),capability_registry=CapabilityRegistry(raw),
                 capability_profile='commander_review')
@@ -145,12 +146,9 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'any-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-any-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Any counters',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Any counters', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def private_replay(self,session,private):
         for seat in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+seat,full=True)))
@@ -200,8 +198,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         creature.counters.update({"+1/+1": 3, "charge": 7})
         land.counters.update({"+1/+1": 4, "charge": 2})
         foreign.counters["+1/+1"] = 6
-        self.prepare(session, mana={"C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4})
         for source in (formation, surveyor):
             self.assertTrue(self.binding(session, source)["strict_capability_ready"])
             self.cast(session, "A", source)
@@ -215,7 +212,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
     def test_named_counter_withdrawal_and_lowering_omission_reject_complete_sources(self):
         from quorune.characteristic_fragments import NAMED_COUNTER_TOTAL_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NAMED_COUNTER_TOTAL_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the current named counter collection owner"])
         withdrawn = CapabilityRegistry(raw)
@@ -357,8 +354,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         action=next(r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             if str(r['id']).startswith('activate:'+source.ref+':'))
-        result=session.act('pilot:A',{'action_id':action['id'],'targets':[body.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'targets':[body.ref]})
         self.cast(session,'A',removal,[body.ref]);session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield',session.state.cards[body.object_id].zone)
@@ -443,8 +439,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         self.assertFalse(flying(late))
         self.until(session,lambda s:s.state.active_player=='A' and s.state.pending_decision is not None
             and s.state.pending_decision.kind=='combat.attackers')
-        result=session.act('pilot:A',{'action_id':'attack','attackers':{}})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'attack','attackers':{}})
         self.until(session,lambda s:s.state.active_player=='B' and s.state.phase=='precombat_main')
         self.assertFalse(flying(body));self.assertFalse(flying(late))
         self.private_replay(session,private)

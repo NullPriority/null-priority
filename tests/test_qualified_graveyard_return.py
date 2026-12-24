@@ -1,24 +1,21 @@
 """Subtype-qualified graveyard selection after the original Balemurk trigger."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import object_matches_query
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_return_choices import (
     CAPABILITY, MECHANIC, OPERATION, QUALIFIED_CHOICE_CAPABILITY, GraveyardReturnSelection,
     graveyard_return_candidates, graveyard_return_choice_node_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 from test_graveyard_return_choices import row
 
 
@@ -94,23 +91,17 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
     options = _graveyard.options
     choose = _graveyard.choose
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "qualified-graveyard-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/graveyard-salvage-cards.json",
-            ROOT / "tests/fixtures/source-event-player-damage-cards.json",
-            ROOT / "tests/fixtures/upkeep-creature-token-absence-cards.json",
-            ROOT / "tests/fixtures/fixed-mana-result-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Qualified graveyard return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="qualified-graveyard-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "graveyard-salvage-cards.json",
+            "source-event-player-damage-cards.json",
+            "upkeep-creature-token-absence-cards.json",
+            "fixed-mana-result-cards.json",
+        ),
+        deck_name="Qualified graveyard return",
+    )
 
     def test_actual_balemurk_entry_mills_then_offers_an_owned_creature_or_planeswalker(self):
         game = self.session(702176250)
@@ -123,9 +114,7 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
         fifth, creature, changeling, land, artifact = self.library(
             game, ["Forest", "Grizzly Bears", "Universal Automaton", "Forest", "Sol Ring"],
         )
-        self.assert_closed(game, overlord)
-        self.prepare(game, mana={"C": 1, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, overlord, mana={"C": 1, "B": 1})
         self.priority(game, "A")
         offer = self.action(game, "A", overlord)
         cast = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "impending", "pay": "auto"})
@@ -152,7 +141,7 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
 
         unrelated = self.db.lookup("Grapple with the Past")
         original = self.db.lookup("Overlord of the Balemurk")
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == QUALIFIED_CHOICE_CAPABILITY)
         entry.update(status="blocked", blockers=["withheld subtype qualification"])
         registry = CapabilityRegistry(raw)
@@ -169,9 +158,7 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
         overlord = self.add(game.engine, "Overlord of the Balemurk")
         creature = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="BAL_OLD_CREATURE")
         land, = self.library(game, ["Forest"])
-        self.assert_closed(game, overlord)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, overlord)
         self.attack(game, [(overlord, "B")])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertEqual({creature.ref}, self.options(game))

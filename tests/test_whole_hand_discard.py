@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR701/121/608: all discard destinations precede following draws."""
 
@@ -9,14 +11,13 @@ import unittest
 import json
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class WholeHandDiscardCompilerTests(unittest.TestCase):
@@ -49,7 +50,7 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
         self.assertEqual(('B', 'C'), selected.intents[0].players)
         for change in ({'actor':'B'},{'players':['B','unknown']},{'players':True},{'extra':0}):
             with self.assertRaises(ValueError):WholeHandDiscardHandler().lower({**base,**change},context)
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in data['capabilities'] if r['id']=='zone.discard.whole_hand').update(status='blocked',blockers=['Whole-hand authority withdrawn'])
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
@@ -78,10 +79,8 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/whole-hand-discard-cards.json',
             ROOT/'tests/fixtures/batched-support-assurance-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Whole hand witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Whole hand witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -103,16 +102,14 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
             incumbents[seat] = self.add(engine, "Generic Bound Plains", seat=seat, zone="graveyard", ref="before-" + seat)
         action = self.ready(session, source, {"C": 5, "B": 3})
         self.checkpoint(session)
-        done = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
         self.assertEqual(1, current.counters.get("divinity"))
         self.assertIn("indestructible", session.engine._combat_keywords(current))
         activate, = (row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                      if row["id"].startswith(f"activate:{current.ref}:"))
-        done = session.act("pilot:A", {"action_id": activate["id"], "pay": "auto"})
-        self.assertTrue(done.ok, done.summary)
+        done = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": activate["id"], "pay": "auto"})
         self.assertNotIn("divinity", session.state.cards[source.object_id].counters)
         self.assertNotIn("indestructible", session.engine._combat_keywords(session.state.cards[source.object_id]))
         self.assertEqual("semantic.choice", self.resolve(session).kind)
@@ -177,11 +174,6 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         boundaries = (
             ('Rasputin Dreamweaver', 'counter.placement.quantity_replacement',
              ('residual.replacement.damage-prevention',)),
-            ('Rotating Fireplace', 'mana.production.public_quantity',
-             ('capability.zone.entry.tapped_state',
-              'capability.counter.producer.fixed_self_entry',
-              'residual.activated_effect.unparsed-time-travel-activate',
-              'residual.activated_effect.ordered-effect-composition')),
             ('The Flame of Keld', 'zone.discard.whole_hand',
              ('residual.card_form.ordinary-saga-chapter-event-binding',)),
             ('Chandra Ablaze', 'zone.discard.whole_hand',
@@ -208,6 +200,20 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
                 self.assertFalse(binding['compatible_ready'])
                 self.assertIn('trust_basis:unresolved', binding['blockers'])
 
+        # Rotating Fireplace's time-travel sibling is now promoted exact (time-travel-v1).
+        rf_record = self.db.lookup('Rotating Fireplace')
+        rf_ir = compile_oracle_card(rf_record, capability_registry=self.registry,
+                                    capability_profile='commander_review')
+        self.assertEqual('exact', rf_ir.status, rf_ir.material_residuals)
+        rf_deps = {cap for face in rf_ir.faces for node in face.nodes for cap in node.capability_dependencies}
+        self.assertLessEqual({
+            'mana.production.public_quantity',
+            'zone.entry.tapped_state',
+            'counter.producer.fixed_self_entry',
+            'keyword_action.time_travel',
+            'counter.producer.time_travel',
+        }, rf_deps)
+
     def test_actual_wits_end_revalidates_departed_player_without_discarding_survivors(self):
         session = self.session(285013)
         engine = session.engine
@@ -226,8 +232,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         for _ in range(8):
             if engine.state.priority_player == 'B':
                 break
-            result = session.act(session.pending_principals()[0], {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {'action_id':'pass'})
         self.assertEqual('B', engine.state.priority_player)
         departed = session.act('pilot:B', {'action_id':'concede', 'choices':{'confirm_concede':True}})
         self.assertTrue(departed.ok, departed.summary)
@@ -251,8 +256,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         rejected=session.act('pilot:C',{'action_id':action['id'],'pay':'auto'})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         original=engine.move_objects_simultaneously_intent
         batches=[]
         def observe(intent):
@@ -301,8 +305,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         originals={s:tuple(engine.state.players[s].zones['hand']) for s in 'ABCD'}
         originals['A']=tuple(i for i in originals['A'] if i!=spell.object_id)
         action=self.ready(session,spell,{'R':1,'C':2});self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         pending=self.resolve(session);self.assertEqual('replacement.order',pending.kind)
         self.assertNotIn(private.ref,str(session.packet('pilot:C',full=True)))
         self.assertTrue(all(engine.state.cards[i].zone=='hand' for ids in originals.values() for i in ids))
@@ -387,8 +390,7 @@ class WholeHandDiscardRuntimeTests(unittest.TestCase):
         self.add(engine,'Dauthi Voidwalker');self.add(engine,'Dauthi Voidwalker',ref='pending-second-voidwalker')
         spell=self.add(engine,'Wheel of Fortune',zone='hand')
         action=self.ready(session,spell,{'R':1,'C':2})
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         pending=self.resolve(session);self.assertEqual('replacement.order',pending.kind)
         principal=session.pending_principals()[0];packet=session.packet(principal,full=True)['decision']
         # Owner diagnostic: introduce a new hand member behind a pending

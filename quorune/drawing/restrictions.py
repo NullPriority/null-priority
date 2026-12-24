@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
@@ -86,12 +87,7 @@ class DrawPermission:
         return remaining is None or requested <= remaining
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "player": self.player,
-            "drawn_this_turn": self.drawn_this_turn,
-            "maximum_per_turn": self.maximum_per_turn,
-            "restriction_ids": list(self.restriction_ids),
-        }
+        return _value_record_to_dict(self, __class__, convert={'restriction_ids': 'list'})
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "DrawPermission":

@@ -1,34 +1,24 @@
 """Observe the opponent's cast turn and create one fixed creature token."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.spell_cast_events import OFF_TURN_OPPONENT_TOKEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class OffTurnOpponentCastTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "off-turn-opponent-cast.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "off-turn-opponent-cast-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("March", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="off-turn-opponent-cast.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "off-turn-opponent-cast-token-cards.json",
+        ),
+        deck_name="March",
+    )
 
     def test_march_uses_only_original_opponent_off_turn_casts_and_replays(self):
         for active, caster in (("A", "B"), ("B", "B"), ("B", "A")):
@@ -38,9 +28,7 @@ class OffTurnOpponentCastTokenTests(InheritedNativeFixture, unittest.TestCase):
                 spell = self.add(session.engine, "Unsummon", seat=caster, zone="hand")
                 bear = self.add(session.engine, "Grizzly Bears", seat="C")
                 self.add(session.engine, "Island", seat=caster, ref="march-spell-land")
-                self.assert_closed(session, origin)
-                self.prepare(session, actor=active, active=active)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, origin, actor=active, active=active)
                 self.cast_for(session, caster, spell, [bear.ref])
                 eligible = active == "A" and caster == "B"
                 self.assertEqual(int(eligible), self.trigger_count(session, origin))

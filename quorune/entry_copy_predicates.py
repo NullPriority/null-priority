@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 ENTRY_COPY_PREDICATE_HANDLER='replacement.zone.entry-copy.v4'
@@ -25,12 +25,10 @@ class EntryCopyPredicate:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is EntryCopyPredicate:
-            native = _generated_decode("decode_entry_copy_predicate", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','kind'}:raise ValueError('Entry copy predicate fields are closed')
-        return cls(value['kind'],value['schema_version'])
+        fields = _native_codecs.decode_entry_copy_predicate(value)
+        if fields is None:
+            raise ValueError('Entry copy predicate fields are closed')
+        return cls(**fields)
 
 
 def actual_entry_mana_spent(host,card):

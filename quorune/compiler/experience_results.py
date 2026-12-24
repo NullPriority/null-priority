@@ -100,9 +100,8 @@ def experience_cast_trigger_node(*, node_id, line, material_line, span,
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                               reason="The cast threshold requires its original experience and cast facts",
-                               blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+                               reason="The cast threshold requires its original experience and cast facts",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span,
@@ -110,8 +109,7 @@ def experience_cast_trigger_node(*, node_id, line, material_line, span,
         effects=(thaw_value(RESULT),), lowerable=True, exact=not blocked,
         template_id=TEMPLATE, residual_ids=blocked, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-122-counters", "cr-603-handling-triggered-abilities"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 
@@ -134,9 +132,8 @@ def experience_attack_node(*, node_id, line, material_line, span, source_name,
         experience_attack_loot_dependencies() if loot else experience_attack_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-                               reason="Attack experience requires its completed discard choice and current history authority",
-                               blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+                               reason="Attack experience requires its completed discard choice and current history authority",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, event="creature.attacks",
@@ -145,8 +142,7 @@ def experience_attack_node(*, node_id, line, material_line, span, source_name,
         lowerable=True, exact=not blocked,
         template_id="self-attack-optional-experience-loot-v1" if loot else EXPERIENCE_ATTACK_TEMPLATE, residual_ids=blocked,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), mechanics=(EXPERIENCE_MECHANIC, "cr-122-counters"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )
 
 

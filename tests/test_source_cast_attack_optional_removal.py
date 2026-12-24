@@ -1,18 +1,13 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_target_results import optional_target_result_payload_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Cityscape Leveler"
@@ -21,18 +16,11 @@ EVENTS = ("spell.cast", "creature.attacks")
 
 
 class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "optional-removal.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / FIXTURE], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Source cast and attack", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='optional-removal.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-cast-attack-optional-removal-cards.json'),
+        deck_name='Source cast and attack',
+    )
 
     def powerstones(self, game):
         return [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token
@@ -90,14 +78,12 @@ class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.Test
                      if program.event in EVENTS]
         self.assertEqual(set(EVENTS), {program.event for program in generated})
         self.assertEqual(2, len({program.key for program in generated}))
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8})
         self.cast(game, "A", source)
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
         for invalid in ([land.ref], [protected.ref, second.ref]):
             before = authoritative_state_hash(game.state)
-            result = game.act("pilot:A", {"action_id": "choose", "targets": invalid})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": invalid})
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.target(game, "A", [protected.ref])
         self.assertEqual(1, self.trigger_count(game, source))
@@ -130,8 +116,7 @@ class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.Test
                 target = self.add(game.engine, "Grizzly Bears", seat="B")
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 self.add(game.engine, "Island", seat="B")
-                self.prepare(game, mana={"C": 8})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 8})
                 self.cast(game, "A", source)
                 self.target(game, "A", [target.ref] if stale else [])
                 if stale:
@@ -153,13 +138,11 @@ class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.Test
         other.acquired_control_turn_count = -1
         target = self.add(game.engine, "Darksteel Citadel", seat="C")
         eligible = self.add(game.engine, "Grizzly Bears", seat="C", ref="attack-removal-target")
-        self.prepare(game, mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 8})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offer["id"], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
         returned = game.state.cards[source.object_id]
@@ -169,8 +152,7 @@ class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.Test
         self.assertEqual([], self.powerstones(game))
         self.attack(game, [(returned, "B"), (other, "D")])
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
-        self.assertFalse(refused.ok, refused.summary)
+        refused = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.target(game, "A", [eligible.ref])
         self.assertEqual(1, self.trigger_count(game, source))

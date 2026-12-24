@@ -1,10 +1,10 @@
 """CR120/603.7: committed creature damage retains its actual recipient."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json,tempfile,unittest
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
@@ -12,14 +12,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'dealt-damage-recipient.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/dealt-damage-recipient-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Damaged creatures',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
-            DeckEntry('Generic Bound Plains',14)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='dealt-damage-recipient.sqlite3',
+        sources=('bound-effect-program-cards.json', 'dealt-damage-recipient-cards.json'),
+        deck_name='Damaged creatures',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def test_actual_combat_retains_damaged_objects_after_source_departure_and_recipient_blink(self):
         s=self.session(120603701)
@@ -74,9 +73,7 @@ class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.add(session.engine, 'Plains', ref='untap-damage-source-mana')
         self.add(session.engine, 'Plains', seat='B', ref='untap-damage-recipient-mana')
         warrior.acquired_control_turn_count = -1
-        self.assert_closed(session, warrior)
-        self.prepare(session, mana={'C': 1, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, warrior, mana={'C': 1, 'R': 1})
 
         self.cast(session, 'A', noncombat, [warrior.ref, wall.ref])
         self.resolve_top(session)
@@ -127,9 +124,7 @@ class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                 sniper.acquired_control_turn_count = -1
                 flyer.tapped = True
                 original_flyer = flyer.logical_object_id
-                self.assert_closed(session, sniper)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, sniper)
                 offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                                if row['id'].startswith('activate:' + sniper.ref + ':'))
                 result = session.act('pilot:A', {'action_id': offered['id'], 'targets': [flyer.ref], 'pay': 'auto'})
@@ -170,8 +165,7 @@ class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                 for object_id in tuple(game.state.players["A"].zones["hand"]):
                     if object_id != source.object_id:
                         game.engine.move_card(object_id, "library", position="bottom", log=False)
-                self.prepare(game, mana={"C": 2, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
                 self.cast(game, "A", source, [watched.ref])
                 self.assertIsNone(self.resolve(game))
                 delayed, = game.state.delayed_triggers
@@ -214,9 +208,7 @@ class DealtDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
                 watched = self.add(game.engine, "Rakdos Shred-Freak")
                 blocker = None if blinked else self.add(game.engine, "Wall of Mist", seat="B")
                 blink = self.add(game.engine, "Cloudshift", zone="hand") if blinked else None
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 2, "G": 1, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 1, "W": 1})
                 self.cast_for(game, "A", source, [watched.ref], reserve={"W": 1})
                 self.assertIsNone(self.resolve(game))
                 if blink is not None:
@@ -295,11 +287,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / 'tests/fixtures/dealt-damage-recipient-cards.json',
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Living weapon', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+        native_fixture.finish_native_database(cls, path, deck_name='Living weapon', land='Generic Bound Plains')
 
     def session(self, seed):
         game = super().session(seed)
@@ -334,8 +322,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.pending_decision.kind == 'combat.damage')
         assignments = [{'source': attacker.ref, 'target': blocker.ref, 'amount': amount},
                        {'source': attacker.ref, 'target': defending, 'amount': power - amount}]
-        result = game.act('pilot:A', {'a': 'dmg', 'assignments': assignments})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'a': 'dmg', 'assignments': assignments})
 
     def test_actual_kaldra_living_weapon_doubles_and_equip_moves_its_grants(self):
         from quorune.ability_fragments import GrantedTriggeredAbilitySpec
@@ -345,9 +332,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, 'Parallel Lives')
         alternate = self.add(game.engine, 'Generic Bound Body')
         opponent = self.add(game.engine, 'Darksteel Sentinel', seat='B')
-        self.assert_closed(game, equipment)
-        self.prepare(game, mana={'C': 14})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, equipment, mana={'C': 14})
 
         self.open_living_weapon(game, equipment)
         self.assertEqual(7, game.state.players['A'].mana_pool['C'])
@@ -359,8 +344,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act('pilot:B', {'action_id': 'choose', 'objects': [second.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act('pilot:A', {'action_id': 'choose', 'objects': [second.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'objects': [second.ref]})
         self.assertIsNone(self.resolve(game))
         germ, = self.germs(game)
         self.assertEqual(second.object_id, germ.object_id)
@@ -377,8 +361,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:A', command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act('pilot:A', {**command, 'targets': [alternate.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {**command, 'targets': [alternate.ref]})
         self.assertEqual(0, game.state.players['A'].mana_pool.get('C', 0))
         game = self.replay(game, load=True)
         self.resolve_top(game)
@@ -448,8 +431,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
                 fog = self.add(game.engine, 'Fog', seat='B', zone='hand')
                 self.add(game.engine, 'Plains', seat='B')
                 self.add(game.engine, 'Forest', seat='B')
-                self.prepare(game, mana={'C': 7})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={'C': 7})
                 self.open_living_weapon(game, equipment)
                 self.resolve_top(game)
                 germ, = self.germs(game)
@@ -485,8 +467,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         walker = self.add(game.engine, 'Jace Beleren', seat='C')
         walker.counters['loyalty'] = 7
         walker.annotations['loyalty_initialized'] = True
-        self.prepare(game, mana={'C': 8, 'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 8, 'R': 1})
         self.open_living_weapon(game, equipment)
         self.resolve_top(game)
         germ, = self.germs(game)
@@ -537,8 +518,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         attach_objects(game.state.cards, equipment, bearer, source_timestamp=equipment.zone_timestamp, players=game.state.players)
         for card in (equipment, plate, steal):
             self.assert_closed(game, card)
-        self.prepare(game, mana={'C': 2, 'R': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'C': 2, 'R': 1})
         self.cast(game, 'A', steal, [bearer.ref])
         self.resolve_top(game)
         self.assertEqual('A', game.state.cards[bearer.object_id].controller)
@@ -557,8 +537,7 @@ class KaldraCompleatNativeTests(InheritedNativeFixture, unittest.TestCase):
         for seat in 'ABD':
             self.assertFalse(game.act('pilot:' + seat, {'action_id': 'command'}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act('pilot:C', {'action_id': 'command'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:C', {'action_id': 'command'})
         self.assertEqual('command', game.state.cards[commander.object_id].zone)
         self.assertEqual('battlefield', game.state.cards[plate.object_id].zone)
         self.assertIsNone(game.state.cards[plate.object_id].attached_to)

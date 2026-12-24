@@ -1,41 +1,30 @@
 """Native witness for the reusable linked creature choice and departure pair."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_creature_departure import LINKED_CREATURE_CAPABILITY, read_chosen_creature_departure_links
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Ascent Tracker // Ascent Dragon"
 
 
 class ChosenCreatureDepartureTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "linked-creature.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/priority-concession-stabilization-cards.json",
-            ROOT / "tests/fixtures/current-life-effect-amount-cards.json",
-            ROOT / "tests/fixtures/chosen-creature-departure-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Linked creature witness", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='linked-creature.sqlite3',
+        sources=(
+            'priority-concession-stabilization-cards.json',
+            'current-life-effect-amount-cards.json',
+            'chosen-creature-departure-cards.json',
+        ),
+        deck_name='Linked creature witness',
+    )
 
     def native_scene(self, seed, *, opposing):
         game = self.session(seed)
@@ -44,9 +33,7 @@ class ChosenCreatureDepartureTests(InheritedNativeFixture, TestCase):
         other = self.add(game.engine, "Grizzly Bears", ref="affected-bear")
         chosen = self.add(game.engine, "Grizzly Bears", seat="B", ref="chosen-bear") if opposing else None
         shock = self.add(game.engine, "Shock", zone="hand", ref="chosen-bear-answer")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 2})
         self.cast_for(game, "A", source, reserve={"R": 1})
         self.resolve_top(game)
         return game, source, other, chosen, shock

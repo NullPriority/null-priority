@@ -263,7 +263,19 @@ class StormTargetChoiceOwnerMixin:
                 "Storm target selection must contain one entry per copy"
             )
         program = self.semantics.get(template.get("semantic_key"))
+        from ..bestow import bestow_copy_fields
+        from ..errors import StateInvariantError
+
         target_schema = template.get("target_schema")
+        # A grouped copy is cardless until commit. Use the announcement
+        # snapshot, even if the original has left the stack in the meantime.
+        bestowed = bestow_copy_fields(template)
+        characteristics = template.get(CAST_TEXT_COPY_CHARACTERISTICS)
+        if bestowed and (template.get("copy_permanent_spell") is not True
+                         or not isinstance(characteristics, Mapping) or not characteristics
+                         or target_schema != bestowed["target_schema_override"]
+                         or len(template.get("targets") or ()) != 1):
+            raise StateInvariantError("Bestowed copy requires the original Aura spell snapshot")
         copies: list[StackItem] = []
         for raw_targets in submitted:
             assignment = prepare_copy_targets(
@@ -297,6 +309,10 @@ class StormTargetChoiceOwnerMixin:
                     context={
                         **declared_cost_copy_fields(template),
                         **cast_text_copy_fields(template),
+                        **copy.deepcopy(bestowed),
+                        **({"copy_permanent_characteristics": copy.deepcopy(characteristics),
+                            "copy_permanent_name": characteristics.get("name") or template["label"]}
+                           if bestowed or template.get("copy_permanent_spell") is True else {}),
                         **({"copy_permanent_spell": True} if template.get("copy_permanent_spell") is True else {}),
                         "target_groups": grouped,
                         "target_snapshots": thaw_value(assignment.snapshots),
@@ -314,6 +330,19 @@ class StormTargetChoiceOwnerMixin:
         seat = context.seat
         trigger = context.trigger
         template = context.template
+        from ..stack_resolution import require_live_resolution_item
+
+        require_live_resolution_item(self, trigger)
+        # Every simultaneous copy in this family has one chooser. Preserve
+        # their submitted bottom-to-top order even on another player's turn.
+        if trigger.controller != seat or type(context.count) is not int or context.count != len(copies):
+            raise GameRuleError("Storm batch changed controller or size")
+        used = {key for row in self.state.stack for key in (row.ref, row.stack_id)}
+        for row in copies:
+            if (row.kind != "spell_copy" or row.controller != seat or row.card_object_id is not None
+                    or not row.ref or not row.stack_id or row.ref in used or row.stack_id in used):
+                raise GameRuleError("Invalid simultaneous spell copy")
+            used.update((row.ref, row.stack_id))
         source_card = self.state.cards.get(
             str(template.get("card_object_id") or "")
         )

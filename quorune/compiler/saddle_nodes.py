@@ -33,15 +33,13 @@ def ordinary_saddle_keyword_node(*, node_id, line, material_line, span, mechanic
     )
     gate = explicit_capability_gate(SADDLE_CAPABILITY,
         capability_registry=capability_registry, capability_profile=capability_profile)
-    residual_ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Saddle requires its typed payment and designation owner", blockers=gate.blockers),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Saddle requires its typed payment and designation owner",)
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="activated_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not residual_ids, template_id="ordinary-saddle-activation-v1",
         cost=activated_ability_cost(ability), effects=({"op": SADDLE_OPERATION, "card": "$source.zone_object"},),
         handlers=(activated_ability_catalog_descriptor(ability),), mechanics=mechanics, residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

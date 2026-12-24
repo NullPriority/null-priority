@@ -1,20 +1,19 @@
 """Native spell copies and counters suspend only the original cards they exile."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.cast_lifecycles import SUSPEND_HASTE_CONTEXT_FIELD
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.control_effects import gain_control_of_stack_spell
 from quorune.counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -24,24 +23,18 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.suspend import SUSPEND_CAST_SEMANTIC_KEY, SUSPEND_UPKEEP_SEMANTIC_KEY
 from quorune.trigger_processing import begin_pending_trigger_batch, collect_trigger_items, enqueue_trigger_batch
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
 class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "cast-spell-suspend.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/cast-spell-suspend-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cast-linked suspension", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="cast-spell-suspend.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "cast-spell-suspend-cards.json",
+        ),
+        deck_name="Cast-linked suspension",
+    )
 
     def test_exact_shape_and_dependency_withdrawal(self):
         card = self.db.lookup("Taigam, Master Opportunist")
@@ -56,7 +49,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
                          ("it gains suspend", "it gains haste")):
             changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == "token.creation.defined_transforming")
         row.update(status="blocked", blockers=["Test-only physical copy faces withdrawn"])
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
@@ -155,8 +148,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         changed = self.replay(game, load=True)
         stack_spell = next(item for item in changed.state.stack if item.card_object_id == object_id)
         self.assertIn(SUSPEND_HASTE_CONTEXT_FIELD, stack_spell.context)
@@ -218,10 +210,9 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         if flashback:
             offer = self.action(game, "A", target)
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": offer["id"], "cost_option": "flashback", "pay": "auto",
             })
-            self.assertTrue(result.ok, result.summary)
         else:
             self.cast(game, "A", target)
         victim, = [item for item in game.state.stack if item.card_object_id == target.object_id]
@@ -264,8 +255,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         mana = dict(game.state.players["A"].mana_pool)
-        result = game.act("pilot:A", {"action_id": "cast"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast"})
         self.assertEqual(mana, game.state.players["A"].mana_pool)
         self.settle(game)
         new = game.state.cards[card.object_id]
@@ -326,7 +316,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
             changed = replace(card, oracle_text=card.oracle_text.replace(before, after, 1))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
 
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         entry = next(row for row in raw["capabilities"] if row["id"] == COUNTER_SUSPEND_CAPABILITY)
         entry.update(status="blocked", blockers=["Test-only counter suspension authority withdrawal"])
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")

@@ -1,14 +1,15 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session, pass_current
+from common import minimal_card_record
 from quorune.ability_fragments import (
     CombatKeywordTriggerKind,
     CombatKeywordTriggerSpec,
@@ -47,6 +48,8 @@ from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _keyword_card(
@@ -55,7 +58,7 @@ def _keyword_card(
     text: str | None = None,
 ) -> CardRecord:
     suffix = "105" if keyword.casefold() == "dethrone" else "149"
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-000000702{suffix}",
         name=f"Generic {keyword} Fixture",
         mana_cost="{2}{G}",
@@ -64,17 +67,9 @@ def _keyword_card(
         oracle_text=text if text is not None else keyword,
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
         keywords=(keyword,),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -140,9 +135,7 @@ class AttackCounterTriggerModelAndCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_attack_counter_snapshots_are_canonical_strict_and_reconstructable(
         self,
@@ -356,22 +349,44 @@ class AttackCounterTriggerModelAndCompilerTests(unittest.TestCase):
                 "life or tied for most life, put a +1/+1 counter on it."
             ),
         )
+        ir = compile_oracle_card(
+            equivalent,
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", ir.status)
+        self.assertTrue(ir.material_residuals)
+
+        # CR 702.149b: trigger.event.creature.trains is promoted to trusted in
+        # the shipped registry; verify it compiles exact when trusted and fails
+        # closed when blocked.
         listener = _keyword_card(
             "Training",
             text="Training\nWhenever this creature trains, draw a card.",
         )
-        for record in (equivalent, listener):
-            ir = compile_oracle_card(
-                record,
-                capability_registry=self.capabilities,
-                capability_profile="commander_review",
-            )
-            self.assertNotEqual("exact", ir.status)
-            self.assertTrue(ir.material_residuals)
-
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
+        exact_listener = compile_oracle_card(
+            listener,
+            capability_registry=self.capabilities,
+            capability_profile="commander_review",
         )
+        self.assertEqual("exact", exact_listener.status, exact_listener.material_residuals)
+        listener_doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        listener_dep = next(
+            row
+            for row in listener_doc["capabilities"]
+            if row["id"] == "trigger.event.creature.trains"
+        )
+        listener_dep["status"] = "blocked"
+        listener_dep["blockers"] = ["test mutation"]
+        blocked_listener = compile_oracle_card(
+            listener,
+            capability_registry=CapabilityRegistry(listener_doc),
+            capability_profile="commander_review",
+        )
+        self.assertNotEqual("exact", blocked_listener.status)
+        self.assertTrue(blocked_listener.material_residuals)
+
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -426,17 +441,16 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
-    def session(self, seed: int, *, players: int = 4):
+    def session(self, seed: int, *, players: int = 4, prepared=None):
         session = make_session(
             self.db,
             self.mishra,
             self.zimone,
             players=players,
             seed=seed,
+            prepared_rules_by_players=prepared,
             auto_pass_empty=False,
         )
         keep_all(session)
@@ -560,13 +574,59 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
             kinds=(CombatKeywordTriggerKind.DETHRONE,),
         )
 
-        result = self.declare(session, {source.ref: "C"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.declare, session, {source.ref: "C"})
         self.assertEqual(1, len(session.state.stack))
         engine.state.players["C"].life = 1
         self.resolve_stack(session)
 
         self.assertEqual(2, source.counters["+1/+1"])
+
+    def test_training_committed_results_distinguish_prevention_and_departure(self):
+        from quorune import counter_placement_events as events
+
+        # Reuse only the immutable prepared rules for these identical source decks.
+        prepared = {}
+        for i, (effect, expected) in enumerate([
+            (None, 1), ("Solemnity", 0), ("Doubling Season", 2), ("gone", 0), ("Dethrone", 1)
+        ]):
+            with self.subTest(effect=effect):
+                game = self.session(702149301 + i, prepared=prepared)
+                engine = game.engine
+                kind = CombatKeywordTriggerKind.TRAINING
+                if effect == "Dethrone":
+                    kind = CombatKeywordTriggerKind.DETHRONE
+                    engine.state.players["B"].life = 60
+                elif effect and effect != "gone":
+                    self.database_permanent(engine, effect, ref="placement-effect")
+                card = self.permanent(engine, "Source", power=2, card_object=True,
+                    kinds=(kind,))
+                other = self.permanent(engine, "Other", power=4)
+                self.assertTrue(self.declare(game, {card.ref:"B", other.ref:"B"}).ok)
+                self.assertEqual(len(game.state.stack), 1)
+                occurrence = AttackCounterTriggerOccurrence.from_dict(
+                    game.state.stack[-1].context["attack_counter_trigger"])
+                self.assertEqual(occurrence.kind, kind)
+                oid = card.object_id
+                self.assertEqual(occurrence.source.object_id, oid)
+                if effect == "gone":
+                    engine.move_card(oid, "graveyard")
+                else:
+                    card.counters["+1/+1"] = 1
+                with patch.object(events, "dispatch_committed_counter_events",
+                                  wraps=events.dispatch_committed_counter_events) as spy, \
+                     patch.object(events, "dispatch_prepared_counter_events",
+                                  wraps=events.dispatch_prepared_counter_events) as consumer:
+                    self.resolve_stack(game)
+                rows = [(r.subject_id, r.requested, r.placed)
+                        for call in spy.call_args_list for r in call.args[2]
+                        if r.counter_name == "+1/+1" and r.placed > 0]
+                self.assertEqual(rows, [(oid, 1, expected)] if expected else [])
+                forwarded = [(r.subject_id, r.requested, r.placed)
+                             for call in consumer.call_args_list for r in call.kwargs["results"]
+                             if r.counter_name == "+1/+1" and r.placed > 0]
+                self.assertEqual(forwarded, rows)
+                if effect != "gone":
+                    self.assertEqual(game.state.cards[oid].counters["+1/+1"], 1 + expected)
 
     def test_training_uses_declaration_power_and_quantity_replacement(self):
         session = self.session(702_149_001)
@@ -584,11 +644,10 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         greater = self.permanent(engine, "Greater attacker", power=3)
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {source.ref: "B", greater.ref: "B"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, len(session.state.stack))
         source.counters["+1/+1"] = 2
         self.resolve_stack(session)
@@ -672,11 +731,10 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         )
         greater = self.permanent(engine, "Ordering attacker", power=3)
 
-        result = self.declare(
+        result = scenario.accepted_action(self, self.declare,
             session,
             {source.ref: "C", greater.ref: "C"},
         )
-        self.assertTrue(result.ok, result.summary)
         decision = session.state.pending_decision
         self.assertIsNotNone(decision)
         self.assertEqual("trigger.order", decision.kind)
@@ -720,24 +778,19 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         greater = self.permanent(engine, "Replay greater attacker", power=3)
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {source.ref: "C", greater.ref: "C"},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.order_current_triggers(session)
         self.resolve_stack(session)
         self.assertEqual(2, source.counters["+1/+1"])
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attack-counter-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attack-counter-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

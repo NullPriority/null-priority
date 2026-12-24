@@ -129,12 +129,19 @@ export function MeridianPriorityActions({ actions, window, disabled, canAdvance,
     </button>
   </>;
   if (!pass && untilTurn) return <PriorityButtonCluster primary={untilTurn} />;
-  return <PriorityButtonCluster primary={
+  const companion = actions.find(action => action.action === "companion_to_hand");
+  const price = companion?.requirements;
+  const amount = price && typeof price === "object" && "GENERIC" in price ? price.GENERIC : undefined;
+  return <PriorityButtonCluster primary={<>
+    {companion && <button type="button" data-testid={"action-" + companion.id} disabled={disabled}
+      onClick={event => choose(companion, event.currentTarget)}>
+      Companion to hand{typeof amount === "number" && " · Pay " + amount}
+    </button>}
     <button type="button" data-testid={pass ? `action-${pass.id}` : "meridian-waiting-action"}
       data-resolve-pass={pass && window.stackDepth > 0 ? "true" : undefined}
       aria-label={label || "Waiting for priority"} disabled={disabled || !pass}
       onClick={event => { if (pass) choose(pass, event.currentTarget); }}>{label}</button>
-  } secondary={untilTurn ?? (ownTurn && <>
+  </>} secondary={untilTurn ?? (ownTurn && <>
     <button type="button" disabled={disabled || !canAdvance || !next}
       onClick={() => { if (next) advance(next.target); }}>{next?.label ?? "Next phase"}</button>
     <button type="button" disabled={disabled || !canAdvance} title="Pass through this turn only, skipping optional attacks."

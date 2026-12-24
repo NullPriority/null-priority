@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from ..ability_fragments import static_component_keys
 from ..carddb_characteristics import library_card_rules_names, public_object_rules_names
+from ..carddb import library_uses_front
 from ..errors import GameRuleError
 from ..library_search_model import (
     COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY, COLORLESS_NONLAND_LIBRARY_QUERY,
@@ -21,9 +22,6 @@ from .current_face_keywords import library_card_keyword_abilities
 from .library_search_rules import library_search_object_ids
 
 
-_LIBRARY_FRONT_FACE_LAYOUTS = frozenset({"adventure", "flip", "modal_dfc", "prepare", "transform"})
-
-
 def colorless_nonland_exile_search_options(host, player, effect):
     validate_colorless_nonland_exile_search(effect)
     options = []
@@ -32,7 +30,7 @@ def colorless_nonland_exile_search_options(host, player, effect):
         record = host.card_record(card)
         if record is None or not card.is_card_object:
             continue
-        if record.faces and record.layout in _LIBRARY_FRONT_FACE_LAYOUTS:
+        if record.faces and library_uses_front(record.layout):
             card = replace(card, active_face=record.faces[0]["name"])
         effective = host._effective_card_data(card)
         row = object_query_result(
@@ -98,7 +96,7 @@ def qualified_library_search_options(host, player, effect):
             record = host.card_record(card)
             if record is None or card.is_token or (actual_card_disjunction and not card.is_card_object):
                 continue
-            if record.faces and record.layout in _LIBRARY_FRONT_FACE_LAYOUTS:
+            if record.faces and library_uses_front(record.layout):
                 # Use the normal face while retaining the original library identity for live effects.
                 card = replace(card, active_face=record.faces[0]["name"])
         effective = host._effective_card_data(card)
@@ -122,8 +120,17 @@ def qualified_library_search_options(host, player, effect):
             continue
         options.append({"id": card.ref, "name": card.printed_name})
     if spec.stat_bound is not None:
+        # Library cards have no controller (CR 108.4/110.2), while the native
+        # helper's shared creature visitor currently casts controller to str
+        # even when selected_controller is None and zone is "library".
+        native_rows = tuple(
+            replace(row, controller=row.owner)
+            if row.zone == "library" and row.controller is None and type(row.owner) is str
+            else row
+            for row in stat_rows
+        )
         positions = native.numeric_creature_positions(
-            tuple(stat_rows), ObjectQueryResult, None, _numeric_plan(spec.stat_bound), "library",
+            native_rows, ObjectQueryResult, None, _numeric_plan(spec.stat_bound), "library",
         )
         if positions is None:
             raise GameRuleError("Invalid creature statistics in the resolving library search")

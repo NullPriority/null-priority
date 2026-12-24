@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-54-crashing-wave",
+      "card_name": "Crashing Wave",
+      "face_name": "Crashing Wave",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, waterbend {X}."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-54-crashing-wave-waterbend-v1",
+          "effects": [
+            {
+              "op": "p2_b5_54_crashing_wave_waterbend",
+              "p2_b5_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-54",
+            "cr-107-3a",
+            "cr-118-8",
+            "cr-701-67"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.waterbend_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrashingWaveWaterbendChoiceHandler and CrashingWaveWaterbendIntent: as an additional cost to cast Crashing Wave, the controller pays waterbend {X} (may tap their untapped artifacts and creatures to help pay {1} each) and records X for resolution."
+        },
+        {
+          "match": {
+            "exact_material": "Tap up to X target creatures, then distribute three stun counters among any number of tapped creatures your opponents control."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-54-crashing-wave-v1",
+          "effects": [
+            {
+              "op": "p2_b5_54_crashing_wave",
+              "p2_b5_54_version": 1,
+              "player": "$controller",
+              "stun_counter_total": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-54",
+            "cr-115-1",
+            "cr-122-1d",
+            "cr-608-2",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "spell.crashing_wave.tap_up_to_x_distribute_stun_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrashingWaveTapChoiceHandler, CrashingWaveStunChoiceHandler, CrashingWaveTapIntent, and CrashingWaveStunIntent: taps up to X target creatures, then distributes three stun counters among any number of tapped creatures opponents control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-54-fatal-fissure",
+      "card_name": "Fatal Fissure",
+      "face_name": "Fatal Fissure",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature. When that creature dies this turn, you earthbend 4."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-54-fatal-fissure-v1",
+          "effects": [
+            {
+              "op": "p2_b5_54_fatal_fissure",
+              "p2_b5_54_version": 1,
+              "player": "$controller",
+              "earthbend_amount": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-54",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-608-2",
+            "cr-701-66"
+          ],
+          "capability_deps": [
+            "spell.fatal_fissure.delayed_trigger_dies_earthbend_4"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FatalFissureChoiceHandler, FatalFissureEarthbendChoiceHandler, FatalFissureIntent, and FatalFissureEarthbendIntent: registers a CR 400.7 delayed trigger on PlayerState.stats that fires when the chosen creature dies this turn, allowing the controller to earthbend 4."
+        }
+      ]
+    }
+  ]
+}

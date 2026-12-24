@@ -1,4 +1,5 @@
 """CR608.2h: exact token quantity syntax using existing public amount producers."""
+import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -66,9 +67,7 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         model = self.add(game.engine, "Generic Bound Body", ref="rionya-original-model")
         instant = self.add(game.engine, "Giant Growth", zone="hand")
         sorcery = self.add(game.engine, "Divination", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"G": 1, "U": 1, "C": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"G": 1, "U": 1, "C": 2})
         self.cast(game, "A", instant, [model.ref])
         self.assertIsNone(self.resolve(game))
         self.cast(game, "A", sorcery)
@@ -182,8 +181,7 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
                     if scenario == "phased":
                         self.add(s.engine, "Island", seat="B", ref="combat-count-response-extra")
                     self.assert_closed(s, answer)
-                self.prepare(s, active="A")
-                self.checkpoint(s)
+                scenario_fixture.prepare_checkpoint(self, s, active="A")
                 self.until(s, lambda game: game.state.step == "beginning_combat")
                 queued, = [item for item in s.state.stack if item.source_object_id == source.object_id]
                 self.assertEqual(("A", []), (queued.controller, queued.targets))
@@ -220,9 +218,7 @@ class NumberOfTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_actual_ouroboroid_triggers_only_in_its_controllers_combat(self):
         s = self.session(608200360)
         source = self.add(s.engine, "Ouroboroid")
-        self.assert_closed(s, source)
-        self.prepare(s, actor="B", active="B")
-        self.checkpoint(s)
+        scenario_fixture.prepare_checkpoint(self, s, source, actor="B", active="B")
         self.until(s, lambda game: game.state.active_player == "B" and game.state.step == "beginning_combat")
         self.assertFalse(any(item.source_object_id == source.object_id for item in s.state.stack))
         self.assertEqual(0, s.state.cards[source.object_id].counters.get("+1/+1", 0))

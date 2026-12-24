@@ -72,24 +72,52 @@ def capture_noted_mana_payment(program, spent, other):
     paid = [key for key, amount in spent.items() if amount]
     if len(paid) != 1 or spent[paid[0]] != 1:
         raise GameRuleError("Noting mana requires one paid mana type")
-    return NOTED_MANA_PAYMENT_FIELD, paid[0]
+    if not is_closed_noted_mana_charge_program(program):
+        raise GameRuleError("An unbound ability cannot note a mana payment")
+    return NOTED_MANA_PAYMENT_FIELD, {"charge": program.key, "mana_type": paid[0]}
 
 
-def current_noted_mana_type(source):
+def linked_note(host, card, charge_key, color):
+    """Only the single unambiguous printed pair is represented by this schema."""
+    candidates = [p for p in host.semantics.programs_for_oracle(
+        card.oracle_id, active_zone="battlefield", event="activate")
+        if NOTED_MANA_CAPABILITY in p.capability_dependencies]
+    writers = [p for p in candidates if is_closed_noted_mana_charge_program(p)]
+    readers = [p for p in candidates if not p.effects]
+    if (len(candidates) != 2 or len(writers) != 1 or writers[0].key != charge_key
+            or len(readers) != 1 or not noted_mana_program_dependencies(readers[0])
+            or not all(host.semantic_program_is_current_trusted(p) for p in candidates)):
+        raise GameRuleError("Noted mana lost its unique printed charge and spend pair")
+    return {"logical_object_id": card.logical_object_id, "mana_type": color,
+            "charge": charge_key, "spend": readers[0].key}
+
+
+def current_noted_mana_type(source, *, ability=None):
     value = source.annotations.get(NOTED_MANA_ANNOTATION)
-    if not isinstance(value, Mapping) or set(value) != {"logical_object_id", "mana_type"}:
+    if not isinstance(value, Mapping) or value.get("logical_object_id") != source.logical_object_id:
+        return None
+    legacy = {"logical_object_id", "mana_type"}
+    if set(value) == legacy | {"charge", "spend"}:
+        if any(type(value[k]) is not str or not value[k] for k in ("charge", "spend")):
+            return None
+        if ability is not None and ability.builtin_semantic_key != value["spend"]:
+            return None
+    elif set(value) != legacy or ability is not None:
+        # Old annotations may be inspected but cannot authorize a new spend.
         return None
     color = value["mana_type"]
-    if value["logical_object_id"] == source.logical_object_id and type(color) is str and color in NOTED_MANA_TYPES:
-        return color
-    return None
+    return color if type(color) is str and color in NOTED_MANA_TYPES else None
 
 
 def lower_noted_mana_charge(handler, effect, context):
     from ..semantic_runtime.context import SemanticNodeError
     from ..semantic_runtime.intents import IntentPlan, SetCardDesignationIntent
 
-    color = effect[NOTED_MANA_EFFECT_FIELD]
+    payment = effect[NOTED_MANA_EFFECT_FIELD]
+    if (not isinstance(payment, Mapping) or set(payment) != {"charge", "mana_type"}
+            or type(payment["charge"]) is not str or not payment["charge"]):
+        raise SemanticNodeError("Charging requires the original payment program")
+    color = payment["mana_type"]
     if (type(color) is not str or color not in NOTED_MANA_TYPES
             or effect.get("counter") != "charge" or type(effect.get("amount")) is not int or effect["amount"] != 1
             or context.source is None):
@@ -101,7 +129,8 @@ def lower_noted_mana_charge(handler, effect, context):
         raise SemanticNodeError("The paid mana type belongs to the original resolving artifact")
     clean = {key: value for key, value in effect.items() if key != NOTED_MANA_EFFECT_FIELD}
     plan = handler.lower(clean, context)
-    note = SetCardDesignationIntent(subject, NOTED_MANA_ANNOTATION, color, context.actor, context.default_reason)
+    note = SetCardDesignationIntent(subject, NOTED_MANA_ANNOTATION, color, context.actor, context.default_reason,
+                                    noted_charge_key=payment["charge"])
     return replace(plan, intents=(*plan.intents, note), result_shape="by_player")
 
 

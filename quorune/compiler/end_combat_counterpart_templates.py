@@ -68,7 +68,5 @@ def end_combat_counterpart_node(
         lowerable=True, exact=not residual_ids, template_id=binding.template_id,
         effects=(spec.to_effect(),), mechanics=(binding.mechanic, "fixed-typed-event-effect-trigger"),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        **gate.node_capabilities(),
     )

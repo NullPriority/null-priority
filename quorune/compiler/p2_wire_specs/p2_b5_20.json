@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-20-claim-the-kingdom",
+      "card_name": "Claim the Kingdom",
+      "face_name": "Claim the Kingdom",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Landfall — Whenever a land you control enters, put a +1/+1 counter on target creature you control and a plan counter on this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enter_battlefield",
+          "template_id": "p2-b5-20-claim-the-kingdom-landfall-v1",
+          "effects": [
+            {
+              "op": "p2_b5_20_claim_the_kingdom_landfall",
+              "p2_b5_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-20",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-603-3d",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "trigger.landfall.claim_the_kingdom_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ClaimTheKingdomLandfallChoiceHandler and ClaimTheKingdomLandfallIntent: when a land you control enters, targets a creature you control, puts a +1/+1 counter on it and a plan counter on Claim the Kingdom, and triggers the fourth-plan reflexive sacrifice ability when the fourth plan counter is placed."
+        },
+        {
+          "match": {
+            "exact_material": "When the fourth plan counter is put on this enchantment, sacrifice it. When you do, put an indestructible counter on target creature you control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "counter.added",
+          "template_id": "p2-b5-20-claim-the-kingdom-fourth-plan-v1",
+          "effects": [
+            {
+              "op": "p2_b5_20_claim_the_kingdom_fourth_plan",
+              "p2_b5_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-20",
+            "cr-115-1",
+            "cr-122-1b",
+            "cr-400-7",
+            "cr-603-12",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "trigger.counter.claim_the_kingdom_fourth_plan_sacrifice_indestructible"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ClaimTheKingdomFourthPlanChoiceHandler and ClaimTheKingdomFourthPlanIntent: when the fourth plan counter is put on Claim the Kingdom, sacrifices it if still on the battlefield; only if sacrificed ('When you do', CR 603.12), puts an indestructible counter on target creature you control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-20-crossover-collaboration",
+      "card_name": "Crossover Collaboration",
+      "face_name": "Crossover Collaboration",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 2\nExile the top two cards of your library. Until the end of your next turn, you may play those cards. If this spell was cast using teamwork, create a Treasure token."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-20-crossover-collaboration-v1",
+          "effects": [
+            {
+              "op": "p2_b5_20_crossover_collaboration",
+              "p2_b5_20_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-20",
+            "cr-111-10a",
+            "cr-118-8",
+            "cr-400-7",
+            "cr-406-1",
+            "cr-601-2f"
+          ],
+          "capability_deps": [
+            "spell.crossover_collaboration.teamwork_impulse_two_treasure"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CrossoverCollaborationChoiceHandler and CrossoverCollaborationIntent: reuses TeamworkDeclaration from quorune.rules.casting.additional_tap_costs to validate optional Teamwork 2 payment (tapping creatures with total power 2 or more at cast time only, never re-checking live power at resolution), exiles the top two cards of the controller's library with a CR 400.7-aware play permission rider valid until the end of the controller's next turn, and creates a Treasure token if cast using teamwork."
+        }
+      ]
+    }
+  ]
+}

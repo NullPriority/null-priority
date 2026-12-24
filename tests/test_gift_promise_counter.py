@@ -1,5 +1,6 @@
 """One declaration-bound Gift recipient, spell target branch, and ordered counter."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -75,16 +76,14 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["A"].mana_pool.update({"U": river_mana})
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B")
 
     def cast_river(self, game, spell, target, recipient=None):
         self.priority(game, "A")
         offer = self.action(game, "A", spell)
         option = "normal" if recipient is None else f"normal+gift:{recipient}"
-        result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": option,
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "cost_option": option,
                                      "targets": [target.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         return game.state.stack[-1]
 
     @staticmethod
@@ -261,8 +260,7 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
                              for slot in range(len(invalidated))]
                 self.assert_closed(game, spell)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game, mana={"C": 3, "G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 3})
 
                 action_id = self.action(game, "A", spell)["id"]
                 before = authoritative_state_hash(game.state)
@@ -278,10 +276,9 @@ class GiftPromiseCounterTests(InheritedNativeFixture, unittest.TestCase):
                 promised = case != "ordinary"
                 draws = self.draws(game, "D")
                 gift_hand = set(game.state.players["D"].zones["hand"])
-                accepted = game.act("pilot:A", {"action_id": action_id,
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action_id,
                     "cost_option": "normal+gift:D" if promised else "normal",
                     "targets": [first.ref, second.ref] if promised else [first.ref], "pay": "auto"})
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(draws, self.draws(game, "D"))
                 for response, target in zip(responses, invalidated, strict=True):
                     self.priority(game, "A")

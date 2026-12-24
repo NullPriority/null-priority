@@ -2,33 +2,23 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.query_bound_library_search import SOURCE_DEATH_POWER_SEARCH_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class DeathPowerBasicLandSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "death-power-basic-land-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/death-power-basic-land-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Death power search", [DeckEntry(commander, 1, "commander"),
-                                                          DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="death-power-basic-land-search.sqlite3",
+        sources=("death-power-basic-land-search-cards.json",),
+        deck_name="Death power search",
+    )
 
     def test_native_exact_death_search_in_all_supported_profiles(self):
         record = self.db.lookup("Rampant Rejuvenator", fuzzy=False)

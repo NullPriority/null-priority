@@ -163,6 +163,26 @@ def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: b
         **({'globally_distinct':True} if distinct else {})}
 
 
+def _quoted_demon_death_node(parent):
+    """Lower the quoted mandatory death instruction before the registry is frozen."""
+    from .ir_model import OracleNode, SourceSpan
+    from ..semantic_runtime.draw_library_01_runtime import (
+        CLAVILENO_DEATH_RUNTIME_DEPS, CLAVILENO_DEATH_TEXT, demon_death_instruction,
+    )
+
+    offset = parent.text.index(CLAVILENO_DEATH_TEXT)
+    start = parent.span.start + offset
+    return OracleNode(
+        node_id=parent.node_id + ":quoted-ability:1", kind="granted_triggered_ability",
+        text=CLAVILENO_DEATH_TEXT, span=SourceSpan(start, start + len(CLAVILENO_DEATH_TEXT), parent.span.line),
+        active_zone="battlefield", event="creature.dies",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        lowerable=True, exact=True, template_id="granted-demon-dies-draw-token-v1",
+        effects=(demon_death_instruction(),), mechanics=("cr-603-handling-triggered-abilities",),
+        capability_dependencies=tuple(sorted(CLAVILENO_DEATH_RUNTIME_DEPS)),
+    )
+
+
 def generated_node_groups(
     face: Any,
     *,
@@ -183,6 +203,9 @@ def generated_node_groups(
             group.append(node)
         else:
             groups.append([node])
+            if (node.template_id == "p2-b2-08-clavileno-attack-bless-vampire-v1"
+                    and node.exact and node.lowerable and not node.residual_ids):
+                groups.append([_quoted_demon_death_node(node)])
     return tuple(tuple(group) for group in groups)
 
 
@@ -541,10 +564,27 @@ def _node_group_provenance(
         for node in nodes
         for handler in node.handlers
     )
+    raw_linked_paragraph = (
+        None
+        if composed_spell
+        else getattr(nodes[0], "linked_static_paragraph", None)
+    )
+    linked_static_paragraph = (
+        raw_linked_paragraph
+        if type(raw_linked_paragraph) is str
+        and bool(raw_linked_paragraph.strip())
+        and raw_linked_paragraph == raw_linked_paragraph.strip()
+        else None
+    )
     return {
         "source_oracle_hash": ir.oracle_hash,
         **({'fuse_source': fuse_source} if fuse_source is not None else {}),
         **({'requires_complete_card_program': True} if requires_declared_source else {}),
+        **(
+            {"linked_static_paragraph": linked_static_paragraph}
+            if linked_static_paragraph is not None
+            else {}
+        ),
         "source_rulings_hash": rulings_hash,
         "authored_by": authored_by,
         "review_status": (
@@ -721,7 +761,7 @@ def program_from_generated_node_group(
         coverage=_ordered_unique(
             (
                 "generated_oracle_ir",
-                generated_coverage(
+                "static_declaration" if first.event == "combat.declaration.requirement" else generated_coverage(
                     kind=first.kind,
                     runtime_handler=runtime_handler_declaration,
                 ),

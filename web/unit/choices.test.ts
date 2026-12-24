@@ -8,7 +8,7 @@ import {
   choicesWithDefaults,
   executableChoices,
   forcedModalChoices,
-  initialChoices,
+  initialChoices, quotedModes,
   initialModalChoices,
   restoreCastChoices,
   updateModalTargetSelection,
@@ -17,7 +17,8 @@ import {
   targetSelectionPrompt,
   visibleTargetMaximum,
 } from "../src/choices.ts";
-import type { ChoiceForm } from "../src/generated/protocol.ts";
+import { enteringAttackPlan, myriadCopyPlan } from "../src/tabletop/enteringAttackPlan.ts";
+import type { ChoiceForm, Decision } from "../src/generated/protocol.ts";
 import { quantityWheel, steppedQuantity } from "../src/quantityInput.ts";
 
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
@@ -1044,4 +1045,219 @@ test("A private discard selector follows its chosen spell target", () => {
   assert.deepEqual(activeFields(choices, changed)[1].options,
     [{ value: "cheap", available: false }, { value: "matching", available: true }]);
   assert.ok(validateChoices(choices, changed).some((error) => error.includes("no longer available")));
+});
+
+test("scalar options reject disabled, stale and stringified values while preserving numeric IDs", () => {
+  const select = form([{ name: "amount", control: "select", required: true,
+    options: [{ value: 1, available: false }, { value: 2 }, { value: "3" }] }]);
+  assert.deepEqual(initialChoices(select), { amount: 2 });
+  for (const amount of [1, 3, "2", 0]) assert.ok(validateChoices(select, { amount }).length > 0);
+  for (const amount of [2, "3"]) {
+    assert.deepEqual(validateChoices(select, { amount }), []);
+    assert.deepEqual(executableChoices(select, { amount }), { amount });
+  }
+});
+
+test("object and assignment maps reject stale rows and unissued options", () => {
+  const map = form([{ name: "votes", control: "object_map", minimum: 1, keys: ["vote:0"],
+    options: [{ value: "chaos" }, { value: "other", available: false }] }]);
+  assert.deepEqual(validateChoices(map, { votes: { "vote:0": "chaos" } }), []);
+  for (const votes of [{ "vote:0": "other" }, { "vote:1": "chaos" }, { "vote:0": 7 }])
+    assert.match(validateChoices(map, { votes })[0], /unavailable/);
+  const assignment = form([{ name: "helpers", control: "assignment_map", rows: [
+    { value: "A", options: [{ value: "B", available: false }] },
+  ] }]);
+  for (const helpers of [{ C: "B" }, { A: "B" }]) assert.match(validateChoices(assignment, { helpers })[0], /unavailable/);
+});
+
+test("copy target groups preserve slot identity and enforce issued membership and distinctness", () => {
+  const copy = { default_targets: ["old", "other"], target_schema: { groups: [
+    { id: "target", min: 2, max: 2, distinct: true, legal_refs: ["A", "B"] },
+  ] } };
+  const field = { name: "copy_targets", control: "copy_targets", copies: [copy], may_keep_default: true };
+  const copies = form([field]);
+  assert.deepEqual(validateChoices(copies, initialChoices(copies)), []);
+  assert.deepEqual(validateChoices(copies, { copy_targets: [{ target: ["A", "B"] }] }), []);
+  for (const invalid of [{ target: ["A", "A"] }, { target: ["A", "hidden"] },
+    { target: ["A", "B"], extra: [] }, ["A", "hidden"]]) {
+    assert.match(validateChoices(copies, { copy_targets: [invalid] })[0], /Copy 1/);
+  }
+  const retained = form([{ ...field, may_retain_each_default: true }]);
+  assert.match(validateChoices(retained, { copy_targets: [[{ retain: 1 }, { retain: 0 }]] })[0], /invalid retained/);
+});
+
+test("explicit different-target restrictions never apply to unrelated groups", () => {
+  const group = { min: 1, max: 1, legal_refs: ["A", "B"] };
+  const fields = form([{ name: "targets", control: "targets", schema: { groups: [
+    { ...group, id: "a" }, { ...group, id: "b", different_from_groups: ["a"] }, { ...group, id: "c" },
+  ] } }]);
+  assert.deepEqual(validateChoices(fields, { targets: { a: ["A"], b: ["B"], c: ["A"] } }), []);
+  assert.match(validateChoices(fields, { targets: { a: ["A"], b: ["A"], c: ["B"] } })[0], /different targets/);
+});
+
+test("counter-kind maps honor the projected stock even below the total budget", () => {
+  const counters = form([{ name: "counter_amounts", control: "quantity_map", maximum_total: 3,
+    options: [{ value: "shield", maximum: 2 }, { value: "oil", maximum: 1 }] }]);
+  assert.deepEqual(validateChoices(counters, { counter_amounts: {} }), []);
+  assert.deepEqual(validateChoices(counters, { counter_amounts: { shield: 2, oil: 1 } }), []);
+  assert.ok(validateChoices(counters, { counter_amounts: { oil: 2 } }).length);
+  assert.ok(validateChoices(counters, { counter_amounts: { shield: 1.5 } }).length);
+});
+
+test("repeated mode offers use distinct occurrence IDs without evicting targets at capacity", () => {
+  const schema = { mode_count: 2, legal_modes: ["draw", "draw_again", "destroy"],
+    mode_schemas: { draw: { groups: [] }, draw_again: { groups: [] },
+      destroy: { groups: [{ id: "permanent", min: 1, max: 1, legal_refs: ["B1"] }] } } };
+  const modal = form([{ name: "targets", control: "targets", schema }]);
+  const prior = { modes: ["draw", "destroy"], targets: { permanent: ["B1"] } };
+  assert.deepEqual(updateModalTargetSelection(schema, prior.modes, prior.targets, "draw_again", true), prior);
+  assert.deepEqual(validateChoices(modal, { modes: ["draw", "draw_again"], targets: {} }), []);
+  assert.ok(validateChoices(modal, { modes: ["draw"], targets: {} }).length);
+  for (const mode of ["draw", "unknown"])
+    assert.match(validateChoices(modal, { modes: ["draw", mode], targets: {} })[0], /issued mode/);
+});
+
+test("an exact quoted mode set seeds only the required occurrences, without selecting targets", () => {
+  const ids = ["mode_2", "mode_2_repeat_2"];
+  const fields = [{ name: "targets", control: "targets", schema: {
+    legal_modes: ids, min_modes: 2, max_modes: 2,
+    mode_schemas: Object.fromEntries(ids.map(id => [id, { groups: [
+      { id: id + "_target_1", legal_refs: ["B", "C"], min: 1, max: 1 },
+    ] }])),
+  } }];
+  const quote = { ...form([]), variants: { field: "cost_option", default: "twice",
+    options: [{ value: "twice", fields }, { value: "variable", fields: [
+      { ...fields[0], schema: { ...fields[0].schema, min_modes: 1 } },
+    ] }] } };
+  assert.deepEqual(initialChoices(quote), { cost_option: "twice", modes: ids, targets: {} });
+  assert.equal(validateChoices(quote, initialChoices(quote)).length, 2);
+  assert.equal(quotedModes(quote, { cost_option: "variable" }), undefined);
+  assert.equal(quotedModes(form(fields), {}), undefined);
+});
+
+test("combat rows cannot overstate totals using duplicate, stale or negative assignments", () => {
+  const damage = form([{ name: "assignments", label: "Combat damage", control: "damage_assignments",
+    combat: { damage_sources: { A1: { power: 5, targets: ["B", "C"] } } } }]);
+  const valid = { source: "A1", target: "B", amount: 5 };
+  for (const assignments of [
+    [valid, { ...valid, source: "stale" }],
+    [{ ...valid, target: "stale" }],
+    [{ ...valid, amount: 6 }, { ...valid, target: "C", amount: -1 }],
+    [{ ...valid, amount: 3 }, { ...valid, amount: 2 }],
+  ]) assert.ok(validateChoices(damage, { assignments }).length);
+});
+
+test("replacement changes discard inactive answers and enforce the selected roles", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Choose", fields: [
+    { name: "replacement", control: "select", required: true,
+      options: ["copy", "name", "skip"].map(value => ({ value })) },
+    { name: "replacement_objects", control: "refs", by_replacement: {
+      copy: { ordered: true, minimum: 2, maximum: 2, required: true,
+        options: ["one", "two"].map(value => ({ value })) },
+    } },
+    { name: "card_name", control: "text", by_replacement: { name: { required: true } } },
+  ] };
+  const initial = initialChoices(form);
+  assert.deepEqual(initial, { replacement: "copy", replacement_objects: ["one", "two"] });
+  assert.equal(forcedModalChoices(form), undefined);
+  assert.ok(validateChoices(form, { ...initial, replacement: "name" }).length);
+  const named = { ...initial, replacement: "name", card_name: "Shock" };
+  assert.deepEqual(executableChoices(form, named), { replacement: "name", card_name: "Shock" });
+  assert.deepEqual(executableChoices(form, { ...named, replacement: "skip" }), { replacement: "skip" });
+});
+
+test("announced mana uses the current issued quantity and rejects stale allocations", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Activate", fields: [
+    { name: "mana_output", control: "mana_modes", required: true, count_parameter: "x",
+      allowed_colors: ["R", "G"], default: {} },
+    { name: "x", control: "integer", minimum: 0, maximum: 3, required: true },
+  ] };
+  const valid = { x: 3, mana_output: { R: 1, G: 2 } };
+  assert.deepEqual(validateChoices(form, valid), []);
+  assert.equal(activeFields(form, valid)[0].total, 3);
+  assert.deepEqual(validateChoices(form, { x: 0, mana_output: {} }), []);
+  for (const x of ["", 1, -1, 4, 3.5]) assert.ok(validateChoices(form, { ...valid, x }).length);
+  assert.equal(form.fields[0].total, undefined);
+});
+
+function attackingOffer(operation: string, keys: string[], options: string[], destinations: Decision["ctx"]["destinations"]): Decision {
+  return { id: "d", cap: "a", actor: "A", kind: "semantic.choice", sim: 0, allow: ["choose"],
+    ctx: { operation, destinations },
+    legal_actions: [{ id: "choose", action: "choose", form: {
+      v: 1, submit_label: "Choose", fields: [{ name: "attacking", control: "object_map", minimum: keys.length,
+        required: true, keys, options: options.map(value => ({ value })) }],
+    } }],
+  };
+}
+
+test("entering attackers keep sparse keys and scoped opposing permanents", () => {
+  const targets = ["B", "C", "C12", "A94"];
+  for (const [operation, prefix] of [["choose_attacking_token_destinations", "mobilize"],
+    ["choose_fixed_attacking_token_destinations", "attacking"],
+    ["choose_redoubled_stormsinger_destinations", "stormsinger"]]) {
+    const keys = [prefix + ":2", prefix + ":4"];
+    const plan = enteringAttackPlan(attackingOffer(operation, keys, targets, targets));
+    assert.deepEqual(plan?.slots.map(slot => slot.key), keys);
+    assert.deepEqual(plan?.slots[1].targets, targets);
+  }
+  const offer = attackingOffer("choose_myriad_token_destinations", ["myriad:B:0", "myriad:C:1"],
+    ["B", "C", "C12"], { B: ["B"], C: ["C", "C12"] });
+  assert.deepEqual(enteringAttackPlan(offer)?.slots.map(slot => slot.targets), [["B"], ["C", "C12"]]);
+  offer.ctx.destinations = { B: ["B"], C: ["C", "D"] };
+  assert.equal(enteringAttackPlan(offer), undefined);
+});
+
+test("optional Myriad and unrelated maps never become attack gestures", () => {
+  assert.equal(enteringAttackPlan(attackingOffer("choose_myriad_token_destinations",
+    ["myriad:B"], ["create", "decline"], {})), undefined);
+  assert.equal(enteringAttackPlan(attackingOffer("unrelated", ["attacking:0"], ["C"], ["C"])), undefined);
+  const offer = attackingOffer("choose_fixed_attacking_token_destinations", ["attacking:7"], ["B"], ["B"]);
+  offer.legal_actions[0].form!.fields.push({ name: "additional", control: "boolean" });
+  assert.equal(enteringAttackPlan(offer), undefined);
+});
+
+test("Myriad preserves opponent-specific slots and separates optional copies from destinations", () => {
+  const offer = attackingOffer("choose_myriad_token_destinations", ["myriad:D", "myriad:C"], ["create", "decline"], {});
+  offer.ctx.opponents = ["C", "D"];
+  const plan = myriadCopyPlan(offer);
+  assert.deepEqual(plan?.choices(["D"]), { attacking: { "myriad:D": "create", "myriad:C": "decline" } });
+  assert.deepEqual(plan?.choices([]), { attacking: { "myriad:D": "decline", "myriad:C": "decline" } });
+  offer.ctx.opponents = ["C", "B"];
+  assert.equal(myriadCopyPlan(offer), undefined);
+  offer.ctx.opponents = ["C", "D"];
+  offer.legal_actions[0].form!.fields[0].options = [{ value: "C" }, { value: "decline" }];
+  assert.equal(myriadCopyPlan(offer), undefined);
+});
+
+test("only the selected simultaneous event and shield can delegate prevention amounts", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Choose", fields: [
+    { name: "replacement_event", control: "select", required: true, options: [{ value: "first" }, { value: "other" }] },
+    { name: "replacement", control: "select", required: true, options: [{ value: "double" }, { value: "shield" }],
+      options_by_event: { first: ["shield"], other: ["double"] } },
+    { name: "prevention_allocation", control: "object_map", by_replacement: {
+      shield: { control: "quantity_map", required: true, minimum_each: 1, exact_total: 3,
+        options: [{ value: "hit1", maximum: 1 }, { value: "hit2", maximum: 3 }] },
+    } },
+  ] };
+  const draft = initialChoices(form);
+  assert.deepEqual(draft, { replacement_event: "first", replacement: "shield", prevention_allocation: {} });
+  const allocated = { ...draft, prevention_allocation: { hit1: 1, hit2: 2 } };
+  assert.deepEqual(validateChoices(form, allocated), []);
+  for (const bad of [{ hit1: 2, hit2: 1 }, { hit1: "1", hit2: 2 }, { hit2: 1 }, { hidden: 3 }]) {
+    assert.ok(validateChoices(form, { ...draft, prevention_allocation: bad }).length);
+  }
+  assert.ok(validateChoices(form, { ...allocated, replacement_event: "other" }).length);
+  const switched = { replacement_event: "other", replacement: "double" };
+  assert.deepEqual(executableChoices(form, { ...allocated, ...switched }), switched);
+});
+
+test("fight assignments require the issued exact count and different opponents", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Pair", fields: [
+    { name: "fight_pairs", control: "object_map", keys: ["T1", "T2", "T3"], minimum: 2, maximum: 2,
+      distinct_options: true, options: [{ value: "B1" }, { value: "C1" }, { value: "D1" }] },
+  ] };
+  assert.deepEqual(validateChoices(form, { fight_pairs: { T2: "C1", T3: "B1" } }), []);
+  for (const pairs of [{ T2: "C1" }, { T1: "C1", T3: "C1" }, { T1: "B1", T2: "C1", T3: "D1" }]) {
+    assert.ok(validateChoices(form, { fight_pairs: pairs }).length);
+  }
 });

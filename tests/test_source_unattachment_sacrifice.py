@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -122,9 +124,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         former = self.add(game.engine, "Grizzly Bears", ref="unattachment-former")
         current = self.add(game.engine, "Grizzly Bears", ref="unattachment-current")
         hidden = self.add(game.engine, "Shock", seat="D", zone="hand", ref="unattachment-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.equip_once(game, source, former)
@@ -152,9 +152,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
         self.add(game.engine, "Plains", seat="B", ref="unattachment-payer-white")
         self.add(game.engine, "Generic Bound Plains", seat="B", ref="unattachment-payer-generic")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 6})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 6})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.equip_once(game, source, former)
@@ -176,9 +174,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         former = self.add(game.engine, "Grizzly Bears")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         self.add(game.engine, "Plains")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "W": 1})
         self.cast(game, "A", source)
         self.resolve_top(game)
         self.equip_once(game, source, former)
@@ -203,9 +199,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         former = self.add(game.engine, "Grizzly Bears")
         animation = self.add(game.engine, "Ensoul Artifact", zone="hand")
         self.seed_relation(game, source, former)
-        self.assert_closed(game, animation)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, animation, mana={"C": 1, "U": 1})
         self.cast(game, "A", animation, [source.ref])
         self.resolve_top(game)
         self.assertIsNone(game.state.cards[source.object_id].attached_to)
@@ -222,9 +216,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         former = self.add(game.engine, "Grizzly Bears")
         wipe = self.add(game.engine, "Planar Cleansing", zone="hand")
         self.seed_relation(game, source, former)
-        self.assert_closed(game, wipe)
-        self.prepare(game, mana={"C": 3, "W": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, wipe, mana={"C": 3, "W": 3})
         self.cast(game, "A", wipe)
         self.resolve_top(game)
         for card in (source, former):
@@ -241,8 +233,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
                 foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="unattachment-foreign")
                 new = self.add(game.engine, "Grizzly Bears", ref="unattachment-legal-receiver")
                 self.seed_relation(game, source, foreign)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 if leave:
                     self.priority(game, "B")
                     result = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
@@ -269,7 +260,7 @@ class SourceUnattachmentSacrificeTests(InheritedNativeFixture, unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
 

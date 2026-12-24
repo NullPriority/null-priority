@@ -1,4 +1,6 @@
 """Native proof for the mandatory own-graveyard return and mana-value life loss."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -70,9 +72,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
             [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
 
     def cast_delver(self, game, delver):
-        self.assert_closed(game, delver)
-        self.prepare(game, mana={"B": 2, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, delver, mana={"B": 2, "C": 3})
         self.cast(game, "A", delver)
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
         self.assertEqual("battlefield", game.state.cards[delver.object_id].zone)
@@ -185,7 +185,7 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
                 changed = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
                                               capability_profile=profile)
                 self.assertNotEqual("exact", changed.status)
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == FIXED_NON_DRAGON_REANIMATION_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold non-Dragon graveyard selection"])
         registry = CapabilityRegistry(raw)

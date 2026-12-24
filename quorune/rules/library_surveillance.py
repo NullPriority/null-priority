@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict, record_from_dict as _value_record_from_dict
 
 """Typed fixed-count Surveil arrangement and authoritative commit owner."""
 
@@ -32,24 +33,15 @@ class SurveilObjectIdentity:
             raise SurveilError("Surveil object identities must be complete")
 
     def to_dict(self) -> dict[str, str]:
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "ref": self.ref,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "SurveilObjectIdentity":
-        if not isinstance(value, Mapping) or set(value) != {
-            "object_id",
-            "logical_object_id",
-            "ref",
-        }:
-            raise SurveilError("Surveil object identity fields are malformed")
-        return cls(
-            object_id=value["object_id"],
-            logical_object_id=value["logical_object_id"],
-            ref=value["ref"],
+        return _value_record_from_dict(
+            cls, value, __class__,
+            mapping_type=Mapping,
+            shape_error='Surveil object identity fields are malformed',
+            error_type=SurveilError,
         )
 
 
@@ -61,8 +53,12 @@ class SurveilArrangement:
     top_top_first: tuple[str, ...]
     graveyard_refs: tuple[str, ...]
 
-    def __post_init__(self) -> None:
-        looked = tuple(self.looked)
+    @staticmethod
+    def checked_identities(
+        identities: Sequence[SurveilObjectIdentity],
+    ) -> tuple[SurveilObjectIdentity, ...]:
+        """Reject aliases before private disclosure and on checkpoint restore."""
+        looked = tuple(identities)
         if (
             any(
                 not isinstance(value, SurveilObjectIdentity)
@@ -75,6 +71,10 @@ class SurveilArrangement:
             raise SurveilError(
                 "Surveil arrangements require unique looked-at identities"
             )
+        return looked
+
+    def __post_init__(self) -> None:
+        looked = self.checked_identities(self.looked)
         try:
             top = partition_refs(
                 self.top_top_first,
@@ -107,6 +107,27 @@ class SurveilArrangement:
         object.__setattr__(self, "looked", looked)
         object.__setattr__(self, "top_top_first", partition.top_top_first)
         object.__setattr__(self, "graveyard_refs", partition.destination_refs)
+
+    def validate_window(
+        self,
+        *,
+        library_top_first: tuple[str, ...],
+        requested_count: int,
+        expanded_count: int = 0,
+    ) -> None:
+        """Check the privately offered prefix, independent of both response groups."""
+        if type(requested_count) is not int or requested_count <= 0:
+            raise SurveilError("Invalid requested Surveil window")
+        if type(expanded_count) is not int or (
+            expanded_count != 0
+            and not requested_count < expanded_count <= len(library_top_first)
+        ):
+            raise SurveilError("Invalid expanded Surveil window")
+        width = expanded_count or requested_count
+        if not self.looked or (
+            tuple(row.ref for row in self.looked) != library_top_first[:width]
+        ):
+            raise SurveilError("Incomplete or changed Surveil window")
 
     @classmethod
     def from_response(
@@ -169,7 +190,8 @@ class SurveilResult:
             or self.requested_count <= 0
             or type(self.looked_count) is not int
             or self.looked_count < 0
-            or self.looked_count > self.requested_count
+            # CR 701.25b permits a larger private window than the instructed
+            # count. Only cards actually looked at may contribute arrivals.
             or len(cards) > self.looked_count
             or any(
                 not isinstance(card, SurveilledCardResult)
@@ -177,6 +199,7 @@ class SurveilResult:
             )
         ):
             raise SurveilError("Surveil results require bounded typed cards")
+        SurveilArrangement.checked_identities(tuple(card.identity for card in cards))
         object.__setattr__(self, "cards", cards)
 
 
@@ -328,6 +351,8 @@ def commit_surveil_arrangement(
         changed_objects=[identity.object_id for identity in arrangement.looked],
         changed_players=[player],
     )
+    from ..semantic_runtime.combat_triggers_12_runtime import is_first_surveil_this_turn
+
     host._dispatch_semantic_event(
         "player.surveilled",
         {
@@ -335,8 +360,13 @@ def commit_surveil_arrangement(
             "count": requested_count,
             "looked_count": len(arrangement.looked),
             "graveyard_count": len(cards),
+            "first_this_turn": is_first_surveil_this_turn(host, player),
         },
     )
+    if cards:
+        from ..semantic_runtime.surveilled_graveyard_play import record_surveilled_graveyard_entries
+
+        record_surveilled_graveyard_entries(host, player=player, cards=cards)
     return SurveilResult(
         player=player,
         requested_count=requested_count,

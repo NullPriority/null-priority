@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -58,6 +60,8 @@ from quorune.semantic_runtime.morph import default_fixed_mana_morph_registry
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import collect_ward_occurrences
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -118,10 +122,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.zone_transitions import ZoneTransitionOwner
         from quorune.zone_object_state import ZoneObjectStateError
+        from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
         state=self.face_timestamp_state();state.timestamp_sequence=9
+        mask=face_down_characteristics('morph')
         card=CardInstance(object_id='FACE',ref='FACE',oracle_id='face-source',printed_name='Face fixture',
             owner='A',controller='B',zone='battlefield',zone_timestamp=4,face_down=True,counters={'charge':2},
-            marked_damage=1,tapped=True,acquired_control_turn_count=3)
+            marked_damage=1,tapped=True,acquired_control_turn_count=3,
+            annotations={MORPH_FACE_DOWN_ANNOTATION: dict(mask)})
         from test_granted_skulk import record as fixture_record
         from quorune.zone_trigger_events import type_parts
         printed=replace(fixture_record('Morph {2}','Creature — Human'),oracle_id=card.oracle_id,name=card.printed_name)
@@ -136,12 +143,12 @@ class FixedManaMorphModelTests(unittest.TestCase):
              card.marked_damage,card.tapped,card.acquired_control_turn_count))
         self.assertEqual((['A','B'],['A','B']),(card.known_to,card.revealed_to))
         before=card.to_dict()
-        with self.assertRaises(ZoneObjectStateError):owner.turn_face_up(card,viewers=('A','B'))
+        with self.assertRaises(GameRuleError):owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,before),(state.timestamp_sequence,card.to_dict()))
-        card.face_down=True;state.face_status_timestamp_version=None
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=None
         owner.turn_face_up(card,viewers=('A','B'))
         self.assertEqual((10,10,False),(state.timestamp_sequence,card.zone_timestamp,card.face_down))
-        card.face_down=True;state.face_status_timestamp_version=1
+        card.face_down=True;card.annotations[MORPH_FACE_DOWN_ANNOTATION]=dict(mask);state.face_status_timestamp_version=1
         for mode,clock,phased,viewers,source in ((True,10,False,('A','B'),card),
                 (1,True,False,('A','B'),card),(1,8,False,('A','B'),card),
                 (1,10,True,('A','B'),card),(1,10,False,('A',1),card),
@@ -163,13 +170,13 @@ class FixedManaMorphModelTests(unittest.TestCase):
         for method in ('morph', 'megamorph', 'disguise'):
             spec = SimpleNamespace(cost_text='{2}{G}', requirements_dict={'GENERIC': 2, 'G': 1}, method=method)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=False):
+                'quorune.rules.morph_actions.public_face_down_method', return_value=method):
                 advertised = build_turn_face_up_offer(host, 'A', card)
                 rebuilt = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN', advertised.action_id)
             self.assertEqual(advertised.fingerprint, rebuilt.fingerprint)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
-                'quorune.manifest.is_manifested', return_value=True):
+                'quorune.rules.morph_actions.public_face_down_method', return_value='manifest'):
                 alternative = build_turn_face_up_offer(host, 'A', card, method=method)
             self.assertEqual('turn-face-up:FACE-DOWN:' + method, alternative.action_id)
 
@@ -287,7 +294,7 @@ class FixedManaMorphModelTests(unittest.TestCase):
                 reads.clear()
                 host._effective_type_parts = lambda current: (types, set())
                 with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), \
-                        mock.patch('quorune.manifest.is_manifested', return_value=False):
+                        mock.patch('quorune.rules.morph_actions.public_face_down_method', return_value='disguise'):
                     offers = build_turn_face_up_offers(host, 'A', card)
                 self.assertEqual(3, len(offers))
                 self.assertEqual(3, len({offer.action_id for offer in offers}))
@@ -303,14 +310,9 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str, *, capabilities=None):
         return compile_oracle_card(
@@ -377,11 +379,45 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         )
 
     def test_nonordinary_morph_costs_remain_residual(self):
-        variable_ir, variable = self.morph_node("Warbreak Trumpeter")
+        from quorune.morph import (
+            VARIABLE_X_MORPH_CAPABILITY_ID,
+            VARIABLE_X_MORPH_HANDLER_ID,
+        )
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_X_MORPH_CAPABILITY_ID:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for residual morph cost check"]
+        blocked = CapabilityRegistry(raw)
+        blocked.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        variable_ir = compile_oracle_card(
+            self.db.lookup("Warbreak Trumpeter", fuzzy=False),
+            capability_registry=blocked,
+            capability_profile="commander_review",
+        )
+        variable, = (
+            node
+            for face in variable_ir.faces
+            for node in face.nodes
+            if "morph" in node.mechanics
+        )
+        self.assertTrue(variable.lowerable)
         self.assertFalse(variable.exact)
         self.assertTrue(variable.residual_ids)
         self.assertTrue(variable_ir.material_residuals)
-        self.assertIsNone(variable.template_id)
+        self.assertEqual(
+            "morph-variable-x-face-down-special-action-v1",
+            variable.template_id,
+        )
+        self.assertEqual(
+            (VARIABLE_X_MORPH_CAPABILITY_ID,),
+            variable.capability_dependencies,
+        )
+        self.assertEqual(
+            VARIABLE_X_MORPH_HANDLER_ID,
+            variable.handlers[0]["handler_id"],
+        )
 
         nonmana = self.compile("Gift of Doom")
         self.assertTrue(nonmana.material_residuals)
@@ -664,18 +700,19 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         raise AssertionError("Replacement sequence did not converge")
 
     def cast_face_down(self, session, card, *, method: str) -> None:
-        action = next(
-            value
-            for value in session.engine._priority_action_hints(
-                card.controller
-            )["actions"]
-            if value["id"] == f"cast-{method}:{card.ref}"
-        )
-        result = session.act(
+        from quorune.turn_priority_owner import inspection_telemetry_scope
+        with inspection_telemetry_scope(session.state):
+            action = next(
+                value
+                for value in session.engine._priority_action_hints(
+                    card.controller
+                )["actions"]
+                if value["id"] == f"cast-{method}:{card.ref}"
+            )
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{card.controller}",
             {"action_id": action["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_spell_with_passes(session, card)
         self.assertEqual("battlefield", card.zone)
         self.assertTrue(card.face_down)
@@ -715,8 +752,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             for action in engine._priority_action_hints("B")["actions"]
             if action["id"] == f"turn-face-up:{card.ref}"
         )
-        result = session.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"]})
         self.assertFalse(card.face_down)
         self.assertEqual(1, card.counters.get("+1/+1", 0))
         self.assertEqual(0, witness.counters.get("+1/+1", 0))
@@ -727,11 +763,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(1, card.counters.get("+1/+1", 0))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "megamorph-trigger-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "megamorph-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_actual_face_up_results_bind_to_the_turning_object(self):
@@ -787,8 +819,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                     choice = {"action_id": "choose", "targets": ["A"]}
                     self.assertFalse(session.act("pilot:A", choice).ok)
                     self.assertEqual(before, authoritative_state_hash(engine.state))
-                    selected = session.act("pilot:B", choice)
-                    self.assertTrue(selected.ok, selected.summary)
+                    selected = scenario.accepted_action(self, session.act, "pilot:B", choice)
                 self.assertEqual(1, len(engine.state.stack))
                 self.pass_until(session, lambda: not engine.state.stack)
                 if damage:
@@ -836,11 +867,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         before_mana = sum(engine.state.players["B"].mana_pool.values())
         before_timestamp=engine.state.cards[card.object_id].zone_timestamp
         before_clock=engine.state.timestamp_sequence
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": f"turn-face-up:{card.ref}"},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("replacement.order", engine.state.pending_decision.kind)
         current = engine.state.cards[card.object_id]
         self.assertTrue(current.face_down)
@@ -866,11 +896,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertGreater(current.zone_timestamp,before_timestamp)
         self.assertGreater(current.counters.get("+1/+1", 0), 1)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "megamorph-replacement-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "megamorph-replacement-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_disguise_ward_uses_face_down_characteristics_only(self):
@@ -903,14 +929,13 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             session,
             lambda: session.pending_principals() == ["pilot:A"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{murder.ref}",
                 "targets": [card.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         ward_items = [
             item
             for item in engine.state.stack
@@ -925,11 +950,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len(ward_items))
         self.assertEqual(2, ward_items[0].context["cost"]["GENERIC"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "disguise-ward-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "disguise-ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         revealed = self.session(70237011, players=2)
@@ -947,11 +968,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             revealed_card,
             method=DISGUISE_CAST_METHOD,
         )
-        result = revealed.act(
+        result = scenario.accepted_action(self, revealed.act,
             "pilot:B",
             {"action_id": f"turn-face-up:{revealed_card.ref}"},
         )
-        self.assertTrue(result.ok, result.summary)
         item = StackItem(
             stack_id="fixture:post-disguise-target",
             ref="S-post-disguise-target",
@@ -1073,11 +1093,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual("{3}", morph["cost"])
         self.assertEqual("morph", morph["cast_method"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": morph["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", card.zone)
         self.assertTrue(card.face_down)
         effective = engine._effective_card_data(card)
@@ -1119,11 +1138,10 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("{1}{W}", turn_offer["cost"])
         before_timestamp=card.zone_timestamp
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": turn_offer["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(card.face_down)
         if legacy_timestamp:self.assertEqual(before_timestamp,card.zone_timestamp)
         else:self.assertGreater(card.zone_timestamp,before_timestamp)
@@ -1143,11 +1161,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "morph-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "morph-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_face_down_static_source_is_inert_until_turned_face_up(self):
@@ -1346,8 +1360,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         hidden_packet = json.dumps(session.packet("pilot:D", full=True))
         self.assertNotIn(card.printed_name, hidden_packet)
         self.assertNotIn(hidden.ref, hidden_packet)
-        passed = session.act("pilot:B", {"action_id": "pass"})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "pass"})
         self.assertEqual(["pilot:C"], session.pending_principals())
         cast = session.act("pilot:C", {"action_id": f"cast:{spell.ref}", "targets": [card.ref]})
         self.assertTrue(cast.ok, cast.summary)
@@ -1366,12 +1379,132 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         packet = json.dumps(session.packet("pilot:D", full=True))
         self.assertEqual(not legacy, card.printed_name in packet)
         self.assertNotIn(hidden.ref, packet)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "face-down-hand-departure"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "face-down-hand-departure")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_turn_up_checks_stack_controller_and_stale_payment_before_committing(self):
+        from quorune.rules.morph_actions import build_turn_face_up_offer
+
+        session = self.session(7080701, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Zoetic Cavern", ref="TURN7")
+        engine.state.players["B"].mana_pool["C"] = 5
+        self.prepare_priority(session)
+        morph = next(row for row in engine._priority_action_hints("B")["actions"]
+                     if row["id"] == f"cast-morph:{card.ref}")
+        engine.permissions.invalidate_current()
+        engine._cast("B", morph)
+        engine.state.priority_player = "B"
+        self.assertEqual("stack", card.zone)
+        self.assertTrue(card.face_down)
+        before = authoritative_state_hash(engine.state)
+        self.assertIsNone(build_turn_face_up_offer(engine, "B", card))
+        with self.assertRaises(GameRuleError):
+            commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+
+        engine.state.priority_player = None
+        engine._prepare_stack_resolution()
+        engine.state.priority_player = "B"
+        self.assertEqual("battlefield", card.zone)
+        self.assertIsNone(build_turn_face_up_offer(engine, "A", card))
+        offer = build_turn_face_up_offer(engine, "B", card)
+        self.assertIsNotNone(offer)
+        before = authoritative_state_hash(engine.state)
+        with self.assertRaisesRegex(GameRuleError, "stale"):
+            commit_turn_face_up(engine, seat="B", response={
+                "card": card.ref, "pay": "auto", "proposal_fingerprint": offer.fingerprint,
+                "expiry_revision": engine.state.revision - 2,
+            })
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(2, engine.state.players["B"].mana_pool["C"])
+        self.assertTrue(card.face_down)
+
+    def test_animated_morph_land_restores_copy_values_without_reentry(self):
+        session = self.session(7080801, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Zoetic Cavern", ref="TURN8")
+        engine.state.players["B"].mana_pool["C"] = 5
+        self.prepare_priority(session)
+        self.cast_face_down(session, card, method="morph")
+        identity = card.logical_object_id, card.entered_battlefield_turn_sequence
+        masked = engine._copyable_characteristics(card)
+        self.assertEqual(("Creature", "2", "2"),
+                         (masked["type_line"], masked["power"], masked["toughness"]))
+        self.assertFalse(masked.get("name"))
+        self.assertFalse(masked.get("mana_cost"))
+        animation = create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource(stack_ref="test:animate-cavern"),
+            targets=(card,), layer=Layer.TYPE, sublayer="4",
+            operations=(ContinuousOperation("add_types", ("Creature",), field="card_types"),),
+        )
+        self.assertIsNotNone(animation)
+        create_resolution_continuous_effect(
+            engine, source=ResolutionEffectSource(stack_ref="test:animate-cavern"),
+            targets=(card,), layer=Layer.POWER_TOUGHNESS, sublayer="7b",
+            operations=(ContinuousOperation("set_power_toughness", (2, 2)),),
+        )
+        from quorune.face_down_copy import revealed_face_down_characteristics
+
+        before = authoritative_state_hash(engine.state)
+        revealed = revealed_face_down_characteristics(engine, card)
+        self.assertEqual(("Zoetic Cavern", "Land"), (revealed["name"], revealed["type_line"]))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual("Creature", engine._effective_card_data(card)["type_line"])
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.priority_player = "B"
+        start = len(engine.state.events)
+        commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(identity, (card.logical_object_id, card.entered_battlefield_turn_sequence))
+        restored = engine._copyable_characteristics(card)
+        self.assertEqual(("Zoetic Cavern", "Land"), (restored["name"], restored["type_line"]))
+        types = engine._type_parts(engine._effective_card_data(card)["type_line"])[0]
+        self.assertTrue({"land", "creature"}.issubset(types))
+        codes = [event.code for event in engine.state.events[start:]]
+        self.assertEqual(1, codes.count("permanent.turn_face_up"))
+        self.assertNotIn("zone.change", codes)
+        self.assertNotIn("landfall", codes)
+
+    def test_prospective_copy_lookup_precedes_status_and_turn_up_dispatch(self):
+        from unittest.mock import patch
+        from quorune.rules import morph_actions
+        from quorune.semantic_runtime import entry_copy
+
+        session = self.session(7081101, players=4)
+        engine = session.engine
+        card = self.add_card(session, name="Lumithread Field", ref="TURN11")
+        engine.state.players["B"].mana_pool.update({"C": 4, "W": 1})
+        self.prepare_priority(session)
+        self.cast_face_down(session, card, method="morph")
+        engine.state.priority_player = "B"
+        order = []
+        lookup = entry_copy.resolve_face_up_copy
+        dispatch = morph_actions.dispatch_permanent_turn_face_up
+
+        def observe_lookup(host, source, *, preview, selections):
+            self.assertIs(card, source)
+            self.assertTrue(source.face_down)
+            self.assertFalse(preview.face_down)
+            self.assertEqual(card.logical_object_id, preview.logical_object_id)
+            result = lookup(host, source, preview=preview, selections=selections)
+            order.append("lookup")
+            return result
+
+        def observe_dispatch(host, source, actor, *, announced_x=None):
+            self.assertIs(card, source)
+            self.assertFalse(source.face_down)
+            self.assertEqual("Lumithread Field", host._effective_card_data(source)["name"])
+            order.append("dispatch")
+            return dispatch(host, source, actor, announced_x=announced_x)
+
+        with patch.object(entry_copy, "resolve_face_up_copy", observe_lookup), patch.object(
+            morph_actions, "dispatch_permanent_turn_face_up", observe_dispatch
+        ):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
+            commit_turn_face_up(engine, seat="B", response={"card": card.ref, "pay": "auto"})
+        self.assertEqual(["lookup", "dispatch"], order)
 
     def test_land_card_has_only_the_trusted_morph_cast_offer(self):
         session = self.session(70237004, players=2)
@@ -1431,8 +1564,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             if row["id"] == f"cast-morph:{card.ref}"
         )
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_spell_with_passes(session, card)
         self.assertTrue(card.face_down)
         self.assertNotIn(card.printed_name, json.dumps(session.packet("pilot:A", full=True)))
@@ -1441,17 +1573,12 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             row for row in session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
             if row["id"] == f"turn-face-up:{card.ref}"
         )
-        turned = session.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(turned.ok, turned.summary)
+        turned = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.pass_until(session, lambda: bool(session.state.scheduled_turn_skips))
         self.assertEqual({"A", "C", "D"}, {grant.player for grant in session.state.scheduled_turn_skips})
         self.assertEqual(3, len(session.state.scheduled_turn_skips))
         self.assertTrue(all(grant.spec.boundary.value == "untap" for grant in session.state.scheduled_turn_skips))
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "brine-replay"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "brine-replay")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
 
@@ -1520,9 +1647,8 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
                 self.prepare_priority(session)
                 session.initial_checkpoint=checkpoint_envelope(engine.state)
                 session.commands.clear();session.decisions.clear()
-                cast=session.act('pilot:B',{'action_id':'cast-disguise:'+card.ref,
+                cast = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'cast-disguise:'+card.ref,
                     'pay':'manual','payment':{'C':3}})
-                self.assertTrue(cast.ok,cast.summary)
                 self.resolve_spell_with_passes(session,card)
                 self.assertTrue(card.face_down)
                 rows=engine._priority_action_hints('B')['actions']
@@ -1583,8 +1709,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual('disguise',offers[0]['method'])
         self.assertIn(':disguise:',offers[0]['id'])
         self.assertEqual(2,offers[0]['requirements']['G'])
-        accepted=session.act('pilot:B',{'action_id':offers[0]['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':offers[0]['id'],'pay':'auto'})
         self.assertFalse(card.face_down)
         self.assertFalse(engine.state.stack)
         self.assertEqual((6,7),(engine._numeric_stat(card.object_id,'power'),engine._numeric_stat(card.object_id,'toughness')))

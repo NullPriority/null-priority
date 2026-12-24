@@ -24,9 +24,8 @@ def demonstrate_keyword_node(*,node_id,line,material_line,span,capability_regist
         return None
     gate=explicit_capabilities_gate(DEMONSTRATE_DEPENDENCIES,
         capability_registry=capability_registry,capability_profile=capability_profile)
-    blocked=(append_residual(residuals,kind='dependency_contract',text=line,span=span,
-        reason='Demonstrate requires its current cast snapshot, canonical copies and principal-bound copy choices',
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked=gate.blocked_residuals(residuals,text=line,span=span,
+        reason='Demonstrate requires its current cast snapshot, canonical copies and principal-bound copy choices',)
     closure=gate.closure
     return OracleNode(node_id=node_id,kind='triggered_ability',text=line,span=span,
         active_zone='stack',event='spell.cast',event_condition=demonstrate_condition(),
@@ -34,7 +33,4 @@ def demonstrate_keyword_node(*,node_id,line,material_line,span,capability_regist
         effects=(demonstrate_instruction(),),target_schema=None,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=('demonstrate','trigger-event-normalized-spell-cast','cr-603-handling-triggered-abilities'),
-        residual_ids=blocked,capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        residual_ids=blocked,**gate.node_capabilities(),)

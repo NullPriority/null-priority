@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from itertools import combinations
 from pathlib import Path
 import tempfile
@@ -22,6 +23,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -140,9 +143,7 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -242,11 +243,10 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:C",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("swampwalk", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -263,16 +263,11 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
         )
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "basic-landwalk"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "basic-landwalk")
         self.assertEqual(1, replay["commands"])
 
 
@@ -292,10 +287,7 @@ class QualifiedLandwalkRuntimeTests(unittest.TestCase):
         cls.registry=cls.capabilities
         cls.deck=DeckDefinition('Qualified Landwalk',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
     import test_bound_effect_programs as _bound
@@ -394,13 +386,11 @@ class QualifiedLandwalkRuntimeTests(unittest.TestCase):
 
     def cast_qualified_control(self,session,card,targets=(),payment=None):
         while session.pending_principals()[0]!='pilot:A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         rows=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         offer=next(row for row in rows if row['id']=='cast:'+card.ref)
         response={'action_id':offer['id'],'targets':list(targets),'pay':'manual','payment':payment or {}}
-        accepted=session.act('pilot:A',response)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',response)
         return self.resolve(session)
 
     def test_actual_qualified_equipment_retargets_its_live_landwalk_and_stats(self):
@@ -507,7 +497,7 @@ class QualifiedLandwalkValueTests(unittest.TestCase):
         def projected(*,trusted=True,template='printed-keyword-list-v1',face='front',coverage=('snow forestwalk',),copy=False,token=False,base=('Flying',)):
             card=SimpleNamespace(annotations={'copy_overrides':{}} if copy else {},is_token=token,object_kind='card',zone='battlefield',active_face=None)
             record=SimpleNamespace(oracle_id='qualified-diagnostic',faces=())
-            program=SimpleNamespace(provenance={'template_id':template,'face_id':face},coverage=coverage)
+            program=SimpleNamespace(provenance={'template_id':template,'face_id':face},coverage=coverage,handlers=(),effects=())
             host=SimpleNamespace(semantics=SimpleNamespace(programs_for_oracle=lambda _:[program]),semantic_program_is_current_trusted=lambda _:trusted)
             return current_printed_face_keywords(host,card,record,{'keywords':list(base)})
         self.assertEqual(['Flying','Snow Forestwalk'],projected())
@@ -561,9 +551,7 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Landwalk permissions',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
     import test_bound_effect_programs as _bound
@@ -647,8 +635,7 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
 
     def cast_permission_control(self,session,card,targets=(),payment=None):
         while session.pending_principals()[0]!='pilot:A':
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         rows=session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         offer=next(r for r in rows if r['id']=='cast:'+card.ref)
         result=session.act('pilot:A',{'action_id':offer['id'],'targets':list(targets),

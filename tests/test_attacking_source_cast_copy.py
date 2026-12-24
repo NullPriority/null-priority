@@ -1,5 +1,6 @@
 """Original attacking-source cast copies through ordinary commander, combat and replay actions."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_spell_copy import ATTACK_CAST_COPY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Fire Lord Azula"
@@ -56,10 +58,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(CARD, 1, "commander"), DeckEntry("Mountain", 30),
         ], [CARD])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -102,8 +101,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attacks": {game.state.cards[source.object_id].ref: "B"}}
         self.deny(game, "pilot:B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.state.players["A"].mana_pool["R"])
 
@@ -118,8 +116,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Mountain", seat="B")
         for card in (azula, fervor, own):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "U": 1, "B": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1, "B": 1, "R": 2})
         self.cast_for(game, "A", azula, reserve={"R": 1})
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[azula.object_id].zone)
@@ -137,8 +134,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         self.deny(game, "pilot:B", {"action_id": "choose", "targets": ["C"]})
         self.deny(game, "pilot:A", {"action_id": "choose", "targets": ["stale-target"]})
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         copy, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertEqual(("A", ["C"]), (copy.controller, copy.targets))
         self.assertIsNone(self.resolve(game))
@@ -155,8 +151,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         for card in (azula, viper, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.send_attack(game, azula)
         self.cast_for(game, "A", viper)
         self.assertEqual(1, self.trigger_count(game, azula))

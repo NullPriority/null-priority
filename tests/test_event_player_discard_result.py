@@ -1,4 +1,7 @@
 """Pinned discard-after-occurrence, destination replacement and committed counts."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,8 +14,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discard_result_model import (
     DISCARD_RESULT_CAPABILITY,
     EVENT_PLAYER_DISCARD_RESULT_CAPABILITY as CAPABILITY,
@@ -21,7 +22,6 @@ from quorune.discard_result_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -44,11 +44,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         base.write_text(json.dumps(basic), encoding="utf-8")
         path = folder / "event-player-discard-result.sqlite3"
         build_fixture_database([base, FIXTURES / "event-player-discard-result-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Event-player discard", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Event-player discard', land='Generic Bound Plains')
 
     def registered(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -158,9 +154,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Shock", seat="C", zone="hand", ref="different-combat-lane")
         for creature in (source, other):
             creature.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, walker.ref), (other, "C")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
         for seat, blocks in (("B", {b.ref: source.ref for b in blockers}), ("C", {})):
@@ -187,8 +181,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": refs}).ok)
         self.assertFalse(game.act(pilot, {"action_id": "choose", "cards": [refs[0]] * len(refs)}).ok)
         self.assertEqual(before_attempt, authoritative_state_hash(game.state))
-        response = game.act(pilot, {"action_id": "choose", "cards": refs})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, pilot, {"action_id": "choose", "cards": refs})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(order, game.state.players[owner].zones["graveyard"][-len(order):])
         return game
@@ -227,8 +220,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Island", ref=f"island-{i}")
         for card in (source, aura):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", aura, [source.ref])
         self.assertIsNone(self.resolve(game))
         self.priority(game, "A")
@@ -238,8 +230,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertEqual(39, game.state.players["B"].life)
         self.assertFalse(game.state.combat.attackers)
@@ -260,17 +251,14 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, NAMES[2], zone="hand")
         self.add(game.engine, "Grizzly Bears", seat="B", ref="available-blocker")
         self.add(game.engine, "Counterspell", seat="B", zone="hand", ref="barbed-defender-hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "R": 1})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         before = {seat: self.hand_members(game, seat) for seat in "ABCD"}
         self.assertGreater(len(before["B"]), 2)
         self.attack(game, [(source, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
-        result = game.act("pilot:B", {"action_id": "block", "blocks": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {}})
         self.until(game, lambda s: self.trigger_count(s, source) == 1)
         self.assertEqual(38, game.state.players["B"].life)
         game = self.choose_graveyard_order(game, before, "B")
@@ -353,7 +341,7 @@ class EventPlayerDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for missing, affected in (

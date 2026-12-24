@@ -1,4 +1,7 @@
 """CR 602.2b and 701.47a: targeted life loss and a sealed legendary cost."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -11,12 +14,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.activation_paid_characteristic_model import ACTIVATION_PAID_SUBTYPE_CONTEXT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paid_sacrifice_conditions import ACTIVATION_PAID_LEGENDARY_AMASS_CAPABILITY as CAPABILITY
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -38,11 +38,7 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
         base.write_text(json.dumps(basic), encoding="utf-8")
         path = folder / "activation-paid-legendary-amass.sqlite3"
         build_fixture_database([base, FIXTURES / "activation-paid-legendary-amass-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid legendary Amass", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Paid legendary Amass', land='Generic Bound Plains')
 
     def program(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -104,9 +100,7 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         private = self.add(game.engine, "Counterspell", seat="D", zone="hand", ref="amass-private")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in options if row["id"].startswith(f"activate:{source.ref}:")]
         self.assertIn("C", action["target_schema"]["legal_refs"])
@@ -115,8 +109,7 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
         for principal, payment in (("pilot:B", [paid.ref]), ("pilot:A", [source.ref]), ("pilot:A", [foreign.ref])):
             self.assertFalse(game.act(principal, {**command, "cost_objects": payment}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         facts = game.state.stack[-1].context[ACTIVATION_PAID_SUBTYPE_CONTEXT]
@@ -182,7 +175,7 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid legendary Amass authority withdrawn"])
         registry = CapabilityRegistry(raw)

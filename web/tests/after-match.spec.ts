@@ -15,6 +15,7 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   );
   const imported = page.waitForResponse((response) => response.url().endsWith("/deck") && response.request().method() === "PUT");
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   const original = (await (await imported).json()).deck;
   await page.getByTestId("unready-deck").click();
   const current = { set_code: "cmr", collector_number: "479", language: "en", scryfall_id: "64e72ac3-2b4f-43d8-9708-afe1b67c5d00" };
@@ -83,11 +84,11 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
     if (!submitted.ok || !saved.ok) throw new Error(`Could not read the room deck or library: ${submitted.status}/${saved.status}`);
     return { edited: await submitted.json(), library: (await saved.json()).decks };
   }, result.url());
-  expect(edited.source_deck_id).toBe(original.deck_id);
+  expect(edited.source_deck_id).toBe(original.saved_deck_id);
   expect(edited.deck.entries.find((entry: { name: string }) => entry.name === "Command Tower")).toMatchObject({
     tags: ["#Ramp"], printing: { ...printing, finish: "nonfoil" },
   });
-  expect(library).toEqual([expect.objectContaining({ id: original.deck_id, name: original.name })]);
+  expect(library).toEqual([expect.objectContaining({ id: original.saved_deck_id, name: original.name })]);
   await page.getByTestId("unready-deck").click();
   await expect(page.getByTestId("deck-name")).toHaveValue("Edited visual list");
   await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");

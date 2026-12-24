@@ -1,10 +1,5 @@
-"""Load the verified native rules surface during the staged migration."""
-try:
-    import _quorune_rules_native as native
-except ModuleNotFoundError as exc:
-    if exc.name != "_quorune_rules_native":
-        raise
-    native = None
+"""Load the verified native rules surface (hard-required, zero missing-native fallbacks)."""
+import _quorune_rules_native as native
 
 _EXPECTED = {
     "COMBAT_CAST_WINDOW_ABI": 1,
@@ -14,6 +9,7 @@ _EXPECTED = {
     "SCOPED_LAYER_CACHE_ABI": 3,
     "CONVOKE_SEARCH_ABI": 3,
     "MANA_SEARCH_ABI": 3,
+    "MANA_SOLVER_ABI": 1,
     "MANA_FUNDING_BUNDLES_ABI": 1,
     "ORDINARY_MANA_PAYMENT_ABI": 1,
     "ORDERED_FIXED_MANA_ABI": 1,
@@ -47,30 +43,27 @@ _EXPECTED = {
     "ABILITY_FRAGMENT_ORDER_ABI": 3,
     "TIME_TRAVEL_ABI": 1,
 }
-if native is not None:
-    incompatible = tuple(name for name, version in _EXPECTED.items() if getattr(native, name, None) != version)
-    if incompatible:
-        raise ImportError("Incompatible native rules bindings " + ", ".join(incompatible))
+incompatible = tuple(name for name, version in _EXPECTED.items() if getattr(native, name, None) != version)
+if incompatible:
+    raise ImportError("Incompatible native rules bindings " + ", ".join(incompatible))
 
 
-_native_same_ordered_objects = getattr(native, "same_ordered_objects", None)
+_native_same_ordered_objects = native.same_ordered_objects
 
 
 def same_ordered_objects(current, snapshot):
     """Check membership and order by identity, retaining custom sequence hooks."""
-    if _native_same_ordered_objects is not None:
-        matches = _native_same_ordered_objects(current, snapshot)
-        if matches is not None:
-            return matches
+    matches = _native_same_ordered_objects(current, snapshot)
+    if matches is not None:
+        return matches
     return len(current) == len(snapshot) and all(
         entry is previous for entry, previous in zip(current, snapshot)
     )
 
 
 def translated_wire(name, owner):
-    """Use a generated wire codec when its selected export is installed."""
-    exported = getattr(native, name, None)
-    return None if exported is None else exported(owner)
+    """Invoke a required generated wire codec export on the native module."""
+    return getattr(native, name)(owner)
 
 
 OBJECT_QUERY_PLAN_FIELDS = (

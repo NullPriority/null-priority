@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "batch": "p2-sb-123",
+  "wire_spec": "p2_b4_03",
+  "capabilities": {
+    "spell.haunting_imitation.reveal_copy_spirit_or_return": {
+      "status": "implemented",
+      "cards": [
+        {
+          "name": "Haunting Imitation",
+          "oracle_id": "c96ed5b2-6286-4f54-becb-c07f54335e63"
+        }
+      ],
+      "handler_id": "choice.p2_b4_03.haunting_imitation.v1",
+      "mechanics": ["p2-b4-03", "cr-111-10", "cr-608-2", "cr-707-9"]
+    },
+    "spell.imposing_grandeur.each_player_may_wheel_by_commander_mv": {
+      "status": "implemented",
+      "cards": [
+        {
+          "name": "Imposing Grandeur",
+          "oracle_id": "c9ef02d6-717d-4f2a-aa10-0af717d6360f"
+        }
+      ],
+      "handler_id": "choice.p2_b4_03.imposing_grandeur.v1",
+      "mechanics": ["p2-b4-03", "cr-101-4", "cr-121-1", "cr-608-2", "cr-903-3"]
+    }
+  }
+}

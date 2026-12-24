@@ -4,6 +4,7 @@ from _quorune_rules_native import native_library_choice_answer, native_library_c
 from ..replacement.immutable import FrozenMap
 from ..rules.mixed_owner_library_choice import OPERATION,MOVE_FIELD,CAPABILITY
 from .model import ScalarChoice,SemanticChoiceRequest,SemanticChoicePreparation,SemanticChoiceCompletion,SemanticChoiceError
+from .model import requested_preparation
 
 _FIELDS={'op','schema_version','player','target','card','object_id','logical_object_id','zone','stack_ref','controller'}
 
@@ -34,9 +35,13 @@ class MixedOwnerLibraryChoiceHandler:
         if ref is None:
             raise SemanticChoiceError('Library edge choice lost its target owner and resolving controller')
         card = _current(context.query, effect, ref)
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose the top or bottom of your library.',
-            choice=ScalarChoice('choice',('top','bottom')),public_context=FrozenMap({'stack':context.stack_ref,'card':card.ref,
-                'options':[{'id':'top','label':'On top'},{'id':'bottom','label':'On bottom'}]})),continuation_effect=FrozenMap(effect))
+        return requested_preparation(
+            prompt='Choose the top or bottom of your library.',
+            choice=ScalarChoice('choice',('top','bottom')),
+            public_context=FrozenMap({'stack':context.stack_ref,'card':card.ref,
+                'options':[{'id':'top','label':'On top'},{'id':'bottom','label':'On bottom'}]}),
+            continuation_effect=FrozenMap(effect),
+        )
     def complete(self,continuation,response,query):
         effect=continuation.effect
         selected = native_library_choice_answer(effect, response, continuation.semantic_frame.controller)

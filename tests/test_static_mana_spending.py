@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -7,15 +9,13 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.mana import auto_plan_payment,ManaPlanError
 from quorune.mana_spending_model import ManaSpendingMode as Mode,ManaSpendingPolicy as Policy
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_myrel_composition as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CAP='mana.spending.as_though'
 NAMES=('Sunglasses of Urza','Chromatic Orrery','Vizier of the Menagerie')
@@ -82,11 +82,9 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'static-mana-spending.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/static-mana-spending-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Static mana spending',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Static mana spending')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def top(self,s,name,ref):
         card=self.add(s.engine,name,zone='library',ref=ref);library=s.state.players['A'].zones['library']
@@ -179,16 +177,14 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
         reducer = self.add(session.engine, 'Foundry Inspector')
         for card in (spell, reducer):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offer = next(row for row in self.actions(session) if row.get('card') == spell.ref)
         option, = offer['cost_options']
         self.assertEqual(1, option['snow'])
         self.assertEqual(0, sum(option['requirements'].values()))
         command = {'action_id': offer['id'], 'pay': 'auto'}
         self.reject(session, command, seat='D')
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertTrue(session.state.cards[snowy.object_id].tapped)
         self.assertFalse(session.state.cards[ordinary.object_id].tapped)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
@@ -211,8 +207,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
         top = self.top(session, 'Generic Bound Growth', 'private-snow-draw')
         for card in (spell, tax):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         for source in (*ordinary, snowy):
             self.activate(session, source)
         offer = next(row for row in self.actions(session) if row.get('card') == spell.ref)
@@ -244,8 +239,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
                 session.state.printed_mana_cost_version = version
                 source = self.add(session.engine, source_name)
                 spell = self.add(session.engine, 'Icehide Golem', zone='hand')
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 self.activate(session, source)
                 self.assertEqual(1, session.state.players['A'].mana_pool['G'])
                 self.assertNotIn(f'cast:{spell.ref}', {row['id'] for row in self.actions(session)})
@@ -313,7 +307,7 @@ class ManaSpendingRuntimeTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(c for c in changed['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn static spending authority'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

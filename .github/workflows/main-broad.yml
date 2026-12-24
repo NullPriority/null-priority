@@ -22,12 +22,14 @@ jobs:
       python_matrix: ${{ steps.plan.outputs.python_matrix }}
       python_max_parallel: ${{ steps.plan.outputs.python_max_parallel }}
       reuse_main_broad: ${{ steps.receipt.outputs.reuse_main_broad || steps.manual.outputs.reuse_main_broad }}
+      compact_db_artifact_id: ${{ steps.compact_db_artifact.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           architecture: x64
+          cache: pip
       - id: receipt
         if: github.event_name == 'push'
         name: Verify complete PR source-tree receipt
@@ -44,6 +46,23 @@ jobs:
       - id: plan
         name: Build exact-SHA Ubuntu functional plan
         run: python scripts/main_broad_ci.py
+      - name: Install dependencies for shared compact database build
+        if: (steps.receipt.outputs.reuse_main_broad || steps.manual.outputs.reuse_main_broad) != 'true'
+        run: python -m pip install -e . -r requirements-dev.txt
+      - name: Validate and build shared compact card database once
+        if: (steps.receipt.outputs.reuse_main_broad || steps.manual.outputs.reuse_main_broad) != 'true'
+        run: |
+          mkdir -p local/main-broad-compact-db
+          python scripts/build_test_database.py validate-ci
+          python scripts/build_test_database.py build-ci --output local/main-broad-compact-db/test-ci.sqlite3
+      - id: compact_db_artifact
+        if: (steps.receipt.outputs.reuse_main_broad || steps.manual.outputs.reuse_main_broad) != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: main-broad-compact-db-${{ github.run_id }}
+          path: local/main-broad-compact-db/test-ci.sqlite3
+          if-no-files-found: error
+          retention-days: 2
 
   python:
     name: Main / Broad / Python / ${{ matrix.platform }} / ${{ matrix.shard }}
@@ -68,10 +87,13 @@ jobs:
           cache: pip
       - name: Install package and test dependencies
         run: python -m pip install -e . -r requirements-dev.txt
-      - name: Build isolated compact database
-        run: |
-          python scripts/build_test_database.py validate-ci-dependencies
-          python scripts/build_test_database.py build-ci --output "data/test-ci-${{ matrix.platform }}-${{ matrix.shard }}.sqlite3"
+      - name: Download shared compact card database
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
+      - run: cp data/test-ci.sqlite3 "data/test-ci-${{ matrix.platform }}-${{ matrix.shard }}.sqlite3"
       - id: validator_runtime
         name: Detect TypeScript validator integration
         run: >-
@@ -89,6 +111,17 @@ jobs:
           --workers 4
           --platform "${{ matrix.platform }}"
           --result-json "local/main-broad-python/${{ matrix.platform }}-${{ matrix.shard }}.json"
+      - name: Restore exact-commit generated-reports bundle for generated-validation
+        if: matrix.shard == 'generated-validation'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python scripts/cloud_generated_artifacts.py download-bundle
+          --repository "${{ github.repository }}"
+          --expected-commit "${{ github.sha }}"
+          --bundle-dir local/cloud-download/bundle
+          --no-receipt
+          --wait-seconds 1800
       - name: Run complete generated and governance shard
         if: matrix.shard == 'generated-validation'
         run: >-
@@ -105,7 +138,7 @@ jobs:
           retention-days: 14
 
   governance:
-    name: Main / Broad / Generated and repository
+    name: Main / Broad / Tracked outputs and repository
     needs: plan
     if: needs.plan.outputs.reuse_main_broad != 'true'
     runs-on: ubuntu-latest
@@ -120,14 +153,18 @@ jobs:
           python-version: "3.12"
           architecture: x64
           cache: pip
-      - name: Install and prepare
+      - name: Install dependencies
+        run: python -m pip install -e . -r requirements-dev.txt
+      - name: Download shared compact card database
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
+      - name: Verify tracked generated outputs and repository contracts
         run: |
-          python -m pip install -e . -r requirements-dev.txt
-          python scripts/build_test_database.py build-ci --output data/test-ci.sqlite3
-      - name: Verify generated, architecture, and repository state
-        run: |
-          python scripts/finalize_generated.py --check
-          python scripts/validate_repository.py
+          python scripts/finalize_generated.py --check --tracked-only
+          python scripts/validate_repository.py --source-contracts
 
   package:
     name: Main / Broad / Package / ${{ matrix.platform }}
@@ -204,7 +241,13 @@ jobs:
         run: |
           python -m pip install -e . -r requirements-dev.txt
           npm ci --prefix web
-          python scripts/build_test_database.py build-ci --output data/test-ci-${{ matrix.group }}.sqlite3
+      - name: Download shared compact card database
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.plan.outputs.compact_db_artifact_id }}
+          path: data
+          merge-multiple: true
+      - run: cp data/test-ci.sqlite3 "data/test-ci-${{ matrix.group }}.sqlite3"
       - name: Verify generated protocol and production build
         run: |
           npm run generate:types --prefix web

@@ -126,6 +126,18 @@ def _is_controlled_creature_power_threshold(amount) -> bool:
     )
 
 
+CONTROLLED_COMMANDER_MANA_VERSION = 17
+CONTROLLED_COMMANDER_MANA_CAPABILITY = "mana.activated.any_color_greatest_commander_mv"
+
+
+def controlled_commander_mana_value() -> CharacteristicQuantitySpec:
+    return CharacteristicQuantitySpec(
+        scope=CharacteristicQuantityScope.CONTROLLER_ZONE,
+        query=ObjectQuerySpec(zones=("battlefield",), commander=True),
+        schema_version=2, reduction=CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
+    )
+
+
 PUBLIC_BOARD_MANA_VERSION = 16
 PUBLIC_BOARD_MANA_CAPABILITY = "mana.production.public_board_amount"
 
@@ -177,7 +189,7 @@ class PublicQuantityManaOutput:
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
             1, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION, PAID_SACRIFICE_QUANTITY_MANA_VERSION, PUBLIC_BOARD_MANA_VERSION,
-            *_CHOSEN_DEVOTION_VERSIONS, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
+            CONTROLLED_COMMANDER_MANA_VERSION, *_CHOSEN_DEVOTION_VERSIONS, CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION,
             CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, CONTROLLED_CREATURE_POWER_MANA_VERSION,
         }:
             raise ValueError('Unsupported public quantity mana version')
@@ -207,6 +219,13 @@ class PublicQuantityManaOutput:
             self.restriction is not None or self.selection != self.amount.selection or colors != self.amount.colors
         ):
             raise ValueError("A public board amount requires its exact output and no restriction")
+        commander = (isinstance(self.amount, CharacteristicQuantitySpec) and self.amount.query is not None
+                     and self.amount.query.commander is not None)
+        if commander != (self.schema_version == CONTROLLED_COMMANDER_MANA_VERSION):
+            raise ValueError("Commander mana requires the controlled commander quantity version")
+        if commander and (self.amount != controlled_commander_mana_value() or self.selection != "choose_one"
+                          or colors != tuple(sorted("WUBRG")) or self.restriction is not None):
+            raise ValueError("Commander mana requires the greatest controlled mana value in one color")
         paired_subtypes = isinstance(self.amount, ControlledLandSubtypePairManaAmount)
         if paired_subtypes != (self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION):
             raise ValueError("Land subtype pair mana requires its explicit output version")
@@ -264,6 +283,8 @@ class PublicQuantityManaOutput:
                     *self.amount.capability_dependencies)
         if self.schema_version == CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_CREATURE_THRESHOLD_MANA_CAPABILITY)
+        if self.schema_version == CONTROLLED_COMMANDER_MANA_VERSION:
+            return (PUBLIC_QUANTITY_MANA_CAPABILITY, CONTROLLED_COMMANDER_MANA_CAPABILITY)
         if self.schema_version == PUBLIC_BOARD_MANA_VERSION:
             return (PUBLIC_QUANTITY_MANA_CAPABILITY, PUBLIC_BOARD_MANA_CAPABILITY)
         if self.schema_version == CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION:
@@ -308,6 +329,10 @@ def validate_dynamic_mana_output(ability):
         return
     from .rules.storage_mana import colors
     if colors(ability):
+        return
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_mana, validate_ability as validate_paid_x_mana
+    if is_paid_x_mana(ability):
+        validate_paid_x_mana(ability)
         return
     from .fixed_mana_abilities import LUCK_COUNTER_MANA_OUTPUT, fixed_mana_modes_from_effect
 

@@ -1,5 +1,6 @@
 """Pinned printed Impending prices and the strict descriptor boundary."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import json
 from types import SimpleNamespace
@@ -15,8 +16,8 @@ from quorune.impending_model import (
 )
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import StateInvariantError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -96,8 +97,8 @@ class FixedManaImpendingTests(unittest.TestCase):
                 card.controller = "B"
                 self.assertEqual({}, card.annotations)
                 mark_resolving_cast_facts(card, item)
-                card.zone = "battlefield"
                 reset_card_after_zone_change(card, destination="battlefield", stack_to_battlefield=True)
+                card.zone = "battlefield"
                 self.assertEqual(spec.to_dict(), card.annotations[PAID_IMPENDING_FIELD])
                 card.zone = "graveyard"
                 reset_card_after_zone_change(card, destination="graveyard", stack_to_battlefield=False)
@@ -323,20 +324,14 @@ class FixedManaImpendingTests(unittest.TestCase):
 
 
 class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "impending-native.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/impending-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Impending", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="impending-native.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "impending-cards.json",
+        ),
+        deck_name="Impending",
+    )
 
     def cast_printed_price(self, game, source, *, paid, reserve=None):
         self.priority(game, "A")
@@ -350,8 +345,7 @@ class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        submitted = game.act("pilot:A", command)
-        self.assertTrue(submitted.ok, submitted.summary)
+        submitted = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(paid, PAID_IMPENDING_FIELD in item.context)
         self.assertIn("creature", self.types(game, game.state.cards[item.card_object_id]))
@@ -370,8 +364,7 @@ class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
         if prohibited:
             self.assert_closed(game, self.add(game.engine, "Solemnity", seat="C"))
         private = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="impending-private")
-        self.prepare(game, mana={"C": 7, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "W": 2})
         self.cast_printed_price(game, source, paid=paid)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -409,8 +402,7 @@ class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Generic Bound Plains", seat="B", ref="impending-white-two")
         for card in (source, copier, remover):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 6, "W": 2, "U": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 2, "U": 1, "G": 1})
         original = self.cast_printed_price(game, source, paid=True, reserve={"U": 1, "G": 1})
         self.cast_for(game, "A", copier, [original.ref])
         self.resolve_top(game)

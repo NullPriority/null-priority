@@ -1,37 +1,26 @@
 """Native witnesses for a controller-independent coalesced attack trigger."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attack_batch_model import OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Duelist's Heritage"
 
 
 class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "any-attack-batch.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures/"bound-effect-program-cards.json", fixtures/"combat-removal-cards.json",
-                                fixtures/"duelists-heritage-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Any attack in a declaration",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.native_database_setup(
+        filename='any-attack-batch.sqlite3',
+        sources=('bound-effect-program-cards.json', 'combat-removal-cards.json', 'duelists-heritage-cards.json'),
+        deck_name='Any attack in a declaration',
+        land='Generic Bound Plains',
+    )
 
     def declare(self, game, seat, assignments):
         self.until(game, lambda current: current.state.pending_decision is not None
@@ -41,8 +30,7 @@ class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase)
 
     def reject(self, game, seat, command):
         checkpoint = authoritative_state_hash(game.state)
-        reply = game.act("pilot:"+seat, command)
-        self.assertFalse(reply.ok, reply.summary)
+        reply = scenario.rejected_action(self, game.act, "pilot:"+seat, command)
         self.assertEqual(checkpoint, authoritative_state_hash(game.state))
 
     def test_two_opposing_attackers_across_defenders_trigger_once_and_the_chosen_one_hits_twice(self):
@@ -54,9 +42,7 @@ class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase)
         idle = self.add(game.engine, "Grizzly Bears", seat="A", ref="strike-not-attacking")
         for card in (first, second):
             card.acquired_control_turn_count=-1
-        self.assert_closed(game, source)
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, active="B")
         self.declare(game, "B", {first.ref:"C", second.ref:"D"})
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind=="semantic.target")
@@ -68,8 +54,7 @@ class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
         self.reject(game, "B", {"action_id":"choose","choice":"apply"})
-        result = game.act("pilot:A", {"action_id":"choose","choice":"apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose","choice":"apply"})
         self.assertIn("double strike", game.engine._combat_keywords(game.state.cards[first.object_id]))
         self.assertNotIn("double strike", game.engine._combat_keywords(game.state.cards[second.object_id]))
         self.until(game, lambda current: current.state.step=="end_combat")
@@ -85,8 +70,7 @@ class AnyAttackBatchDoubleStrikeTests(InheritedNativeFixture, unittest.TestCase)
         rival = self.add(game.engine, "Grizzly Bears", seat="B", ref="declines-to-attack")
         rival.acquired_control_turn_count = -1
         attacker.acquired_control_turn_count=-1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.declare(game, "A", {attacker.ref:"B"})
         self.target(game, "A", [attacker.ref])
         self.priority(game, "A")

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from ..value_codec import record_to_dict as _value_record_to_dict
 from .library_result_capability_shapes import LIBRARY_RESULT_MECHANICS
 
 from .tap_additional_cost import PAYMENT_COMPOSITION_CAPABILITY,PAYMENT_COMPOSITION_MECHANIC
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import marshal
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping, Sequence
@@ -204,6 +205,30 @@ from .capability_mechanic_gates import (
 
 
 CAPABILITY_REGISTRY_SCHEMA_VERSION = 1
+CAPABILITY_REGISTRY_SHARD_FORMAT = "sharded-v1"
+DEFAULT_CAPABILITY_REGISTRY_SHARD_COUNT = 5
+_CAPABILITY_REGISTRY_MANIFEST_META_FIELDS = (
+    "schema_version",
+    "registry_version",
+    "effective_date",
+    "source_sha256",
+    "profiles",
+    "aggregates",
+)
+_CAPABILITY_REGISTRY_MANIFEST_FIELDS = frozenset({
+    *_CAPABILITY_REGISTRY_MANIFEST_META_FIELDS,
+    "format",
+    "capability_count",
+    "shard_count",
+    "shards",
+})
+_CAPABILITY_REGISTRY_SHARD_ENTRY_FIELDS = frozenset({
+    "path",
+    "count",
+    "first_id",
+    "last_id",
+    "sha256",
+})
 CAPABILITY_STATUSES = {
     "unclassified",
     "specified",
@@ -322,6 +347,8 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'mana-announced-target-set': ('target.cardinality.mana_announced_x',),
     'announced-x-destroy-or-life-modal': ('choice.modal.announced_x_destroy_or_life',),
     'announced-x-ordered-player-and-exile-modes': ('choice.modal.announced_x_ordered_player_and_exile',),
+    'announced-x-shrink-life-or-graveyard-exile-modal': ('choice.modal.announced_x_shrink_life_or_graveyard_exile',),
+    'hero-hand-or-controlled-battlefield-exile-counters': ('trigger.event.hand_or_controlled_battlefield_exile_batch',),
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
@@ -353,6 +380,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'player-all-kind-counter-doubling': ('counter.producer.player_all_kind_doubling',),
     'paid-entry-copy-offspring': ('casting.additional.paid_entry_copy',),
     'paid-entry-copy-squad': ('casting.additional.squad_fixed_mana',),
+    'paid-entry-copy-squad-exile-gy': ('casting.additional.squad_exile_graveyard_cards',),
     'mana-source-counter-depletion': ('mana.activated.counter_depletion_result',),
     'commander-learn': ('keyword_action.learn.commander',),
     'half-current-player-life-loss': ('life.loss.half_current_player',),
@@ -467,6 +495,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     CONTROLLER_PRIVATE_TOP_EXILE_MECHANIC: (CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY,),
     'source-entry-cast-condition':('trigger.condition.source_entry_cast',),
     'source-entry-paid-color':('casting.payment.mana_unit_counts',),
+    'source-entry-paid-treasure':('trigger.condition.cast_paid_with_treasure_mana',),
     'source-entry-sacrifice-unless-paid':('casting.payment.mana_unit_counts', 'trigger.condition.source_entry_cast'),
     'source-entry-cast-hand-condition':('trigger.condition.source_entry_cast_hand',),
     'fixed-target-reanimation-set':('zone.reanimate.fixed_target_set',),
@@ -716,6 +745,26 @@ def _strings(
     field: str,
     required: bool = False,
 ) -> tuple[str, ...]:
+    if type(value) is list:
+        length = len(value)
+        if not length:
+            if required:
+                raise CapabilityRegistryError(f"{field} must not be empty")
+            return ()
+        if length == 1:
+            item = value[0]
+            if type(item) is str and item.strip():
+                return (item,)
+        else:
+            valid = True
+            for item in value:
+                if type(item) is not str or not item.strip():
+                    valid = False
+                    break
+            if valid:
+                if len(set(value)) != length:
+                    raise CapabilityRegistryError(f"{field} must contain unique values")
+                return tuple(value)
     try:
         valid = isinstance(value, list) and all(map(str.strip, value))
     except TypeError:
@@ -748,16 +797,10 @@ class CapabilityClosure:
     fingerprint: str
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "requested": list(self.requested),
-            "reachable": list(self.reachable),
-            "profile": self.profile,
-            "trusted": self.trusted,
-            "blockers": list(self.blockers),
-            "registry_fingerprint": self.registry_fingerprint,
-            "evidence_fingerprint": self.evidence_fingerprint,
-            "fingerprint": self.fingerprint,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'requested': 'list', 'reachable': 'list', 'blockers': 'list'},
+        )
 
 
 _STOCK_NATIVE_CAPABILITY_GRAPH = getattr(_quorune_rules_native, "CapabilityGraph", None)
@@ -825,18 +868,63 @@ class CapabilityRegistry:
                 self._capability_rows_exposed = True
         else:
             self._capabilities = capabilities
+        target_rows = self._registry_rows()
+        verified_rows = None
+        verified_manifest = None
+        manifest_checked: bool | None = None
+        active_sources = component_resolution._COMPONENT_SOURCES.get()
+        if (len(capability_rows) >= 64
+                and _owns_capability_rows(self)
+                and not vars(self).get("_capability_rows_exposed")
+                and (active_sources is None
+                     or not (active_sources.modules or active_sources.exports
+                             or active_sources.files or active_sources.containing_directories))
+                and _registry_preparation_policy() == _STOCK_REGISTRY_PREPARATION_POLICY):
+            from . import evidence as _evidence
+
+            if (_evidence._SOURCE_MANIFEST_TYPE is not None
+                    and getattr(_quorune_rules_native, "CapabilitySourceManifest", None) is _evidence._SOURCE_MANIFEST_TYPE
+                    and _evidence._SOURCE_MANIFEST_TYPE.matches is _evidence._SOURCE_MANIFEST_MATCHES):
+                entry = _evidence._DEFAULT_REGISTRY_BACKING_CACHE._entry
+                if (entry is not None
+                        and entry.verified_rows is not None
+                        and entry.backing.profiles == self._profiles
+                        and entry.root == component_resolution.component_source_root()):
+                    verified_rows = entry.verified_rows
+                    verified_manifest = entry.manifest
+        dumps_marshal = marshal.dumps
         for index, candidate in enumerate(capability_rows):
             if not isinstance(candidate, Mapping):
                 raise CapabilityRegistryError(
                     f"capabilities[{index}] must be an object"
                 )
+            if verified_rows is not None and type(candidate) is dict:
+                candidate_id = candidate.get("id")
+                expected_stamp = verified_rows.get(candidate_id) if type(candidate_id) is str else None
+                if expected_stamp is not None:
+                    if manifest_checked is None:
+                        manifest_checked = bool(verified_manifest.matches())
+                        if not manifest_checked:
+                            verified_rows = None
+                    if manifest_checked:
+                        try:
+                            matches_verified = dumps_marshal(candidate, 4) == expected_stamp
+                        except (TypeError, ValueError):
+                            matches_verified = False
+                        if matches_verified:
+                            if candidate_id in target_rows:
+                                raise CapabilityRegistryError(
+                                    f"Duplicate capability id: {candidate_id}"
+                                )
+                            target_rows[candidate_id] = dict(candidate)
+                            continue
             row = self._validate_capability(dict(candidate), index=index)
             capability_id = str(row["id"])
-            if capability_id in self._registry_rows():
+            if capability_id in target_rows:
                 raise CapabilityRegistryError(
                     f"Duplicate capability id: {capability_id}"
                 )
-            self._registry_rows()[capability_id] = row
+            target_rows[capability_id] = row
 
         self._aggregates: dict[str, tuple[str, ...]] = {}
         aggregate_rows = raw.get("aggregates")
@@ -968,7 +1056,7 @@ class CapabilityRegistry:
                 + ", ".join(unsupported_profiles)
             )
         unknown_evidence = sorted(
-            set(row["required_evidence"]) - set(EVIDENCE_FIELDS)
+            set(row["required_evidence"]) - EVIDENCE_FIELDS.keys()
         )
         if unknown_evidence:
             raise CapabilityRegistryError(
@@ -1009,7 +1097,21 @@ class CapabilityRegistry:
 
     @classmethod
     def from_path(cls, path: str | Path) -> "CapabilityRegistry":
-        return cls._from_registry_text(Path(path).read_text(encoding="utf-8"))
+        value = read_capability_registry_document(path)
+        if cls is CapabilityRegistry:
+            return cls(value, _owns_document=True)
+        return cls(value)
+
+    @classmethod
+    def _from_registry_bundle(
+        cls,
+        manifest_bytes: bytes,
+        shard_entries: tuple[tuple[str, bytes], ...],
+    ) -> "CapabilityRegistry":
+        value = _decode_capability_registry_bundle(manifest_bytes, shard_entries)
+        if cls is CapabilityRegistry:
+            return cls(value, _owns_document=True)
+        return cls(value)
 
     @classmethod
     def _from_registry_text(cls, text: str) -> "CapabilityRegistry":
@@ -1156,7 +1258,7 @@ class CapabilityRegistry:
         )
         members = None
         state = vars(self)
-        if (_quorune_rules_native is not None and _owns_capability_rows(self) and type(profile) is str
+        if (_owns_capability_rows(self) and type(profile) is str
                 and not state.get("_capability_rows_exposed") and "_capabilities" not in state):
             members = resolve_native_capability_members(
                 self, requested_ids, profile, native_runtime=_quorune_rules_native,
@@ -1249,6 +1351,232 @@ _STOCK_CAPABILITY_ROW_VALIDATOR = CapabilityRegistry._validate_capability
 _STOCK_CAPABILITY_ROW_VALIDATOR_CODE = _STOCK_CAPABILITY_ROW_VALIDATOR.__code__
 
 
+def _resolve_registry_shard_path(manifest_path: Path, rel_path: Any) -> Path:
+    if type(rel_path) is not str or not rel_path or "\\" in rel_path:
+        raise CapabilityRegistryError(f"Invalid capability registry shard path: {rel_path!r}")
+    posix = PurePosixPath(rel_path)
+    if posix.is_absolute() or ".." in posix.parts or posix.parts != tuple(p for p in posix.parts if p and p != "."):
+        raise CapabilityRegistryError(f"Unsafe capability registry shard path: {rel_path!r}")
+    base_dir = manifest_path.parent.resolve()
+    resolved = (base_dir / Path(*posix.parts)).resolve()
+    try:
+        resolved.relative_to(base_dir)
+    except ValueError as exc:
+        raise CapabilityRegistryError(
+            f"Capability registry shard path escapes manifest directory: {rel_path!r}"
+        ) from exc
+    return resolved
+
+
+def _parse_capability_registry_manifest(manifest_bytes: bytes) -> dict[str, Any]:
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CapabilityRegistryError(f"Malformed capability registry manifest JSON: {exc}") from exc
+    if not isinstance(manifest, Mapping):
+        raise CapabilityRegistryError("Capability registry manifest must be a JSON object")
+    if manifest.get("format") != CAPABILITY_REGISTRY_SHARD_FORMAT:
+        raise CapabilityRegistryError(
+            f"Unsupported capability registry manifest format: expected {CAPABILITY_REGISTRY_SHARD_FORMAT!r}, "
+            f"got {manifest.get('format')!r}"
+        )
+    if set(manifest) != _CAPABILITY_REGISTRY_MANIFEST_FIELDS:
+        raise CapabilityRegistryError("Invalid capability registry manifest fields")
+    capability_count = manifest["capability_count"]
+    shard_count = manifest["shard_count"]
+    shards = manifest["shards"]
+    if (
+        type(capability_count) is not int
+        or capability_count < 0
+        or type(shard_count) is not int
+        or shard_count < 0
+        or not isinstance(shards, list)
+        or len(shards) != shard_count
+    ):
+        raise CapabilityRegistryError("Invalid capability registry manifest shard counts")
+    seen_paths: set[str] = set()
+    total = 0
+    previous_last_id: str | None = None
+    for entry in shards:
+        if not isinstance(entry, Mapping) or set(entry) != _CAPABILITY_REGISTRY_SHARD_ENTRY_FIELDS:
+            raise CapabilityRegistryError("Invalid capability registry shard entry")
+        rel_path = entry["path"]
+        count = entry["count"]
+        first_id = entry["first_id"]
+        last_id = entry["last_id"]
+        digest = entry["sha256"]
+        if type(rel_path) is not str or not rel_path or rel_path in seen_paths:
+            raise CapabilityRegistryError(f"Duplicate or invalid capability registry shard path: {rel_path!r}")
+        if type(count) is not int or count <= 0:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} must have positive count")
+        if type(first_id) is not str or not first_id or type(last_id) is not str or not last_id:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} has invalid id bounds")
+        if first_id > last_id:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} has inverted id bounds")
+        if previous_last_id is not None and first_id <= previous_last_id:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} overlaps previous shard ids")
+        if type(digest) is not str or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            raise CapabilityRegistryError(f"Invalid sha256 digest for capability registry shard {rel_path!r}")
+        seen_paths.add(rel_path)
+        previous_last_id = last_id
+        total += count
+    if total != capability_count:
+        raise CapabilityRegistryError(
+            f"Capability registry manifest capability_count {capability_count} does not match shard sum {total}"
+        )
+    return dict(manifest)
+
+
+def _read_capability_registry_bundle(path: str | Path) -> tuple[bytes, tuple[tuple[str, bytes], ...]]:
+    manifest_path = Path(path)
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = _parse_capability_registry_manifest(manifest_bytes)
+    shard_entries: list[tuple[str, bytes]] = []
+    for entry in manifest["shards"]:
+        rel_path = entry["path"]
+        shard_path = _resolve_registry_shard_path(manifest_path, rel_path)
+        if not shard_path.is_file():
+            raise FileNotFoundError(f"Missing capability registry shard: {shard_path}")
+        shard_entries.append((rel_path, shard_path.read_bytes()))
+    return manifest_bytes, tuple(shard_entries)
+
+
+def _decode_capability_registry_bundle(
+    manifest_bytes: bytes,
+    shard_entries: tuple[tuple[str, bytes], ...],
+) -> dict[str, Any]:
+    manifest = _parse_capability_registry_manifest(manifest_bytes)
+    expected_shards = manifest["shards"]
+    if len(shard_entries) != len(expected_shards):
+        raise CapabilityRegistryError("Capability registry shard bundle count does not match manifest")
+    capabilities: list[Any] = []
+    previous_id: str | None = None
+    for entry, (rel_path, raw_bytes) in zip(expected_shards, shard_entries):
+        if rel_path != entry["path"]:
+            raise CapabilityRegistryError(
+                f"Capability registry shard order mismatch: expected {entry['path']!r}, got {rel_path!r}"
+            )
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+        if actual_sha != entry["sha256"]:
+            raise CapabilityRegistryError(
+                f"Capability registry shard {rel_path!r} sha256 mismatch: "
+                f"expected {entry['sha256']}, got {actual_sha}"
+            )
+        try:
+            shard_doc = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CapabilityRegistryError(f"Malformed capability registry shard {rel_path!r}: {exc}") from exc
+        if not isinstance(shard_doc, dict) or set(shard_doc) != {"capabilities"}:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} must contain only capabilities")
+        rows = shard_doc["capabilities"]
+        if not isinstance(rows, list) or len(rows) != entry["count"]:
+            raise CapabilityRegistryError(
+                f"Capability registry shard {rel_path!r} count mismatch: expected {entry['count']}, "
+                f"got {len(rows) if isinstance(rows, list) else type(rows).__name__}"
+            )
+        for row in rows:
+            if not isinstance(row, Mapping) or type(row.get("id")) is not str or not row["id"]:
+                raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} contains invalid capability row")
+            cap_id = row["id"]
+            if previous_id is not None and cap_id <= previous_id:
+                raise CapabilityRegistryError(
+                    f"Capability registry shard {rel_path!r} capabilities are not strictly sorted by id: {cap_id!r}"
+                )
+            previous_id = cap_id
+        if rows[0]["id"] != entry["first_id"] or rows[-1]["id"] != entry["last_id"]:
+            raise CapabilityRegistryError(f"Capability registry shard {rel_path!r} id bounds do not match contents")
+        capabilities.extend(rows)
+    if len(capabilities) != manifest["capability_count"]:
+        raise CapabilityRegistryError("Assembled capability registry count does not match manifest")
+    document = {key: manifest[key] for key in _CAPABILITY_REGISTRY_MANIFEST_META_FIELDS}
+    document["capabilities"] = capabilities
+    return document
+
+
+def read_capability_registry_document(path: str | Path) -> dict[str, Any]:
+    manifest_bytes, shard_entries = _read_capability_registry_bundle(path)
+    return _decode_capability_registry_bundle(manifest_bytes, shard_entries)
+
+
+def write_capability_registry_document(
+    path: str | Path,
+    doc: Mapping[str, Any],
+    *,
+    shard_count: int = DEFAULT_CAPABILITY_REGISTRY_SHARD_COUNT,
+) -> dict[str, Any]:
+    if type(shard_count) is not int or shard_count < 1:
+        raise CapabilityRegistryError("shard_count must be a positive integer")
+    if not isinstance(doc, Mapping):
+        raise CapabilityRegistryError("Capability registry document must be an object")
+    if "format" in doc:
+        raise CapabilityRegistryError("Capability registry document must not already contain 'format'")
+    expected_keys = frozenset({*_CAPABILITY_REGISTRY_MANIFEST_META_FIELDS, "capabilities"})
+    if set(doc) != expected_keys:
+        raise CapabilityRegistryError("Invalid capability registry document fields")
+    raw_caps = doc["capabilities"]
+    if not isinstance(raw_caps, list):
+        raise CapabilityRegistryError("Capability registry capabilities must be a list")
+    cap_ids: list[str] = []
+    for row in raw_caps:
+        if not isinstance(row, Mapping) or type(row.get("id")) is not str or not row["id"]:
+            raise CapabilityRegistryError("Capability registry row must be an object with a string id")
+        cap_ids.append(row["id"])
+    if len(cap_ids) != len(set(cap_ids)):
+        raise CapabilityRegistryError("Capability registry contains duplicate capability ids")
+    sorted_caps = sorted(raw_caps, key=lambda item: item["id"])
+
+    manifest_path = Path(path)
+    shard_dir_name = f"{manifest_path.stem}-shards"
+    shard_dir = manifest_path.parent / shard_dir_name
+    actual_shards = min(shard_count, len(sorted_caps)) if sorted_caps else 0
+    shards_meta: list[dict[str, Any]] = []
+    shard_files: list[tuple[str, str]] = []
+    if actual_shards:
+        q, r = divmod(len(sorted_caps), actual_shards)
+        start = 0
+        for index in range(actual_shards):
+            end = start + q + (1 if index < r else 0)
+            chunk = sorted_caps[start:end]
+            shard_text = json.dumps({"capabilities": chunk}, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+            rel_path = f"{shard_dir_name}/shard-{index:02d}.json"
+            digest = hashlib.sha256(shard_text.encode("utf-8")).hexdigest()
+            shards_meta.append({
+                "count": len(chunk),
+                "first_id": chunk[0]["id"],
+                "last_id": chunk[-1]["id"],
+                "path": rel_path,
+                "sha256": digest,
+            })
+            shard_files.append((rel_path, shard_text))
+            start = end
+
+    manifest = {key: doc[key] for key in _CAPABILITY_REGISTRY_MANIFEST_META_FIELDS}
+    manifest.update({
+        "capability_count": len(sorted_caps),
+        "format": CAPABILITY_REGISTRY_SHARD_FORMAT,
+        "shard_count": actual_shards,
+        "shards": shards_meta,
+    })
+    manifest_text = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    expected_names = set()
+    if shard_files:
+        shard_dir.mkdir(parents=True, exist_ok=True)
+        for rel_path, shard_text in shard_files:
+            shard_path = _resolve_registry_shard_path(manifest_path, rel_path)
+            shard_path.write_text(shard_text, encoding="utf-8", newline="\n")
+            expected_names.add(shard_path.name)
+    if shard_dir.is_dir():
+        for existing in sorted(shard_dir.iterdir()):
+            if existing.is_file() and existing.name not in expected_names:
+                existing.unlink()
+        if not expected_names:
+            shard_dir.rmdir()
+    manifest_path.write_text(manifest_text, encoding="utf-8", newline="\n")
+    return json.loads(manifest_text)
+
+
 def load_default_capability_registry() -> CapabilityRegistry:
     from .evidence import _load_verified_default_capability_registry
 
@@ -1268,7 +1596,11 @@ def _json_decoder_policy():
 def _registry_preparation_policy():
     functions = (
         getattr(CapabilityRegistry.from_path, "__func__", CapabilityRegistry.from_path),
+        getattr(CapabilityRegistry._from_registry_bundle, "__func__", CapabilityRegistry._from_registry_bundle),
         getattr(CapabilityRegistry._from_registry_text, "__func__", CapabilityRegistry._from_registry_text),
+        read_capability_registry_document, _read_capability_registry_bundle,
+        _decode_capability_registry_bundle, _parse_capability_registry_manifest,
+        _resolve_registry_shard_path,
         CapabilityRegistry.__init__, getattr(CapabilityRegistry.__init__, "__wrapped__", None),
         CapabilityRegistry._validate_capability, CapabilityRegistry._normalized_backing,
         getattr(CapabilityRegistry._from_normalized_backing, "__func__", CapabilityRegistry._from_normalized_backing),
@@ -1292,7 +1624,7 @@ def _registry_preparation_policy():
         frozenset(EVIDENCE_FIELDS.items()), frozenset(MINIMUM_TRUSTED_REGISTRY_EVIDENCE),
         frozenset(_REGISTRY_FIELDS), frozenset(_AGGREGATE_FIELDS),
         frozenset(_CAPABILITY_FIELDS), frozenset(_APPLICABILITY_FIELDS),
-        util._native_canonical_enabled, _json_decoder_policy(),
+        _json_decoder_policy(),
         component_resolution.component_resolution_policy(),
     )
 
@@ -1465,6 +1797,69 @@ def capability_covered_mechanics(
     from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
     if RESOLUTION_CONDITION_CAPABILITY in supplied:
         covered.add(RESOLUTION_CONDITION_MECHANIC)
+    from .foretold_spell_conditions import FORETOLD_CAST_CAPABILITY, FORETOLD_CAST_MECHANIC
+    if FORETOLD_CAST_CAPABILITY in supplied:
+        covered.add(FORETOLD_CAST_MECHANIC)
+    from ..semantic_choices.energy_source_maintenance import (
+        ENERGY_SOURCE_MAINTENANCE_CAPABILITY,
+        ENERGY_SOURCE_MAINTENANCE_MECHANIC,
+    )
+    if ENERGY_SOURCE_MAINTENANCE_CAPABILITY in supplied:
+        covered.add(ENERGY_SOURCE_MAINTENANCE_MECHANIC)
+    from .airbend_target_announcement import (
+        TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY,
+        TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC,
+    )
+    if TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY in supplied:
+        covered.add(TARGET_ANNOUNCEMENT_AIRBEND_MECHANIC)
+    from .announced_x_decayed_counters import (
+        ANNOUNCED_X_DECAYED_CAPABILITY,
+        ANNOUNCED_X_DECAYED_MECHANIC,
+    )
+    if ANNOUNCED_X_DECAYED_CAPABILITY in supplied:
+        covered.add(ANNOUNCED_X_DECAYED_MECHANIC)
+    from .legend_of_yangchen import (
+        AIRBEND_OTHER_NONLAND_CAPABILITY,
+        AIRBEND_OTHER_NONLAND_MECHANIC,
+        YANGCHEN_CH1_CAPABILITY,
+        YANGCHEN_CH1_MECHANIC,
+        YANGCHEN_CH2_CAPABILITY,
+        YANGCHEN_CH2_MECHANIC,
+    )
+    for cap, mech in (
+        (YANGCHEN_CH1_CAPABILITY, YANGCHEN_CH1_MECHANIC),
+        (YANGCHEN_CH2_CAPABILITY, YANGCHEN_CH2_MECHANIC),
+        (AIRBEND_OTHER_NONLAND_CAPABILITY, AIRBEND_OTHER_NONLAND_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
+    from .summon_brynhildr import (
+        BRYNHILDR_CH1_CAPABILITY,
+        BRYNHILDR_CH1_MECHANIC,
+        BRYNHILDR_CH23_CAPABILITY,
+        BRYNHILDR_CH23_MECHANIC,
+    )
+    for cap, mech in (
+        (BRYNHILDR_CH1_CAPABILITY, BRYNHILDR_CH1_MECHANIC),
+        (BRYNHILDR_CH23_CAPABILITY, BRYNHILDR_CH23_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
+    from .liliana_heretical_healer import (
+        LILIANA_EMBLEM_CAPABILITY,
+        LILIANA_EMBLEM_MECHANIC,
+        LILIANA_FRONT_CAPABILITY,
+        LILIANA_FRONT_MECHANIC,
+        LILIANA_MINUS_X_CAPABILITY,
+        LILIANA_MINUS_X_MECHANIC,
+    )
+    for cap, mech in (
+        (LILIANA_FRONT_CAPABILITY, LILIANA_FRONT_MECHANIC),
+        (LILIANA_MINUS_X_CAPABILITY, LILIANA_MINUS_X_MECHANIC),
+        (LILIANA_EMBLEM_CAPABILITY, LILIANA_EMBLEM_MECHANIC),
+    ):
+        if cap in supplied:
+            covered.add(mech)
     if "continuous.characteristics.changeling" in supplied:
         covered.add("changeling")
     if 'permanent.transform.face_change' in supplied:

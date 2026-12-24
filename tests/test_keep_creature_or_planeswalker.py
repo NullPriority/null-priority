@@ -1,21 +1,18 @@
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 import test_keep_permanents_by_type as stock
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.temporary_cast_rule_model import (
     NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY, ResolvedCastRestriction, TemporaryCastRestrictionSpec,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Single Combat"
@@ -30,18 +27,11 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
     start = stock.KeepPermanentsByTypeTests.start
     zone = stock.KeepPermanentsByTypeTests.zone
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "single-keep.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / FIXTURE], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Keep one and wait", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='single-keep.sqlite3',
+        sources=('bound-effect-program-cards.json', 'keep-creature-or-planeswalker-cards.json'),
+        deck_name='Keep one and wait',
+    )
 
     def trimmed_session(self, seed):
         game = self.session(seed)
@@ -99,7 +89,7 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
                 saved = journal.to_dict()
                 self.assertNotIn("controller_cleanup_turn", saved)
                 self.assertEqual(journal, ResolvedCastRestriction.from_dict(saved))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY)
         capability.update(status="blocked", blockers=["Next-turn cleanup authority was withdrawn"])
@@ -112,6 +102,7 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
         add = self.add
         source = add(game.engine, CARD, zone="hand")
         keeper = add(game.engine, "Jace Beleren")
+        keeper.counters["loyalty"] = 3
         bear = add(game.engine, "Grizzly Bears")
         myr = add(game.engine, "Darksteel Myr", seat="B")
         lion = add(game.engine, "Savannah Lions", seat="B")

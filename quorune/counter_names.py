@@ -30,15 +30,33 @@ def normalized_counter_name(value: str) -> str:
     return result
 
 
-def power_toughness_counter_modifier(counters: Mapping[str,int],stat: str) -> int | None:
-    """CR122.1a: numeric counters modify each signed dimension independently."""
-    if stat not in {'power','toughness'}:raise ValueError('Counter characteristic must be power or toughness')
-    total=0
-    for name,count in counters.items():
-        match=re.fullmatch(r'(?P<power>[+-]\d+)/(?P<toughness>[+-]\d+)',name)
-        if match is None:continue
-        if type(count) is not int or count<0:return None
-        total+=int(match[stat])*count
+_SIGNED_COUNTER = re.compile(r"(?P<power>[+-]\d+)/(?P<toughness>[+-]\d+)")
+
+
+def power_toughness_counter_modifier(
+    counters: Mapping[str, int], stat: str
+) -> int | None:
+    """CR 122.1a. Fold one axis without assuming equal or nonzero magnitudes."""
+    if stat not in {"power", "toughness"}:
+        raise ValueError("Counter characteristic must be power or toughness")
+    if not isinstance(counters, Mapping):
+        return None
+    total = 0
+    for name, count in counters.items():
+        if not isinstance(name, str):
+            return None
+        match = _SIGNED_COUNTER.fullmatch(name)
+        if match is None:
+            continue
+        if type(count) is not int or count < 0:
+            return None
+        try:
+            delta = int(match[stat])
+        except ValueError:
+            # Python can reject excessively long integer strings. Do not
+            # return an incomplete modifier or break the enclosing query.
+            return None
+        total += delta * count
     return total
 
 

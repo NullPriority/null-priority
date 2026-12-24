@@ -1,9 +1,12 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
+from native_database_fixture import native_database_teardown
 
 
 class FixedEnergyPaymentCompilerTests(unittest.TestCase):
@@ -12,7 +15,7 @@ class FixedEnergyPaymentCompilerTests(unittest.TestCase):
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.compiler.fixed_effect_payment_templates import fixed_effect_payment_spec
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'cost.energy.fixed_resolution_payment').update(
             status='blocked', blockers=['Energy payment producer withdrawn'])
         text = 'Whenever this creature attacks, you may pay {E}{E}. If you do, put a +1/+1 counter on it.'
@@ -120,10 +123,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Energy', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live
@@ -147,8 +147,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         siphoner = self.add(session.engine, "Glint-Sleeve Siphoner", zone="hand")
         offer = self.ready(session, siphoner, {"C": 1, "B": 1})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, session.state.players["A"].energy)
         self.attack(session, [*attackers, session.state.cards[siphoner.object_id]])
@@ -218,8 +217,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
                     denied = session.act(principal, {'action_id': 'choose', 'pay': amount})
                     self.assertFalse(denied.ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 self.resolve(session)
                 self.assertEqual(0 if pay else 2, session.state.players['A'].energy)
                 self.assertEqual(int(pay), session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -236,8 +234,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         self.attack(session, [session.state.cards[source.object_id]])
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         tokens = [c for c in session.state.cards.values() if c.zone == 'battlefield' and c.is_token]
         self.assertEqual(1, len(tokens))
@@ -264,8 +261,7 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
         self.assertEqual(4, session.state.players['A'].energy)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         self.assertEqual(2, session.state.players['A'].energy)
         self.assertEqual(0, session.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -304,12 +300,10 @@ class FixedEnergyPaymentActionTests(unittest.TestCase):
             denied = session.act('pilot:A', {'action_id': 'choose', 'targets': [target]})
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act('pilot:A', {'action_id': 'choose', 'targets': [body.ref]})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'targets': [body.ref]})
         self.assertEqual('semantic.choice', self.resolve(session).kind)
         session = self.replay(session, load=True)
-        paid = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.resolve(session)
         self.assertEqual(1, session.state.players['A'].energy)
         self.assertIn('flying', session.engine._combat_keywords(session.state.cards[body.object_id]))

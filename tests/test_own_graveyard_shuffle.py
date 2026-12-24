@@ -1,22 +1,20 @@
 """Native self-exile activation and the selected-target shuffle boundary."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_order_model import OWN_GRAVEYARD_SHUFFLE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -25,18 +23,16 @@ FIXTURE = ROOT / "tests/fixtures/own-graveyard-shuffle-cards.json"
 
 
 class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "own-graveyard-shuffle.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE,
-                                ROOT / "tests/fixtures/spell-creature-graveyard-shuffle.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Own graveyard targets", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='own-graveyard-shuffle.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'own-graveyard-shuffle-cards.json',
+            'spell-creature-graveyard-shuffle.json',
+        ),
+        deck_name='Own graveyard targets',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -51,8 +47,7 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -132,8 +127,7 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_creature_shuffle_accepts_an_empty_announcement(self):
         game = self.session(7012408)
         source = self.add(game.engine, "Renewing Touch", zone="hand")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         before = self.shuffle_count(game)
         original = tuple(game.state.players["A"].zones["library"])
         self.cast_for(game, "A", source, [])
@@ -253,7 +247,7 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(NAME)
         original = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, True], [node.exact for node in original.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == OWN_GRAVEYARD_SHUFFLE_CAPABILITY:
                 row.update(status="blocked", blockers=["withheld own-graveyard shuffle authority"])

@@ -1,34 +1,24 @@
 """Native red-priced exert mana, paid haste, and its existing land entry."""
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exert_model import EXERT_PLAYER_ANNOTATION
 from quorune.fixed_mana_results import EXERT_MANA_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.exert_mana import EXERT_MANA_HANDLER_ID
-from scripts.build_test_database import build_fixture_database
 
 
 class ExertManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "exert-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/exert-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Exert mana", [DeckEntry(commander, 1, "commander"),
-                                                DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="exert-mana.sqlite3",
+        sources=("exert-mana-cards.json",),
+        deck_name="Exert mana",
+    )
 
     def act(self, game, command):
         result = game.act("pilot:A", command)

@@ -1,4 +1,6 @@
 """Only the committed public bottom card can produce the printed creature result."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -113,8 +115,7 @@ class LibraryBottomResultTests(InheritedNativeFixture, unittest.TestCase):
         for source in sources:
             self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _reject(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)
@@ -122,8 +123,7 @@ class LibraryBottomResultTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _act(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _activate(self, game, source, targets=(), *, generic):
         self.priority(game, "A")
@@ -225,8 +225,7 @@ class LibraryBottomResultTests(InheritedNativeFixture, unittest.TestCase):
         library = stale.state.players["A"].zones["library"]
         library[0], library[1] = library[1], library[0]
         before = authoritative_state_hash(stale.state)
-        rejected = stale.act("pilot:A", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, stale.act, "pilot:A", command)
         self.assertIn("bottom card changed", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(stale.state))
         game = self.replay(game, load=True)
@@ -260,7 +259,7 @@ class LibraryBottomResultTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        registry_doc = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_doc = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in registry_doc["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped library-bottom result authority withdrawal"],

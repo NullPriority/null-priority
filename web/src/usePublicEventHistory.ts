@@ -7,6 +7,7 @@ type Load = "latest" | "older" | "newer";
 type HistoryBuffer = {
   gameId: string;
   timeline?: string;
+  principal?: string;
   abort: AbortController;
   events: PublicGameEvent[];
   before: number | null;
@@ -21,6 +22,7 @@ type HistoryBuffer = {
 type HistoryView = {
   gameId: string;
   timeline?: string;
+  principal?: string;
   events: PublicGameEvent[];
   ready: boolean;
   hasOlder: boolean;
@@ -65,7 +67,7 @@ async function loadHistory(buffer: HistoryBuffer, mode: Load) {
   buffer.ready = true;
 }
 
-export function usePublicEventHistory(gameId: string, open: boolean, timeline?: string) {
+export function usePublicEventHistory(gameId: string, open: boolean, timeline?: string, principal?: string) {
   const [view, setView] = useState<HistoryView>(empty);
   const current = useRef<HistoryBuffer | null>(null);
 
@@ -76,7 +78,7 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
       if (mode === "newer") buffer.refreshQueued = true;
       return;
     }
-    if (mode === "older" && (!buffer.hasOlder || (buffer.olderProblem && !retryOlder))) return;
+    if (buffer.ready && mode === "older" && (!buffer.hasOlder || (buffer.olderProblem && !retryOlder))) return;
     const requested = buffer.ready ? mode : "latest";
     buffer.pending = true;
     if (requested === "older") buffer.olderProblem = "";
@@ -84,12 +86,13 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
     void loadHistory(buffer, requested).then(() => {
       if (current.current !== buffer) return;
       setView({
-        gameId: buffer.gameId, timeline: buffer.timeline, events: buffer.events, ready: buffer.ready, hasOlder: buffer.hasOlder,
+        gameId: buffer.gameId, timeline: buffer.timeline, principal: buffer.principal, events: buffer.events, ready: buffer.ready, hasOlder: buffer.hasOlder,
         loading: null, problem: buffer.olderProblem,
       });
     }).catch((error: unknown) => {
       if (current.current === buffer && !buffer.abort.signal.aborted) {
-        buffer.refreshQueued = false;
+        // A reconnect may have requested a refresh while this read was
+        // in flight. Let finally drain it even when the read failed.
         const problem = error instanceof Error ? error.message : "Couldn’t load the game log.";
         if (requested === "older") buffer.olderProblem = problem;
         setView((previous) => ({
@@ -109,22 +112,26 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
   useEffect(() => {
     if (!open) return;
     const buffer: HistoryBuffer = {
-      gameId, timeline, abort: new AbortController(), events: [], before: null, after: 0,
+      gameId, timeline, principal, abort: new AbortController(), events: [], before: null, after: 0,
       hasOlder: false, ready: false, pending: false, refreshQueued: false, olderProblem: "",
     };
     current.current = buffer;
-    setView({ ...empty, gameId, timeline });
+    setView({ ...empty, gameId, timeline, principal });
     load("latest");
     return () => {
       current.current = null;
       buffer.abort.abort();
     };
-  }, [gameId, load, open, timeline]);
+  }, [gameId, load, open, timeline, principal]);
 
   const refresh = useCallback(() => load("newer"), [load]);
   const loadOlder = useCallback(() => load("older"), [load]);
-  const retryOlder = useCallback(() => load("older", true), [load]);
-  return { ...(view.gameId === gameId && view.timeline === timeline && open ? view : empty), refresh, loadOlder, retryOlder };
+  const retryOlder = useCallback(() => {
+    const buffer = current.current;
+    if (buffer?.olderProblem) load("older", true);
+    else load("newer");
+  }, [load]);
+  return { ...(view.gameId === gameId && view.timeline === timeline && view.principal === principal && open ? view : empty), refresh, loadOlder, retryOlder };
 }
 
 export function nearOlderLogEntries(scroller: HTMLElement) {

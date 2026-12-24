@@ -8,6 +8,7 @@ from quorune.model import StackItem
 from quorune.semantics import SemanticProgram
 
 from common import keep_all, load_assets, make_session, find_fixture_card
+from native_database_fixture import native_database_teardown
 
 
 class TriggeredAbilityRuleTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class TriggeredAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -195,6 +194,51 @@ class TriggeredAbilityRuleTests(unittest.TestCase):
         trigger = engine.state.stack[-1]
         self.assertEqual("B", trigger.controller)
         self.assertEqual("A", source.controller)
+
+    def test_concealed_exile_and_command_sources_do_not_trigger(self):
+        from dataclasses import replace
+
+        engine = self.make_engine(60326)
+        source = self.card(engine, "A", "Sensei's Divining Top")
+        engine.move_card(source.object_id, "exile", log=False)
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:603.2f",
+                label="CR 603.2f exile trigger",
+                oracle_id=source.oracle_id,
+                ability_id="test:603.2f",
+                active_zone="exile",
+                event="test.cr603-exile",
+                effects=[],
+            )
+        )
+        source.face_down = True
+        self.assertEqual([], engine._dispatch_semantic_event("test.cr603-exile", {}, sources=[source]))
+        self.assertFalse(engine.state.pending_trigger_batches)
+        source.face_down = False
+        self.assertEqual(1, len(engine._dispatch_semantic_event("test.cr603-exile", {}, sources=[source])))
+
+        # Concealed command source (Conspiracy) is suppressed via command_sources.may_observe.
+        from unittest.mock import patch
+
+        engine.move_card(source.object_id, "command", log=False)
+        source.face_down = True
+        engine.semantics.put(
+            SemanticProgram(
+                key=f"{source.oracle_id}:test:603.2f-cmd",
+                label="CR 603.2f command trigger",
+                oracle_id=source.oracle_id,
+                ability_id="test:603.2f-cmd",
+                active_zone="command",
+                event="test.cr603-cmd",
+                effects=[],
+            )
+        )
+        conspiracy_record = replace(engine.card_record(source), type_line="Conspiracy")
+        with patch.object(engine, "card_record", return_value=conspiracy_record):
+            self.assertEqual([], engine._dispatch_semantic_event("test.cr603-cmd", {}, sources=[source]))
+            source.face_down = False
+            self.assertEqual(1, len(engine._dispatch_semantic_event("test.cr603-cmd", {}, sources=[source])))
 
 
 if __name__ == "__main__":

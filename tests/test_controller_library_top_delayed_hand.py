@@ -2,25 +2,20 @@
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import CONTROLLER_LIBRARY_TOP_HAND_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.replacement_effects import ReplacementClass, ReplacementEffect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import zone_replacements
 from quorune.zone_object_state import reveal_exiled_card
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,22 +25,15 @@ _LABEL = "Return linked exiled objects"
 
 
 class ControllerLibraryTopDelayedHandTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controller-library-top-hand.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "linked-library-imprint-cards.json",
-             fixtures / "controller-library-top-delayed-hand-cards.json",
-             fixtures / "life-total-prohibition-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition(
-            "Sealed library", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander],
-        )
+    setUpClass = native_database_setup(
+        filename="controller-library-top-hand.sqlite3",
+        sources=(
+            "linked-library-imprint-cards.json",
+            "controller-library-top-delayed-hand-cards.json",
+            "life-total-prohibition-cards.json",
+        ),
+        deck_name="Sealed library",
+    )
 
     def activate(self, game, source, *, seat="A"):
         self.priority(game, seat)

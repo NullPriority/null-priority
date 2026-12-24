@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,10 +12,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.affected_permanents import AffectedPermanentSetSpec
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.destruction_templates import mass_destruction_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -49,10 +49,7 @@ class FixedSubtypeDestructionTests(InheritedNativeFixture, unittest.TestCase):
             pieces.append(piece)
         path = folder / "fixed-subtype-destruction.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Fixed subtype destruction", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Fixed subtype destruction')
 
     def test_pinned_crux_closes_both_ordinary_modes_and_unknown_subtypes_stay_residual(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -97,8 +94,7 @@ class FixedSubtypeDestructionTests(InheritedNativeFixture, unittest.TestCase):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 2})
 
     def action_for(self, game, seat, action_id):
         actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -106,8 +102,7 @@ class FixedSubtypeDestructionTests(InheritedNativeFixture, unittest.TestCase):
         return action
 
     def act_ok(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def cast_mode(self, game, spell, mode, *, rejected_target=None):
         action = self.action_for(game, "A", "cast:" + spell.ref)
@@ -120,8 +115,7 @@ class FixedSubtypeDestructionTests(InheritedNativeFixture, unittest.TestCase):
             for fields in ({"modes": []}, {"modes": [mode, mode]}, {"modes": [DRAGONS, NON_DRAGONS]},
                            {"modes": ["mode_3"]}, {"targets": [rejected_target]}):
                 with self.subTest(rejected=fields):
-                    result = game.act("pilot:A", {**command, **fields})
-                    self.assertFalse(result.ok, result.summary)
+                    result = scenario.rejected_action(self, game.act, "pilot:A", {**command, **fields})
                     self.assertEqual(before, authoritative_state_hash(game.state))
         self.act_ok(game, "A", command)
         self.assertEqual(([mode], []), (game.state.stack[-1].modes, game.state.stack[-1].targets))

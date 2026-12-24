@@ -1,20 +1,18 @@
 """Native rules, privacy and Game Record witnesses for CR 728."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.activation_cost_modifiers import AbilityLocalRadReduction, ability_local_mana_reduction_from_dict
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.counter_state import CounterChange, commit_counter_changes, plan_counter_changes
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_fragments import DEFENDING_PLAYER_RAD_BLOCK_CAPABILITY, DEFENDING_PLAYER_RAD_BLOCK_TEMPLATE
 from quorune.errors import GameRuleError
 from quorune.model import GameState
@@ -26,23 +24,17 @@ from quorune.rad_counter_model import (
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.record_state_provenance import _validate_effect_versions, format_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from quorune.trigger_participation import WardSpec
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "rad.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/committed-milled-creature-tokens-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Radiation", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="rad.sqlite3",
+        sources=("committed-milled-creature-tokens-cards.json",),
+        deck_name="Radiation",
+    )
 
     @staticmethod
     def counters(game, seat="A"):
@@ -85,8 +77,7 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def mothman_act(self, game, seat, action, **fields):
-        result = game.act("pilot:" + seat, {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action, **fields})
 
     def mothman_reject(self, game, seat, action, **fields):
         before = authoritative_state_hash(game.state)
@@ -101,8 +92,7 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, haste):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 1, "B": 1, "G": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "B": 1, "G": 1, "U": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([1, 1, 1, 1], [self.counters(game, seat) for seat in "ABCD"])
@@ -215,14 +205,11 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         if prohibit:
             restriction = self.add(engine, "Solemnity", seat="C")
             self.assert_closed(game, restriction)
-        self.assert_closed(game, land)
-        self.prepare(game, mana={"C": mana})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, land, mana={"C": mana})
         return game, land, reserve
 
     def _play_mariposa(self, game, land, *, accept):
-        result = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
         pending = game.state.pending_decision
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
@@ -233,8 +220,7 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", change).ok)
         self.assertEqual(unchanged, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", change)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", change)
         self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
         self.assertEqual(accept, game.state.cards[land.object_id].tapped)
         return game
@@ -244,8 +230,7 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"] == f"activate:{reserve.ref}:ab3"]
         before = len(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[reserve.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
@@ -337,12 +322,44 @@ class RadCounterTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", response).ok)
         self.assertFalse(game.act("pilot:A", {**response, "replacement": "not offered"}).ok)
         self.assertEqual(prior, authoritative_state_hash(game.state))
-        resolution = game.act("pilot:A", response)
-        self.assertTrue(resolution.ok, resolution.summary)
+        resolution = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual(("exile", 1, 39),
                          (game.state.cards[top.object_id].zone, self.counters(game), game.state.players["A"].life))
         self.assertIn(top.ref, json.dumps(game.packet("pilot:D", full=True)))
         self.replay(game, load=True)
+
+    def test_library_replacement_cannot_rejoin_linked_mill_after_later_public_move(self):
+        from quorune.milling import current_public_milled_cards
+        from quorune.rad_counters import RadMillFollowup
+
+        game, (hidden, public) = self.staged(728177, ("Blightsteel Colossus", "Grizzly Bears"), amount=2)
+        self.enter_main(game)
+        self.trigger(game)
+        # Resolve through the ordinary command path and capture the actual linked result.
+        receipts = []
+        original = RadMillFollowup.from_committed_result
+
+        def capture(followup, host, result):
+            receipts.append(result)
+            return original(followup, host, result)
+
+        with patch.object(RadMillFollowup, "from_committed_result", capture):
+            self.assertIsNone(self.resolve(game))
+        self.assertTrue(receipts)
+        result = receipts[-1]
+        self.assertEqual(("graveyard", "library"), tuple(row.destination for row in result.cards))
+        self.assertEqual((public.object_id,), tuple(
+            card.object_id for card in current_public_milled_cards(game.engine, result)
+        ))
+        event = next(event for event in reversed(game.state.events) if event.code == "card.mill")
+        self.assertEqual((2, [public.ref]), (event.details["count"], event.details["objects"]))
+        self.assertEqual((1, 39), (self.counters(game), game.state.players["A"].life))
+        game = self.replay(game, load=True)
+        self.assertIn(hidden.object_id, game.state.players["A"].zones["library"])
+        game.engine.move_card(hidden.object_id, "exile", reason="Later unrelated exile", log=False)
+        self.assertEqual((public.object_id,), tuple(
+            card.object_id for card in current_public_milled_cards(game.engine, result)
+        ))
 
     def test_short_empty_and_private_replacement_use_only_identifiable_results(self):
         for names, amount, expected_rad, expected_life in (
@@ -454,26 +471,18 @@ class DefendingPlayerRadBlockTests(InheritedNativeFixture, unittest.TestCase):
     counters = staticmethod(RadCounterTests.counters)
     set_rad = staticmethod(RadCounterTests.set_rad)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "defending-player-rad.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "committed-milled-creature-tokens-cards.json",
-            fixtures / "source-attack-alone-cards.json",
-            fixtures / "attacking-card-entry-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Blocking with rad counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="defending-player-rad.sqlite3",
+        sources=(
+            "committed-milled-creature-tokens-cards.json",
+            "source-attack-alone-cards.json",
+            "attacking-card-entry-cards.json",
+        ),
+        deck_name="Blocking with rad counters",
+    )
 
     def _act(self, game, actor="A", **command):
-        response = game.act("pilot:" + actor, command)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _add_flash_mana(self, game):
         flash = self.add(game.engine, "Vedalken Orrery")
@@ -559,8 +568,7 @@ class DefendingPlayerRadBlockTests(InheritedNativeFixture, unittest.TestCase):
                     target, = game.engine.create_token("C", name="Test Siege", battle_protector="B", characteristics={
                         "type_line": "Token Battle — Siege", "defense": "5",
                     })
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(source, target), (other, "B")])
                 context = game.state.combat.attack_target_context[source.object_id]
                 self.assertEqual((kind, "B"), (context["kind"], context["defending_player"]))
@@ -583,8 +591,7 @@ class DefendingPlayerRadBlockTests(InheritedNativeFixture, unittest.TestCase):
             attacker.acquired_control_turn_count = -1
         self._add_flash_mana(game)
         self.set_rad(game, 1, "C")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B"), (other, "B")])
         self.assertEqual(0, self.counters(game, "B"))
         self.assertTrue(game.engine._can_block(source, blocker)[0])

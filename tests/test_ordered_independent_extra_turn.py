@@ -1,17 +1,16 @@
 """Native ordered resolution with independent permanent and player targets."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -22,24 +21,17 @@ from quorune.rules.closed_effect_program_shapes import (
 )
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class OrderedIndependentExtraTurnTests(InheritedNativeFixture, unittest.TestCase):
     name = "Rise of the Eldrazi"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "ordered-independent-extra-turn.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/ordered-independent-extra-turn-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Ordered independent targets", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="ordered-independent-extra-turn.sqlite3",
+        sources=("ordered-independent-extra-turn-cards.json",),
+        deck_name="Ordered independent targets",
+    )
 
     def scene(self, seed, *, target_owner="D", permanent="Grizzly Bears"):
         game = self.session(seed)
@@ -58,13 +50,11 @@ class OrderedIndependentExtraTurnTests(InheritedNativeFixture, unittest.TestCase
         self.checkpoint(game)
 
     def receive(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def cast_rise(self, game, source, target):
@@ -262,7 +252,7 @@ class OrderedIndependentExtraTurnTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(binding["strict"])
         self.assertIn("capability:undeclared_runtime_dependency:" + GROUPED_DESTROY_DRAW_TURN_CAPABILITY,
                       binding["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         affected, = (entry for entry in raw["capabilities"] if entry["id"] == GROUPED_DESTROY_DRAW_TURN_CAPABILITY)
         affected.update(status="blocked", blockers=["grouped resolution authority withdrawn"])
         registry = CapabilityRegistry(raw)

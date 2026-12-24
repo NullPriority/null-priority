@@ -1,4 +1,5 @@
 """Public reveal, optional land and subtype, simultaneous moves and random bottom."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -6,12 +7,10 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.library_battlefield_templates import library_battlefield_selection_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = (
@@ -40,11 +39,7 @@ class RevealedLandHandTests(InheritedNativeFixture, unittest.TestCase):
         }), encoding="utf-8")
         database = root / "reveal.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public land and hand", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Public land and hand")
 
     def test_split_reveal_rejects_changed_order_destination_and_unrecognized_type(self):
         self.assertIsNotNone(library_battlefield_selection_effect_template(TEXT))
@@ -62,9 +57,7 @@ class RevealedLandHandTests(InheritedNativeFixture, unittest.TestCase):
                          for i, name in enumerate(names)]
                 for card in reversed(cards):
                     game.engine.move_card(card.object_id, "library", position="top", log=False)
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"G": 3})
                 self.cast(game, "A", spell)
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))

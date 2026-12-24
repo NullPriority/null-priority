@@ -65,7 +65,7 @@ export async function startPlaytestPod(
   entryPaths?: readonly ("/" | "/tabletop")[],
   beforeKeep?: (page: Page, index: number) => void | Promise<void>,
   keep = clickMove,
-  renderer: "default" | "flat" = "default",
+  renderer: "default" | "flat" | "quiet" = "default",
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -89,6 +89,7 @@ export async function startPlaytestPod(
     // Rules and journal witnesses use the existing 2D setting. Running a
     // software GPU per player can starve the next seat's decision stream.
     // Renderer, motion and recovery scenarios keep their explicit settings.
+    if (renderer === "quiet") await Promise.all(pages.map(useQuietTable));
     if (renderer === "flat") await Promise.all(pages.map(page => page.evaluate(async () => {
       const response = await fetch("/api/v1/me");
       if (!response.ok) throw new Error("Unable to select a table renderer for the rules witness");
@@ -116,6 +117,7 @@ export async function startPlaytestPod(
       await page.getByTestId("commander-name").fill(commander);
       await page.getByTestId("deck-list").fill(`Commander:\n1 ${commander}\n\nMainboard:\n${cards}\n`);
       await page.getByTestId("submit-deck").click();
+      await page.getByRole("button", { name: "Save as private", exact: true }).click();
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await startRoomGame(host);

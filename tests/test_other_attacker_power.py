@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -5,10 +6,8 @@ import unittest
 
 from common import ROOT
 from recipient_result_fixture import RecipientResultFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
@@ -28,10 +27,7 @@ class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"], source, body]}), encoding="utf-8")
         database = folder / "attack.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                             DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Attack")
 
     def test_apply_decline_other_attackers_and_replay(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -71,9 +67,7 @@ class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
                 source.counters["+1/+1"] = 2
                 ally = self.add(game.engine, "Attacking Probe")
                 bench = self.add(game.engine, "Attacking Probe", ref="BENCH")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B"), (ally, "C")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 self.until(game, lambda s: s.state.pending_decision is not None

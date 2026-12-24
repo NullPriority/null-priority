@@ -8,9 +8,9 @@ from ..reveal_until_library_selection_model import (
     REVEAL_UNTIL_REFLEXIVE_VERSION, reveal_until_partition,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _all_revealed_hand_intents(fixed,context):
@@ -47,14 +47,14 @@ def _prepare_equipped_death_reveal(effect, context):
 
     bound_subtypes(effect, player=context.actor)
     if not context.query.library_refs(context.actor, top_first=True):
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("There are no cards to reveal."))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Reveal cards until you find a creature card that shares a creature type?",
-            choice=ScalarChoice("choice", legal_values=("apply", "decline")),
-            public_context=FrozenMap({"operation": REVEAL_UNTIL_OPERATION}),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="There are no cards to reveal.",
+        )
+    return requested_preparation(
+        prompt="Reveal cards until you find a creature card that shares a creature type?",
+        choice=ScalarChoice("choice", legal_values=("apply", "decline")),
+        public_context=FrozenMap({"operation": REVEAL_UNTIL_OPERATION}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -134,10 +134,12 @@ class RevealUntilLibrarySelectionHandler:
         if revealed is not None and effect['schema_version'] == REVEAL_UNTIL_REFLEXIVE_VERSION:
             return _prepare_reflexive_partition(effect, context, fixed, revealed)
         all_revealed = fixed is not None and effect['selection']=='all_revealed'
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-            preparation_intents=_all_revealed_hand_intents(fixed,context) if all_revealed else (),
-            auto_continue=AutoContinue(reason='The stopping prefix determines the owned library partition.',
-                prepend_effects=(FrozenMap(fixed),) if fixed is not None and not all_revealed else ()))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=_all_revealed_hand_intents(fixed,context) if all_revealed else (),
+            reason='The stopping prefix determines the owned library partition.',
+            prepend_effects=(FrozenMap(fixed),) if fixed is not None and not all_revealed else (),
+        )
 
     def complete(self,continuation,response,query):
         from ..rules.equipped_death_reveal import uses_instruction

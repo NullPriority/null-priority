@@ -95,6 +95,7 @@ def bound_card_type(source, program_key):
         source.zone != "battlefield" or source.phased_out
         or source.logical_object_id != value["logical_object_id"]
         or source.active_face != value["face"]
+        or type(program_key) is not str or not program_key.strip()
         or program_key != value["consumer"]
         or entry_opponent_copy_form(source) != value["copy_form"]
     ):

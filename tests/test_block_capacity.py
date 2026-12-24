@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -7,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.block_capacity_model import BlockCapacitySpec
 from quorune.rules.block_capacity import current_block_capacity
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import CombatState
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
@@ -19,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class BlockCapacityCompilerTests(unittest.TestCase):
@@ -41,7 +43,7 @@ class BlockCapacityCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status,text)
         for values in ({'additional':True},{'additional':-1},{'additional':100},{'additional':1,'unlimited':True},{'unlimited':1}):
             with self.assertRaises(ValueError):BlockCapacitySpec(**values)
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in data['capabilities'] if c['id']=='combat.block.capacity').update(status='blocked',blockers=['missing multi-block owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(query_record('This creature can block an additional creature each combat.'),capability_registry=registry).status)
@@ -113,10 +115,8 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'block-capacity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/block-capacity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Block capacity',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Block capacity')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -159,13 +159,11 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
         view = session.packet("pilot:B", full=True)["decision"]["ctx"]["declaration_constraints"]
         self.assertEqual(2, view["capacities"][blocker.ref])
         before = authoritative_state_hash(engine.state)
-        rejected = session.act("pilot:B", {"action_id": "block",
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", {"action_id": "block",
             "blocks": {blocker.ref: [card.ref for card in attackers]}})
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act("pilot:B", {"action_id": "block",
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block",
             "blocks": {blocker.ref: [card.ref for card in attackers[:2]]}})
-        self.assertTrue(accepted.ok, accepted.summary)
         for card in attackers[:2]:
             self.assertEqual([blocker.object_id], engine.state.combat.blockers[card.object_id])
         self.assertNotIn(private.ref, json.dumps(session.packet("pilot:B", full=True)))
@@ -177,7 +175,7 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
             self.assertEqual([blocker.object_id], engine.state.combat.blockers[card.object_id])
 
     def test_equipment_capacity_withdrawal_and_compiler_omission_reject_admission(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = "combat.block.capacity.attached_equipment"
         next(row for row in raw["capabilities"] if row["id"] == owner).update(
             status="blocked", blockers=["Test withdrawal of the current attached Equipment capacity"])
@@ -266,10 +264,9 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
             if e.state.pending_decision and e.state.pending_decision.kind!='priority':break
             result=s.act(s.pending_principals()[0],{'action_id':'pass'});self.assertTrue(result.ok,result.summary)
         self.assertEqual('combat.damage',e.state.pending_decision.kind)
-        result=s.act('pilot:B',{'action_id':'assign_damage','assignments':[
+        result = scenario.accepted_action(self, s.act, 'pilot:B',{'action_id':'assign_damage','assignments':[
             {'source':blocker.ref,'target':first.ref,'amount':1},
             {'source':blocker.ref,'target':second.ref,'amount':1}]})
-        self.assertTrue(result.ok,result.summary)
         self.assertEqual(1,e.state.cards[first.object_id].marked_damage)
         self.assertEqual(1,e.state.cards[second.object_id].marked_damage)
         self.assertEqual(4,e.state.cards[blocker.object_id].marked_damage)
@@ -355,18 +352,11 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
 class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'temporary-capacity.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/block-capacity-cards.json',
-            ROOT / 'tests/fixtures/creature-power-departure-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Temporary blocking capacity',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='temporary-capacity.sqlite3',
+        sources=('bound-effect-program-cards.json', 'block-capacity-cards.json', 'creature-power-departure-cards.json'),
+        deck_name='Temporary blocking capacity',
+    )
 
     @classmethod
     def tearDownClass(cls):
@@ -397,8 +387,7 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
                 actions = session.packet(principal, full=True)['decision']['ctx']['legal']['actions']
                 return next(row for row in actions
                     if row['id'].startswith('activate:' + source.ref + ':'))
-            result = session.act(principal, {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {'action_id': 'pass'})
         self.fail('The source controller never received the activation window')
 
     def test_actual_mounted_archers_repeat_permissions_and_full_combat(self):
@@ -451,22 +440,19 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
         packet = session.packet('pilot:B', full=True)['decision']
         self.assertEqual(3, packet['ctx']['declaration_constraints']['capacities'][blocker.ref])
         before = authoritative_state_hash(engine.state)
-        rejected = session.act('pilot:B', {'action_id': 'block',
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': 'block',
             'blocks': {blocker.ref: [card.ref for card in attackers]}})
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = session.act('pilot:B', {'action_id': 'block',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'block',
             'blocks': {blocker.ref: [card.ref for card in attackers[:3]]}})
-        self.assertTrue(accepted.ok, accepted.summary)
         for _ in range(24):
             if engine.state.pending_decision and engine.state.pending_decision.kind != 'priority':
                 break
             accepted = session.act(session.pending_principals()[0], {'action_id': 'pass'})
             self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual('combat.damage', engine.state.pending_decision.kind)
-        accepted = session.act('pilot:B', {'action_id': 'assign_damage',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'assign_damage',
             'assignments': [{'source': blocker.ref, 'target': attackers[0].ref, 'amount': 2}]})
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual('graveyard', engine.state.cards[blocker.object_id].zone)
         self.assertEqual([2, 0, 0, 0], [engine.state.cards[card.object_id].marked_damage for card in attackers])
         self.assertEqual(38, engine.state.players['B'].life)
@@ -489,8 +475,7 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
                 self.replay(session, load=True)
                 self.resolve(session)
                 return
-            accepted = session.act(principal, {'action_id': 'pass'})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, principal, {'action_id': 'pass'})
         self.fail('The spell controller never received its cast window')
 
     def test_actual_valor_and_fixed_stats_survive_humble_then_blink_forgets_rules(self):
@@ -563,8 +548,7 @@ class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
         action = witnesses.BoundEffectProgramRuntimeTests.ready(self, session, source, {'W': 4})
         self.checkpoint(session)
         prior = source.logical_object_id
-        accepted = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.cast_capacity_spell(session, blink, source)
         source = engine.state.cards[source.object_id]
         self.assertNotEqual(prior, source.logical_object_id)
@@ -667,7 +651,7 @@ class TemporaryBlockCapacityCompilerTests(unittest.TestCase):
 
     def test_temporary_capacity_dependencies_and_lowerer_fail_closed(self):
         from copy import deepcopy
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         card = self.db.lookup('Mounted Archers')
         for missing in (None, 'combat.block.capacity.temporary', 'combat.block.capacity',
                 'continuous.resolution.fixed_characteristics_until_end_of_turn'):
@@ -726,11 +710,7 @@ class RequiredBlockingCapacityTests(unittest.TestCase):
         fixtures = ROOT / 'tests/fixtures'
         build_fixture_database([fixtures / 'bound-effect-program-cards.json',
             fixtures / 'combat-damage-dealer-recipient-control-cards.json', fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Required blocking', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Required blocking')
 
     @classmethod
     def tearDownClass(cls):
@@ -745,18 +725,15 @@ class RequiredBlockingCapacityTests(unittest.TestCase):
             else:
                 self.assertEqual('priority', session.state.pending_decision.kind)
                 command = {'action_id': 'pass'}
-            result = session.act(session.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         self.fail('Expected priority or declaration window never opened')
 
     def submit(self, session, seat, action_id, **params):
-        result = session.act('pilot:' + seat, {'action_id': action_id, **params})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, {'action_id': action_id, **params})
 
     def assert_rejected(self, session, seat, action_id, **params):
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:' + seat, {'action_id': action_id, **params})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, {'action_id': action_id, **params})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_required_capacity_closes_and_exact_descriptor_rejects_open_forms(self):

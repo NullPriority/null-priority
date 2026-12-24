@@ -1,9 +1,11 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
+from native_database_fixture import native_database_teardown
 
 
 class MultisentenceEffectCompilerTests(unittest.TestCase):
@@ -15,7 +17,7 @@ class MultisentenceEffectCompilerTests(unittest.TestCase):
         text = ('Look at the top three cards of your library. You may reveal a permanent card from among them '
             'and put it into your hand. Put the rest on the bottom of your library in any order. You gain 3 life.')
         record = query_amount_record(text, suffix=365205004)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('library.select.fixed_controller', 'resolution.effect_program.closed_components'):
             from copy import deepcopy
             changed = deepcopy(raw)
@@ -60,10 +62,7 @@ class MultisentenceEffectActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Multisentence', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live

@@ -134,8 +134,14 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .entrant_power_branch import original_entry_counter_source_power
 
     from .source_equipment_quantity import source_equipment_trigger_context
+    from .p2_b1_w06 import capture_mirko_lki_power
+    from ..semantic_runtime.combat_triggers_11_runtime import capture_taggerdy_lki_power
+    from ..semantic_runtime.combat_triggers_12_runtime import capture_nacatl_copy_snapshot
 
     result = entry_x_graveyard_trigger_context(program, source, stack_context)
+    result.update(capture_mirko_lki_power(host, source, program, source_characteristics))
+    result.update(capture_taggerdy_lki_power(host, source, program, source_characteristics))
+    result.update(capture_nacatl_copy_snapshot(host, source, program, source_characteristics))
     result.update(source_equipment_trigger_context(program, source, event))
     result.update(original_entry_counter_source_power(program, source))
     result.update(linked_graveyard_mana_source_context(source, program, event))
@@ -257,12 +263,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .linked_exile_return_shapes import counter_end_step_blink_source_context
 
     result.update(counter_end_step_blink_source_context(source, program))
-    from .public_quantity_mana_shapes import source_counter_mana_trigger_context
-
-    result.update(source_counter_mana_trigger_context(source, program))
-    from .discarded_card_cast import discarded_card_cast_source_context
-
-    result.update(discarded_card_cast_source_context(host, source, program))
+    from .trigger_counter_sources import capture
+    result.update(capture(host, source, program))
     result.update(original_source_tap_context(host.state, source, program))
     from .tap_state_capability_shapes import is_source_untap_counter_sequence
 
@@ -280,6 +282,16 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 def trigger_public_predicate_value(host, field, *, source, context):
     from .experience_casts import FIELD as EXPERIENCE_CAST_THRESHOLD, cast_exceeds_experience
 
+    if field == "source_is_tapped":
+        return bool(getattr(source, "tapped", False)) and not getattr(source, "phased_out", False)
+    if field == "player_is_source_opponent":
+        player = context.get("player")
+        if type(player) is not str or player not in host.state.players:
+            return False
+        from ..team import TeamLedger
+
+        reference = context.get("intervening_condition_controller") or source.controller
+        return TeamLedger.read(host.state).are_opponents(reference, player)
     if field == EXPERIENCE_CAST_THRESHOLD:
         return cast_exceeds_experience(host, source, context)
     return damage_history_condition_value(host, field, source=source, context=context)

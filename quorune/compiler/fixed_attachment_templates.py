@@ -13,7 +13,7 @@ from ..rules.attachment_actions import (
 from ..attachment_references import AttachmentReferenceKind
 from ..event_counter_reference import EVENT_ENTRY_OBJECT
 from ..rules.source_references import SourceReferenceSpec
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 from .direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
 from .token_templates import fixed_token_creation_effect_template
 
@@ -237,6 +237,7 @@ def fixed_source_attachment_effect_template(
             )
     aura = re.fullmatch(
         r"Attach this Aura to target creature"
+        r"(?P<controlled> you control)?"
         r"(?P<other> other than enchanted creature)?\.?",
         normalized,
         re.IGNORECASE,
@@ -248,7 +249,7 @@ def fixed_source_attachment_effect_template(
         return FixedSourceAttachmentTemplate(
             template_id="fixed-source-aura-attach-v1",
             attachment_kind="aura",
-            controller_only=False,
+            controller_only=aura.group("controlled") is not None,
             exclude_current_attachment=aura.group("other") is not None,
         )
     return None

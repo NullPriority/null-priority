@@ -48,7 +48,7 @@ class FixedAmassSpec:
 
     subtype: str
     amount: int
-    allow_zero: bool = field(default=False, kw_only=True)
+    allow_zero: bool = field(default=False, kw_only=True, compare=False)
 
     def __post_init__(self) -> None:
         subtype = canonical_amass_subtype(self.subtype)
@@ -61,11 +61,38 @@ class FixedAmassSpec:
         object.__setattr__(self, "subtype", subtype.title())
 
 
+def amassed_army_result_binding(
+    *,
+    object_id: str,
+    object_ref: str,
+    logical_object_id: str,
+    subtype: str,
+):
+    """Construct the CR 701.47c typed binding for the Army amassed."""
+    from .compiler.amass_templates import AmassedArmyResultBinding
+
+    return AmassedArmyResultBinding(
+        object_id=object_id,
+        object_ref=object_ref,
+        logical_object_id=logical_object_id,
+        subtype=subtype,
+    )
+
+
+def bind_amassed_army_follow_up(binding, effect):
+    """Substitute '$amassed_army' placeholders in a follow-up effect mapping."""
+    from .compiler.amass_templates import bind_amassed_army_reference
+
+    return bind_amassed_army_reference(binding, effect)
+
+
 __all__ = [
     "AMASS_COUNTER_NAME",
     "AMASS_MECHANIC_ID",
     "AmassError",
     "FixedAmassSpec",
+    "amassed_army_result_binding",
+    "bind_amassed_army_follow_up",
     "canonical_amass_subtype",
     "plural_amass_subtype",
 ]

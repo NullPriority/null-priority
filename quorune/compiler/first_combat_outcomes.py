@@ -14,9 +14,8 @@ def first_combat_outcome_node(*, node_id, line, material_line, span, capability_
         else (rules.DAMAGE_EVENT, rules.DAMAGE_TEMPLATE, rules.damage_condition(), rules.DAMAGE_DEPENDENCIES)
     )
     gate = explicit_capabilities_gate(required, capability_registry=capability_registry, capability_profile=capability_profile)
-    blockers = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The original combat and exact untap scope need their occurrence and turn-ordinal owners",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blockers = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The original combat and exact untap scope need their occurrence and turn-ordinal owners",)
     closure = gate.closure
     coverage = ((CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", "intervening_condition")
                 if from_attack else (CURRENT_ABILITY_FRAGMENT_COVERAGE,))
@@ -24,5 +23,4 @@ def first_combat_outcome_node(*, node_id, line, material_line, span, capability_
         active_zone="battlefield", event=event, event_condition=condition,
         effects=(rules.combat_effect(from_attack=from_attack),), lowerable=True, exact=not blockers,
         template_id=template, runtime_coverage=coverage, residual_ids=blockers,
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None, capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

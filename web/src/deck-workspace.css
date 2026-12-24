@@ -10,6 +10,18 @@
 .deck-workspace-heading { display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; }
 .deck-workspace-heading h2 { margin: 0; font-size: clamp(1.45rem, 2.2vw, 2rem); overflow-wrap: anywhere; }
 .deck-workspace-revision { display: block; margin-block-start: .2rem; color: var(--muted); font-size: .8rem; }
+.precon-provenance-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-block-start: .3rem;
+  padding: .15rem .55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: .74rem;
+  font-weight: 500;
+}
 .deck-workspace-library-link { color: var(--accent); font-size: .82rem; text-underline-offset: .2em; }
 .deck-workspace-pane:not([hidden]) { display: contents; }
 .deck-workspace-heading > * { min-width: 0; }

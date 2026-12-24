@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-17-scout-the-city",
+      "card_name": "Scout the City",
+      "face_name": "Scout the City",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-17-scout-the-city-choose-one-v1",
+          "effects": [
+            {
+              "op": "p2_b5_17_scout_the_city_choose_one",
+              "p2_b5_17_version": 1,
+              "player": "$controller",
+              "modes": [
+                "look_around",
+                "bring_down"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b5-17",
+            "cr-700-2",
+            "cr-701-13",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.scout_the_city.modal_mill_or_destroy_flying"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ScoutTheCityChooseOneChoiceHandler: lets the controller choose between Look Around (mill three, optionally return a milled permanent card to hand, gain 3 life) and Bring Down (destroy target creature with flying)."
+        },
+        {
+          "match": {
+            "exact_material": "• Look Around — Mill three cards. You may put a permanent card from among them into your hand. You gain 3 life."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-17-scout-the-city-look-around-v1",
+          "effects": [
+            {
+              "op": "p2_b5_17_scout_the_city_look_around",
+              "p2_b5_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-17",
+            "cr-700-2",
+            "cr-701-13",
+            "cr-119-3"
+          ],
+          "capability_deps": [
+            "spell.scout_the_city.modal_mill_or_destroy_flying"
+          ],
+          "lowerable": true,
+          "reason": "Stage B modal branch 1 of Scout the City wired via ScoutTheCityLookAroundChoiceHandler and ScoutTheCityLookAroundPickChoiceHandler."
+        },
+        {
+          "match": {
+            "exact_material": "• Bring Down — Destroy target creature with flying."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-17-scout-the-city-bring-down-v1",
+          "effects": [
+            {
+              "op": "p2_b5_17_scout_the_city_bring_down",
+              "p2_b5_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-17",
+            "cr-700-2",
+            "cr-701-7",
+            "cr-702-9"
+          ],
+          "capability_deps": [
+            "spell.scout_the_city.modal_mill_or_destroy_flying"
+          ],
+          "lowerable": true,
+          "reason": "Stage B modal branch 2 of Scout the City wired via ScoutTheCityBringDownChoiceHandler."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-17-tricksters-stratagem",
+      "card_name": "Trickster's Stratagem",
+      "face_name": "Trickster's Stratagem",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "The owner of target creature an opponent controls puts it into their library second from the top or on the bottom. Then up to one target creature you control connives."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-17-tricksters-stratagem-v1",
+          "effects": [
+            {
+              "op": "p2_b5_17_tricksters_stratagem",
+              "p2_b5_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-17",
+            "cr-401-2",
+            "cr-608-2",
+            "cr-701-47"
+          ],
+          "capability_deps": [
+            "spell.tricksters_stratagem.tuck_and_connive"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TrickstersStratagemChoiceHandler, TrickstersStratagemTuckChoiceHandler, TrickstersStratagemConniveChoiceHandler, and TrickstersStratagemConniveDiscardChoiceHandler: targets a creature an opponent controls so its owner puts it into their library second from the top or on the bottom, then up to one target creature you control connives (draw, discard, and +1/+1 counter if nonland discarded)."
+        }
+      ]
+    }
+  ]
+}

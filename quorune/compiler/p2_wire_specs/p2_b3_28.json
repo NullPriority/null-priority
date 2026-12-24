@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-28-laboratory-drudge",
+      "card_name": "Laboratory Drudge",
+      "face_name": "Laboratory Drudge",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each end step, draw a card if you've cast a spell from a graveyard or activated an ability of a card in a graveyard this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "field": "step",
+            "op": "eq",
+            "value": "end_step"
+          },
+          "template_id": "p2-b3-28-laboratory-drudge-end-step-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b3_28_laboratory_drudge_draw",
+              "p2_b3_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-28",
+            "cr-513-1-end-step",
+            "cr-603-4-intervening-if",
+            "cr-121-drawing-a-card"
+          ],
+          "capability_deps": [
+            "trigger.end_step.if_graveyard_cast_or_activate_draw",
+            "zone.draw.library_to_hand",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_28_laboratory_drudge_draw'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-28-provoke-the-trolls",
+      "card_name": "Provoke the Trolls",
+      "face_name": "Provoke the Trolls",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Provoke the Trolls deals 3 damage to any target. If a creature is dealt damage this way, it gets +5/+0 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "player",
+              "permanent"
+            ],
+            "types_any": [
+              "creature",
+              "planeswalker",
+              "battle"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b3-28-provoke-the-trolls-v1",
+          "effects": [
+            {
+              "op": "p2_b3_28_provoke_the_trolls",
+              "p2_b3_28_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-28",
+            "cr-120-damage",
+            "cr-613-1g-layer-7c",
+            "cr-611-2a-until-end-of-turn",
+            "cr-115-targets"
+          ],
+          "capability_deps": [
+            "spell.provoke_the_trolls.damage_and_conditional_power_boost",
+            "damage.amount.positive",
+            "target.revalidate_resolution",
+            "continuous.power_toughness.modify_until_eot"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_28_provoke_the_trolls'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    }
+  ]
+}

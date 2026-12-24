@@ -5,6 +5,7 @@ from enum import Enum
 import hashlib
 from typing import Any, ClassVar, Mapping
 
+from .damage_recipient_types import guarantees_damageable
 from .affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
 from .util import stable_json
@@ -19,7 +20,6 @@ class PlayerDamageRelation(str, Enum):
     OPPONENTS = "opponents"
 
 
-_DAMAGEABLE_TYPES = frozenset({"battle", "creature", "planeswalker"})
 _PLAYER_GROUP_FIELDS = frozenset({"kind", "relation"})
 _LEGACY_PERMANENT_GROUP_FIELDS = frozenset(
     {"kind", "controller_relation", "target_controller", "query"}
@@ -27,6 +27,7 @@ _LEGACY_PERMANENT_GROUP_FIELDS = frozenset(
 _PERMANENT_GROUP_FIELDS = _LEGACY_PERMANENT_GROUP_FIELDS | {"exclude_source"}
 DEFENDING_CREATURE_DAMAGE_GROUP_KIND = "defending_player_creatures"
 DAMAGED_PLAYER_CREATURE_GROUP_KIND = "damaged_player_creatures"
+TARGET_PLAYER_DAMAGE_GROUP_KIND = "target_player"
 DEALT_LIFE_GAIN_FIELD = "dealt_life_gain_version"
 TARGETED_DEALT_LIFE_GAIN_VERSION = 2
 DEALT_LIFE_GAIN_CAPABILITY = "damage.batch.dealt_life_gain"
@@ -100,13 +101,9 @@ class PermanentDamageGroup:
             not self.exclude_source or self.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
         ):
             raise FixedDamageSetError("Actor-controlled damage requires the exact other-creature group")
-        represented_by_all = bool(
-            set(self.query.types_all).intersection(_DAMAGEABLE_TYPES)
-        )
-        represented_by_any = bool(self.query.types_any) and set(
-            self.query.types_any
-        ).issubset(_DAMAGEABLE_TYPES)
-        if not represented_by_all and not represented_by_any:
+        if not guarantees_damageable(
+            types_all=self.query.types_all, types_any=self.query.types_any
+        ):
             raise FixedDamageSetError(
                 "Fixed permanent damage queries must select only damageable types"
             )
@@ -163,7 +160,37 @@ class DamagedPlayerCreatureGroup(CombatPlayerCreatureDamageGroup):
     kind = DAMAGED_PLAYER_CREATURE_GROUP_KIND
 
 
-FixedDamageGroup = PlayerDamageGroup | PermanentDamageGroup | DefendingCreatureDamageGroup | DamagedPlayerCreatureGroup
+@dataclass(frozen=True, slots=True)
+class TargetPlayerDamageGroup:
+    target: str
+    schema_version: int = 1
+    allow_controller: bool = True
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise FixedDamageSetError("Target player damage requires its exact version")
+        if type(self.allow_controller) is not bool:
+            raise FixedDamageSetError("Target player self-targeting flag must be boolean")
+        require_nonempty_string(self.target, field="Target player")
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "kind": TARGET_PLAYER_DAMAGE_GROUP_KIND,
+            "schema_version": self.schema_version,
+            "target": self.target,
+        }
+        if not self.allow_controller:
+            payload["allow_controller"] = False
+        return payload
+
+
+FixedDamageGroup = (
+    PlayerDamageGroup
+    | PermanentDamageGroup
+    | DefendingCreatureDamageGroup
+    | DamagedPlayerCreatureGroup
+    | TargetPlayerDamageGroup
+)
 
 
 def _group_from_dict(value: Mapping[str, Any]) -> FixedDamageGroup:
@@ -181,6 +208,15 @@ def _group_from_dict(value: Mapping[str, Any]) -> FixedDamageGroup:
             raise FixedDamageSetError(
                 "Player damage relation is unsupported"
             ) from exc
+    if kind == TARGET_PLAYER_DAMAGE_GROUP_KIND:
+        fields = set(value)
+        if fields not in ({"kind", "schema_version", "target"}, {"kind", "schema_version", "target", "allow_controller"}):
+            raise FixedDamageSetError("Target player damage fields are closed")
+        return TargetPlayerDamageGroup(
+            target=value["target"],
+            schema_version=value["schema_version"],
+            allow_controller=value.get("allow_controller", True),
+        )
     if kind in (DEFENDING_CREATURE_DAMAGE_GROUP_KIND, DAMAGED_PLAYER_CREATURE_GROUP_KIND):
         if set(value) != {"kind", "schema_version", "player"}:
             raise FixedDamageSetError("Combat player creature damage fields are closed")
@@ -223,7 +259,7 @@ class FixedDamageSetSpec:
             )
         if any(
             not isinstance(group, (PlayerDamageGroup, PermanentDamageGroup, DefendingCreatureDamageGroup,
-                                   DamagedPlayerCreatureGroup))
+                                   DamagedPlayerCreatureGroup, TargetPlayerDamageGroup))
             for group in groups
         ):
             raise FixedDamageSetError(
@@ -278,5 +314,7 @@ __all__ = [
     "PermanentDamageGroup",
     "PlayerDamageGroup",
     "PlayerDamageRelation",
+    "TARGET_PLAYER_DAMAGE_GROUP_KIND",
+    "TargetPlayerDamageGroup",
     "require_nonempty_string",
 ]

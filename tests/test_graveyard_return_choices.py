@@ -1,4 +1,6 @@
 """Optional graveyard returns choose current owned cards after mandatory mill."""
+import scenario_protocol_fixture as scenario_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -23,6 +25,7 @@ from quorune.rules.graveyard_return_choices import (
 from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery
 from quorune.semantic_choices.graveyard_return import GraveyardReturnChoiceHandler
 from quorune.semantic_choices.model import SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 
 def row(ref, *, owner='A', controller=None, zone='graveyard', types=('creature',), incarnation=1, token=False,
@@ -73,8 +76,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         cards = [self.add(game.engine, "Generic Bound Plains", seat=seat, zone="graveyard",
                           ref="snake-yard-" + str(i)) for i, seat in enumerate("AABBC")]
-        self.prepare(game, mana={"G": 1, "C": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, mana={"G": 1, "C": 2})
         self.cast_for(game, "A", source)
         self.target(game, "A", [cards[0].ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -145,7 +147,7 @@ class OpponentReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         closure = {key for face in exact.faces for node in face.nodes
                    for key in node.capability_closure}
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in DEPENDENCIES:
@@ -369,7 +371,7 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
                 self.assertIsNone(graveyard_return_choice_template(unsupported))
                 self.assertTrue(all(BOUNDED_BATTLEFIELD_RETURN_CAPABILITY not in node.capability_dependencies
                                     for face in rejected.faces for node in face.nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for missing in (BOUNDED_BATTLEFIELD_RETURN_CAPABILITY, "zone.mill.fixed"):
@@ -410,7 +412,7 @@ class GraveyardReturnChoiceTests(unittest.TestCase):
             'You may return two creature cards from your graveyard to your hand.',
             'You may return a creature card from a graveyard to your hand.'):
             self.assertIsNone(graveyard_return_choice_template(text))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['choice owner withdrawn'])
         blocked=CapabilityRegistry(raw)
         from quorune.rules.evidence import validate_capability_evidence_index
@@ -530,8 +532,7 @@ class GraveyardReturnChoiceNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Graveyard choice',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions
@@ -585,8 +586,7 @@ class GraveyardReturnChoiceNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", {"action_id": action["id"]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertEqual(1, session.state.cards[tyvar.object_id].counters["loyalty"])
         self.assertEqual([], session.state.stack[-1].targets)
         return action["id"]
@@ -761,10 +761,7 @@ class TakenumaNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Takenuma witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def channel_offer(self, session, source, generic):
         self.ready(session, source, {"C": 3, "B": 1})
@@ -777,8 +774,7 @@ class TakenumaNativeTests(unittest.TestCase):
         return action
 
     def act(self, session, action, **fields):
-        result = session.act("pilot:A", {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": action, **fields})
 
     def test_channel_price_and_choices_from_the_settled_graveyard_replay(self):
         from quorune.record import authoritative_state_hash
@@ -793,7 +789,8 @@ class TakenumaNativeTests(unittest.TestCase):
         self.add(engine, "Forest", zone="library", ref="takenuma-filler-a")
         self.add(engine, "Forest", zone="library", ref="takenuma-filler-b")
         self.add(engine, "Zimone and Dina", seat="B", ref="takenuma-foreign-legend")
-        self.add(engine, "Vraska, Golgari Queen", ref="takenuma-legendary-planeswalker")
+        vraska = self.add(engine, "Vraska, Golgari Queen", ref="takenuma-legendary-planeswalker")
+        vraska.counters["loyalty"] = 4
         land = self.add(engine, "Takenuma, Abandoned Mire", ref="takenuma-legendary-land")
         land.tapped = True
         foreign = self.add(engine, "Deathrite Shaman", seat="B", zone="graveyard", ref="takenuma-foreign-card")
@@ -938,9 +935,7 @@ class EachGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             alternative = self.add(game.engine, "Doomed Traveler", zone="library", ref="breach-alternative")
             self.assertEqual(fresh.object_id, game.state.players["B"].zones["library"][-1])
             selected = (own, fresh, foreign)
-        self.assert_closed(game, breach)
-        self.prepare(game, mana={"C": 12, "B": 4, "G": 2})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, breach, mana={"C": 12, "B": 4, "G": 2})
         before = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         self.cast(game, "A", breach)
         decision = self.resolve(game)
@@ -962,8 +957,7 @@ class EachGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", invalid).ok)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario_fixture.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def test_actual_breach_mills_then_chooses_and_reanimates_one_card_per_graveyard(self):
@@ -1254,9 +1248,7 @@ class LivelyDirgeTests(unittest.TestCase):
         ], ["Generic Bound Commander"])
 
     def start(self, game, source, modes, generic):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"B": 1, "C": generic})
-        self.checkpoint(game)
+        scenario_fixture.prepare_checkpoint(self, game, source, mana={"B": 1, "C": generic})
         action = "cast:" + source.ref
         self.reject(game, action, modes=[], pay="auto")
         self.reject(game, action, modes=[modes[0], modes[0]], pay="auto")

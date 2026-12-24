@@ -225,7 +225,7 @@ function initialField(field: ChoiceField): JsonValue | undefined {
   }
   if (["object_map", "quantity_map", "assignment_map", "targets"].includes(control)) return {};
   if (control === "select" && field.required) {
-    return record(list(field.options)[0]).value;
+    return list(field.options).map(record).find(option => option.available !== false)?.value;
   }
   if (control === "ref" && field.required) {
     return record(list(field.options)[0]).value;
@@ -242,7 +242,12 @@ export function activeVariants(form: ChoiceForm, values: ChoiceValues): Record<s
 }
 
 export function activeFields(form: ChoiceForm, values: ChoiceValues): ChoiceField[] {
-  const fields = form.fields.map((field) => record(field));
+  const fields = form.fields.map(field => record(field)).flatMap(field => {
+    if (!field.by_replacement) return [field];
+    const branches = record(field.by_replacement);
+    const key = stringValue(values.replacement);
+    return Object.hasOwn(branches, key) ? [{ ...field, ...record(branches[key]) }] : [];
+  });
   const variants = activeVariants(form, values);
   const options = list(variants.options);
   if (!options.length) return fields.map((field) => resolveDependentField(field, values));
@@ -294,6 +299,14 @@ export function selectedTargetCostLabel(field: ChoiceField, values: ChoiceValues
 }
 
 function resolveDependentField(field: ChoiceField, values: ChoiceValues): ChoiceField {
+  if (field.options_by_event) {
+    const allowed = list(record(field.options_by_event)[stringValue(values.replacement_event)]);
+    return { ...field, options: list(field.options).filter(option => allowed.includes(record(option).value)) };
+  }
+  if (field.control === "mana_modes" && field.count_parameter === "x" && field.total === undefined) {
+    const total = values.x;
+    if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) return { ...field, total };
+  }
   if (stringValue(field.control) === "targets") {
     const schema = record(field.schema);
     const allocation = record(schema[DAMAGE_ALLOCATION_FIELD]);
@@ -370,6 +383,24 @@ function resolveDependentField(field: ChoiceField, values: ChoiceValues): Choice
   };
 }
 
+// A price can constrain the spell to one exact list of mode occurrences.
+// Preserve the issued IDs verbatim. Free mode choices stay explicit.
+export function quotedModes(form: ChoiceForm, values: ChoiceValues): string[] | undefined {
+  const variants = activeVariants(form, values);
+  if (variants.field !== "cost_option") return;
+  const cost = values.cost_option ?? variants.default;
+  const quote = list(variants.options).map(record).find(row => row.value === cost);
+  const targets = list(quote?.fields).map(record).filter(row => row.control === "targets");
+  if (targets.length !== 1) return;
+  const schema = record(targets[0].schema);
+  const modes = list(schema.legal_modes);
+  if (!modes.length || modes.length !== (schema.min_modes ?? schema.mode_count) ||
+      modes.length !== (schema.max_modes ?? schema.mode_count) || new Set(modes).size !== modes.length ||
+      !modes.every((mode): mode is string => typeof mode === "string" && !!mode &&
+        Object.hasOwn(record(schema.mode_schemas), mode))) return;
+  return modes;
+}
+
 export function choicesWithDefaults(
   form: ChoiceForm,
   current: ChoiceValues,
@@ -381,6 +412,16 @@ export function choicesWithDefaults(
   if (list(variants.options).length && values[stringValue(variants.field || "cost_option")] === undefined) {
     const selector = stringValue(variants.field || "cost_option");
     values[selector] = variants.default ?? record(list(variants.options)[0]).value ?? "";
+  }
+  const fixed = quotedModes(form, values);
+  if (fixed) values.modes = fixed;
+  if (form.fields.some(field => field.by_replacement || field.options_by_event)) {
+    for (const key of ["replacement_event", "replacement"]) {
+      const selector = form.fields.find(field => field.name === key);
+      if (!selector || values[key] !== undefined) continue;
+      const first = initialField(resolveDependentField(selector, values));
+      if (first !== undefined) values[key] = first;
+    }
   }
   for (const field of activeFields(form, values)) {
     const name = stringValue(field.name);
@@ -416,7 +457,7 @@ export function restoreCastChoices(form: ChoiceForm, previous: ChoiceValues): Ch
     if (field.control !== "targets") continue;
     const schema = record(field.schema);
     if (Array.isArray(schema.legal_modes)) {
-      values.modes = list(values.modes).filter((mode) => list(schema.legal_modes).includes(mode));
+      values.modes = quotedModes(form, values) ?? list(values.modes).filter((mode) => list(schema.legal_modes).includes(mode));
     }
     const existing = record(values[name]);
     values[name] = retainTargetGroups(selectedTargetGroups(field, values), existing);
@@ -482,7 +523,8 @@ export function updateModalTargetSelection(
     ? [...modes.filter((candidate) => candidate !== mode), mode]
     : modes.filter((candidate) => candidate !== mode);
   if (next.length > maximum) {
-    next = maximum === 1 ? [mode] : [...next.slice(-(maximum - 1)), mode];
+    // Do not evict a previously targeted mode when the selection is full.
+    next = maximum === 1 ? [mode] : [...modes];
   }
   const printedOrder = new Map(legalModes.map((candidate, index) => [candidate, index]));
   next.sort((left, right) =>
@@ -556,7 +598,7 @@ function copiedSlotErrors(copy: ChoiceField, submitted: JsonValue | undefined, c
     const choice = record(selected[position]);
     if (Object.hasOwn(choice, "retain")) {
       const retained = slots[Number(choice.retain)];
-      if (!Number.isInteger(choice.retain) || !retained
+      if (choice.retain !== position || !retained
           || retained.group.id !== slot.group.id || Object.keys(choice).length !== 1) {
         errors.push(`Copy ${copyIndex + 1} has an invalid retained target.`);
       }
@@ -566,6 +608,7 @@ function copiedSlotErrors(copy: ChoiceField, submitted: JsonValue | undefined, c
     if (typeof raw === "string" && raw === slot.original) return;
     const ref = typeof raw === "string" ? raw : choice.ref;
     if (typeof ref !== "string" || !list(slot.group.legal_refs).includes(ref)
+        || Object.keys(choice).some(key => key !== "ref" && key !== "group")
         || (choice.group !== undefined && choice.group !== slot.group.id)) {
       errors.push(`Copy ${copyIndex + 1} requires a legal new target.`);
     }
@@ -586,6 +629,52 @@ function refsForCopyGroup(
   return list(record(rawTargets)[stringValue(group.id || "target")]).map(String);
 }
 
+// Check only constraints explicitly present in the offer. Never mint new
+// targets, or revalidate the current legality of an issued retained slot.
+function targetRelations(groups: ChoiceField[], refs: Map<string, string[]>, global: boolean) {
+  const used = new Set<string>();
+  for (const group of groups) {
+    const chosen = refs.get(stringValue(group.id || "target")) ?? [];
+    if (group.distinct === true && group.allow_reuse !== true && new Set(chosen).size !== chosen.length)
+      return "requires distinct targets within a group.";
+    if (global && chosen.some(ref => used.has(ref)) || list(group.different_from_groups).some(other =>
+      chosen.some(ref => refs.get(stringValue(other))?.includes(ref))))
+      return "requires different targets across groups.";
+    for (const ref of chosen) used.add(ref);
+  }
+}
+
+function copyGroupErrors(copy: ChoiceField, submitted: JsonValue | undefined, index: number, keep: boolean) {
+  const groups = copyTargetGroups(copy);
+  const prefix = "Copy " + (index + 1);
+  const errors: string[] = [];
+  const selected = new Map<string, string[]>();
+  const known = new Set(groups.map(group => stringValue(group.id || "target")));
+  const flat = Array.isArray(submitted);
+  const unchanged = keep && flat && Array.isArray(copy.default_targets)
+    && submitted.length === copy.default_targets.length && submitted.every((ref, i) => ref === list(copy.default_targets)[i]);
+  if (!flat && (!submitted || typeof submitted !== "object" ||
+      Object.entries(submitted).some(([key, refs]) => !known.has(key) || !Array.isArray(refs))))
+    return [prefix + " has an unknown or malformed target group."];
+  if (unchanged) return errors;
+  if (flat && submitted.some(ref => typeof ref !== "string" ||
+    !groups.some(group => list(group.legal_refs).includes(ref)))) return [prefix + " contains an unavailable target."];
+  for (const group of groups) {
+    const id = stringValue(group.id || "target");
+    const refs = refsForCopyGroup(submitted, group, groups.length);
+    const min = Number(group.min ?? 1);
+    const max = Number(group.max ?? 1);
+    if (refs.length < min || refs.length > max)
+      errors.push(prefix + " " + stringValue(group.label || id) + " requires between " + min + " and " + max + " target(s).");
+    if (!flat && list(record(submitted)[id]).some(ref => typeof ref !== "string" ||
+      !list(group.legal_refs).includes(ref))) errors.push(prefix + " contains an unavailable target.");
+    selected.set(id, refs);
+  }
+  const conflict = targetRelations(groups, selected, record(copy.target_schema).globally_distinct === true);
+  if (conflict) errors.push(prefix + " " + conflict);
+  return errors;
+}
+
 function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: string[]): string[] {
   const name = stringValue(field.name);
   const label = stringValue(field.label || name);
@@ -596,6 +685,9 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
   if (["text", "select", "ref"].includes(control)) {
     if (required && (value === undefined || value === null || value === "")) {
       errors.push(`${label} is required.`);
+    } else if (control === "select" && value !== undefined && value !== null &&
+      !list(field.options).some(raw => record(raw).available !== false && record(raw).value === value)) {
+      errors.push(`${label} requires an available option.`);
     }
   } else if (control === "boolean") {
     const legal = list(field.legal_values).filter(
@@ -623,7 +715,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
       const amounts = Object.values(allocation);
       const valid = Array.isArray(field.allowed_colors) && colors.length > 0
         && colors.every((color) => typeof color === "string" && /^[WUBRGC]$/.test(color))
-        && typeof total === "number" && Number.isInteger(total) && total >= 0
+        && typeof total === "number" && Number.isSafeInteger(total) && total >= 0
         && value !== null && typeof value === "object" && !Array.isArray(value)
         && Object.keys(allocation).every((color) => colors.includes(color))
         && amounts.every((amount) => typeof amount === "number" && Number.isInteger(amount) && amount >= 0)
@@ -730,26 +822,44 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     }
   } else if (control === "quantity_map") {
     const amounts = Object.entries(record(value));
-    const refs = new Set(list(field.options).map((option) => stringValue(record(option).value)));
+    const refs = new Map(list(field.options).map(record).filter(option => option.available !== false)
+      .map(option => [stringValue(option.value), option.maximum]));
     const exact = field.exact_total;
     const budget = Number(exact ?? field.maximum_total);
     const total = amounts.reduce((sum, [, amount]) => sum + Number(amount), 0);
     const eachMaximum = Number(field.maximum_each ?? budget);
     const valid = value !== null && typeof value === "object" && !Array.isArray(value)
       && amounts.every(([ref, amount]) => refs.has(ref) && typeof amount === "number"
-        && Number.isInteger(amount) && amount >= Number(field.minimum_each ?? 0) && amount <= eachMaximum)
-      && (exact === undefined ? total <= budget : total === budget);
+        && Number.isSafeInteger(amount) && amount >= Number(field.minimum_each ?? 0)
+        && amount <= Math.min(eachMaximum, Number(refs.get(ref) ?? budget)))
+      && Number.isSafeInteger(total) && (exact === undefined ? total <= budget : total === budget);
     if (!valid) errors.push(exact === undefined
       ? `${label} allows up to ${budget} in total.`
       : `${label} requires a total of ${budget}.`);
   } else if (control === "object_map") {
-    const count = Object.keys(record(value)).length;
+    const entries = Object.entries(record(value));
+    const count = entries.length;
+    const keys = new Set(list(field.keys).map(String));
+    const options = new Set(list(field.options).map(record).filter(row => row.available !== false).map(row => row.value));
+    if ((value !== undefined && (!value || typeof value !== "object" || Array.isArray(value))) ||
+        entries.some(([key, selected]) => !keys.has(key) || !options.has(selected))) {
+      errors.push(label + " contains an unavailable row or choice.");
+    }
     if (field.minimum !== undefined && count < Number(field.minimum)) {
       errors.push(`${label} requires ${field.minimum} choice(s).`);
+    }
+    if (field.maximum !== undefined && count > Number(field.maximum)) {
+      errors.push(label + " allows at most " + field.maximum + " choice(s).");
+    }
+    if (field.distinct_options && new Set(entries.map(([, selected]) => selected)).size !== count) {
+      errors.push(label + " requires different choices.");
     }
   } else if (control === "assignment_map") {
     const selected = record(value);
     const sourceAssignment = record(values[stringValue(field.source_assignment)]);
+    const rows = list(field.rows);
+    const issued = new Set(rows.map(raw => stringValue(record(raw).value)));
+    if (rows.length && Object.keys(selected).some(ref => !issued.has(ref))) errors.push(label + " contains an unavailable row.");
     const enlistUsed = new Set<string>();
     for (const rawRow of list(field.rows)) {
       const row = record(rawRow);
@@ -766,7 +876,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
       if (refs.length > Number(row.maximum ?? 1) || new Set(refs).size !== refs.length) {
         errors.push(`${label} requires distinct choices within each row's capacity.`);
       }
-      const legal = new Set(list(row.options).map((option) => stringValue(record(option).value)));
+      const legal = new Set(list(row.options).map(record).filter(option => option.available !== false).map(option => stringValue(option.value)));
       if (refs.some((ref) => !legal.has(ref))) errors.push(`${label} contains an unavailable choice.`);
     }
     for (const [group, rawMinimum] of Object.entries(
@@ -783,11 +893,17 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
   } else if (control === "targets") {
     const schema = record(field.schema);
     const modes = list(values.modes);
-    if (schema.min_modes !== undefined && modes.length < Number(schema.min_modes)) {
-      errors.push(`Choose at least ${schema.min_modes} mode(s).`);
+    const minimumModes = schema.min_modes ?? schema.mode_count;
+    const maximumModes = schema.max_modes ?? schema.mode_count;
+    if (minimumModes !== undefined && modes.length < Number(minimumModes)) {
+      errors.push(`Choose at least ${minimumModes} mode(s).`);
     }
-    if (schema.max_modes !== undefined && modes.length > Number(schema.max_modes)) {
-      errors.push(`Choose at most ${schema.max_modes} mode(s).`);
+    if (maximumModes !== undefined && modes.length > Number(maximumModes)) {
+      errors.push(`Choose at most ${maximumModes} mode(s).`);
+    }
+    if (Array.isArray(schema.legal_modes) &&
+        (modes.some(mode => !list(schema.legal_modes).includes(mode)) || new Set(modes).size !== modes.length)) {
+      errors.push("Choose each issued mode occurrence at most once.");
     }
     const targets = record(value);
     const targetGroups = selectedTargetGroups(field, values);
@@ -813,6 +929,12 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
           : `${label} changed. Choose from the current targets.`);
       }
     }
+    const selectedById = new Map(targetGroups.map(group => {
+      const id = stringValue(group.id || "target");
+      return [id, list(targets[id]).map(String)];
+    }));
+    const conflict = targetRelations(targetGroups, selectedById, schema.globally_distinct === true);
+    if (conflict) errors.push(label + " " + conflict);
     const selectedRefs = targetGroups.flatMap((group) => list(targets[stringValue(group.id || "target")]));
     const modeSchemas = record(schema.mode_schemas);
     const requirements = [
@@ -859,29 +981,30 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
         errors.push(...copiedSlotErrors(copy, submitted[index], index));
         return;
       }
-      const groups = copyTargetGroups(copy);
-      groups.forEach((group) => {
-        const count = refsForCopyGroup(submitted[index], group, groups.length).length;
-        const minimum = Number(group.min ?? 1);
-        const maximum = Number(group.max ?? 1);
-        if (count < minimum || count > maximum) {
-          errors.push(
-            `Copy ${index + 1} ${stringValue(group.label || group.id || "target")} requires between ${minimum} and ${maximum} target(s).`,
-          );
-        }
-      });
+      errors.push(...copyGroupErrors(copy, submitted[index], index, field.may_keep_default === true));
     });
   } else if (control === "damage_assignments") {
     const sources = record(record(field.combat).damage_sources);
-    const assignments = list(value).map(record);
+    if (!Array.isArray(value)) return [label + " requires a damage assignment list."];
+    const totals = new Map<string, number>();
+    const recipients = new Map<string, Set<string>>();
+    for (const { source, target, amount } of value.map(record)) {
+      if (typeof source !== "string" || typeof target !== "string" || !Object.hasOwn(sources, source)
+        || !list(record(sources[source]).targets).includes(target) || typeof amount !== "number"
+        || !Number.isSafeInteger(amount) || amount <= 0 || recipients.get(source)?.has(target)) {
+        return [label + " requires one positive amount per assigned source and recipient."];
+      }
+      if (!recipients.has(source)) recipients.set(source, new Set());
+      recipients.get(source)!.add(target);
+      totals.set(source, (totals.get(source) ?? 0) + amount);
+    }
     for (const [source, rawSource] of Object.entries(sources)) {
       const required = list(record(rawSource).targets).length ? Number(record(rawSource).power ?? 0) : 0;
-      const assigned = assignments
-        .filter((row) => row.source === source)
-        .reduce((total, row) => total + Number(row.amount ?? 0), 0);
+      const assigned = totals.get(source) ?? 0;
       const allowedTotals = list(record(rawSource).allowed_totals).map(Number);
       if (allowedTotals.length ? !allowedTotals.includes(assigned) : assigned !== required) {
-        errors.push(`${source} must assign exactly ${required} damage.`);
+        errors.push(allowedTotals.length ? `${source} must assign ${allowedTotals.join(" or ")} damage.`
+          : `${source} must assign exactly ${required} damage.`);
       }
     }
   } else if (required) {

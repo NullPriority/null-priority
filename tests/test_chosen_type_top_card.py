@@ -1,4 +1,6 @@
 """Controller-relative chosen-type pricing and private singleton top choices."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -11,16 +13,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_cost_modifiers import CHOSEN_TYPE_CAST_COST_CAPABILITY
 from quorune.compiler.chosen_type_cast_costs import chosen_type_spell_cost_handler
 from quorune.compiler import fixed_library_selection_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.designation_prevention import chosen_type_library_predicate
 from quorune.model import TurnEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     CHOSEN_TYPE_TOP_SELECTION_CAPABILITY as CAPABILITY,
     chosen_type_top_selection_effect,
@@ -28,6 +27,7 @@ from quorune.rules.library_selection_capability_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 HORN = "Herald's Horn"
@@ -64,11 +64,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(path)
         path = folder / "chosen-type-top.sqlite3"
         build_fixture_database(inputs, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private Chosen Top", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Private Chosen Top")
 
     def test_exact_wire_distinguishes_creature_keep_and_card_optional_graveyard(self):
         for may_bury in (False, True):
@@ -121,19 +117,16 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         if actor != "A":
             game.state.current_turn = TurnEntry("chosen-top-preceding-turn", actor)
             game.state.last_normal_turn_player = actor
-        self.prepare(game, actor=actor, active=actor, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana=mana)
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, command):
         self._reject(game, "D", command)
-        selected = game.act("pilot:A", command)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _entry(self, game, source):
         pending = self.resolve(game)
@@ -167,8 +160,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         if not accept:
             self._reject(game, seat, command)
             return
-        cast = game.act("pilot:" + seat, command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_horn_prices_own_creature_only_and_opponent_pays_full(self):
         game = self.session(11870610)
@@ -291,7 +283,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(r for r in raw["capabilities"] if r["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped chosen type private singleton withdrawal"],

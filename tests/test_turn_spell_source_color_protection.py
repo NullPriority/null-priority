@@ -1,17 +1,16 @@
 """Native source-color rule effects for current spells and controlled creatures."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -19,25 +18,17 @@ from quorune.target_source import (
     TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "turn-spell-source-color-protection.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "turn-spell-source-color-protection-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        name = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Turn spell-source color protection", [
-            DeckEntry(name, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [name])
+    setUpClass = bound_native_database_setup(
+        filename="turn-spell-source-color-protection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "turn-spell-source-color-protection-cards.json",
+        ),
+        deck_name="Turn spell-source color protection",
+    )
 
     def _ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
@@ -45,8 +36,7 @@ class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 4, "U": 10, "B": 1})
         game.state.players["C"].mana_pool["U"] = 1
-        self.prepare(game, mana={"R": 3, "G": 3, "U": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 3, "G": 3, "U": 1, "C": 3})
 
     def _stack(self, game, card):
         return next(item.ref for item in game.state.stack if item.card_object_id == card.object_id)
@@ -170,7 +160,7 @@ class TurnSpellSourceColorProtectionTests(InheritedNativeFixture, unittest.TestC
         ):
             changed = replace(record, oracle_text=record.oracle_text.replace(old, new, 1))
             self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY)
         row.update(status="blocked", blockers=["source-color protection withdrawn"])
         self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)

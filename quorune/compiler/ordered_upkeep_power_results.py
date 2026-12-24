@@ -29,8 +29,5 @@ def ordered_upkeep_power_node(*, node_id, line, material_line, span, capability_
         event="step.begin", lowerable=True, exact=not gate.blockers, template_id=TEMPLATE,
         event_condition=CONTROLLER_UPKEEP, effects=ordered_upkeep_power_stages(*shape),
         mechanics=(RESOLUTION_CONDITION_MECHANIC, MECHANIC),
-        residual_ids=bad, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=bad, **gate.node_capabilities(),
     )

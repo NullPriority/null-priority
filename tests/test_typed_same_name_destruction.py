@@ -1,40 +1,31 @@
 """CR 201.2 and 608.2b. A single target anchors a simultaneous typed set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.qualified_destruction import SameNameAnchoredDestructionSetSpec
-from scripts.build_test_database import build_fixture_database
 
 
 class TypedSameNameDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-name.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/fixed-basic-type-setting-cards.json",
-            ROOT / "tests/fixtures/independent-target-clause-cards.json",
-            ROOT / "tests/fixtures/typed-same-name-destruction-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Typed names", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="same-name.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "fixed-basic-type-setting-cards.json",
+            "independent-target-clause-cards.json",
+            "typed-same-name-destruction-cards.json",
+        ),
+        deck_name="Typed names",
+        land="Generic Bound Plains",
+    )
 
     def test_legacy_and_typed_selections_have_disjoint_exact_fields(self):
         raw = SameNameAnchoredDestructionSetSpec("$target.0", "$stack").to_dict()
@@ -76,8 +67,7 @@ class TypedSameNameDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(bind_semantic_program_runtime(
                     mutation, capability_registry=self.registry, profile="commander_review",
                 )["strict"])
-                self.prepare(game, mana={"C": 1, color: 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1, color: 1})
                 before = authoritative_state_hash(game.state)
                 rejected = game.act("pilot:A", {"action_id": "cast:" + spell.ref,
                                                "targets": [invalid.ref], "pay": "auto"})

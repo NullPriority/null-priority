@@ -1,33 +1,23 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card, generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class BestowGraveyardCreatureCountTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bestow-graveyard-creature-count.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/bestow-graveyard-creature-count-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Bestow counts all creature cards in graveyards", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="bestow-graveyard-creature-count.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "bestow-graveyard-creature-count-cards.json",
+        ),
+        deck_name="Bestow counts all creature cards in graveyards",
+        land="Generic Bound Plains",
+    )
 
     def test_native_dual_recipient_count_retains_both_exact_handlers(self):
         record = self.db.lookup("Nighthowler", fuzzy=False)

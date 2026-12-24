@@ -1,4 +1,5 @@
 """Pinned Coat/Alpha/Masterwork rulings count objects once across shared types."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -33,6 +34,7 @@ from quorune.semantic_runtime.continuous_components import ContinuousEffectSourc
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.shared_type_anthems import SharedTypeAnthemHandler
 from quorune.compiler.shared_type_quantities import shared_type_quantity_handler
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SharedCreatureTypeModelTests(unittest.TestCase):
@@ -170,7 +172,7 @@ class SharedCreatureTypeCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         record=replace(query_record('Each creature gets +1/+1 for each other creature on the battlefield that shares a creature type with it.'),
             type_line='Artifact',keywords=())
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for omitted in ('state_query.permanent.shared_creature_type','continuous.power_toughness.recipient_shared_type',
@@ -202,13 +204,9 @@ class SharedCreatureTypeNativeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'shared-types.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/shared-creature-type-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Shared creature types',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Shared creature types', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,name):
         program=compile_best_available_card_program(self.db,self.db.lookup(name),semantic_registry=SemanticRegistry(),
@@ -971,7 +969,7 @@ class SharedTypeLibraryWithdrawalTests(SharedTypeLibraryNativeFixture,unittest.T
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         doc=read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         known=set(discover_tests(ROOT).values())
         def verified(value):

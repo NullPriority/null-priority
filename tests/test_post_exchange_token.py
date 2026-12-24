@@ -1,30 +1,22 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules import post_exchange_token as token
 from quorune.rules.player_life_exchange import PlayerLifeExchangeSpec, player_life_exchange_runtime_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "post-exchange-token.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/post-exchange-token-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Life gap token", [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="post-exchange-token.sqlite3",
+        sources=("post-exchange-token-cards.json",),
+        deck_name="Life gap token",
+    )
 
     def board(self, seed, *, life=(10, 23)):
         game = self.session(seed)
@@ -35,8 +27,7 @@ class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
         return game, spell
 
     def cast_exchange(self, game, spell):
-        self.prepare(game, mana={"B": 9})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 9})
         self.cast_for(game, "A", spell, ["B", "C"])
 
     def lives(self, game):
@@ -56,8 +47,7 @@ class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
         response = {"action_id": "choose", "replacement": option}
         self.assertFalse(game.act("pilot:D", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:" + seat, response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
         return game
 
     def test_actual_replacements_are_sequential_and_replay_never_repeats_exchange(self):

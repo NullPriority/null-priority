@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1b/113.7a/400.7/608.2b,h: optional targets precede dependent queries."""
 from dataclasses import replace
@@ -13,7 +16,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.optional_target_result_model import (
     OptionalTargetResultSpec, OPTIONAL_TARGET_RESULT_CAPABILITY as CAPABILITY,
     OPTIONAL_TARGET_RESULT_FIELD as FIELD, OPTIONAL_TARGET_RESULT_TEMPLATE as TEMPLATE,
@@ -29,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as bound_controls
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/optional-target-results-cards.json'
 BODY = "Exile up to one other target creature. That creature's controller gains life equal to its power."
@@ -89,7 +92,7 @@ class OptionalTargetResultModelTests(unittest.TestCase):
         from quorune.semantic_runtime.executor import prepare_stack_resolution_effect
         _, effects, _, _ = lower()
         host = SimpleNamespace(_semantic_value=lambda *_: self.fail('Absent target was queried'))
-        item = SimpleNamespace(targets=[])
+        item = SimpleNamespace(targets=[], context={})
         self.assertIsNone(prepare_stack_resolution_effect(host, item, effects[1]))
         item.targets = [None]
         self.assertIsNone(prepare_stack_resolution_effect(host, item, effects[1]))
@@ -137,7 +140,7 @@ class OptionalTargetResultCompilerTests(unittest.TestCase):
         for missing in (CAPABILITY, 'permanent.exile.effect', 'life.change.effect',
                         'resolution.target_controller_information', 'quantity_expression.scalar_effect_amount',
                         'resolution.effect.fixed_homogeneous_target_set', 'target.revalidate_resolution'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(
                 status='blocked', blockers=['optional target authority withdrawn'])
             registry = CapabilityRegistry(raw)
@@ -195,24 +198,17 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'optional-results.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/nonbasic-land-source-untap-cards.json',
-            FIXTURE,
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Optional target result', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='optional-results.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'nonbasic-land-source-untap-cards.json',
+            'optional-target-results-cards.json',
+        ),
+        deck_name='Optional target result',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_white_orchid_phantom_exact_trigger_and_guard(self):
         from quorune.optional_target_result_model import (
@@ -231,7 +227,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
         self.assertEqual(["basic"], node.target_schema["supertypes_none"])
         self.assertIn(OPTIONAL_LAND_CONTROLLER_SEARCH_CAPABILITY, node.capability_dependencies)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == OPTIONAL_LAND_CONTROLLER_SEARCH_CAPABILITY)
         capability.update(status="blocked", blockers=["The optional land search authority was withheld"])
@@ -259,7 +255,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
         body = record.oracle_text.split("enters, ", 1)[1]
         self.assertIsNone(lower(body.replace("nonbasic land", "creature"))[0])
         host = SimpleNamespace(_semantic_value=lambda *_: self.fail("Absent land was queried"))
-        item = SimpleNamespace(targets=[])
+        item = SimpleNamespace(targets=[], context={})
         self.assertIsNone(prepare_stack_resolution_effect(host, item, optional))
         with patch("quorune.rules.optional_target_results.bind_optional_target_result",
                    side_effect=lambda effect, targets: effect):
@@ -321,8 +317,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
                 answer = {"action_id": "choose", "choice": option}
                 for seat in "ABD":
                     self.reject(session, answer, seat=seat)
-                result = session.act("pilot:C", answer)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:C", answer)
                 if option == "apply":
                     self.assertEqual("semantic.search", self.resolve(session).kind)
                     self.assertEqual(["pilot:C"], list(session.pending_principals()))
@@ -370,8 +365,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
             self.assertIn(price.ref, next(o for o in offered['cost_options'] if o['id'] == 'evoke')
                 ['choice_schema']['exile_cards']['legal_refs'])
             command.update(cost_option='evoke', exile_cards=[price.ref])
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return session, source, victim, secret, responses, price
 
     def announce(self, session, targets=(), *, body_first=True):
@@ -400,8 +394,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
 
     def reject(self, session, command, seat='A'):
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:' + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_actual_zero_target_is_available_with_only_source_and_replays(self):

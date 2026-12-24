@@ -7,6 +7,7 @@ from pathlib import Path
 from common import load_assets, make_session
 from quorune.engine import GameRuleError
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 def _json_strings(value):
@@ -26,9 +27,7 @@ class LibraryRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         return make_session(

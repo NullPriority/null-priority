@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-17-subjugate-the-hobbits",
+      "card_name": "Subjugate the Hobbits",
+      "face_name": "Subjugate the Hobbits",
+      "expected_node_count": 1,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Gain control of each noncommander creature with mana value 3 or less."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-17-subjugate-the-hobbits-v1",
+          "effects": [
+            {
+              "op": "p2_b3_17_subjugate_the_hobbits",
+              "p2_b3_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-17",
+            "cr-613-1b-control-layer",
+            "cr-903-3-commander-property"
+          ],
+          "capability_deps": [
+            "spell.subjugate_the_hobbits.mass_control_noncommander_mv3",
+            "control.gain_indefinite_zone_object"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_subjugate_the_hobbits'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-17-summons-of-saruman",
+      "card_name": "Summons of Saruman",
+      "face_name": "Summons of Saruman",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Amass Orcs X. Mill X cards. You may cast an instant or sorcery spell with mana value X or less from among them without paying its mana cost."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-17-summons-of-saruman-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_17_summons_of_saruman",
+              "p2_b3_17_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-17",
+            "cr-701-47-amass",
+            "cr-701-13-mill",
+            "cr-608-2-resolution",
+            "cr-118-9-without-paying-mana-cost"
+          ],
+          "capability_deps": [
+            "spell.summons_of_saruman.amass_mill_free_cast",
+            "token.creation.fixed_definition",
+            "library.mill.fixed_count"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_summons_of_saruman_flashback'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        },
+        {
+          "match": {
+            "exact_material": "Flashback—{3}{U}{R}, Exile X cards from your graveyard."
+          },
+          "node_index": 1,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "cost": {
+            "kind": "flashback",
+            "mana_cost": "{3}{U}{R}",
+            "exile_from_graveyard": "X"
+          },
+          "template_id": "p2-b3-17-summons-of-saruman-flashback-v1",
+          "effects": [
+            {
+              "op": "p2_b3_17_summons_of_saruman_flashback",
+              "p2_b3_17_version": 1,
+              "mana_cost": "{3}{U}{R}",
+              "exile_from_graveyard": "X"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-17",
+            "flashback",
+            "cr-702-34a-flashback",
+            "cr-107-3-x-cost"
+          ],
+          "capability_deps": [
+            "casting.flashback.variable_exile_graveyard_cost"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_summons_of_saruman_flashback'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    }
+  ]
+}

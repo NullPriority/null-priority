@@ -1,7 +1,11 @@
 """Verify a public counter placement and token creation at a recurring trigger."""
 
 from collections.abc import Mapping
-from copy import deepcopy
+from copy import copy, deepcopy
+from types import SimpleNamespace
+
+from .counter_state import CounterChange, commit_counter_changes, plan_counter_changes
+from .zone_transitions import ZoneTransitionOwner
 from dataclasses import dataclass, replace
 
 from .loop_transcript import public_effect_events, state_changed_outside
@@ -38,6 +42,26 @@ def _matching_trigger(before, old, new, token) -> bool:
     return replace(new, stack_id=old.stack_id, ref=old.ref, context=context) == old
 
 
+def advance_counter_token_clock(engine, target) -> int:
+    """Commit one ordinary placement before reserving the following token stamp."""
+    change = CounterChange("permanent", target.object_id, "+1/+1", 1,
+                           "battlefield", target.logical_object_id)
+    commit_counter_changes(engine, plan_counter_changes(engine, (change,)))
+    return ZoneTransitionOwner(engine).next_timestamp()
+
+
+def _matches_placement(before, target, latest, clock):
+    # Isolate mutable counter maps while retaining the original team and version.
+    state = copy(before)
+    expected = deepcopy(target)
+    state.cards = {target.object_id: expected}
+    try:
+        stamp = advance_counter_token_clock(SimpleNamespace(state=state), expected)
+    except ValueError:
+        return False
+    return stamp == clock and expected == latest
+
+
 def public_counter_token_outcome(
     before: GameState, after: GameState, seat: str, target_id: str, journal_fields: set[str],
     trigger_witness: tuple[tuple[str, str], ...],
@@ -57,13 +81,11 @@ def public_counter_token_outcome(
         return None
     token = after.cards[next(iter(added))]
     if (token.owner != seat or token.controller != seat or not _matching_trigger(before, old, new, token)
-            or after.timestamp_sequence != before.timestamp_sequence + 1
-            or token.zone_timestamp != after.timestamp_sequence):
+            or not _matches_placement(before, target, latest, after.timestamp_sequence)
+            or token.zone_timestamp != after.timestamp_sequence
+            or token.acquired_control_timestamp != after.timestamp_sequence):
         return None
     if any(card != after.cards[key] for key, card in before.cards.items() if key != target_id):
-        return None
-    counters = {**target.counters, "+1/+1": target.counters.get("+1/+1", 0) + 1}
-    if replace(latest, counters=target.counters) != target or latest.counters != counters:
         return None
     if state_changed_outside(before, after, journal_fields | {"cards", "players", "stack", "timestamp_sequence", "turn_history"}):
         return None
@@ -92,7 +114,7 @@ def public_counter_token_outcome(
     placed, first_resolution, first_trigger, created, second_resolution, second_trigger = (event.details for event in changes)
     if (placed.get("object") != target.ref or placed.get("counter") != "+1/+1"
             or placed.get("requested") != 1 or placed.get("placed") != 1
-            or placed.get("before") != counters["+1/+1"] - 1 or placed.get("after") != counters["+1/+1"]
+            or placed.get("before") != latest.counters["+1/+1"] - 1 or placed.get("after") != latest.counters["+1/+1"]
             or created.get("objects") != [token.ref] or created.get("base_quantity") != 1
             or created.get("replacement_count") != 0 or first_resolution.get("stack") != old.ref
             or second_resolution.get("stack") != first_trigger.get("stack") or second_trigger.get("stack") != new.ref

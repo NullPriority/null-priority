@@ -1,4 +1,6 @@
 """Actual Shared Animosity counts the live attacking creature type set."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -75,8 +77,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attackers": {card.ref: seat for card, seat in assignments}}
-        attack = game.act("pilot:A", command)
-        self.assertTrue(attack.ok, attack.summary)
+        attack = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         items = [item for batch in game.state.pending_trigger_batches for item in batch.items]
         if resolve_first is not None:
@@ -149,8 +150,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="shared-attack-private")
         for card in (enchantment, vanguard, automaton):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", enchantment)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertIsNone(self.resolve(game))
@@ -168,8 +168,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", choice).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", choice)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(game))
         expected = ((vanguard, 3), (traveler, 4), (automaton, 5), (goblin, 3))
         for card, power in expected:
@@ -195,8 +194,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         mountain = self.add(game.engine, "Mountain")
         self.add(game.engine, "Island", seat="B")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         played = game.act("pilot:A", {"action_id": "cast:" + enchantment.ref, "pay": "manual",
                                      "payment": {"C": 2, "R": 1}})
         self.assertTrue(played.ok, played.summary)
@@ -241,7 +239,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

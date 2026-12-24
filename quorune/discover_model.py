@@ -22,6 +22,7 @@ DISCOVER_CAPABILITY='library.discover.controller'
 DISCOVER_OPERATION='discover'
 DISCOVER_TREASURE_DIFFERENCE_VERSION = 2
 DISCOVER_RECORDED_RESULT_PROGRESS_VERSION = 8
+DISCOVER_EXHAUSTED_PROGRESS_VERSION = 11
 DISCOVER_TREASURE_DIFFERENCE_CAPABILITY = 'library.discover.tapped_treasure_difference'
 DISCOVER_STEP_OPERATION='discover_step'
 DISCOVER_CAST_OPERATION='discover_cast_choice'
@@ -39,6 +40,8 @@ SHUFFLED_NONLAND_REVEAL_DEPENDENCIES = (
 NONLAND_SCAN_CAST_OPERATION = 'exile_until_nonland_cast_choice'
 CAPPED_NONLAND_SCAN_VERSION = 2
 CAPPED_NONLAND_SCAN_PROGRESS_VERSION = 10
+SOURCE_POWER_NONLAND_SCAN_VERSION = 4
+SOURCE_POWER_NONLAND_SCAN_PROGRESS_VERSION = 12
 QUALIFIED_SCAN_CAPABILITY = 'library.exile_until_instant_or_sorcery.cast_and_return'
 QUALIFIED_SCAN_MECHANIC = 'exile-until-instant-or-sorcery-cast'
 QUALIFIED_SCAN_OPERATION = 'exile_until_instant_or_sorcery'
@@ -109,10 +112,18 @@ class ExileCastProgress:
     recorded_card: RecordedDiscoverCard | None = None
     exclusive_mana_value: int | float | None = None
     nonland_cast_limit: int | None = None
+    # Ordinary Discover only. recorded_card independently binds Treasure authority.
+    exhausted_value: int | float | None = None
+    bottom_random: bool = False
 
     def __post_init__(self):
+        if type(self.bottom_random) is not bool:
+            raise ValueError("Exile scan bottom_random flag must be a boolean")
+        if self.bottom_random and self.nonland_cast_limit is None:
+            raise ValueError("Bottom-random exile scan requires its sealed cast limit")
         if self.nonland_cast_limit is not None:
-            ManaValueLimitSpec(self.nonland_cast_limit)
+            if not (self.bottom_random and type(self.nonland_cast_limit) is int and self.nonland_cast_limit < 0):
+                ManaValueLimitSpec(self.nonland_cast_limit)
             if any(value is not None for value in (
                 self.amount, self.supplier, self.fixed_top_payment, self.copy_parent_ref, self.private_search_parent,
                 self.name_scan, self.recorded_card, self.exclusive_mana_value,
@@ -171,6 +182,11 @@ class ExileCastProgress:
             or (self.candidate_ref is not None and self.recorded_card.mana_value > self.amount)
         ):
             raise ValueError('The Discover result must retain the mana value of its last actual exile')
+        if self.exhausted_value is not None:
+            if (self.finish_operation != DISCOVER_FINISH_OPERATION or self.recorded_card is not None
+                    or not exiled or self.candidate_ref is not None):
+                raise ValueError('Only ordinary exhausted Discover retains a terminal value')
+            ManaValueLimitSpec(self.amount).permits(self.exhausted_value)
         for card in exiled:discover_zone_counter(card)
         object.__setattr__(self,'exiled',exiled)
 
@@ -180,10 +196,10 @@ class ExileCastProgress:
 
     @property
     def discovered_card(self):
-        if self.recorded_card is None:
+        value = self.recorded_card.mana_value if self.recorded_card is not None else self.exhausted_value
+        if value is None:
             return self.candidate
-        value = self.recorded_card.mana_value
-        return self.exiled[-1] if value is not None and value <= self.amount else None
+        return self.exiled[-1] if discover_spell_qualifies(self.amount, mana_value=value) else None
 
     @property
     def cleanup_cards(self):
@@ -191,6 +207,8 @@ class ExileCastProgress:
 
     @property
     def step_operation(self):
+        if self.exhausted_value is not None:
+            return None
         if self.name_scan is not None:
             return NAME_SCAN_STEP_OPERATION
         if self.fixed_top_payment is not None or self.private_search_parent is not None:
@@ -222,6 +240,8 @@ class ExileCastProgress:
             return None
         if self.supplier is not None:
             return QUALIFIED_SCAN_FINISH_OPERATION
+        if self.bottom_random:
+            return DISCOVER_FINISH_OPERATION
         return DISCOVER_FINISH_OPERATION if self.amount is not None else None
 
     def to_dict(self):
@@ -251,8 +271,12 @@ class ExileCastProgress:
                 "exclusive_mana_value": self.exclusive_mana_value,
             }
         if self.nonland_cast_limit is not None:
-            search = {"schema_version": CAPPED_NONLAND_SCAN_PROGRESS_VERSION, "scan": "first_nonland",
+            version = SOURCE_POWER_NONLAND_SCAN_PROGRESS_VERSION if self.bottom_random else CAPPED_NONLAND_SCAN_PROGRESS_VERSION
+            search = {"schema_version": version, "scan": "first_nonland",
                       "nonland_cast_limit": self.nonland_cast_limit}
+        if self.exhausted_value is not None:
+            search = {'schema_version': DISCOVER_EXHAUSTED_PROGRESS_VERSION, 'amount': self.amount,
+                      'exhausted_value': self.exhausted_value}
         return {**search, 'exiled': [card.to_dict() for card in self.exiled], 'candidate_ref': self.candidate_ref}
 
     @classmethod
@@ -266,8 +290,10 @@ class ExileCastProgress:
         private_search_parent = None
         name_scan = None
         recorded_card = None
+        exhausted_value = None
         exclusive_mana_value = None
         nonland_cast_limit = None
+        bottom_random = False
         if value['schema_version'] == 1 and set(value) == common | {'amount'}:
             amount = value['amount']
             ManaValueLimitSpec(amount)
@@ -292,6 +318,10 @@ class ExileCastProgress:
                 raise ValueError("A private search requires its enclosing resolution")
         elif value["schema_version"] == 7 and set(value) == common | {"name_scan"}:
             amount, name_scan = None, StackSpellNameScan.from_dict(value["name_scan"])
+        elif (value['schema_version'] == DISCOVER_EXHAUSTED_PROGRESS_VERSION
+                and set(value) == common | {'amount', 'exhausted_value'} and value['exhausted_value'] is not None):
+            amount = value['amount']
+            exhausted_value = value['exhausted_value']
         elif (value['schema_version'] == DISCOVER_RECORDED_RESULT_PROGRESS_VERSION
                 and set(value) == common | {'amount', 'last_exile_mana_value'}):
             amount = value['amount']
@@ -307,13 +337,19 @@ class ExileCastProgress:
               and set(value) == common | {"scan", "nonland_cast_limit"} and value["scan"] == "first_nonland"):
             amount, nonland_cast_limit = None, value["nonland_cast_limit"]
             ManaValueLimitSpec(nonland_cast_limit)
+        elif (value["schema_version"] == SOURCE_POWER_NONLAND_SCAN_PROGRESS_VERSION
+              and set(value) == common | {"scan", "nonland_cast_limit"} and value["scan"] == "first_nonland"
+              and type(value["nonland_cast_limit"]) is int):
+            amount, nonland_cast_limit, bottom_random = None, value["nonland_cast_limit"], True
+            if nonland_cast_limit >= 0:
+                ManaValueLimitSpec(nonland_cast_limit)
         else:
             raise ValueError('Exile scan progress has a closed versioned shape')
         if not isinstance(value['exiled'], (list, tuple)):
             raise ValueError('Exile scan progress requires an ordered history')
         return cls(amount, tuple(LibrarySelectionObjectIdentity.from_dict(card) for card in value['exiled']),
                    value['candidate_ref'], supplier, payment, copy_parent_ref, private_search_parent, name_scan,
-                   recorded_card, exclusive_mana_value, nonland_cast_limit)
+                   recorded_card, exclusive_mana_value, nonland_cast_limit, exhausted_value, bottom_random)
 
 
 DiscoverProgress = ExileCastProgress
@@ -326,6 +362,11 @@ def require_current_discover_cards(progress,query,*,actor,include_candidate=True
         if (row is None or row.owner!=owner or row.object_id!=card.object_id
                 or row.logical_object_id!=card.logical_object_id):
             raise ValueError('A Discover exile incarnation changed')
+    if progress.exhausted_value is not None:
+        if (include_candidate or query.library_refs(owner, top_first=True)
+                or row.mana_value != progress.exhausted_value
+                or discover_card_qualifies(progress.amount, types=row.types, mana_value=row.mana_value)):
+            raise ValueError('Discover requires the last actual exile of an exhausted library')
 
 
 def validate_discover_effect(effect,*,resolved=False):
@@ -369,6 +410,11 @@ def discover_payload_dependencies(value):
         if uses_capped_nonland_scan(value):
             return (NONLAND_SCAN_CAPABILITY, "zone.single_owner_move.fixed_destination",
                     "zone.change.destination_replacement")
+        if uses_source_power_nonland_scan(value):
+            return (NONLAND_SCAN_CAPABILITY, "library.shuffle.fixed_controller",
+                    "zone.change.destination_replacement",
+                    "trigger.event.normalized_self_attack",
+                    "trigger.effect.fixed_event", "trigger.placement.apnap")
         return (NONLAND_SCAN_CAPABILITY,)
     if value.get('op') == QUALIFIED_SCAN_OPERATION:
         validate_qualified_scan_effect(value)
@@ -381,6 +427,16 @@ def uses_capped_nonland_scan(value):
             and value.get("schema_version") == CAPPED_NONLAND_SCAN_VERSION)
 
 
+def uses_source_power_nonland_scan(value):
+    return (isinstance(value, Mapping) and value.get("op") == NONLAND_SCAN_OPERATION
+            and value.get("schema_version") == SOURCE_POWER_NONLAND_SCAN_VERSION)
+
+
+def source_power_nonland_scan_effect():
+    return {"op": NONLAND_SCAN_OPERATION, "schema_version": SOURCE_POWER_NONLAND_SCAN_VERSION,
+            "player": "$controller"}
+
+
 def capped_nonland_scan_effect(limit):
     ManaValueLimitSpec(limit)
     return {"op": NONLAND_SCAN_OPERATION, "schema_version": CAPPED_NONLAND_SCAN_VERSION,
@@ -388,6 +444,13 @@ def capped_nonland_scan_effect(limit):
 
 
 def validate_nonland_scan_effect(effect, *, resolved=False):
+    if uses_source_power_nonland_scan(effect):
+        actor = effect.get("player")
+        if (type(effect["schema_version"]) is not int or type(actor) is not str or not actor
+                or (actor.startswith("$") if resolved else actor != "$controller")
+                or set(effect) != {"op", "schema_version", "player"}):
+            raise ValueError("The source-power first-nonland scan needs its exact controller")
+        return
     if uses_capped_nonland_scan(effect):
         actor = effect.get("player")
         if (type(effect["schema_version"]) is not int or type(actor) is not str or not actor

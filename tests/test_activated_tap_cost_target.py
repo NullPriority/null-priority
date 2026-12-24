@@ -1,3 +1,5 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -63,11 +65,7 @@ class ActivatedTapCostTargetNativeTests(InheritedNativeFixture, unittest.TestCas
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "magewright-stone.sqlite3"
         build_fixture_database(FIXTURE, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Activated tap-cost target", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Activated tap-cost target')
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -107,8 +105,7 @@ class ActivatedTapCostTargetNativeTests(InheritedNativeFixture, unittest.TestCas
             self.assert_closed(game, card)
         for card in (mana, vanilla, artifact, untap_cost):
             card.tapped = True
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.cast_for(game, "A", stone)
         self.assertIsNone(self.resolve(game))
         action = self.stone_offer(game, stone)
@@ -124,8 +121,7 @@ class ActivatedTapCostTargetNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(self.submit(game, action, mana, seat="B").ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(journal_size, len(game.commands))
-        result = self.submit(game, action, mana)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, action, mana)
         self.assertTrue(self.current(game, stone).tapped)
         self.assertTrue(self.current(game, mana).tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
@@ -158,8 +154,7 @@ class ActivatedTapCostTargetNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNone(self.resolve(game))
         action = self.stone_offer(game, stone)
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        result = self.submit(game, action, target)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, action, target)
         self.cast_for(game, "D", response, [aura.ref])
         self.resolve_top(game)
         self.assertEqual("graveyard", self.current(game, aura).zone)
@@ -191,8 +186,7 @@ class ActivatedTapCostTargetNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNone(self.resolve(game))
         action = self.stone_offer(game, stone)
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        result = self.submit(game, action, target)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.submit, game, action, target)
         self.cast_for(game, "D", response, [aura.ref])
         self.resolve_top(game)
         current = self.current(game, target)

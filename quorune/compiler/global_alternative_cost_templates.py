@@ -8,7 +8,7 @@ from ..rules.global_alternative_cost_model import (
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from ..util import mana_cost_to_vector
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 
 
 _TURN_LIMITED_ALTERNATIVES = {

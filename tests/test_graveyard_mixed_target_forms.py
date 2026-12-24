@@ -1,4 +1,5 @@
 """Independent OR boundaries for type, subtype and supertype graveyard cards."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -7,15 +8,13 @@ import unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from quorune.compiler.return_to_hand_templates import targeted_own_graveyard_return_to_hand_effect_template
 from quorune.graveyard_target_unions import mixed_graveyard_target,mixed_graveyard_target_from_schema
 from quorune.rules.graveyard_card_targets import OwnGraveyardCardTargetSpec
 from quorune.targets import target_plan
+from native_database_fixture import finish_bound_native_database
 
 
 class GraveyardMixedFormModelTests(unittest.TestCase):
@@ -26,7 +25,7 @@ class GraveyardMixedFormModelTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='target.card.own_graveyard_mixed_forms').update(status='blocked',blockers=['mixed target owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -81,9 +80,7 @@ class GraveyardMixedFormNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'graveyard-mixed.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/graveyard-mixed-target-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mixed graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mixed graveyard')
 
     def choose_target(self,session,selected,excluded=()):
         self.assertEqual('semantic.target',session.state.pending_decision.kind)

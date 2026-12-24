@@ -1,0 +1,185 @@
+"""Dispatch extensions for additive semantic runtime modules.
+
+Keeps oversized central dispatch functions (``stack_effect_binding``,
+``creation_execution``, and ``semantic_choices.defaults``) at or below their
+architecture-guard line budgets.
+"""
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+from .attack_defender_graveyard_reanimate import (
+    ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES,
+    ATTACK_DEFENDER_GY_REANIMATE_OPS,
+    bind_attack_defender_graveyard_reanimate_effect,
+    execute_attack_defender_graveyard_reanimate_intent,
+)
+from .battlemages_bracers import (
+    BATTLEMAGES_BRACERS_INTENT_TYPES,
+    BATTLEMAGES_BRACERS_OPS,
+    execute_battlemages_bracers_intent,
+)
+from .conditional_activations import (
+    CONDITIONAL_ACTIVATION_OPS, CONDITIONAL_ACTIVATION_INTENT_TYPES,
+    bind_conditional_activation_effect, execute_conditional_activation_intent,
+)
+from .defending_hand_sneak_attack import (
+    DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES,
+    ZARA_ATTACK_OP,
+    bind_zara_attack_trigger,
+    execute_defending_hand_sneak_attack_intent,
+)
+from .equipment_attach_chosen_color_protection import (
+    EQUIPMENT_ATTACH_COLOR_INTENT_TYPES,
+    EQUIPMENT_ATTACH_COLOR_OPS,
+    bind_equipment_attach_color_effect,
+    execute_equipment_attach_color_intent,
+)
+from .fireflux_squad import (
+    FIREFLUX_SQUAD_INTENT_TYPES,
+    FIREFLUX_SQUAD_OPS,
+    bind_fireflux_squad_effect,
+    execute_fireflux_squad_intent,
+)
+from .for_the_ancestors import (
+    FOR_THE_ANCESTORS_INTENT_TYPES,
+    FOR_THE_ANCESTORS_OPS,
+    bind_for_the_ancestors_effect,
+    execute_for_the_ancestors_intent_dispatch,
+)
+from .indulge_excess import (
+    INDULGE_EXCESS_INTENT_TYPES,
+    INDULGE_EXCESS_OPS,
+    bind_indulge_excess_effect,
+    execute_indulge_excess_intent,
+)
+from .invigorate_alt_cost import (
+    INVIGORATE_INTENT_TYPES,
+    INVIGORATE_OPS,
+    bind_invigorate_effect,
+    execute_invigorate_intent,
+)
+from .life_of_the_party_runtime import (
+    LIFE_OF_THE_PARTY_INTENT_TYPES,
+    LIFE_OF_THE_PARTY_OPS,
+    bind_life_of_the_party_effect,
+    execute_life_of_the_party_intent,
+)
+from .loyalty_zombie_graveyard import (
+    LOYALTY_SUBTYPE_GRAVEYARD_INTENT_TYPES,
+    execute_loyalty_subtype_graveyard_intent,
+)
+from .nahiri_the_lithomancer import (
+    NAHIRI_INTENT_TYPES,
+    execute_nahiri_intent,
+)
+from .protection_choice_and_phyrexian_cast_burn import (
+    PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_INTENT_TYPES,
+    PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS,
+    bind_protection_choice_and_phyrexian_cast_burn_effect,
+    execute_protection_choice_and_phyrexian_cast_burn_intent,
+)
+from .roar_of_resistance import (
+    ROAR_OF_RESISTANCE_INTENT_TYPES,
+    ROAR_OF_RESISTANCE_OPS,
+    bind_roar_of_resistance_effect,
+    execute_roar_of_resistance_intent,
+)
+from .strata_scythe_runtime import (
+    STRATA_SCYTHE_INTENT_TYPES,
+    STRATA_SCYTHE_OPS,
+    bind_strata_scythe_effect,
+    execute_strata_scythe_intent,
+)
+from .tahngarth_first_mate import (
+    TAHNGARTH_FIRST_MATE_INTENT_TYPES,
+    TAHNGARTH_FIRST_MATE_OPS,
+    bind_tahngarth_first_mate_effect,
+    execute_tahngarth_first_mate_intent,
+)
+from .trench_gorger import (
+    TRENCH_GORGER_OPS,
+    TrenchGorgerExileLandsIntent,
+    bind_trench_gorger_effect,
+    execute_trench_gorger_intent,
+)
+
+TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
+
+EXTENSION_INTENT_TYPES = (
+    *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_INTENT_TYPES,
+    *TAHNGARTH_FIRST_MATE_INTENT_TYPES,
+    *ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES,
+    *BATTLEMAGES_BRACERS_INTENT_TYPES,
+    *CONDITIONAL_ACTIVATION_INTENT_TYPES,
+    *DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES,
+    *EQUIPMENT_ATTACH_COLOR_INTENT_TYPES,
+    *FIREFLUX_SQUAD_INTENT_TYPES,
+    *FOR_THE_ANCESTORS_INTENT_TYPES,
+    *INDULGE_EXCESS_INTENT_TYPES,
+    *INVIGORATE_INTENT_TYPES,
+    *LIFE_OF_THE_PARTY_INTENT_TYPES,
+    *LOYALTY_SUBTYPE_GRAVEYARD_INTENT_TYPES,
+    *NAHIRI_INTENT_TYPES,
+    *ROAR_OF_RESISTANCE_INTENT_TYPES,
+    *STRATA_SCYTHE_INTENT_TYPES,
+    *TRENCH_GORGER_INTENT_TYPES,
+)
+
+_BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = (
+    (PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS, bind_protection_choice_and_phyrexian_cast_burn_effect),
+    (TAHNGARTH_FIRST_MATE_OPS, bind_tahngarth_first_mate_effect),
+    (ATTACK_DEFENDER_GY_REANIMATE_OPS, bind_attack_defender_graveyard_reanimate_effect),
+    (CONDITIONAL_ACTIVATION_OPS, bind_conditional_activation_effect),
+    ((ZARA_ATTACK_OP,), bind_zara_attack_trigger),
+    (EQUIPMENT_ATTACH_COLOR_OPS, bind_equipment_attach_color_effect),
+    (FIREFLUX_SQUAD_OPS, bind_fireflux_squad_effect),
+    (FOR_THE_ANCESTORS_OPS, bind_for_the_ancestors_effect),
+    (INDULGE_EXCESS_OPS, bind_indulge_excess_effect),
+    (INVIGORATE_OPS, bind_invigorate_effect),
+    (LIFE_OF_THE_PARTY_OPS, bind_life_of_the_party_effect),
+    (ROAR_OF_RESISTANCE_OPS, bind_roar_of_resistance_effect),
+    (STRATA_SCYTHE_OPS, bind_strata_scythe_effect),
+    (TRENCH_GORGER_OPS, bind_trench_gorger_effect),
+)
+
+_EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
+    (PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_INTENT_TYPES, execute_protection_choice_and_phyrexian_cast_burn_intent),
+    (TAHNGARTH_FIRST_MATE_INTENT_TYPES, execute_tahngarth_first_mate_intent),
+    (ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES, execute_attack_defender_graveyard_reanimate_intent),
+    (BATTLEMAGES_BRACERS_INTENT_TYPES, execute_battlemages_bracers_intent),
+    (CONDITIONAL_ACTIVATION_INTENT_TYPES, execute_conditional_activation_intent),
+    (DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES, execute_defending_hand_sneak_attack_intent),
+    (EQUIPMENT_ATTACH_COLOR_INTENT_TYPES, execute_equipment_attach_color_intent),
+    (FIREFLUX_SQUAD_INTENT_TYPES, execute_fireflux_squad_intent),
+    (FOR_THE_ANCESTORS_INTENT_TYPES, execute_for_the_ancestors_intent_dispatch),
+    (INDULGE_EXCESS_INTENT_TYPES, execute_indulge_excess_intent),
+    (INVIGORATE_INTENT_TYPES, execute_invigorate_intent),
+    (LIFE_OF_THE_PARTY_INTENT_TYPES, execute_life_of_the_party_intent),
+    (LOYALTY_SUBTYPE_GRAVEYARD_INTENT_TYPES, execute_loyalty_subtype_graveyard_intent),
+    (NAHIRI_INTENT_TYPES, execute_nahiri_intent),
+    (ROAR_OF_RESISTANCE_INTENT_TYPES, execute_roar_of_resistance_intent),
+    (STRATA_SCYTHE_INTENT_TYPES, execute_strata_scythe_intent),
+    (TRENCH_GORGER_INTENT_TYPES, execute_trench_gorger_intent),
+)
+
+
+def bind_extension_effect(
+    host: Any,
+    item: Any,
+    raw_effect: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    op = raw_effect.get("op")
+    for ops, binder in _BINDERS:
+        if op in ops:
+            return binder(host, item, raw_effect)
+    if op in BATTLEMAGES_BRACERS_OPS:
+        return dict(raw_effect)
+    return None
+
+
+def execute_extension_intent(sink: Any, intent: Any) -> tuple[str, Any]:
+    for types, executor in _EXECUTORS:
+        if isinstance(intent, types):
+            return executor(sink, intent)
+    raise TypeError(f"Unsupported extension intent: {type(intent).__name__}")

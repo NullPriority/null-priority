@@ -1,21 +1,15 @@
 """Exercise the original targeted land tap and loss of unspent mana."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import add_mana, mana_provenance_lots
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,16 +18,11 @@ VERSION_FIELD = "target_unspent_mana_version"
 
 
 class TargetControllerLandsAndUnspentManaTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "unspent-mana.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/target-controller-lands-and-unspent-mana-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Targeted unspent mana loss", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="unspent-mana.sqlite3",
+        sources=("target-controller-lands-and-unspent-mana-cards.json",),
+        deck_name="Targeted unspent mana loss",
+    )
 
     def original_program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)

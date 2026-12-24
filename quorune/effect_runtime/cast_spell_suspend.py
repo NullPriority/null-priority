@@ -109,7 +109,7 @@ def _apply_self_suspend(host, effect, *, actor, reason):
             or SELF_SUSPEND_CAPABILITY not in program.capability_dependencies
             or not is_closed_cast_spell_suspend_program(program)):
         raise GameRuleError("Self-suspension has no trusted original draw-and-exile spell")
-    from ..rules.cast_spell_suspend import HAND_MANA_SUSPEND
+    from ..rules.cast_spell_suspend import HAND_MANA_SUSPEND, PROTECTED_SELF_SUSPEND
 
     amount = 0
     if HAND_MANA_SUSPEND in program.coverage:
@@ -123,9 +123,19 @@ def _apply_self_suspend(host, effect, *, actor, reason):
         host._log(actor, "mana.semantic", f"{actor} added {amount} R.",
                   {"bundle": {"R": amount}, "reason": reason}, importance=1, changed_players=[actor])
 
-    if item.kind == "spell_copy":
+    def resolve_before_exile():
         if amount:
             add_hand_mana()
+        if PROTECTED_SELF_SUSPEND in program.coverage:
+            from ..rules.next_turn_attack_restrictions import apply_until_protected_turn_attack_restrictions
+
+            apply_until_protected_turn_attack_restrictions(
+                host, source_id=item.ref, protected_player=actor,
+                accepting_players=host.active_seats, player_only=True,
+            )
+
+    if item.kind == "spell_copy":
+        resolve_before_exile()
         return None
     card = host.state.cards.get(item.card_object_id)
     if (card is None or card.ref != effect["card"]
@@ -136,8 +146,7 @@ def _apply_self_suspend(host, effect, *, actor, reason):
         effect.get("_replacement_selections", ()), counter_event_id,
     )
     with host.transaction():
-        if amount:
-            add_hand_mana()
+        resolve_before_exile()
         moved = commit_resolved_zone_movement(
             host, card, {"_replacement_selections": move_selections}, destination="exile",
             reason=reason, transition_kind=ZoneTransitionKind.ORDINARY,

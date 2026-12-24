@@ -6,7 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..native_rules import native
-from .creature_subtypes import canonical_creature_subtype_surface
+from ..creature_subtypes import canonical_creature_subtype_surface
 from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
 
 AGGREGATED_ZONE_VARIANT = 'one_or_more_qualified_public_zone_query'

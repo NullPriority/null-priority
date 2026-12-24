@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 118.9/601.2/702.74 and complete MH2 Oracle/ruling sources."""
 from dataclasses import replace
@@ -23,6 +24,7 @@ from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.semantic_runtime.cast_costs import HandExileEvokeCostHandler, hand_exile_evoke_handler_descriptor
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/"tests/fixtures/hand-exile-evoke-cards.json"
 CANDIDATES=("Grief","Fury","Solitude","Endurance","Subtlety")
@@ -114,8 +116,7 @@ class HandExileEvokeCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'evoke-originals.sqlite3'
         build_fixture_database([FIXTURE],path);cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_complete_originals_close_without_dropping_unsupported_siblings(self):
         semantics=SemanticRegistry()
@@ -137,7 +138,7 @@ class HandExileEvokeCompilerTests(unittest.TestCase):
             node=next(n for f in ir.faces for n in f.nodes if n.template_id=='fixed-hand-exile-evoke-v1')
             self.assertEqual(node.text,card.oracle_text[node.span.start:node.span.end])
             for missing in (HAND_EXILE_EVOKE_CAPABILITY,'casting.evoke.fixed_mana','casting.additional_cost.zone_change.fixed_exile'):
-                raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['evoke cost authority withdrawn'])
                 registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
                 with self.subTest(name=name,missing=missing):
@@ -160,11 +161,9 @@ class HandExileEvokeRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'hand-evoke.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Hand-exile Evoke',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name='Hand-exile Evoke')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self,seed,name='Grief',mana=None,extra=()):
         s=self.session(seed);source=self.add(s.engine,name,zone='hand')

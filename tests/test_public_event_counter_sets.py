@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.3a/109.5: public-event fixed sets retain the trigger controller."""
 
@@ -9,10 +10,7 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
@@ -20,6 +18,7 @@ import test_bound_effect_programs as actions
 import test_ascend_city_blessing as ascend_actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicEventCounterSetCompilerTests(unittest.TestCase):
@@ -39,7 +38,7 @@ class PublicEventCounterSetCompilerTests(unittest.TestCase):
 
     def test_withdrawn_public_set_event_owner_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='counter.producer.fixed_public_set_event').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Whenever equipped creature attacks, put a +1/+1 counter on each creature you control.','Artifact — Equipment'),
@@ -94,12 +93,9 @@ class PublicEventCounterSetRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/ascend-city-blessing-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public counter set witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public counter set witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_anduril_cast_equip_attack_and_pending_departure_place_one_or_two_once(self):
         for city,depart in ((False,False),(True,False),(True,True)):

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.146/712.8c: Disturb casts the back face for its own cost."""
 
@@ -16,7 +18,6 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.disturb_model import DISTURB_CAPABILITY, FixedManaDisturbSpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.replacement.model import ReplacementClass
@@ -27,6 +28,7 @@ from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-disturb-cards.json'
@@ -83,7 +85,7 @@ class FixedDisturbModelCompilerTests(unittest.TestCase):
                 self.record(back='Flying\nRewrite history.'), self.record(back='Disturb {W}')):
             with self.subTest(record=record):
                 self.assertNotEqual('exact', self.compile(record).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (DISTURB_CAPABILITY, SELF_GRAVEYARD_EXILE_CAPABILITY, 'zone.change.destination_replacement'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['owner omitted'])
@@ -134,15 +136,9 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'disturb.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
             ROOT / 'tests/fixtures/target-restriction-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Disturb witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Disturb witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def disturb(self, session, card, targets=(), **payment):
         for _ in range(16):
@@ -157,6 +153,64 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         result = session.act('pilot:A', {'action_id': action_id, 'face': back, 'cost_option': 'disturb',
             'targets': list(targets), 'pay': 'auto', **payment})
         self.assertTrue(result.ok, result.summary)
+
+    def test_default_front_rejects_hand_back_and_late_switch_across_replay(self):
+        session = self.session(7120801)
+        source = self.add(session.engine, 'Lunarch Veteran // Luminous Phantom',
+                          zone='hand', ref='face-default')
+        scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 1})
+        action = 'cast:' + source.ref
+        for seat in 'BCD':
+            self.assertNotIn(source.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
+        self.reject(session, action, face='Luminous Phantom', cost_option='disturb', pay='auto')
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, 'pay': 'auto'})
+        self.assertEqual(1, len(session.state.stack))
+        self.assertEqual('Lunarch Veteran', session.state.cards[source.object_id].active_face)
+        self.reject(session, action + ':face:Luminous Phantom', face='Luminous Phantom', pay='auto')
+        session = self.replay(session, load=True)
+        self.assertEqual('Lunarch Veteran', session.state.cards[source.object_id].active_face)
+        self.resolve(session)
+        current = session.state.cards[source.object_id]
+        self.assertEqual(('battlefield', 'Lunarch Veteran'), (current.zone, current.active_face))
+        self.assertNotIn('flying', session.engine._combat_keywords(current))
+        self.replay(session)
+
+    def test_disturb_checks_only_aura_back_under_opposite_cast_bans(self):
+        from quorune.rules.temporary_cast_restrictions import apply_temporary_cast_restriction
+        from quorune.temporary_cast_rule_model import TemporaryCastRestrictionSpec
+
+        for kind in ("creature", "noncreature"):
+            with self.subTest(prohibited=kind):
+                session = self.session(7120803)
+                engine = session.engine
+                source = self.add(engine, "Lantern Bearer // Lanterns' Lift",
+                                  zone="graveyard", ref="face-aura")
+                target = self.add(engine, "Generic Bound Body", seat="B", ref="face-target")
+                apply_temporary_cast_restriction(
+                    engine, actor="B", target_player="A", source_id=target.object_id,
+                    restriction=TemporaryCastRestrictionSpec("target", kind),
+                )
+                scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
+                back = "Lanterns' Lift"
+                action = f"cast:{source.ref}:face:{back}"
+                rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                if kind == "noncreature":
+                    self.assertNotIn(action, [row["id"] for row in rows])
+                    self.reject(session, action, face=back, cost_option="disturb",
+                                targets=[target.ref], pay="auto")
+                    self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+                    self.assertFalse(session.state.stack)
+                    continue
+                self.assertEqual(1, sum(row["id"] == action for row in rows))
+                self.disturb(session, source, [target.ref])
+                self.assertEqual(1, len(session.state.stack))
+                self.assertEqual(back, session.state.cards[source.object_id].active_face)
+                session = self.replay(session, load=True)
+                self.resolve(session)
+                aura = session.state.cards[source.object_id]
+                self.assertEqual(("battlefield", back, target.object_id),
+                                 (aura.zone, aura.active_face, aura.attached_to))
+                self.replay(session)
 
     def test_actual_disturb_cast_uses_back_face_and_its_alternative_cost(self):
         session = self.session(70214601)
@@ -174,9 +228,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         self.assertNotIn(private.ref, json.dumps(session.packet('pilot:B', full=True)))
         self.reject(session, action_id, 'D', face=back, cost_option='disturb', pay='auto')
         self.reject(session, action_id, face=back, cost_option='normal', pay='auto')
-        result = session.act('pilot:A', {'action_id': action_id, 'face': back,
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action_id, 'face': back,
             'cost_option': 'disturb', 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual(('stack', back), (current.zone, current.active_face))
         self.assertEqual(1, engine._effective_card_data(current)['mana_value'])
@@ -199,8 +252,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         counter = self.add(engine, 'Counterspell', seat='B', zone='hand', ref='disturb-counter')
         self.assert_closed(session, source)
         engine.state.players['B'].mana_pool['U'] = 2
-        self.prepare(session, mana={'C': 1, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'U': 1})
         self.disturb(session, source)
         spell_ref = session.state.stack[-1].ref
         self.cast(session, 'B', counter, [spell_ref])
@@ -216,9 +268,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, 'Lunarch Veteran // Luminous Phantom', zone='graveyard', ref='disturb-bounced')
         bounce = self.add(engine, 'Unsummon', zone='hand', ref='disturb-bounce')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'W': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 2, 'U': 1})
         self.disturb(session, source, reserve={'U': 1})
         self.resolve(session)
         self.cast(session, 'A', bounce, [session.state.cards[source.object_id].ref])
@@ -243,9 +293,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         self.add(engine, 'Transcendent Envoy', ref='disturb-aura-reducer')
         wrong = self.add(engine, 'Sphere of Resistance', ref='disturb-aura-increase')
         target = self.add(engine, 'Generic Bound Body', seat='B', ref='disturb-aura-target')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'U': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1})
         back = "Lanterns' Lift"
         action_id = f'cast:{source.ref}:face:{back}'
         self.reject(session, action_id, face=back, cost_option='disturb', targets=[wrong.ref], pay='auto')
@@ -272,8 +320,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='disturb-departure-private')
                 self.assert_closed(session, source)
                 engine.state.players['B'].mana_pool['U'] = 1
-                self.prepare(session, mana={'C': 2, 'U': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'C': 2, 'U': 1})
                 self.assertNotIn(private.ref, json.dumps(session.packet('pilot:D', full=True)))
                 self.disturb(session, source, [target.ref])
                 if attached:
@@ -301,9 +348,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         front_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-front-kill')
         back_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-back-kill')
         private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='disturb-history-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 10, 'B': 6, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 10, 'B': 6, 'R': 1})
         self.cast(session, 'A', shock, [target.ref])
         self.resolve(session)
         self.assertEqual('battlefield', session.state.cards[target.object_id].zone)
@@ -345,8 +390,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
             grant=TemporaryCastPermissionGrant(player='A', duration=ImpulseAccessDuration.END_OF_TURN,
                 not_before_turn_sequence=None, without_mana_cost=True, source='disturb-typed-permission-boundary'),
             reason='Existing generic cast permission does not itself authorize a free transformed cast')
-        self.prepare(session, mana={'C': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 1, 'W': 1})
         back = 'Luminous Phantom'
         action_id = f'cast:{source.ref}:face:{back}'
         offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -405,9 +449,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         control = self.add(engine, 'Generic Bound Body', ref='disturb-death-control')
         control_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-control-kill')
         token_kill = self.add(engine, 'Murder', zone='hand', ref='disturb-token-kill')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 8, 'U': 3, 'B': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 8, 'U': 3, 'B': 4})
         self.disturb(session, source, reserve={'U': 2, 'B': 4})
         self.resolve(session)
         self.cast(session, 'A', copy, [session.state.cards[source.object_id].ref])
@@ -456,9 +498,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 source = self.add(engine, 'Baithook Angler // Hook-Haunt Drifter', zone='graveyard', ref='disturb-replacement-source')
                 self.add(engine, 'Dauthi Voidwalker', seat='B', ref='disturb-other-replacement')
                 kill = self.add(engine, 'Murder', zone='hand', ref='disturb-competing-kill')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'U': 1, 'B': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'U': 1, 'B': 2})
                 self.disturb(session, source, reserve={'B': 2})
                 self.resolve(session)
                 self.cast(session, 'A', kill, [session.state.cards[source.object_id].ref])
@@ -522,8 +562,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
                 {'action_id':'attack','attackers':{}} if current.kind=='combat.attackers' else
                 {'action_id':'block','blocks':{}} if current.kind=='combat.blockers' else None)
             self.assertIsNotNone(command,current.kind)
-            result=session.act(session.pending_principals()[0],command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],command)
         self.fail('Disturb composition did not reach the expected combat boundary')
 
     def test_original_disturb_granted_attack_belongs_to_recipient_controller_and_defender(self):
@@ -542,9 +581,7 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         defender=self.add(session.engine,'Generic Bound Body',seat='C',ref='disturb-actual-defender')
         other=self.add(session.engine,'Generic Bound Body',seat='D',ref='disturb-other-defender')
         private=self.add(session.engine,'Generic Bound Growth',seat='D',zone='hand',ref='disturb-granted-private')
-        self.assert_closed(session,aura)
-        self.prepare(session,mana={'C':4,'W':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C':4,'W':1,'U':1})
         self.disturb(session,aura,[body.ref]);self.resolve(session)
         self.assertEqual(body.object_id,session.state.cards[aura.object_id].attached_to)
         self.advance_to(session,active='B',phase='combat',step='declare_attackers',decision='combat.attackers')
@@ -610,8 +647,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         from quorune.entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD
         original = engine_module.copiable_card_characteristics
 
-        def omitted(*args):
-            values = original(*args)
+        def omitted(*args, **kwargs):
+            values = original(*args, **kwargs)
             values.pop(COPIABLE_ORACLE_FIELD, None)
             values.pop(COPIABLE_FACE_FIELD, None)
             return values
@@ -630,8 +667,8 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         from quorune.entry_copy import COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD
         capture = owner.copiable_card_characteristics
 
-        def without_legacy_fields(*args):
-            values = dict(capture(*args))
+        def without_legacy_fields(*args, **kwargs):
+            values = dict(capture(*args, **kwargs))
             values.pop(COPIABLE_ORACLE_FIELD, None)
             values.pop(COPIABLE_FACE_FIELD, None)
             return values

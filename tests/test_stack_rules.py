@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session_with_empty_stack
 from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.engine import GameRuleError
 from quorune.model import StackItem
@@ -13,6 +15,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
 
 
 class StackRuleTests(unittest.TestCase):
@@ -20,9 +23,7 @@ class StackRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -34,15 +35,7 @@ class StackRuleTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_stack(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -131,22 +124,18 @@ class StackRuleTests(unittest.TestCase):
         engine.pump()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
-        first = session.act("pilot:A", {"a": "pass"})
-        self.assertTrue(first.ok, first.summary)
+        first = scenario.accepted_action(self, session.act, "pilot:A", {"a": "pass"})
         self.assertEqual([lower, top], engine.state.stack)
 
-        second = session.act("pilot:B", {"a": "pass"})
-        self.assertTrue(second.ok, second.summary)
+        second = scenario.accepted_action(self, session.act, "pilot:B", {"a": "pass"})
         self.assertEqual([lower], engine.state.stack)
         self.assertEqual("battlefield", top_card.zone)
         self.assertEqual("stack", lower_card.zone)
 
-        third = session.act("pilot:A", {"a": "pass"})
-        self.assertTrue(third.ok, third.summary)
+        third = scenario.accepted_action(self, session.act, "pilot:A", {"a": "pass"})
         self.assertEqual([lower], engine.state.stack)
 
-        fourth = session.act("pilot:B", {"a": "pass"})
-        self.assertTrue(fourth.ok, fourth.summary)
+        fourth = scenario.accepted_action(self, session.act, "pilot:B", {"a": "pass"})
         self.assertFalse(engine.state.stack)
         self.assertEqual("battlefield", lower_card.zone)
 

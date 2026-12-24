@@ -1,4 +1,5 @@
 """CR109.5/113.6b/702.112b: source zones and designations are independent facts."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -20,9 +21,9 @@ from quorune.continuous_conditions import (
 )
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PORTAL='As long as this card is in your graveyard, lands you control have "{T}: Add {G} or {W}."'
@@ -70,7 +71,7 @@ class SourceZoneAbilityGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for text,owners in ((PORTAL,(CAPABILITY,'continuous.ability.graveyard_static_grant','mana.activated.fixed_output')),
                 (RENOWN,('permanent.designation.renowned','continuous.ability.fixed_public_state_grant'))):
@@ -106,8 +107,7 @@ class SourceZoneAbilityGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source facts',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def grants(self,session,card):
         return tuple(a for a in session.engine._activated_abilities(session.state.cards[card.object_id]) if a.ability_id.startswith('ability:granted:'))

@@ -1,5 +1,6 @@
 """Native activation pricing from pregame commander designations."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -112,22 +113,19 @@ class CommanderIdentityLifeDrawTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.move_card(second.object_id, "battlefield", controller="B", log=False, semantic_events=False)
         room = self.add(game.engine, CARD, seat="B")
         game.engine.change_control(room.object_id, "A", reason="Fixture separates activator and land owner")
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         self.assertEqual({"U", "B", "R"}, game.engine._commander_identity("A"))
         action = f"activate:{room.ref}:ab2"
         offer, = [row for row in self.actions(game) if row["id"] == action]
         self.assertEqual(3, offer["cost_summary"]["life"])
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", {"action_id": action, "pay": "auto"})
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": action, "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         life = game.state.players["A"].life
         library = game.state.players["A"].zones["library"]
         top_ref = game.state.cards[library[-1]].ref
         hand = len(game.state.players["A"].zones["hand"])
-        paid = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual((life - 3, 0), (game.state.players["A"].life, game.state.players["A"].mana_pool["C"]))
         self.assertEqual(40, game.state.players["B"].life)
         self.assertEqual(hand, len(game.state.players["A"].zones["hand"]))
@@ -144,13 +142,11 @@ class CommanderIdentityLifeDrawTests(InheritedNativeFixture, unittest.TestCase):
     def test_zero_color_payment_is_legal_and_missing_or_unaffordable_designation_cannot_pay(self):
         game = self.game((COLORLESS,), 622712102)
         room = self.add(game.engine, CARD)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3})
         action = f"activate:{room.ref}:ab2"
         offer, = [row for row in self.actions(game) if row["id"] == action]
         self.assertEqual(0, offer["cost_summary"]["life"])
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual(40, game.state.players["A"].life)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertTrue(game.state.cards[room.object_id].tapped)
@@ -193,8 +189,7 @@ class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def act(self, game, seat, **command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, **command):
         before = authoritative_state_hash(game.state)
@@ -247,8 +242,7 @@ class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
         first, second = (self.commander(game, "A", n) for n in (0, 1))
         for card in (tome, flicker, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 7, "U": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7, "U": 2, "W": 1})
         self.cast(game, "A", tome)
         self.resolve_top(game)
         self.assertEqual(1, self.pages(game, tome))
@@ -307,8 +301,7 @@ class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Humble", zone="hand", seat="D", ref="private-borrowed-commander")
         for i in range(3):
             self.add(game.engine, "Mountain", seat="B", ref=f"borrow-mana-{i}")
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", own_steal, [foreign.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("B", "A"), (self.live(game, foreign).owner, self.live(game, foreign).controller))
@@ -390,4 +383,55 @@ class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
         from unittest.mock import patch
         with patch("quorune.compiler.fixed_public_multi_event_bindings.owned_commander_page_node", return_value=None):
             incomplete = compile_oracle_card(record, **options)
+        self.assertEqual(1, len(incomplete.material_residuals))
+
+    def test_nakia_commander_entry_monarch_compiles_closed_and_rejects_mutations(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardRecord
+        from quorune.rules.owned_commander_occurrences import (
+            CAPABILITY, ENTRY_MONARCH_TEMPLATE, owned_commander_entry_condition,
+            owned_commander_occurrence_dependencies,
+        )
+        from quorune.semantics import SemanticRegistry
+
+        record = CardRecord(
+            oracle_id="fixture:nakia-wakandan-operative",
+            name="Nakia, Wakandan Operative",
+            mana_cost="{3}{G}", mana_value=4.0,
+            type_line="Legendary Creature — Human Warrior",
+            oracle_text="Whenever your commander enters, you become the monarch.",
+            power="3", toughness="3", loyalty=None, defense=None,
+            colors=("G",), color_identity=("G",), keywords=(), produced_mana=(),
+            layout="normal", released_at="2026-01-01",
+            legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(ENTRY_MONARCH_TEMPLATE, node.template_id)
+        self.assertEqual(owned_commander_entry_condition(), node.event_condition)
+        self.assertIn(CAPABILITY, node.capability_dependencies)
+        self.assertIn("variant.monarch.designate", node.capability_dependencies)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=self.registry, capability_profile=PROFILE,
+        )
+        bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        trigger, = program.abilities
+        self.assertTrue(owned_commander_occurrence_dependencies(trigger, None))
+        for mutated in (
+            replace(trigger, effects=[{"op": "draw", "player": "$controller", "count": 1}]),
+            replace(trigger, coverage=(*trigger.coverage, "one_or_more_event_batch")),
+            replace(trigger, coverage=(*trigger.coverage, "intervening_condition")),
+            replace(trigger, event="creature.attacks"),
+        ):
+            with self.assertRaises(ValueError):
+                owned_commander_occurrence_dependencies(mutated, None)
+        from unittest.mock import patch
+        with patch("quorune.compiler.fixed_public_multi_event_bindings.owned_commander_monarch_node", return_value=None):
+            incomplete = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual(1, len(incomplete.material_residuals))

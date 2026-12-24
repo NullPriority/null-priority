@@ -1,16 +1,14 @@
 """A live Equipment redirects damage to the original current recipient."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -20,26 +18,18 @@ from quorune.semantic_runtime.damage_replacements import (
     EQUIPPED_CREATURE_REDIRECTION_CAPABILITY, EQUIPPED_CREATURE_REDIRECTION_HANDLER_ID,
     StaticDamageRedirectionHandler,
 )
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class EquippedCreatureDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-creature-damage-redirection.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "equipped-creature-damage-redirection-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped damage redirection", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="equipped-creature-damage-redirection.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-creature-damage-redirection-cards.json",
+        ),
+        deck_name="Equipped damage redirection",
+    )
 
     def equip_and_lose_control(self, game, shield, equipped, theft):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -116,7 +106,7 @@ class EquippedCreatureDamageRedirectionTests(InheritedNativeFixture, unittest.Te
                 self.replay(game, load=True)
 
     def test_shield_dependency_withdrawal_fails_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == EQUIPPED_CREATURE_REDIRECTION_CAPABILITY)
         for capability in (owner["id"], *owner["dependencies"]):
             with self.subTest(capability=capability):

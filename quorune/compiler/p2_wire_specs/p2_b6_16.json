@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-16-curator-of-suns-creation",
+      "card_name": "Curator of Sun's Creation",
+      "face_name": "Curator of Sun's Creation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you discover, discover again for the same value. This ability triggers only once each turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "discover",
+          "template_id": "p2-b6-16-curator-of-suns-creation-v1",
+          "effects": [
+            {
+              "op": "p2_b6_16_curator_discover_again",
+              "p2_b6_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-16",
+            "cr-603-2",
+            "cr-701-55"
+          ],
+          "capability_deps": [
+            "trigger.curator_of_suns_creation.discover_again_once_per_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CuratorDiscoverAgainChoiceHandler and CuratorDiscoverAgainIntent: once each turn when you discover N, discovers again for the same value N (exile until nonland MV <= N, choose cast or put into hand, put remaining exiled cards on bottom of library)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-16-deepfathom-echo",
+      "card_name": "Deepfathom Echo",
+      "face_name": "Deepfathom Echo",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, this creature explores. Then you may have it become a copy of another creature you control until end of turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.beginning_of_combat",
+          "template_id": "p2-b6-16-deepfathom-echo-v1",
+          "effects": [
+            {
+              "op": "p2_b6_16_deepfathom_echo",
+              "p2_b6_16_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-16",
+            "cr-507-1",
+            "cr-701-44",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.deepfathom_echo.explore_then_optional_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeepfathomEchoExploreChoiceHandler, DeepfathomEchoCopyChoiceHandler, DeepfathomEchoExploreIntent, and DeepfathomEchoCopyIntent: at beginning of combat on your turn explores (land to hand, nonland +1/+1 counter and top or graveyard), then optionally becomes a copy of another creature you control until end of turn."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 """Native non-targeted returns using the original entrant's public types."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -17,6 +19,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.controlled_return import SHARED_ENTRY_RETURN_CAPABILITY
 from quorune.rules.entry_type_return import ENTRY_TYPE_RETURN_CONTEXT, EntryTypeReturnObservation
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -46,10 +49,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         ], path)
         cls.use_database(path, "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def enter(self, session, entrant):
         self.cast(session, "A", entrant)
@@ -80,8 +80,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         opposing = self.add(session.engine, "Grizzly Bears", seat="C", ref="opposing-bear")
         for card in (source, entrant, borrowed, prior_artifact_creature, artifact_only, opposing):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1, "C": 1})
         self.enter(session, entrant)
         self.assertFalse(session.state.stack[-1].targets)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -101,14 +100,12 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(session.engine, self.source)
         artifact = self.add(session.engine, "Ornithopter", zone="hand")
         entrant = self.add(session.engine, "Grizzly Bears", zone="hand")
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"G": 1, "C": 1})
         self.enter(session, artifact)
         self.assertEqual(0, self.trigger_count(session, source))
         self.enter(session, entrant)
         self.options(session, [artifact.ref])
-        declined = session.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.assertEqual("battlefield", session.state.cards[artifact.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[entrant.object_id].zone)
         self.replay(session)
@@ -121,10 +118,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(session.engine, departure, zone="hand", seat="B")
         self.add(session.engine, "Island", seat="B")
         self.add(session.engine, "Island", seat="B", ref="entry-second-removal-land")
-        self.assert_closed(session, source)
-        self.assert_closed(session, coating)
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, coating, mana={"G": 1, "C": 1})
         self.enter(session, entrant)
         self.priority(session, "B")
         packet = session.packet("pilot:B", full=True)
@@ -156,8 +150,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(entrant.phased_out)
         session = self.replay(session, load=True)
         self.options(session, [source.ref])
-        result = session.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.replay(session)
 
     def test_returned_physical_card_can_be_selected_as_a_different_permanent(self):
@@ -166,9 +159,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         entrant = self.add(session.engine, "Grizzly Bears", zone="hand")
         blink = self.add(session.engine, "Cloudshift", zone="hand")
         self.add(session.engine, self.land_name)
-        self.assert_closed(session, blink)
-        self.prepare(session, mana={"G": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, blink, mana={"G": 1, "C": 1})
         self.enter(session, entrant)
         original_id = session.state.cards[entrant.object_id].logical_object_id
         self.cast(session, "A", blink, [entrant.ref])
@@ -199,7 +190,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
             compiled = compile_oracle_card(replace(card, oracle_text=variant),
                                            capability_registry=self.registry, capability_profile=self.profile)
             self.assertNotEqual("exact", compiled.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SHARED_ENTRY_RETURN_CAPABILITY).update(
             status="blocked", blockers=["entry return authority withdrawn"])
         registry = CapabilityRegistry(raw)

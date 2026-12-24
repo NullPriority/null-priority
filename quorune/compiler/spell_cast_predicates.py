@@ -20,7 +20,7 @@ _SPELL_CAST_TRIGGER = re.compile(
     r"(?P<quality>a spell|a creature spell|an artifact spell|"
     r"an enchantment spell|an instant spell|a sorcery spell|"
     r"an instant or sorcery spell|a noncreature spell)"
-    r"(?: with (?P<keyword>flying|cascade))?, (?P<body>.+)$",
+    r"(?: with (?P<keyword>flying|cascade|infect))?, (?P<body>.+)$",
     re.IGNORECASE,
 )
 _CHARACTERISTIC_SPELL_CAST_TRIGGER = re.compile(
@@ -57,7 +57,7 @@ _CONTROLLER_CAST_COLOR_LIST = re.compile(
 )
 _SPELL_CAST_SUPERTYPES = frozenset({"legendary", "snow"})
 _SPELL_CAST_NONCREATURE_SUBTYPES = frozenset(
-    {"adventure", "arcane", "aura", "equipment", "lesson", "saga", "vehicle"}
+    {"adventure", "arcane", "aura", "equipment", "lesson", "saga", "shrine", "vehicle"}
 )
 
 
@@ -90,6 +90,7 @@ class FixedSpellCastOrigin(str, Enum):
     EXILE = "exile"
     GRAVEYARD = "graveyard"
     HAND = "hand"
+    LIBRARY = "library"
     NOT_HAND = "not_hand"
 
 
@@ -229,6 +230,7 @@ class FixedSpellCastSubject:
     mana_value_limit: ManaValueLimitSpec | None = None
     requires_no_mana_spent: bool = False
     mana_value_choices: tuple[int, ...] = ()
+    x_cost_spell_number: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.controller, FixedSpellCastController):
@@ -281,6 +283,7 @@ class FixedSpellCastSubject:
             "caster_spell_number",
             "caster_spell_number_minimum",
             "qualified_spell_number",
+            "x_cost_spell_number",
         ):
             value = getattr(self, name)
             if value is not None and (type(value) is not int or value <= 0):
@@ -323,6 +326,13 @@ class FixedSpellCastSubject:
             or self.quality is not FixedSpellCastQuality.ANY
         ):
             raise ValueError("Zero mana spent requires the exact any-player or opponent cast")
+        if self.x_cost_spell_number is not None and (
+            not self.requires_x_cost
+            or self.caster_spell_number is not None
+            or self.caster_spell_number_minimum is not None
+            or self.qualified_spell_number is not None
+        ):
+            raise ValueError("First {X}-spell ordinals require the exact {X}-in-mana-cost predicate")
         if self.qualified_spell_number is not None:
             self.qualified_ordinal_spec
             if (self.caster_spell_number is not None or self.caster_spell_number_minimum is not None or self.source_spell
@@ -365,6 +375,13 @@ class FixedSpellCastSubject:
             predicates.append("mana_value_" + "_or_".join(map(str, self.mana_value_choices)))
         if self.caster_spell_number is not None:
             predicates.append(f"spell_number_{self.caster_spell_number}")
+        if self.x_cost_spell_number is not None and (
+            not self.requires_x_cost
+            or self.caster_spell_number is not None
+            or self.caster_spell_number_minimum is not None
+            or self.qualified_spell_number is not None
+        ):
+            raise ValueError("First {X}-spell ordinals require the exact {X}-in-mana-cost predicate")
         if self.qualified_spell_number is not None:
             predicates.append(f'qualified_spell_number_{self.qualified_spell_number}')
         if self.caster_spell_number_minimum is not None:
@@ -379,6 +396,8 @@ class FixedSpellCastSubject:
             predicates.append("kicked")
         if self.requires_x_cost:
             predicates.append("x_cost")
+        if self.x_cost_spell_number is not None:
+            predicates.append(f"x_cost_spell_number_{self.x_cost_spell_number}")
         if self.requires_adventure:
             predicates.append("adventure")
         if self.requires_main_phase:
@@ -405,6 +424,7 @@ class FixedSpellCastSubject:
                 self.turn_relation is not None,
                 self.requires_kicked,
                 self.requires_x_cost,
+                self.x_cost_spell_number is not None,
                 self.requires_adventure,
                 self.requires_main_phase,
                 self.requires_no_mana_spent,
@@ -540,6 +560,12 @@ class FixedSpellCastSubject:
                 conditions.append(
                     {"field": field, "op": "truthy", "value": True}
                 )
+        if self.x_cost_spell_number is not None:
+            from ..rules.x_cost_spell_history import X_COST_SPELL_NUMBER_CONTEXT
+
+            conditions.append(
+                {"field": X_COST_SPELL_NUMBER_CONTEXT, "op": "eq", "value": self.x_cost_spell_number}
+            )
         if self.requires_main_phase:
             conditions.append(
                 {
@@ -755,7 +781,7 @@ def _basic_spell_cast_binding(
         keyword = None
         if ordinary["keyword"] is not None:
             ability = ordinary["keyword"].casefold()
-            if ((ability == "flying" and quality is not FixedSpellCastQuality.CREATURE)
+            if ((ability in {"flying", "infect"} and quality is not FixedSpellCastQuality.CREATURE)
                     or (ability == "cascade" and (quality is not FixedSpellCastQuality.ANY
                                                   or ordinary["relation"].casefold() != "you cast"))):
                 return None
@@ -920,6 +946,24 @@ def _history_spell_cast_binding(
                 ordinal.group("ordinal").casefold()
             ],
         )
+    first_x_ordinal = re.fullmatch(
+        r"Whenever you cast your (?P<ordinal>first|second|third|fourth) spell with \{X\} in its mana cost each turn, "
+        r"(?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if first_x_ordinal is not None:
+        return FixedSpellCastBindingSpec(
+            subject=FixedSpellCastSubject(
+                controller=FixedSpellCastController.SOURCE,
+                quality=FixedSpellCastQuality.ANY,
+                requires_x_cost=True,
+                x_cost_spell_number={"first": 1, "second": 2, "third": 3, "fourth": 4}[
+                    first_x_ordinal.group("ordinal").casefold()
+                ],
+            ),
+            body=first_x_ordinal.group("body"),
+        )
     opponent_turn = re.fullmatch(
         r"Whenever you cast (?:your (?P<first>first) spell during each|a spell during an) "
         r"opponent's turn, (?P<body>.+)",
@@ -1049,19 +1093,27 @@ def _origin_spell_cast_binding(
     material_line: str,
 ) -> FixedSpellCastBindingSpec | None:
     origin = re.fullmatch(
-        r"Whenever you cast a spell from (?P<origin>exile|your graveyard|your hand|"
+        r"Whenever you cast (?P<quality>a|an instant or sorcery) spell from "
+        r"(?P<origin>exile|your graveyard|your hand|your library|"
         r"anywhere other than your hand), (?P<body>.+)",
         material_line,
         re.IGNORECASE,
     )
     if origin is not None:
+        descriptor = (
+            "instant or sorcery spell"
+            if origin.group("quality").casefold() == "an instant or sorcery"
+            else "spell"
+        )
         return _binding(
             body=origin.group("body"),
             controller=FixedSpellCastController.SOURCE,
+            descriptor=descriptor,
             origin={
                 "exile": FixedSpellCastOrigin.EXILE,
                 "your graveyard": FixedSpellCastOrigin.GRAVEYARD,
                 "your hand": FixedSpellCastOrigin.HAND,
+                "your library": FixedSpellCastOrigin.LIBRARY,
                 "anywhere other than your hand": FixedSpellCastOrigin.NOT_HAND,
             }[origin.group("origin").casefold()],
         )

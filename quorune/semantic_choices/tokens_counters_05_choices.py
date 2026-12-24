@@ -1,0 +1,1006 @@
+"""Consolidated P2 Stage B choices module: tokens_counters_05_choices.
+
+Bundles: p2_b2_10_choices, p2_b2_17_choices, p2_b4_57_choices
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from ..replacement.immutable import FrozenMap
+from ..semantic_runtime.tokens_counters_02_runtime import (
+    BLINK_CH13_HANDLER_ID,
+    BLINK_CH13_OP,
+    BLINK_CH13_RUNTIME_DEPS,
+    BlinkShuffleInvestigateIntent,
+    CRISIS_MODES,
+    CRISIS_MODE_HANDLER_ID,
+    CRISIS_MODE_OP,
+    CRISIS_RUNTIME_DEPS,
+    CrisisOfConscienceDestroyIntent,
+    XOLATOYAC_FLOOD_HANDLER_ID,
+    XOLATOYAC_FLOOD_OP,
+    XOLATOYAC_FLOOD_RUNTIME_DEPS,
+    XolatoyacFloodLandIntent,
+)
+from .model import (
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceCompletion,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
+from .model import automatic_preparation, intent_completion, requested_preparation
+from .semantic_choice_helpers_01 import shared_is_targetable_by_9f2f4d26 as _is_targetable_by
+from ..semantic_runtime.tokens_counters_01_runtime import (
+    CURSE_OF_FENRIC_CH1_HANDLER_ID,
+    CURSE_OF_FENRIC_CH1_OP,
+    CURSE_OF_FENRIC_CH1_RUNTIME_DEPS,
+    CURSE_OF_FENRIC_CH2_HANDLER_ID,
+    CURSE_OF_FENRIC_CH2_OP,
+    CURSE_OF_FENRIC_CH2_RUNTIME_DEPS,
+    CURSE_OF_FENRIC_CH3_HANDLER_ID,
+    CURSE_OF_FENRIC_CH3_OP,
+    CURSE_OF_FENRIC_CH3_RUNTIME_DEPS,
+    CURSE_OF_FENRIC_NAME,
+    CurseOfFenricCh1Intent,
+    CurseOfFenricCh2Intent,
+    CurseOfFenricCh3Intent,
+    DAY_OF_DOCTOR_CH4_HANDLER_ID,
+    DAY_OF_DOCTOR_CH4_OP,
+    DAY_OF_DOCTOR_CH4_RUNTIME_DEPS,
+    DAY_OF_DOCTOR_NAME,
+    DayOfTheDoctorCh4Intent,
+)
+from ..semantic_runtime.tokens_counters_10_runtime import (
+    ALLIANCE_OF_ARMS_CAPABILITY,
+    ALLIANCE_OF_ARMS_HANDLER_ID,
+    ALLIANCE_OF_ARMS_NAME,
+    ALLIANCE_OF_ARMS_OP,
+    AllianceOfArmsIntent,
+    DEATH_MUTATION_CAPABILITY,
+    DEATH_MUTATION_HANDLER_ID,
+    DEATH_MUTATION_NAME,
+    DEATH_MUTATION_OP,
+    DeathMutationIntent,
+    _available_mana_in_pool,
+    _card_by_object_id_or_ref,
+    _current_turn_sequence,
+    join_forces_turn_order,
+    legal_targets_for_death_mutation,
+)
+from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .model import legal_refs_choice_context
+
+
+# === p2_b2_10_choices ===
+def _has_type_row(row: Any, card_type: str) -> bool:
+    return card_type.casefold() in {str(t).casefold() for t in row.types}
+
+
+
+
+def _eligible_battlefield_targets(query: Any, actor: str, card_type: str) -> FrozenMap:
+    rows: dict[str, str] = {}
+    for row in query.objects(zones=("battlefield",)):
+        if row.phased_out or not _has_type_row(row, card_type) or not _is_targetable_by(row, actor):
+            continue
+        rows[row.ref] = row.logical_object_id
+    return FrozenMap(rows)
+
+
+def _reason(continuation: Any, default: str) -> str:
+    frame = getattr(continuation, "semantic_frame", None)
+    label = getattr(frame, "label", None)
+    return str(label) if isinstance(label, str) and label else default
+
+
+@dataclass(frozen=True, slots=True)
+class XolatoyacFloodChoiceHandler:
+    operation: str = XOLATOYAC_FLOOD_OP
+    handler_id: str = XOLATOYAC_FLOOD_HANDLER_ID
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("122.1", "305.7", "603.2", "613.1d")
+    capability_dependencies: tuple[str, ...] = XOLATOYAC_FLOOD_RUNTIME_DEPS
+    continuation_fields: tuple[str, ...] = (
+        "p2_b2_10_version",
+        "player",
+        "counter",
+        "card",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ()
+    mutation_path: tuple[str, ...] = ("CounterPlacementRequest(flood) + Layer 4 ContinuousEffect(Island)",)
+    replay_fixture: str = "xolatoyac-the-smiling-flood"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_25",)
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        player = effect.get("player")
+        counter = str(effect.get("counter") or "flood")
+        if (
+            type(player) is not str
+            or player != context.actor
+            or player not in context.query.active_seats
+            or counter != "flood"
+        ):
+            raise SemanticChoiceError("Xolatoyac flood land effect is malformed")
+        ref = effect.get("card")
+        row = context.query.object(ref, zones=("battlefield",)) if type(ref) is str else None
+        if row is None or row.phased_out or not _has_type_row(row, "land"):
+            raise SemanticChoiceError("The original flood target must still be a land")
+        intent = XolatoyacFloodLandIntent(
+            actor=player, stack_ref=context.stack_ref, target_ref=ref,
+            expected_logical_object_id=row.logical_object_id, counter=counter, reason=context.stack_label,
+        )
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason="Apply the flood counter to the announced land.",
+        )
+
+    def complete(self, continuation, response, query):
+        raise SemanticChoiceError("Flood targets are announced when the trigger is placed")
+
+
+@dataclass(frozen=True, slots=True)
+class BlinkShuffleInvestigateChoiceHandler:
+    operation: str = BLINK_CH13_OP
+    handler_id: str = BLINK_CH13_HANDLER_ID
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("608.2b", "701.16a", "701.20a", "714.2b")
+    capability_dependencies: tuple[str, ...] = BLINK_CH13_RUNTIME_DEPS
+    continuation_fields: tuple[str, ...] = (
+        "p2_b2_10_version",
+        "player",
+        "_candidates",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = (
+        "prompt",
+        "legal_actions.choice_schema.legal_refs",
+    )
+    mutation_path: tuple[str, ...] = ("move_card(library) + shuffle_library(owner) + create_tokens(Clue, owner)",)
+    replay_fixture: str = "blink-saga-chapters"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_25",)
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        player = effect.get("player")
+        if (
+            type(player) is not str
+            or player != context.actor
+            or player not in context.query.active_seats
+        ):
+            raise SemanticChoiceError("Blink chapter I/III effect is malformed")
+        candidates = _eligible_battlefield_targets(context.query, player, "creature")
+        if not candidates:
+            return automatic_preparation(
+                continuation_effect=FrozenMap(dict(effect)),
+                reason="No legal creature target to shuffle into its owner's library.",
+            )
+        legal_refs = tuple(sorted(candidates))
+        return requested_preparation(
+            prompt="Choose target creature. Its owner shuffles it into their library, then investigates.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=1,
+                maximum=1,
+                optional=False,
+            ),
+            public_context=FrozenMap({}),
+            continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
+        )
+
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any,
+    ) -> SemanticChoiceCompletion:
+        effect = continuation.effect
+        player = effect.get("player")
+        candidates = effect.get("_candidates")
+        if (
+            type(player) is not str
+            or player not in query.active_seats
+            or not isinstance(candidates, Mapping)
+        ):
+            raise SemanticChoiceError("Blink chapter I/III continuation is invalid")
+        selected = response.get("cards", ())
+        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
+            raise SemanticChoiceError("Choose exactly one target creature")
+        ref = selected[0]
+        if type(ref) is not str or ref not in candidates:
+            raise SemanticChoiceError(f"Card {ref!r} is not a legal target creature")
+        expected_logical = candidates[ref]
+        row = query.object(ref, zones=("battlefield",))
+        if (
+            row is None
+            or row.phased_out
+            or row.logical_object_id != expected_logical
+            or not _has_type_row(row, "creature")
+            or not _is_targetable_by(row, player)
+        ):
+            return SemanticChoiceCompletion()
+        intent = BlinkShuffleInvestigateIntent(
+            actor=player,
+            stack_ref=continuation.stack_ref,
+            target_ref=ref,
+            expected_logical_object_id=expected_logical,
+            reason=_reason(continuation, "Blink"),
+        )
+        return intent_completion(intent=intent)
+
+
+@dataclass(frozen=True, slots=True)
+class CrisisOfConscienceModeChoiceHandler:
+    operation: str = CRISIS_MODE_OP
+    handler_id: str = CRISIS_MODE_HANDLER_ID
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("700.2", "701.8", "701.8b")
+    capability_dependencies: tuple[str, ...] = CRISIS_RUNTIME_DEPS
+    continuation_fields: tuple[str, ...] = (
+        "p2_b2_10_version",
+        "player",
+        "modes",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = (
+        "prompt",
+        "legal_actions.choice_schema.legal_values",
+    )
+    mutation_path: tuple[str, ...] = ("destroy_permanent_refs",)
+    replay_fixture: str = "crisis-of-conscience"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_25",)
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        player = effect.get("player")
+        if (
+            type(player) is not str
+            or player != context.actor
+            or player not in context.query.active_seats
+        ):
+            raise SemanticChoiceError("Crisis of Conscience effect is malformed")
+        return requested_preparation(
+            prompt="Choose one — Destroy all tokens; or destroy all nonland, nontoken permanents.",
+            choice=ScalarChoice("mode", legal_values=CRISIS_MODES),
+            public_context=FrozenMap({"modes": CRISIS_MODES}),
+            continuation_effect=FrozenMap({
+                "op": CRISIS_MODE_OP,
+                "p2_b2_10_version": 1,
+                "player": player,
+                "modes": list(CRISIS_MODES),
+            }),
+        )
+
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any,
+    ) -> SemanticChoiceCompletion:
+        effect = continuation.effect
+        player = effect.get("player")
+        if type(player) is not str or player not in query.active_seats:
+            raise SemanticChoiceError("Crisis of Conscience continuation is invalid")
+        mode = response.get("mode")
+        if type(mode) is not str or mode not in CRISIS_MODES:
+            raise SemanticChoiceError(f"Invalid Crisis of Conscience mode {mode!r}")
+        intent = CrisisOfConscienceDestroyIntent(
+            actor=player,
+            stack_ref=continuation.stack_ref,
+            mode=mode,
+            reason=_reason(continuation, "Crisis of Conscience"),
+        )
+        return intent_completion(intent=intent)
+
+
+P2_B2_10_CHOICE_HANDLERS = (
+    XolatoyacFloodChoiceHandler(),
+    BlinkShuffleInvestigateChoiceHandler(),
+    CrisisOfConscienceModeChoiceHandler(),
+)
+
+
+# === p2_b2_17_choices ===
+def _label(continuation: Any, fallback: str) -> str:
+    frame = getattr(continuation, "semantic_frame", None)
+    if frame is not None and hasattr(frame, "label") and frame.label:
+        return str(frame.label)
+    return fallback
+
+
+# ---------------------------------------------------------------------------
+# 1. The Curse of Fenric — Chapter I
+# ---------------------------------------------------------------------------
+
+
+class _AnnouncedChapter:
+    schema_version = 1
+    continuation_fields = ("p2_b2_17_version", "player", "cards", "_source_object_id", "_source_logical_object_id")
+    private_data = ()
+    projected_fields = ()
+    replay_fixture = "the-curse-of-fenric"
+    test_modules = ("tests.test_p2_sb_32",)
+
+    def prepare(self, effect, context):
+        actor = context.actor
+        if (actor != context.stack_controller or effect.get("player") != actor
+                or effect.get("op") != self.operation or type(effect.get("p2_b2_17_version")) is not int
+                or effect["p2_b2_17_version"] != 1 or not isinstance(effect.get("cards"), (tuple, list))):
+            raise SemanticChoiceError("The chapter lost its announced targets or controller")
+        refs = effect["cards"]
+        rows = [context.query.object(ref, zones=("battlefield",)) for ref in refs if ref]
+        current = [row for row in rows if row is not None and not row.phased_out]
+        args = dict(actor=actor, stack_ref=context.stack_ref, reason=context.stack_label)
+        intents = ()
+        if self.operation == CURSE_OF_FENRIC_CH1_OP:
+            targets = tuple((row.controller, row.ref, row.logical_object_id) for row in current)
+            if len({row[0] for row in targets}) != len(targets):
+                raise SemanticChoiceError("Choose at most one creature per player")
+            intents = (CurseOfFenricCh1Intent(**args, targets=targets),)
+        elif self.operation == CURSE_OF_FENRIC_CH2_OP and len(current) == 1:
+            row, = current
+            intents = (CurseOfFenricCh2Intent(
+                **args, target_ref=row.ref, expected_logical_object_id=row.logical_object_id,
+                source_object_id=effect["_source_object_id"], source_logical_object_id=effect["_source_logical_object_id"],
+            ),)
+        elif self.operation == CURSE_OF_FENRIC_CH3_OP and len(current) == 2:
+            mutant, fenric = current
+            intents = (CurseOfFenricCh3Intent(
+                **args, mutant_ref=mutant.ref, mutant_logical_object_id=mutant.logical_object_id,
+                fenric_ref=fenric.ref, fenric_logical_object_id=fenric.logical_object_id,
+            ),)
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Resolve the chapter using its announced targets.",
+        )
+
+    def complete(self, continuation, response, query):
+        raise SemanticChoiceError("Chapter targets must be announced at placement")
+
+
+class CurseOfFenricCh1ChoiceHandler(_AnnouncedChapter):
+    operation = CURSE_OF_FENRIC_CH1_OP
+    handler_id = CURSE_OF_FENRIC_CH1_HANDLER_ID
+    rule_references = ("111.1", "701.8", "714.2")
+    capability_dependencies = CURSE_OF_FENRIC_CH1_RUNTIME_DEPS
+    mutation_path = ("CurseOfFenricCh1Intent",)
+
+
+class CurseOfFenricCh2ChoiceHandler(_AnnouncedChapter):
+    operation = CURSE_OF_FENRIC_CH2_OP
+    handler_id = CURSE_OF_FENRIC_CH2_HANDLER_ID
+    rule_references = ("205.1b", "613.1", "714.2")
+    capability_dependencies = CURSE_OF_FENRIC_CH2_RUNTIME_DEPS
+    mutation_path = ("CurseOfFenricCh2Intent",)
+
+
+class CurseOfFenricCh3ChoiceHandler(_AnnouncedChapter):
+    operation = CURSE_OF_FENRIC_CH3_OP
+    handler_id = CURSE_OF_FENRIC_CH3_HANDLER_ID
+    rule_references = ("701.12", "714.2")
+    capability_dependencies = CURSE_OF_FENRIC_CH3_RUNTIME_DEPS
+    mutation_path = ("CurseOfFenricCh3Intent",)
+
+
+# ---------------------------------------------------------------------------
+# 4. The Day of the Doctor — Chapter IV
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class DayOfTheDoctorCh4ChoiceHandler:
+    operation: str = DAY_OF_DOCTOR_CH4_OP
+    handler_id: str = DAY_OF_DOCTOR_CH4_HANDLER_ID
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = ("120.3", "406.3", "714.2")
+    capability_dependencies: tuple[str, ...] = DAY_OF_DOCTOR_CH4_RUNTIME_DEPS
+    continuation_fields: tuple[str, ...] = (
+        "p2_b2_17_version",
+        "player",
+        "_doctor_candidates",
+        "_chosen_doctors",
+        "_step",
+        "_source_object_id",
+        "_source_logical_object_id",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = (
+        "prompt",
+        "step",
+        "legal_actions.choice_schema",
+    )
+    mutation_path: tuple[str, ...] = ("DayOfTheDoctorCh4Intent",)
+    replay_fixture: str = "the-day-of-the-doctor"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_32",)
+
+    def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
+        actor = effect.get("player")
+        doctors = effect.get("_doctor_candidates")
+        if (
+            type(actor) is not str
+            or actor != context.actor
+            or actor not in context.query.active_seats
+            or not isinstance(doctors, Mapping)
+        ):
+            raise SemanticChoiceError("The Day of the Doctor ch4 effect is malformed")
+        step = str(effect.get("_step") or ("doctors" if doctors else "confirm"))
+        if step == "confirm":
+            chosen = list(effect.get("_chosen_doctors") or ())
+            return requested_preparation(
+                prompt=(
+                    f"{DAY_OF_DOCTOR_NAME} (IV): You may exile all other creatures. "
+                    f"If you do, {DAY_OF_DOCTOR_NAME} deals 13 damage to you."
+                ),
+                choice=ScalarChoice("exile_others", legal_values=("yes", "no")),
+                public_context=FrozenMap({"chapter": 4, "step": "confirm", "chosen_doctors": len(chosen)}),
+                continuation_effect=FrozenMap({**dict(effect), "_step": "confirm", "_chosen_doctors": chosen}),
+            )
+
+        legal_refs = tuple(sorted(doctors))
+        return requested_preparation(
+            prompt=f"{DAY_OF_DOCTOR_NAME} (IV): Choose up to three Doctors.",
+            choice=ObjectChoice(
+                "cards",
+                legal_refs,
+                ("battlefield",),
+                minimum=0,
+                maximum=min(3, len(legal_refs)),
+                optional=True,
+            ),
+            public_context=FrozenMap({"chapter": 4, "step": "doctors"}),
+            continuation_effect=FrozenMap({**dict(effect), "_step": "doctors"}),
+        )
+
+    def complete(
+        self,
+        continuation: Any,
+        response: Mapping[str, Any],
+        query: Any,
+    ) -> SemanticChoiceCompletion:
+        effect = continuation.effect
+        actor = effect.get("player")
+        doctors = effect.get("_doctor_candidates")
+        if (
+            type(actor) is not str
+            or actor not in query.active_seats
+            or not isinstance(doctors, Mapping)
+        ):
+            raise SemanticChoiceError("The Day of the Doctor ch4 continuation is invalid")
+        step = str(effect.get("_step") or "confirm")
+
+        if step == "doctors":
+            selected = response.get("cards", ())
+            if not isinstance(selected, (list, tuple)) or len(selected) > 3:
+                raise SemanticChoiceError("Choose up to three Doctors")
+            seen: set[str] = set()
+            chosen: list[list[str]] = []
+            for ref in selected:
+                if type(ref) is not str or ref not in doctors:
+                    raise SemanticChoiceError(f"Card {ref!r} is not an eligible Doctor creature")
+                if ref in seen:
+                    raise SemanticChoiceError(f"Duplicate Doctor choice {ref!r}")
+                seen.add(ref)
+                chosen.append([ref, str(doctors[ref])])
+            next_effect = FrozenMap({
+                **dict(effect),
+                "_step": "confirm",
+                "_chosen_doctors": chosen,
+            })
+            return SemanticChoiceCompletion(prepend_effects=(next_effect,))
+
+        choice = response.get("exile_others")
+        if choice not in ("yes", "no"):
+            raise SemanticChoiceError("Choose 'yes' or 'no' for exiling all other creatures")
+        chosen_raw = effect.get("_chosen_doctors") or ()
+        chosen_pairs = tuple((str(row[0]), str(row[1])) for row in chosen_raw)
+        intent = DayOfTheDoctorCh4Intent(
+            actor=actor,
+            stack_ref=continuation.stack_ref,
+            chosen_doctors=chosen_pairs,
+            exile_others=(choice == "yes"),
+            source_object_id=str(effect.get("_source_object_id") or ""),
+            source_logical_object_id=str(effect.get("_source_logical_object_id") or ""),
+            reason=_label(continuation, DAY_OF_DOCTOR_NAME),
+        )
+        return intent_completion(intent=intent)
+
+
+# === p2_b4_57_choices ===
+def _resolve_source_ids(effect: Mapping[str, Any], context: Any) -> tuple[str, str]:
+    source_ref = str(effect.get("_source_ref") or "")
+    source_oid = str(effect.get("_source_object_id") or "")
+    if source_ref and not source_oid:
+        card = _card_by_object_id_or_ref(context, source_ref)
+        if card is not None:
+            source_oid = str(getattr(card, "object_id", "") or "")
+    elif source_oid and not source_ref:
+        card = _card_by_object_id_or_ref(context, source_oid)
+        if card is not None:
+            source_ref = str(getattr(card, "ref", "") or "")
+    return source_oid, source_ref
+
+
+
+
+def _extract_nonneg_int(response: Any, field_name: str = "amount") -> int:
+    if response is None:
+        return 0
+    if isinstance(response, bool):
+        raise SemanticChoiceError(f"Boolean is not a valid {field_name}")
+    if isinstance(response, int):
+        if response < 0:
+            raise SemanticChoiceError(f"{field_name} must be non-negative")
+        return response
+    if isinstance(response, Mapping):
+        for key in (field_name, "value", "mana", "paid"):
+            if key in response:
+                return _extract_nonneg_int(response[key], field_name)
+        return 0
+    raise SemanticChoiceError(
+        f"Unsupported {field_name} response: {type(response).__name__}"
+    )
+
+
+def _extract_optional_ref(response: Any, field_name: str) -> str | None:
+    if response is None:
+        return None
+    if isinstance(response, str):
+        return response or None
+    if isinstance(response, (list, tuple)):
+        for item in response:
+            if item is not None and str(item):
+                return str(item)
+        return None
+    if isinstance(response, Mapping):
+        for key in (
+            field_name,
+            "chosen_ref",
+            "selected_refs",
+            "target_refs",
+            "refs",
+            "target_ref",
+            "object_ref",
+            "selected_ref",
+        ):
+            if key in response:
+                return _extract_optional_ref(response[key], field_name)
+        return None
+    raise SemanticChoiceError(
+        f"Unsupported choice response: {type(response).__name__}"
+    )
+
+
+def _normalize_payments_pairs(raw: Any) -> tuple[tuple[str, int], ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, Mapping):
+        return tuple((str(k), max(0, int(v))) for k, v in raw.items())
+    if isinstance(raw, (list, tuple)):
+        out: list[tuple[str, int]] = []
+        for entry in raw:
+            if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                out.append((str(entry[0]), max(0, int(entry[1]))))
+            elif isinstance(entry, Mapping) and "player" in entry:
+                out.append((str(entry["player"]), max(0, int(entry.get("amount", 0)))))
+        return tuple(out)
+    raise SemanticChoiceError(f"Unsupported payments format: {type(raw).__name__}")
+
+
+# ---------------------------------------------------------------------------
+# 1. Alliance of Arms — join forces sequential payment
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class AllianceOfArmsChoiceHandler:
+    operation: str = ALLIANCE_OF_ARMS_OP
+    handler_id: str = ALLIANCE_OF_ARMS_HANDLER_ID
+    schema_version: int = 1
+    family: str = "spell.join_forces_create_tokens"
+    rule_references: tuple[str, ...] = (
+        "101.4",
+        "111.1",
+        "207.2c",
+        "608.2",
+    )
+    capability_dependencies: tuple[str, ...] = (ALLIANCE_OF_ARMS_CAPABILITY,)
+    continuation_fields: tuple[str, ...] = (
+        "op",
+        "p2_b4_57_version",
+        "_actor",
+        "_source_object_id",
+        "_source_ref",
+        "player",
+        "join_forces_order",
+        "join_forces_index",
+        "paid_entries",
+        "enforce_mana_pool",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = (
+        "card_name",
+        "source_ref",
+        "controller",
+        "paying_player",
+        "total_paid_so_far",
+        "paid_entries",
+    )
+    mutation_path: tuple[str, ...] = (
+        "cards",
+        "players.zones.battlefield",
+        "players.mana_pool",
+        "players.stats",
+    )
+    replay_fixture: str = "alliance_of_arms_join_forces"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_177",)
+
+    def prepare(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+    ) -> SemanticChoicePreparation:
+        if effect.get("p2_b4_57_version") != 1:
+            raise SemanticChoiceError(
+                f"Unsupported p2_b4_57_version for {ALLIANCE_OF_ARMS_NAME}"
+            )
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+        enforce_pool = bool(effect.get("enforce_mana_pool", False))
+
+        if "payments" in effect:
+            pairs = _normalize_payments_pairs(effect.get("payments"))
+            intent = AllianceOfArmsIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                payments=pairs,
+                enforce_mana_pool=enforce_pool,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="presupplied_join_forces_payments",
+            )
+
+        raw_order = effect.get("join_forces_order")
+        if raw_order:
+            order = tuple(str(s) for s in raw_order)
+        else:
+            order = join_forces_turn_order(context, actor)
+
+        if not order:
+            intent = AllianceOfArmsIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                payments=(),
+                enforce_mana_pool=enforce_pool,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="no_in_game_players",
+            )
+
+        idx = int(effect.get("join_forces_index", 0) or 0)
+        paid_entries = _normalize_payments_pairs(effect.get("paid_entries"))
+        if idx >= len(order):
+            intent = AllianceOfArmsIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                payments=paid_entries,
+                enforce_mana_pool=enforce_pool,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="join_forces_complete",
+            )
+
+        paying_player = order[idx]
+        state = getattr(context, "state", context)
+        pstate = (getattr(state, "players", None) or {}).get(paying_player)
+        avail = _available_mana_in_pool(pstate) if pstate is not None else None
+        maximum = avail if (avail is not None and (avail > 0 or enforce_pool)) else 20
+        total_so_far = sum(amt for _, amt in paid_entries)
+
+        choice = ScalarChoice(
+            field_name="amount",
+            value_type="integer",
+            minimum=0,
+            maximum=max(0, maximum),
+        )
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{ALLIANCE_OF_ARMS_NAME} (Join forces): {paying_player} may "
+                f"pay any amount of mana (total paid so far: {total_so_far})."
+            ),
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "card_name": ALLIANCE_OF_ARMS_NAME,
+                    "source_ref": source_ref,
+                    "controller": actor,
+                    "paying_player": paying_player,
+                    "total_paid_so_far": total_so_far,
+                    "paid_entries": tuple(
+                        FrozenMap({"player": s, "amount": a})
+                        for s, a in paid_entries
+                    ),
+                }
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": ALLIANCE_OF_ARMS_OP,
+                    "p2_b4_57_version": 1,
+                    "_actor": actor,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "player": actor,
+                    "join_forces_order": order,
+                    "join_forces_index": idx,
+                    "paid_entries": tuple(
+                        FrozenMap({"player": s, "amount": a})
+                        for s, a in paid_entries
+                    ),
+                    "enforce_mana_pool": enforce_pool,
+                }
+            ),
+        )
+
+    def complete(
+        self,
+        effect: Mapping[str, Any],
+        response: Any,
+        context: Any,
+    ) -> SemanticChoiceCompletion:
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+        enforce_pool = bool(effect.get("enforce_mana_pool", False))
+        order = tuple(str(s) for s in (effect.get("join_forces_order") or ()))
+        idx = int(effect.get("join_forces_index", 0) or 0)
+        paid_entries = list(_normalize_payments_pairs(effect.get("paid_entries")))
+
+        amount = _extract_nonneg_int(response, "amount")
+        if idx < len(order):
+            paid_entries.append((order[idx], amount))
+        next_idx = idx + 1
+
+        if next_idx < len(order):
+            next_effect = FrozenMap(
+                {
+                    "op": ALLIANCE_OF_ARMS_OP,
+                    "p2_b4_57_version": 1,
+                    "_actor": actor,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                    "player": actor,
+                    "join_forces_order": order,
+                    "join_forces_index": next_idx,
+                    "paid_entries": tuple(
+                        FrozenMap({"player": s, "amount": a})
+                        for s, a in paid_entries
+                    ),
+                    "enforce_mana_pool": enforce_pool,
+                }
+            )
+            return SemanticChoiceCompletion(
+                prepend_effects=(next_effect,),
+            )
+
+        intent = AllianceOfArmsIntent(
+            controller=actor,
+            source_ref=source_ref,
+            source_object_id=source_oid,
+            payments=tuple(paid_entries),
+            enforce_mana_pool=enforce_pool,
+            turn_sequence=turn_seq,
+        )
+        return intent_completion(
+            intent=intent,
+        )
+
+
+# ---------------------------------------------------------------------------
+# 2. Death Mutation — destroy nonblack creature (no regen), create Saprolings
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True, slots=True)
+class DeathMutationChoiceHandler:
+    operation: str = DEATH_MUTATION_OP
+    handler_id: str = DEATH_MUTATION_HANDLER_ID
+    schema_version: int = 1
+    family: str = "spell.destroy_nonblack_no_regen_create_tokens"
+    rule_references: tuple[str, ...] = (
+        "111.1",
+        "115.1a",
+        "202.3",
+        "608.2b",
+        "608.2h",
+        "701.7",
+        "701.15",
+        "702.12b",
+    )
+    capability_dependencies: tuple[str, ...] = (DEATH_MUTATION_CAPABILITY,)
+    continuation_fields: tuple[str, ...] = (
+        "op",
+        "p2_b4_57_version",
+        "_actor",
+        "_source_object_id",
+        "_source_ref",
+        "target_ref",
+        "target_object_id",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = (
+        "card_name",
+        "source_ref",
+        "controller",
+        "legal_refs",
+    )
+    mutation_path: tuple[str, ...] = (
+        "cards",
+        "cards.zone",
+        "players.zones.battlefield",
+        "players.zones.graveyard",
+        "players.stats",
+    )
+    replay_fixture: str = "death_mutation_destroy"
+    test_modules: tuple[str, ...] = ("tests.test_p2_sb_177",)
+
+    def prepare(
+        self,
+        effect: Mapping[str, Any],
+        context: Any,
+    ) -> SemanticChoicePreparation:
+        if effect.get("p2_b4_57_version") != 1:
+            raise SemanticChoiceError(
+                f"Unsupported p2_b4_57_version for {DEATH_MUTATION_NAME}"
+            )
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+
+        if (
+            "target_ref" in effect
+            or "target_object_id" in effect
+            or "chosen_ref" in effect
+        ):
+            target_ref = str(
+                effect.get("target_ref") or effect.get("chosen_ref") or ""
+            )
+            target_oid = str(effect.get("target_object_id") or "")
+            if target_ref and not target_oid:
+                tcard = _card_by_object_id_or_ref(context, target_ref)
+                if tcard is not None:
+                    target_oid = str(getattr(tcard, "object_id", "") or "")
+            elif target_oid and not target_ref:
+                tcard = _card_by_object_id_or_ref(context, target_oid)
+                if tcard is not None:
+                    target_ref = str(getattr(tcard, "ref", "") or "")
+            intent = DeathMutationIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                target_ref=target_ref,
+                target_object_id=target_oid,
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="presupplied_death_mutation_target",
+            )
+
+        legal = legal_targets_for_death_mutation(context, actor)
+        if not legal:
+            intent = DeathMutationIntent(
+                controller=actor,
+                source_ref=source_ref,
+                source_object_id=source_oid,
+                target_ref="",
+                target_object_id="",
+                turn_sequence=turn_seq,
+            )
+            return automatic_preparation(
+                continuation_effect=None,
+                intent=intent,
+                reason="no_legal_nonblack_creatures",
+            )
+
+        choice = ObjectChoice(
+            field_name="target_ref",
+            legal_refs=legal,
+            zones=("battlefield",),
+        )
+        request = SemanticChoiceRequest(
+            prompt=(
+                f"{DEATH_MUTATION_NAME}: Choose target nonblack creature to "
+                "destroy (it can't be regenerated)."
+            ),
+            choice=choice,
+            public_context=legal_refs_choice_context(
+                DEATH_MUTATION_NAME, source_ref, actor, legal,
+            ),
+        )
+        return SemanticChoicePreparation(
+            request=request,
+            continuation_effect=FrozenMap(
+                {
+                    "op": DEATH_MUTATION_OP,
+                    "p2_b4_57_version": 1,
+                    "_actor": actor,
+                    "_source_object_id": source_oid,
+                    "_source_ref": source_ref,
+                }
+            ),
+        )
+
+    def complete(
+        self,
+        effect: Mapping[str, Any],
+        response: Any,
+        context: Any,
+    ) -> SemanticChoiceCompletion:
+        actor = _resolve_actor(effect, context)
+        source_oid, source_ref = _resolve_source_ids(effect, context)
+        turn_seq = _current_turn_sequence(context)
+        target_ref = _extract_optional_ref(response, "target_ref")
+        if not target_ref:
+            raise SemanticChoiceError(
+                f"{DEATH_MUTATION_NAME} requires a target nonblack creature"
+            )
+        legal = legal_targets_for_death_mutation(context, actor)
+        if target_ref not in legal:
+            raise SemanticChoiceError(
+                f"Illegal target for {DEATH_MUTATION_NAME}: {target_ref}"
+            )
+        target_oid = ""
+        tcard = _card_by_object_id_or_ref(context, target_ref)
+        if tcard is not None:
+            target_oid = str(getattr(tcard, "object_id", "") or "")
+        intent = DeathMutationIntent(
+            controller=actor,
+            source_ref=source_ref,
+            source_object_id=source_oid,
+            target_ref=target_ref,
+            target_object_id=target_oid,
+            turn_sequence=turn_seq,
+        )
+        return intent_completion(
+            intent=intent,
+        )
+
+
+P2_B4_57_CHOICE_HANDLERS = (
+    AllianceOfArmsChoiceHandler(),
+    DeathMutationChoiceHandler(),
+)
+
+
+__all__ = [
+    "BlinkShuffleInvestigateChoiceHandler",
+    "CrisisOfConscienceModeChoiceHandler",
+    "P2_B2_10_CHOICE_HANDLERS",
+    "XolatoyacFloodChoiceHandler",
+    "CurseOfFenricCh1ChoiceHandler",
+    "CurseOfFenricCh2ChoiceHandler",
+    "CurseOfFenricCh3ChoiceHandler",
+    "DayOfTheDoctorCh4ChoiceHandler",
+    "AllianceOfArmsChoiceHandler",
+    "DeathMutationChoiceHandler",
+    "P2_B4_57_CHOICE_HANDLERS",
+]

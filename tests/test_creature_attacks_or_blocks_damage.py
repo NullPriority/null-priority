@@ -1,23 +1,19 @@
 """Native evidence for one damage trigger over both declared combat participants."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import thaw_value
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,16 +22,11 @@ SKITTERSPIKE = "Giggling Skitterspike"
 
 
 class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "creature-attacks-or-blocks-damage.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/creature-attacks-or-blocks-damage-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damage to combat participants", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="creature-attacks-or-blocks-damage.sqlite3",
+        sources=("creature-attacks-or-blocks-damage-cards.json",),
+        deck_name="Damage to combat participants",
+    )
 
     def program(self):
         card = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -88,8 +79,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:" + actor, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_skitterspike_attacks_and_spell_targets_with_live_and_unavailable_source_replay(self):
         for removal in ("Unsummon", "Reality Ripple"):
@@ -106,8 +96,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
                 for original in (spike, response):
                     self.assert_closed(game, original)
                 game.state.config.semantic_policy = "trusted_only"
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 life = {seat: game.state.players[seat].life for seat in "ABCD"}
 
                 self.attack(game, [(spike, "B")])
@@ -149,8 +138,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         for original in (spike, attacker, pinger):
             self.assert_closed(game, original)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         life = {seat: game.state.players[seat].life for seat in "ABCD"}
 
         self.attack(game, [(attacker, "B")])
@@ -200,8 +188,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Plains", seat="B", ref="minefield-dis-enchant-2")
         for card in (observer, *spiders, wall, remove):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1, "W": 1})
         self.cast_for(game, "A", observer)
         self.resolve_top(game)
         self.attack(game, [(spider, "B") for spider in spiders])
@@ -216,8 +203,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(1, self.trigger_count(game, observer))
         self.cast_for(game, "B", remove, [observer.ref])
         self.resolve_top(game)
@@ -235,8 +221,7 @@ class CreatureAttacksOrBlocksDamageTests(InheritedNativeFixture, unittest.TestCa
         self.add(game.engine, "Plains")
         for card in (observer, spider, blink):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(spider, "B")])
         self.assertEqual(1, self.trigger_count(game, observer))
         before = game.state.cards[spider.object_id].logical_object_id

@@ -1,5 +1,8 @@
 """Pinned CR 702.182a /207.2d: Hero attachment and decorative Equip labels."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -19,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 EXPECTED = {"Monk's Fist", "Paladin's Arms", "Bard's Bow", "Samurai's Katana",
@@ -57,7 +61,7 @@ class JobSelectModelTests(unittest.TestCase):
         card = replace(query_record('Job select'), type_line='Artifact — Equipment', keywords=('Job select',))
         caps = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(card, capability_registry=caps).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('trigger.keyword.job_select', 'attachment.action.fixed_source', 'token.creation.fixed_definition'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted Job select authority'])
@@ -77,22 +81,13 @@ class JobSelectRuntimeTests(unittest.TestCase):
     replay = controls.FixedCopyTypeExceptionRuntimeTests.replay
     assert_closed = controls.FixedCopyTypeExceptionRuntimeTests.assert_closed
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'job-select.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/job-select-cards.json',
-            ROOT / 'tests/fixtures/ascend-city-blessing-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Job select', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='job-select.sqlite3',
+        sources=('bound-effect-program-cards.json', 'job-select-cards.json', 'ascend-city-blessing-cards.json'),
+        deck_name='Job select',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_card_admission_and_unsupported_siblings_remain_distinct(self):
         fixture = json.loads((ROOT / 'tests/fixtures/job-select-cards.json').read_text(encoding='utf-8'))
@@ -125,8 +120,7 @@ class JobSelectRuntimeTests(unittest.TestCase):
                 return
             principal = session.pending_principals()[0]
             session.packet(principal, full=True)
-            result = session.act(principal, {'action_id':'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {'action_id':'pass'})
         self.fail('Equipment did not resolve')
 
     def test_native_hero_and_flavored_equip_actions_resume_with_private_rollback(self):
@@ -153,12 +147,10 @@ class JobSelectRuntimeTests(unittest.TestCase):
         action = next(row for row in actions if row['id'].startswith('activate:' + session.state.cards[source.object_id].ref + ':'))
         command = {'action_id':action['id'], 'targets':[body.ref], 'pay':'auto'}
         unchanged = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:C', command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:C', command)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
         mana = sum(session.state.players['A'].mana_pool.values())
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(mana - 4, sum(session.state.players['A'].mana_pool.values()))
         self.assertIsNone(self.resolve(session))
         self.assertEqual(body.object_id, session.state.cards[source.object_id].attached_to)

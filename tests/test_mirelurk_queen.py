@@ -1,5 +1,6 @@
 """Mirelurk Queen observes committed nonland Mill globally once per turn."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -8,11 +9,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.counter_state import player_counter_snapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_nonland_mill import MILL_EVENT, committed_mill_draw_counter_effects
 from quorune.rules.trigger_limits import TriggerLimitSpec
 from scripts.build_test_database import build_fixture_database
@@ -45,11 +43,7 @@ class MirelurkQueenTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "mirelurk-queen.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(QUEEN, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Mirelurk Queen', land='Generic Bound Plains')
 
     def test_queen_uses_committed_foreign_mill_and_ignores_the_second_same_turn_mill(self):
         game = self.session(9343447)

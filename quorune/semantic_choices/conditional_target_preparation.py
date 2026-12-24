@@ -3,6 +3,7 @@ from ..conditional_target_preparation import validate_preparation_instruction
 from ..conditional_target_preparation import preparation_branch_capabilities
 from ..replacement.immutable import FrozenMap
 from .model import SemanticChoiceError, SemanticChoicePreparation, AutoContinue
+from .model import automatic_preparation
 
 
 def prepare_conditional_target(effect, context):
@@ -16,7 +17,10 @@ def prepare_conditional_target(effect, context):
         matched = context.query.resolution_condition_matches(condition.to_dict())
         branch = effects if matched else effect['otherwise_effects']
         if effect['condition_target'] is None:branch = ()
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue(reason='current bound target preparation', prepend_effects=tuple(FrozenMap(e) for e in branch)))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason='current bound target preparation',
+            prepend_effects=tuple(FrozenMap(e) for e in branch),
+        )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc

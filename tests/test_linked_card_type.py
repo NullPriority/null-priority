@@ -1,4 +1,6 @@
 """Strict native evidence for a source-linked card type and its actual blink."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -11,6 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
@@ -84,7 +87,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
     def test_linked_card_type_withdrawal_and_compiler_omission_fail_closed(self):
         record = self.db.lookup(NAME)
         registry_path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(registry_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(registry_path)
         entry = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         entry.update(status="blocked", blockers=["Scoped card-type withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -146,8 +149,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_type(self, game, seat, card_type, *, resume=False, stale=None, expected_types=EXPECTED_TYPES):
@@ -167,8 +169,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
             self.reject(game, seat, {"action_id": "choose", "choices": {"replacement": stale}})
         if resume:
             game = self.replay(game, load=True)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return game, selected
 
     def begin(self, game, stenn, *, choice="artifact", mana=None, resume=False):
@@ -202,8 +203,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool.update({"C": 4, "U": 1})
-        self.prepare(game, mana={"C": 15, "G": 1, "U": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 15, "G": 1, "U": 2, "W": 1})
 
         self.assertEqual(2, self.normal_price(game, "A", artifact_creature)["GENERIC"])
         self.cast(game, "A", key)
@@ -257,8 +257,7 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
         offer, = (row for row in self.actions(game, seat) if row["id"].startswith("activate:" + stenn.ref + ":"))
         command = {"action_id": offer["id"], "pay": "auto"}
         self.reject(game, "D", command)
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_stenn_sets_its_own_cost_and_returns_with_a_new_choice(self):
         game = self.session(576_008_001)
@@ -368,22 +367,16 @@ EMISSARY = "Serra's Emissary"
 
 
 class LinkedCardTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "linked-card-type-protection.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures/linked-card-type-cards.json",
-             ROOT / "tests/fixtures/entry-chosen-player-protection-cards.json",
-             ROOT / "tests/fixtures/curse-of-opulence-cards.json",
-             ROOT / "tests/fixtures/activation-paid-creature-subtype-cards.json"], db_path,
-        )
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Linked type Protection", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="linked-card-type-protection.sqlite3",
+        sources=(
+            "linked-card-type-cards.json",
+            "entry-chosen-player-protection-cards.json",
+            "curse-of-opulence-cards.json",
+            "activation-paid-creature-subtype-cards.json",
+        ),
+        deck_name="Linked type Protection",
+    )
 
     def test_emissary_exact_pair_rejects_unlinked_or_withdrawn_authority(self):
         from quorune.linked_card_type import PROTECTION_CAPABILITY, PROTECTION_ENTRY_TEMPLATE, PROTECTION_TEMPLATE
@@ -408,7 +401,7 @@ class LinkedCardTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
                 changed = compile_oracle_card(replace(record, oracle_text=alternative), **options)
                 self.assertTrue(changed.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == PROTECTION_CAPABILITY)
         entry.update(status="blocked", blockers=["Withdrawal test"])
         withdrawn = CapabilityRegistry(raw)
@@ -424,8 +417,7 @@ class LinkedCardTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_type(self, game, actor, source, card_type, *, stale=None):
@@ -444,8 +436,7 @@ class LinkedCardTypeProtectionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotIn(stale, options.values())
             self.reject(game, actor, {"action_id": "choose", "choices": {"replacement": stale}})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:" + actor, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", actor), (current.zone, current.controller))
         self.assertEqual(card_type, current.annotations[ANNOTATION]["choice"]["card_type"])

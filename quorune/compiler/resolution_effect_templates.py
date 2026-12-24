@@ -126,6 +126,12 @@ from .fixed_target_color import fixed_target_color_template
 
 
 
+_LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE = None
+_LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE = None
+_LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE = None
+_LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE = None
+_LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT = None
+
 def _attachment_or_zone_result(
     text: str,
     card_name: str,
@@ -328,9 +334,12 @@ def _forced_block_status_template(text: str) -> CompiledEffectTemplate | None:
 
 def _turn_damage_resolution_template(text, *, card_name, source_is_permanent):
     from .damage_permission_templates import turn_damage_prevention_template, turn_received_damage_watch_template
+    from ..rules.combat_damage_controller_reflection import reflection_template
 
-    return turn_received_damage_watch_template(text, source_is_permanent=source_is_permanent) or (
-        turn_damage_prevention_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
+    return (
+        reflection_template(text, source_is_permanent=source_is_permanent)
+        or turn_received_damage_watch_template(text, source_is_permanent=source_is_permanent)
+        or turn_damage_prevention_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     )
 
 
@@ -338,11 +347,35 @@ def _source_context_resolution_template(
     text: str, *, card_name: str, source_is_permanent: bool | None,
     source_card_types: Sequence[str],
 ) -> CompiledEffectTemplate | None:
-    from .exile_distributed_copy import exile_distributed_copy_template
+    global _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE
+    if _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE is None:
+        from .exile_distributed_copy import exile_distributed_copy_template
+        from .coin_stack_control import coin_stack_control_template
+        from .source_sacrifice_templates import fixed_source_sacrifice_template
+        from ..rules.attachment_reassignment import attachment_reassignment_template
+        from .hand_entry_collection_templates import private_hand_collection_template
+        from ..rules.cast_history_token_copy import template as cast_history_token_copy_template
+        from ..rules.squirrel_token_copy import template as squirrel_token_copy_template
+        from ..rules.hand_graveyard_land_entry import template as hand_graveyard_land_template
+        from .die_roll_draw_templates import controller_hand_count_draw_and_size_template
+        from .monarch_exile import monarch_exile_pair
+        from ..rules.graveyard_exchange_model import graveyard_exchange_effects
+        from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC
+        _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE = (exile_distributed_copy_template, coin_stack_control_template, fixed_source_sacrifice_template, attachment_reassignment_template, private_hand_collection_template, cast_history_token_copy_template, squirrel_token_copy_template, hand_graveyard_land_template, controller_hand_count_draw_and_size_template, monarch_exile_pair, graveyard_exchange_effects, LINKED_EXILE_RETURN_MECHANIC)
+    (exile_distributed_copy_template, coin_stack_control_template, fixed_source_sacrifice_template, attachment_reassignment_template, private_hand_collection_template, cast_history_token_copy_template, squirrel_token_copy_template, hand_graveyard_land_template, controller_hand_count_draw_and_size_template, monarch_exile_pair, graveyard_exchange_effects, LINKED_EXILE_RETURN_MECHANIC) = _LAZY_IMPORTS__SOURCE_CONTEXT_RESOLUTION_TEMPLATE
 
     if source_is_permanent is False and (distributed_copy := exile_distributed_copy_template(text)):
         return distributed_copy
+    if source_is_permanent is False:
+        from .per_player_query_life import corrupted_opponent_poison_threshold_life_template
+
+        if corrupted_loss := corrupted_opponent_poison_threshold_life_template(text):
+            return corrupted_loss
     if source_is_permanent:
+        from ..rules.source_power_self_counters import self_power_counters_template
+
+        if self_power := self_power_counters_template(text, source_is_permanent=source_is_permanent):
+            return self_power
         from ..rules.opponent_damage_target import opponent_damage_target_template
 
         opposing_damage = opponent_damage_target_template(
@@ -353,7 +386,6 @@ def _source_context_resolution_template(
     forced = _forced_block_status_template(text)
     if forced is not None:
         return forced
-    from .coin_stack_control import coin_stack_control_template
 
     stack_change = (
         _single_stack_target_change_template(text, source_is_permanent=source_is_permanent)
@@ -368,7 +400,6 @@ def _source_context_resolution_template(
         return stack_change
     turn_damage = _turn_damage_resolution_template(text, card_name=card_name, source_is_permanent=source_is_permanent)
     if turn_damage is not None:return turn_damage
-    from .source_sacrifice_templates import fixed_source_sacrifice_template
     sacrifice = fixed_source_sacrifice_template(text, source_name=card_name,
         source_is_permanent=source_is_permanent)
     if sacrifice is not None:return sacrifice
@@ -383,7 +414,6 @@ def _source_context_resolution_template(
         return action_prohibition
     goad = fixed_goad_effect_template(text)
     if goad is not None:return goad
-    from ..rules.attachment_reassignment import attachment_reassignment_template
 
     if reassignment := attachment_reassignment_template(text):
         return reassignment
@@ -405,6 +435,11 @@ def _source_context_resolution_template(
     scheduled_skip = scheduled_turn_skip_effect_template(text)
     if scheduled_skip is not None:
         return scheduled_skip
+    from ..rules.target_spell_counter_protection import target_spell_counter_protection_template
+
+    target_uncounterable = target_spell_counter_protection_template(text)
+    if target_uncounterable is not None:
+        return target_uncounterable
     untap_restriction = next_player_untap_effect_template(text)
     if untap_restriction is not None:
         return untap_restriction
@@ -417,19 +452,15 @@ def _source_context_resolution_template(
     if as_unblocked is not None:return as_unblocked
     permission=temporary_defender_permission_template(text,source_name=card_name,source_is_permanent=source_is_permanent,source_card_types=tuple(source_card_types))
     if permission is not None:return permission
-    from .hand_entry_collection_templates import private_hand_collection_template
     collection = private_hand_collection_template(text)
     if collection is not None:
         return collection
-    from ..rules.cast_history_token_copy import template as cast_history_token_copy_template
 
     if cast_history_copy := cast_history_token_copy_template(text):
         return cast_history_copy
-    from ..rules.squirrel_token_copy import template as squirrel_token_copy_template
 
     if squirrel_copy := squirrel_token_copy_template(text):
         return squirrel_copy
-    from ..rules.hand_graveyard_land_entry import template as hand_graveyard_land_template
     if hand_graveyard_entry := hand_graveyard_land_template(text):return hand_graveyard_entry
     hand_entry=(fixed_attacking_card_entry_template(text) or fixed_private_hand_entry_followup_template(text)
         or fixed_draw_then_hand_entry_template(text))
@@ -443,7 +474,6 @@ def _source_context_resolution_template(
                or whole_hand_discard_draw_sequence_template(text) or whole_hand_discard_public_draw_sequence(text, source_name=card_name))
     if discard is not None:
         return discard
-    from .die_roll_draw_templates import controller_hand_count_draw_and_size_template
 
     if hand_count := controller_hand_count_draw_and_size_template(text):
         return hand_count
@@ -465,15 +495,12 @@ def _source_context_resolution_template(
     ) or fixed_control_set_effect_template(text)
     if control is not None:
         return control.compiled()
-    from .monarch_exile import monarch_exile_pair
     if source_is_permanent and text.strip().casefold() == (
         "exile target creature an opponent controls until an opponent becomes the monarch."
     ):
         return monarch_exile_pair()
     conditional=conditional_source_exile_template(text,card_name=card_name,source_is_permanent=source_is_permanent)
     if conditional is not None:return conditional.compiled()
-    from ..rules.graveyard_exchange_model import graveyard_exchange_effects
-    from ..linked_exile_return_model import LINKED_EXILE_RETURN_MECHANIC
 
     if source_is_permanent is False and " ".join(text.split()).casefold() == (
         "each player exiles all creature cards from their graveyard, then sacrifices all creatures "
@@ -485,35 +512,72 @@ def _source_context_resolution_template(
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
-    from .ring_templates import fixed_ring_legendary_color_search_template
+    global _LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE
+    if _LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE is None:
+        from .direct_target import direct_permanent_target_spec
+        from .ring_templates import fixed_ring_legendary_color_search_template
+        from .permanent_protection_life import permanent_protection_then_life_template
+        from .event_outcome_templates import fixed_target_player_loss_template
+        from .main_phase_combat_templates import main_phase_combat_template
+        from .apnap_library_reveals import apnap_library_reveal_round_template
+        from .airbend_templates import (
+            airbend_and_cast_restriction_template, airbend_modal_controlled_creature_template, airbend_nonland_draw_template,
+        )
+        from .library_search_templates import private_search_random_discard_effect_template
+        from .player_life_exchange import player_life_exchange_template
+        from .post_exchange_token import post_exchange_token_spell_template
+        from .created_token_fights import created_token_fight_template
+        from .temporary_self_copy_templates import temporary_copy_subject_template, temporary_creature_copy_set_template
+        from .persistent_public_copy import persistent_public_copy_template
+        from .entry_designation_templates import source_linked_designation_target_template
+        from .bounded_hand_cast_templates import bounded_hand_cast_template
+        from .subtype_transform_templates import fixed_subtype_transform_effect_template
+        from .target_land_type_templates import fixed_target_land_type_template, target_land_type_choice_template
+        from .graveyard_recycling_templates import graveyard_recycling_template
+        from .search_allocation_templates import search_allocation_template
+        from .conditional_search_templates import conditional_search_effect_template
+        from .graveyard_copy_cast_templates import graveyard_copy_cast_template
+        from . import targeted_graveyard_cast_templates as _targeted_graveyard_cast_templates
+        from .reanimation_entry_counter_templates import conditional_reanimation_entry_counter_template
+        from .conditional_target_preparation import fixed_target_color_result_template
+        from . import fixed_top_order_templates as _fixed_top_order_templates
+        from .temporary_player_rule_templates import temporary_player_rule_template
+        from . import random_graveyard_returns as _random_graveyard_returns
+        from .manifest_templates import manifest_effect_template
+        from .cloak_templates import cloak_effect_template
+        _LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE = (direct_permanent_target_spec, fixed_ring_legendary_color_search_template, permanent_protection_then_life_template, fixed_target_player_loss_template, main_phase_combat_template, apnap_library_reveal_round_template, airbend_and_cast_restriction_template, airbend_modal_controlled_creature_template, airbend_nonland_draw_template, private_search_random_discard_effect_template, player_life_exchange_template, post_exchange_token_spell_template, created_token_fight_template, temporary_copy_subject_template, temporary_creature_copy_set_template, persistent_public_copy_template, source_linked_designation_target_template, bounded_hand_cast_template, fixed_subtype_transform_effect_template, fixed_target_land_type_template, target_land_type_choice_template, graveyard_recycling_template, search_allocation_template, conditional_search_effect_template, graveyard_copy_cast_template, _targeted_graveyard_cast_templates, conditional_reanimation_entry_counter_template, fixed_target_color_result_template, _fixed_top_order_templates, temporary_player_rule_template, _random_graveyard_returns, manifest_effect_template, cloak_effect_template)
+    (direct_permanent_target_spec, fixed_ring_legendary_color_search_template, permanent_protection_then_life_template, fixed_target_player_loss_template, main_phase_combat_template, apnap_library_reveal_round_template, airbend_and_cast_restriction_template, airbend_modal_controlled_creature_template, airbend_nonland_draw_template, private_search_random_discard_effect_template, player_life_exchange_template, post_exchange_token_spell_template, created_token_fight_template, temporary_copy_subject_template, temporary_creature_copy_set_template, persistent_public_copy_template, source_linked_designation_target_template, bounded_hand_cast_template, fixed_subtype_transform_effect_template, fixed_target_land_type_template, target_land_type_choice_template, graveyard_recycling_template, search_allocation_template, conditional_search_effect_template, graveyard_copy_cast_template, _targeted_graveyard_cast_templates, conditional_reanimation_entry_counter_template, fixed_target_color_result_template, _fixed_top_order_templates, temporary_player_rule_template, _random_graveyard_returns, manifest_effect_template, cloak_effect_template) = _LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE
+    from .untargeted_untap_templates import fixed_land_untap_choice_template
+
+    clause = " ".join(text.casefold().split()).removesuffix(".")
+    for subject in ("target creature", "target permanent"):
+        passive = clause == f"all damage dealt to {subject} is healed"
+        if passive or clause == f"heal all damage dealt to {subject}":
+            spec = direct_permanent_target_spec(subject)
+            if spec is None:
+                return None
+            return ("fixed-target-heal-v1", ({"op": "heal", "target": "$target.0",
+                                               "passive": passive},),
+                    spec.to_target_schema(), ("cr-115-targets", "heal"))
 
     if ring_search := fixed_ring_legendary_color_search_template(text):
         return ring_search
-    from .crew_nodes import targeted_vehicle_animation_template
+    from .crew_nodes import self_vehicle_animation_template, targeted_vehicle_animation_template
 
+    if self_animation := self_vehicle_animation_template(text):
+        return self_animation
     if vehicle_animation := targeted_vehicle_animation_template(text):
         return vehicle_animation
-    from .permanent_protection_life import permanent_protection_then_life_template
 
     if protection := permanent_protection_then_life_template(text):
         return protection
     """Retain the precedence of leaves that do not inspect source context."""
-    from .event_outcome_templates import fixed_target_player_loss_template
-    from .main_phase_combat_templates import main_phase_combat_template
 
     if lost_game := fixed_target_player_loss_template(text):
         return lost_game
 
     if extra_combat := main_phase_combat_template(text):
         return extra_combat
-    from .apnap_library_reveals import apnap_library_reveal_round_template
-    from .airbend_templates import (
-        airbend_and_cast_restriction_template, airbend_modal_controlled_creature_template, airbend_nonland_draw_template,
-    )
-    from .library_search_templates import private_search_random_discard_effect_template
-    from .player_life_exchange import player_life_exchange_template
-    from .post_exchange_token import post_exchange_token_spell_template
-    from .created_token_fights import created_token_fight_template
 
     if closed := (private_search_random_discard_effect_template(text)
                   or apnap_library_reveal_round_template(text)
@@ -530,43 +594,45 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
                   or restrict_controller_lands_after_fixed_effect_template(text)
                   or target_combat_prevention_two_untaps_template(text)):
         return closed
-    from .temporary_self_copy_templates import temporary_copy_subject_template, temporary_creature_copy_set_template
-    from .persistent_public_copy import persistent_public_copy_template
 
     if copy := (temporary_creature_copy_set_template(text) or temporary_copy_subject_template(text)
                 or persistent_public_copy_template(text)):
         return copy
     if greatest_power := _greatest_power_target_template(text):
         return greatest_power
-    from .entry_designation_templates import source_linked_designation_target_template
     if linked_target := source_linked_designation_target_template(text):
         return linked_target
-    from .bounded_hand_cast_templates import bounded_hand_cast_template
     hand_cast = bounded_hand_cast_template(text)
     if hand_cast is not None:return hand_cast.compiled()
-    from .subtype_transform_templates import fixed_subtype_transform_effect_template
     transform = fixed_subtype_transform_effect_template(text)
     if transform is not None:return transform
-    from .target_land_type_templates import fixed_target_land_type_template, target_land_type_choice_template
     fixed = fixed_target_land_type_template(text)
     if fixed is not None:
         return fixed
     choice = target_land_type_choice_template(text)
     if choice is not None:return choice
-    from .graveyard_recycling_templates import graveyard_recycling_template
     recycling = graveyard_recycling_template(text)
     if recycling is not None:return recycling.compiled()
-    from .search_allocation_templates import search_allocation_template
+    from ..semantic_runtime.random_hand_look import random_hand_look_delayed_draw_template
+    random_hand = random_hand_look_delayed_draw_template(text)
+    if random_hand is not None:return random_hand
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_template
+    gy_loss = turn_graveyard_loss_template(text)
+    if gy_loss is not None:return gy_loss
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_template
+    goad_red = goad_draw_add_red_template(text)
+    if goad_red is not None:return goad_red
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_template
+    prep = target_become_prepared_template(text)
+    if prep is not None:return prep
+    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_template
+    mz_copy = multi_zone_artifact_copy_template(text)
+    if mz_copy is not None:return mz_copy
     allocation = search_allocation_template(text)
     if allocation is not None:return allocation
-    from .conditional_search_templates import conditional_search_effect_template
     conditional_search=conditional_search_effect_template(text,source_name='This source')
     if conditional_search is not None:return conditional_search
-    from .graveyard_copy_cast_templates import graveyard_copy_cast_template
-    from .targeted_graveyard_cast_templates import targeted_graveyard_cast_template
-    from .reanimation_entry_counter_templates import conditional_reanimation_entry_counter_template
 
-    from .conditional_target_preparation import fixed_target_color_result_template
 
     if (target_color_result := fixed_target_color_result_template(text)) is not None:
         return target_color_result
@@ -574,22 +640,19 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
         return conditional_return
     if (copy_cast := graveyard_copy_cast_template(text)) is not None:
         return copy_cast
-    if (graveyard_cast := targeted_graveyard_cast_template(text)) is not None:
+    if (graveyard_cast := _targeted_graveyard_cast_templates.targeted_graveyard_cast_template(text)) is not None:
         return graveyard_cast
-    from .untargeted_untap_templates import fixed_land_untap_choice_template
     untap = fixed_land_untap_choice_template(text)
     if untap is not None:return untap
-    from .fixed_top_order_templates import fixed_top_order_template
-    top_order=fixed_top_order_template(text)
+    top_order=_fixed_top_order_templates.fixed_top_order_template(text)
     if top_order is not None:return top_order
-    from .temporary_player_rule_templates import temporary_player_rule_template
     cast_restriction=temporary_player_rule_template(text)
     if cast_restriction is not None:return cast_restriction
-    from .random_graveyard_returns import random_graveyard_exile_cast_template, random_graveyard_return_template
-    random_return=random_graveyard_return_template(text) or random_graveyard_exile_cast_template(text)
+    random_return=(
+        _random_graveyard_returns.random_graveyard_return_template(text)
+        or _random_graveyard_returns.random_graveyard_exile_cast_template(text)
+    )
     if random_return is not None:return random_return
-    from .manifest_templates import manifest_effect_template
-    from .cloak_templates import cloak_effect_template
     manifest = manifest_effect_template(text) or cloak_effect_template(text)
     if manifest is not None:
         return manifest
@@ -739,6 +802,23 @@ def _fixed_phase_out_template(text, *, card_name, source_is_permanent):
         target = direct_permanent_target_spec("target creature")
         return ("fixed-target-counter-then-phase-out-v1", counter_then_phase_out_effects(),
                 target.to_target_schema(), ("cr-122-counters", "cr-115-targets", PHASE_OUT_MECHANIC))
+    if source_is_permanent is True:
+        source_pat = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(
+            rf"Untap target creature you control\. It phases out until "
+            rf"(?:this (?:artifact|creature|enchantment|permanent)|{source_pat}) leaves the battlefield\.",
+            normalized, re.I,
+        ):
+            from ..replacement.immutable import thaw_value
+            from ..rules.battlefield_phase_hold import (
+                ACTIVATED_BATTLEFIELD_PHASE_HOLD_SCHEMA, BATTLEFIELD_PHASE_HOLD_MECHANIC,
+                activated_battlefield_phase_hold_effects,
+            )
+
+            return ("activated-untap-phase-out-until-source-departs-v1",
+                    activated_battlefield_phase_hold_effects(),
+                    thaw_value(ACTIVATED_BATTLEFIELD_PHASE_HOLD_SCHEMA),
+                    ("tap-and-untap", PHASE_OUT_MECHANIC, BATTLEFIELD_PHASE_HOLD_MECHANIC, "cr-115-targets"))
     match = re.fullmatch(r"(?P<subject>.+?) phases out\.?", normalized, re.I)
     if match is None:
         return None
@@ -788,24 +868,34 @@ def _greatest_power_target_template(text: str) -> CompiledEffectTemplate | None:
 
 
 def _source_reference_resolution_template(text, *, card_name, source_is_permanent, attachment):
-    from .controller_damage_redirection import controller_damage_redirection_template
+    global _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE
+    if _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE is None:
+        from .controller_damage_redirection import controller_damage_redirection_template
+        from ..rules.combat_prevention_draw import combat_prevention_draw_grant_template
+        from .referenced_damage_templates import attachment_fixed_damage_template
+        from .collective_source_damage_templates import collective_source_damage_spell_template
+        from .source_directed_redirect import source_directed_redirect_template
+        from ..rules.counter_marked_keep import keep_counter_effect
+        from .secret_number_templates import secret_number_extremes_template
+        _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE = (controller_damage_redirection_template, combat_prevention_draw_grant_template, attachment_fixed_damage_template, collective_source_damage_spell_template, source_directed_redirect_template, keep_counter_effect, secret_number_extremes_template)
+    (controller_damage_redirection_template, combat_prevention_draw_grant_template, attachment_fixed_damage_template, collective_source_damage_spell_template, source_directed_redirect_template, keep_counter_effect, secret_number_extremes_template) = _LAZY_IMPORTS__SOURCE_REFERENCE_RESOLUTION_TEMPLATE
+    from .optional_source_damage_templates import optional_source_damage_template
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_template
 
     if redirection := controller_damage_redirection_template(
         text, source_is_permanent=source_is_permanent, source_attachment_relation=attachment,
     ):
         return redirection
-    from ..rules.combat_prevention_draw import combat_prevention_draw_grant_template
+    if card_name and (purse := roll_d4_treasures_pass_right_template(text, source_name=card_name)) is not None:
+        return purse
+    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_return_template
+    if card_name and (gv := ghost_vacuum_return_template(text, source_name=card_name)) is not None:
+        return gv
 
     combat_draw = combat_prevention_draw_grant_template(text)
     if combat_draw is not None:
         return combat_draw
 
-    from .referenced_damage_templates import attachment_fixed_damage_template
-    from .optional_source_damage_templates import optional_source_damage_template
-    from .collective_source_damage_templates import collective_source_damage_spell_template
-    from .source_directed_redirect import source_directed_redirect_template
-    from ..rules.counter_marked_keep import keep_counter_effect
-    from .secret_number_templates import secret_number_extremes_template
 
     if (source_is_permanent is False and " ".join(text.casefold().split()) ==
             "each player puts a vow counter on a creature they control and sacrifices the rest. "
@@ -828,30 +918,40 @@ def _source_reference_resolution_template(text, *, card_name, source_is_permanen
 
 def _referenced_resolution_template(text, *, card_name, source_is_permanent, source_card_types,
                                     source_attachment_relation):
-    from ..rules.announced_damage_draw import template as announced_damage_draw_template
-    from ..rules.attacker_cadet import activation_template as cadet_haste_template
-    from ..rules.damage_discard_sacrifice import template as damage_discard_sacrifice_template
-    from ..rules.dragon_attack_hand_entry import template as dragon_attack_hand_entry_template
-    from ..rules.mixed_owner_library_choice import template as mixed_owner_library_template
-    from ..rules.player_graveyard_selected_shuffle import template as player_graveyard_shuffle_template
-    from ..rules.narset_discard_reflexive import template as narset_discard_template
-    from ..rules.narset_loyalty_mana import template as narset_plus_template
-    from ..rules.opponent_block_control import template as opponent_block_control_template
-    from ..rules.optional_hand_plot import template as optional_hand_plot_template
-    from ..rules.optional_saga_death_returns import template as optional_saga_return_template
-    from ..rules.pirate_damage_control import template as pirate_damage_control_template
-    from ..rules.player_turn_life_repeat import template as player_turn_life_template
-    from ..rules.saga_treasure_sacrifice import template as saga_treasure_sacrifice_template
-    from ..rules.shrine_reveal_entry import template as shrine_reveal_entry_template
-    from ..rules.ultimatum_search import template as ultimatum_search_template
-    from .mythos_keep_types import mythos_template
+    global _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE
+    if _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE is None:
+        from ..rules.announced_damage_draw import template as announced_damage_draw_template
+        from ..rules.attacker_cadet import activation_template as cadet_haste_template
+        from ..rules.damage_discard_sacrifice import template as damage_discard_sacrifice_template
+        from ..rules.dragon_attack_hand_entry import template as dragon_attack_hand_entry_template
+        from ..rules.mixed_owner_library_choice import template as mixed_owner_library_template
+        from ..rules.player_graveyard_selected_shuffle import template as player_graveyard_shuffle_template
+        from ..rules.narset_discard_reflexive import template as narset_discard_template
+        from ..rules.narset_loyalty_mana import template as narset_plus_template
+        from ..rules.opponent_block_control import template as opponent_block_control_template
+        from ..rules.optional_hand_plot import template as optional_hand_plot_template
+        from ..rules.optional_saga_death_returns import template as optional_saga_return_template
+        from ..rules.pirate_damage_control import template as pirate_damage_control_template
+        from ..rules.player_turn_life_repeat import template as player_turn_life_template
+        from ..rules.saga_treasure_sacrifice import template as saga_treasure_sacrifice_template
+        from ..rules.shrine_reveal_entry import template as shrine_reveal_entry_template
+        from ..rules.dack_fayden_helping_hand import template as dack_fayden_helping_hand_template
+        from ..rules.aurora_awakener_vivid import template as aurora_awakener_vivid_template
+        from ..rules.ultimatum_search import template as ultimatum_search_template
+        from .mythos_keep_types import mythos_template
+        from .scoped_target_colors import scoped_target_color_template
+        _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE = (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, dack_fayden_helping_hand_template, aurora_awakener_vivid_template, ultimatum_search_template, mythos_template, scoped_target_color_template)
+    (announced_damage_draw_template, cadet_haste_template, damage_discard_sacrifice_template, dragon_attack_hand_entry_template, mixed_owner_library_template, player_graveyard_shuffle_template, narset_discard_template, narset_plus_template, opponent_block_control_template, optional_hand_plot_template, optional_saga_return_template, pirate_damage_control_template, player_turn_life_template, saga_treasure_sacrifice_template, shrine_reveal_entry_template, dack_fayden_helping_hand_template, aurora_awakener_vivid_template, ultimatum_search_template, mythos_template, scoped_target_color_template) = _LAZY_IMPORTS__REFERENCED_RESOLUTION_TEMPLATE
 
     referenced = (cadet_haste_template(text)
                   or (source_is_permanent is False and announced_damage_draw_template(text))
                   or (source_is_permanent and damage_discard_sacrifice_template(text, source_name=card_name))
                   or mixed_owner_library_template(text)
                   or pirate_damage_control_template(text) or player_turn_life_template(text)
-                  or shrine_reveal_entry_template(text) or saga_treasure_sacrifice_template(text)
+                  or shrine_reveal_entry_template(text)
+                  or dack_fayden_helping_hand_template(text)
+                  or aurora_awakener_vivid_template(text)
+                  or saga_treasure_sacrifice_template(text)
                   or optional_hand_plot_template(text) or dragon_attack_hand_entry_template(text)
                   or optional_saga_return_template(text)
                   or player_graveyard_shuffle_template(text)
@@ -863,7 +963,6 @@ def _referenced_resolution_template(text, *, card_name, source_is_permanent, sou
                       attachment=source_attachment_relation))
     if referenced is not None:
         return referenced
-    from .scoped_target_colors import scoped_target_color_template
 
     return scoped_target_color_template(text, compile_leaf=lambda clause: typed_resolution_effect_template(
         clause, card_name=card_name, source_is_permanent=source_is_permanent, source_card_types=source_card_types,
@@ -890,13 +989,71 @@ def typed_resolution_effect_template(
         from .time_travel import targeted_time_template
         if result := targeted_time_template(text, card_name):
             return result
-    if source_is_permanent is False and text.startswith("Time travel"):
+    if text.startswith("Time travel"):
         from .time_travel import time_travel_template
         return time_travel_template(text)
-    if source_is_permanent is False and text.casefold().endswith("untap them."):
+    # These sentences describe one event. Sequential sentences must never
+    # be collapsed into this instruction. Bind "you" only at resolution.
+    result = {
+        "the game is a draw.": "draw",
+        "you simultaneously win and lose the game.": "controller_win_and_loss",
+        "you win and lose the game simultaneously.": "controller_win_and_loss",
+        "you simultaneously lose and win the game.": "controller_win_and_loss",
+        "you lose and win the game simultaneously.": "controller_win_and_loss",
+    }.get(text.casefold())
+    if result is not None:
+        return ("simultaneous-result-v1", ({"op": "simultaneous_result", "result": result},),
+                None, ("cr-104-ending-the-game",))
+    if source_is_permanent is False and card_name:
+        from . import regex_working_set as re
+        from ..rules.source_references import SourceReferenceSpec
+
+        source_pattern = SourceReferenceSpec(card_name).regex_pattern
+        if re.fullmatch(
+            rf"{source_pattern} deals damage equal to the exiled card['’]s power "
+            r"to each creature and each planeswalker\.?",
+            text,
+            re.IGNORECASE,
+        ):
+            from ..rules.paid_exile_creature_power import PAID_EXILE_POWER_TEMPLATE, corpse_explosion_effect
+
+            return (PAID_EXILE_POWER_TEMPLATE, (corpse_explosion_effect(),), None, ("cr-120-damage",))
+    if source_is_permanent is False and text.casefold().replace("’", "'") == (
+        "tap target untapped creature you control. if you do, add an amount of {c} equal to that creature's mana value."
+    ):
+        return (
+            "tap-target-creature-you-untapped-add-mana-value-v1",
+            ({"op": "tap", "card": "$target.0", "if_tapped_add_colorless_mana_value": 1},),
+            {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["creature"], "controller_relation": "you",
+                "state_predicate": {
+                    "entered_this_turn": False, "tapped": False,
+                    "counter_name": None, "minimum_counter_count": None,
+                },
+            },
+            ("tap-and-untap", "cr-115-targets"),
+        )
+    if source_is_permanent is False and text.casefold() in {
+        "draw a card for each spell you've cast this turn from anywhere other than your hand.",
+        "draw a card for each spell you’ve cast this turn from anywhere other than your hand.",
+    }:
+        from ..rules.nonhand_cast_draw import (
+            NONHAND_CAST_DRAW_MECHANIC, NONHAND_CAST_DRAW_TEMPLATE, nonhand_cast_draw_effect,
+        )
+
+        return (
+            NONHAND_CAST_DRAW_TEMPLATE,
+            (nonhand_cast_draw_effect(),),
+            None,
+            (NONHAND_CAST_DRAW_MECHANIC, "cr-121-drawing-a-card"),
+        )
+    if source_is_permanent is False and text.casefold().endswith(("untap them.", "untap those creatures.")):
         from .fixed_public_characteristic_sets import controller_subtype_stat_untap_template
 
-        if untap := controller_subtype_stat_untap_template(text, spell=True):
+        equivalent = (text[:-len("untap those creatures.")] + "Untap them."
+                      if text.casefold().endswith("untap those creatures.") else text)
+        if untap := controller_subtype_stat_untap_template(equivalent, spell=True):
             return untap
     if source_is_permanent is False and "hexproof" in text.casefold():
         from _quorune_rules_native import TemporaryInteractionCompiler
@@ -913,6 +1070,10 @@ def typed_resolution_effect_template(
 
             return TEMPLATE, (revolt_destruction_effect(),), revolt_destruction_schema(), ("destroy", "cr-115-targets")
     if source_is_permanent is False:
+        from .attraction_templates import attraction_template
+
+        if attraction := attraction_template(text):
+            return attraction
         from .opponent_top_exile_templates import opponent_next_turn_top_exile_spell_template
 
         if exiled := opponent_next_turn_top_exile_spell_template(text):
@@ -943,13 +1104,23 @@ def _typed_zone_and_action_effect(
     source_card_types: Sequence[str] = (),
     source_attachment_relation: AttachmentReferenceKind | None = None,
 ) -> CompiledEffectTemplate | None:
-    from .targeted_graveyard_exile_templates import targeted_graveyard_exile_template
+    global _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT
+    if _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT is None:
+        from . import combat_removal_templates as _combat_removal_templates
+        from .targeted_graveyard_exile_templates import targeted_graveyard_exile_template
+        from .graveyard_return_choice_templates import graveyard_return_choice_template
+        from .controlled_return_templates import controlled_return_template
+        from .fixed_dual_damage_templates import fixed_dual_damage_template
+        from .fixed_damage_roles import fixed_damage_role_template
+        from .per_player_target_sets import per_player_target_set_template
+        from .compound_target_sets import compound_target_set_effect_template
+        _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT = (targeted_graveyard_exile_template, graveyard_return_choice_template, _combat_removal_templates, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template)
+    (targeted_graveyard_exile_template, graveyard_return_choice_template, _combat_removal_templates, controlled_return_template, fixed_dual_damage_template, fixed_damage_role_template, per_player_target_set_template, compound_target_set_effect_template) = _LAZY_IMPORTS__TYPED_ZONE_AND_ACTION_EFFECT
+    combat_removal_effect_template = _combat_removal_templates.combat_removal_effect_template
     exile_choice = targeted_graveyard_exile_template(text)
     if exile_choice is not None:return exile_choice
-    from .graveyard_return_choice_templates import graveyard_return_choice_template
     returned = graveyard_return_choice_template(text)
     if returned is not None:return returned
-    from .combat_removal_templates import combat_removal_effect_template
     combat_removal = combat_removal_effect_template(text)
     if combat_removal is not None:
         return combat_removal
@@ -977,12 +1148,9 @@ def _typed_zone_and_action_effect(
     )
     if attachment is not None:
         return attachment
-    from .controlled_return_templates import controlled_return_template
     controlled_return = controlled_return_template(text, source_is_permanent=source_is_permanent)
     if controlled_return is not None:
         return controlled_return
-    from .fixed_dual_damage_templates import fixed_dual_damage_template
-    from .fixed_damage_roles import fixed_damage_role_template
     roles=fixed_damage_role_template(text,card_name=card_name,source_is_permanent=source_is_permanent)
     if roles is not None:return roles
     dual_damage = fixed_dual_damage_template(text,card_name=card_name,source_is_permanent=source_is_permanent)
@@ -1016,10 +1184,8 @@ def _typed_zone_and_action_effect(
         return fixed_player_counter_placement.compiled()
     if (affected_object := _affected_player_object_effect_template(text, card_name=card_name)) is not None:
         return affected_object
-    from .per_player_target_sets import per_player_target_set_template
     per_player=per_player_target_set_template(text)
     if per_player is not None:return per_player
-    from .compound_target_sets import compound_target_set_effect_template
     if compound := compound_target_set_effect_template(text):return compound
     fixed_homogeneous_target_set = (
         fixed_homogeneous_target_set_effect_template(text)

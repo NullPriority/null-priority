@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 
@@ -23,8 +24,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
                 self.assert_whole_admission(source.printed_name)
                 action = self.ready(s,source,{"C":6,"B":1,"G":1})
                 self.checkpoint(s)
-                cast = s.act("pilot:A", {"action_id":action["id"],"pay":"auto"})
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, s.act, "pilot:A", {"action_id":action["id"],"pay":"auto"})
                 pending = self.resolve(s)
                 if has_choice:
                     self.assertEqual(("semantic.choice",["A"]), (pending.kind,pending.actors))
@@ -35,8 +35,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
                     self.assertFalse(s.act("pilot:A",{"action_id":"choose","card":land.ref}).ok)
                     self.assertEqual(before, authoritative_state_hash(s.state))
                     s = self.replay(s,load=True)
-                    chosen = s.act("pilot:A",{"action_id":"choose","card":first.ref})
-                    self.assertTrue(chosen.ok,chosen.summary)
+                    chosen = scenario.accepted_action(self, s.act, "pilot:A",{"action_id":"choose","card":first.ref})
                     self.assertIsNone(self.resolve(s))
                 else:
                     self.assertIsNone(pending)
@@ -197,8 +196,7 @@ class AdditionalConditionalModifierRuntimeTests(PublicStateActionFixture, unitte
         self.assertFalse(session.act('pilot:B', {'action_id': 'choose', 'choice': 'apply'}).ok)
         self.assertEqual(before, session.state.to_dict())
         self.replay(session, load=True)
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'choice': 'apply'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'choice': 'apply'})
         self.resolve(session)
         self.assertEqual(hand+1, len(session.state.players['A'].zones['hand']))
         self.assertEqual('graveyard', session.state.cards[black.object_id].zone)
@@ -303,9 +301,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(game.engine, "Disenchant", zone="hand", ref="shredder-removal")
         revival = self.add(game.engine, "Noxious Revival", zone="hand", ref="land-revival")
         second = self.add(game.engine, "Thought Scour", zone="hand", ref="second-mill")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "U": 2, "W": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "U": 2, "W": 1, "G": 1})
         self.assertNotIn(stale.ref, json.dumps(game.packet("pilot:A", full=True)))
         self.cast_for(game, "A", mill, ["B"])
         self.resolve_top(game)
@@ -350,12 +346,10 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                     self.add(game.engine, "Rest in Peace", seat="D", ref="redirect-graveyards")
                 for card in (source, other, bell):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                           if row["id"].startswith(f"activate:{bell.ref}:"))
-                result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
                 self.resolve_top(game)
                 groups = self.land_groups(game)
                 if replaced:
@@ -385,9 +379,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                 pilot = self.add(game.engine, "Grizzly Bears", ref="crew-pilot")
                 self.add(game.engine, "Fervor", ref="crew-haste")
                 cards = [self.add(game.engine, "Forest", zone="library", ref=f"attack-land-{index}") for index in range(size)]
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 offer, = (row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                           if row["id"].startswith(f"activate:{source.ref}:"))
                 crew = game.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
@@ -406,8 +398,7 @@ class GroupedLibraryLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                     if choice == "apply":
                         group, = self.land_groups(game)
                         self.assertEqual({card.ref for card in cards}, set(self.current_group_refs(group)))
@@ -519,8 +510,7 @@ class OwnedLandArrivalGroupNativeTests(InheritedNativeFixture, unittest.TestCase
             self.assert_closed(game, exile)
         for source in (a, b, spell):
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", spell)
         self.resolve_top(game)
         return game, (a, b), (first, second, foreign)
@@ -549,8 +539,7 @@ class OwnedLandArrivalGroupNativeTests(InheritedNativeFixture, unittest.TestCase
         small = self.add(game.engine, "One Line Down", zone="hand")
         for card in (source, large, small):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for spell, number in ((large, 2), (small, 1)):
             self.cast(game, "A", spell)
             self.resolve_top(game)

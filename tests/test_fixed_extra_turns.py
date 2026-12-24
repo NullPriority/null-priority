@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -13,6 +15,7 @@ from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -69,7 +72,7 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
             with self.subTest(neighbor=neighbor):
                 self.assertTrue(self.compile(prefix + neighbor, type_line="Artifact").material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == FIXED_NEXT_TURN_CONTROL_CAPABILITY).update(
             status="blocked", blockers=["next-turn control unavailable"],
         )
@@ -139,7 +142,7 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
             target_schema=None, mechanic_ids=node.mechanics))
         self.assertNotIn("turn.extra.fixed_after_current", capability_dependencies_for_node(
             effects=({**effect, "quantity": True},), target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "turn.extra.fixed_after_current").update(
             status="blocked", blockers=["extra turn scheduler unavailable"])
         blocked = compile_oracle_card(turn_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -166,10 +169,7 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Extra turns", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -200,8 +200,7 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
                 principal = session.pending_principals()[0]
                 context = session.packet(principal, full=True)["decision"]["ctx"]
                 cards = [card["id"] for card in context["hand"][:context["count"]]]
-                discarded = session.act(principal, {"a": "discard", "cards": cards})
-                self.assertTrue(discarded.ok, discarded.summary)
+                discarded = scenario.accepted_action(self, session.act, principal, {"a": "discard", "cards": cards})
                 continue
             self.assertEqual("priority", session.state.pending_decision.kind)
             passed = session.act(session.pending_principals()[0], {"action_id": "pass"})
@@ -258,8 +257,7 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        activated = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(0, session.state.cards[source.object_id].counters.get("charge", 0))
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.extra_turns)
@@ -307,7 +305,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
         self.assertEqual("exact", result.status, result.material_residuals)
         node, = (node for face in result.faces for node in face.nodes if node.kind == "triggered_ability")
         self.assertEqual(oracle[node.span.start:node.span.end], node.text)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY)
         capability.update(status="blocked", blockers=["The related untap skip and tap authority was withheld"])
@@ -377,7 +375,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
                 self.assertIsNone(scheduled_turn_skip_effect_template(text))
 
         text = "Target player skips their next draw step."
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == TURN_SKIP_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn for the dependency test"])
         self.assertNotEqual("exact", compile_oracle_card(turn_record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -439,8 +437,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, murder, *cards.values()):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"C": 1, "U": 1, "W": 2})
-        self.prepare(game, mana={"C": 5, "B": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2, "U": 2})
         self.cast(game, "A", murder, [source.ref])
         self.assertEqual("semantic.target", self.resolve(game).kind)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
@@ -453,8 +450,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject_yosei_targets(self, game, targets, *, principal="pilot:A"):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, {"action_id": "choose", "targets": targets})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, {"action_id": "choose", "targets": targets})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_yosei_related_targets_untap_skip_and_phasing_replay(self):
@@ -476,8 +472,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in actions if row["id"].startswith("activate:" + cards["return"].ref + ":")
                    and "gains control" in row["label"].casefold())
-        result = game.act("pilot:C", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": action["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual("C", game.state.cards[stolen.object_id].controller)
         self.assertTrue(game.state.cards[phased.object_id].phased_out)
@@ -545,8 +540,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         warp = self.add(session.engine, "Time Warp", zone="hand")
         for source in (meditate, warp):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 5, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5, "U": 3})
         sequence = session.state.turn_sequence
         self.cast(session, "A", meditate)
         hand = len(session.state.players["A"].zones["hand"])
@@ -572,8 +566,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         angel.acquired_control_turn_count = -1
         for card in (source, angel):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 3, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 3, "W": 1})
         self.cast(session, "A", source)
         self.target(session, "A", ["B"])
         self.assertIsNone(self.resolve(session))
@@ -611,8 +604,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island")
         for source in (fatigue, warp, sovereign, bounce):
             self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 4, "U": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 4, "U": 3})
         self.cast(session, "A", fatigue, ["B"])
         self.assertIsNone(self.resolve(session))
         self.cast(session, "A", warp, ["B"])
@@ -633,8 +625,7 @@ class ScheduledTurnSkipRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:B", {**command, "replacement": "unknown"}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        accepted = session.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertEqual(1, len(session.state.scheduled_turn_skips))
         self.assertTrue(session.state.current_turn.extra)
         self.cast(session, "A", bounce, [sovereign.ref])
@@ -682,8 +673,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
 
     def reject(self, game, seat, command):
         initial = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(initial, authoritative_state_hash(game.state))
 
     def choose_opponent(self, game, seat, opponent):
@@ -693,8 +683,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
         command = {"action_id": "choose", "targets": [opponent]}
         self.reject(game, strangers, command)
         self.reject(game, seat, {**command, "targets": [seat]})
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def assert_private_view(self, game, seat, *, visible=(), hidden=()):
         encoded = json.dumps(game.packet(f"pilot:{seat}", full=True))
@@ -736,8 +725,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
         action = self.action(game, "A", source)
         command = {"action_id": action["id"], "pay": "manual", "payment": {"C": 5}}
         self.reject(game, "A", {**command, "payment": {"C": 4}})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         self.assertEqual(13, game.engine._effective_card_data(game.state.cards[source.object_id])["mana_value"])
         game = self.replay(game, load=True)
@@ -774,8 +762,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
         offered, = [row for row in decision["ctx"]["legal"]["actions"] if row.get("card") == borrowed.ref]
         command = {"action_id": offered["id"], "pay": "auto"}
         self.reject(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[mana_b.object_id].tapped)
         self.assertFalse(game.state.cards[mana_a.object_id].tapped)
@@ -829,16 +816,14 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
 
         self.priority(game, "C")
         concede = {"action_id": "concede", "choices": {"confirm_concede": True}}
-        result = game.act("pilot:C", concede)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", concede)
         self.assertFalse(game.state.players["C"].in_game)
         self.assertEqual("A", current_turn_controller(game.state, "B"))
         self.assert_private_view(game, "C", hidden=(private,))
         self.assert_private_view(game, "A", visible=(private,))
         self.priority(game, "B")
         self.reject(game, "A", concede)
-        result = game.act("pilot:B", concede)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", concede)
         self.assertFalse(game.state.players["B"].in_game)
         self.assertIsNone(current_turn_controller(game.state, "B"))
         if game.state.active_player == "B":

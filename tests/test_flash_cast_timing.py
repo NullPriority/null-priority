@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiled_cast_timing import (
@@ -31,6 +31,8 @@ from quorune.semantic_runtime.cast_permissions import (
     default_cast_permission_registry,
 )
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -41,7 +43,7 @@ class _NoRulingsDatabase:
 
 
 def _two_face_record() -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:face-pinned-flash",
         name="Daybound Adept // Nightfall Adept",
         mana_cost="{2}{U} // {2}{U}",
@@ -50,15 +52,10 @@ def _two_face_record() -> CardRecord:
         oracle_text="Flying\n//\nFlash, flying",
         power="2",
         toughness="2",
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
         keywords=("Flash", "Flying"),
-        produced_mana=(),
         layout="transform",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=(
             {
                 "name": "Daybound Adept",
@@ -75,7 +72,6 @@ def _two_face_record() -> CardRecord:
                 "keywords": ["Flash", "Flying"],
             },
         ),
-        raw={},
     )
 
 
@@ -84,9 +80,7 @@ class FlashCastTimingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -134,7 +128,7 @@ class FlashCastTimingTests(unittest.TestCase):
         )
         self.assertEqual("cast", offer["kind"])
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "cast",
@@ -143,8 +137,6 @@ class FlashCastTimingTests(unittest.TestCase):
                 "payment": {"C": 1, "G": 2},
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", endurance.zone)
         self.assertEqual(
             endurance.object_id,
@@ -272,7 +264,7 @@ class FlashCastTimingTests(unittest.TestCase):
         session, endurance = self.off_turn_fixture(seed=7020803)
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {
                 "a": "cast",
@@ -281,8 +273,6 @@ class FlashCastTimingTests(unittest.TestCase):
                 "payment": {"G": 1},
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual("hand", session.state.cards[endurance.object_id].zone)
 
@@ -325,7 +315,7 @@ class FlashCastTimingTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "cast",
@@ -334,13 +324,8 @@ class FlashCastTimingTests(unittest.TestCase):
                 "payment": {"C": 1, "G": 2},
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "flash-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "flash-cast-replay")
 
 
 if __name__ == "__main__":

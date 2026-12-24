@@ -22,7 +22,19 @@ def face_up_target_schema(relation):
         **({'controller_relation':relation} if relation!='any' else {})}
 
 
+AURA_FACE_UP_SCHEMA_VERSION = 3
+
+
 def validate_face_up_instruction(effect,*,allow_runtime_source=False):
+    # A controller-selected attachment is an explicit effect permission.
+    # Version one and its reviewed capability remain closed to this field.
+    if isinstance(effect, Mapping) and effect.get("schema_version") == AURA_FACE_UP_SCHEMA_VERSION:
+        ref = effect.get("aura_attachment_ref")
+        if (type(effect["schema_version"]) is not int or type(ref) is not str
+                or not ref or ref != ref.strip() or "_replacement_selections" in effect):
+            raise ValueError("Face-up Aura requires one explicit attachment choice")
+        effect = dict(effect, schema_version=1)
+        del effect["aura_attachment_ref"]
     allowed={'op','schema_version','card','reason'}|({'_runtime_source','_replacement_selections'} if allow_runtime_source else set())
     if (not isinstance(effect,Mapping) or set(effect)-allowed or not {'op','schema_version','card'}.issubset(effect)
             or effect['op']!=FACE_UP_EFFECT_OPERATION or type(effect['schema_version']) is not int

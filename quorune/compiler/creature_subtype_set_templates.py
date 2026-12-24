@@ -16,7 +16,7 @@ _REMOVE = re.compile(
 )
 _ADD = re.compile(
     r"(?P<subject>Up to two target creatures each|Creatures target player controls) get "
-    r"(?P<p>[+-]\d+)/(?P<t>[+-]\d+) and gain all creature types until end of turn\.", re.I,
+    r"(?P<p>[+-]\d+)/(?P<t>[+-]\d+) and (?P<change>gain|lose) all creature types until end of turn\.", re.I,
 )
 _BASE = re.compile(
     r"Until end of turn, target creature has base power and toughness (?P<p>\d+)/(?P<t>\d+), "
@@ -31,7 +31,11 @@ def _result(text):
         return CreatureSubtypeSetResult("one_creature", "none", modifier=(int(match["p"]), int(match["t"])))
     if match := _ADD.fullmatch(text):
         scope = "up_to_two_creatures" if match["subject"].casefold().startswith("up") else "target_players_creatures"
-        return CreatureSubtypeSetResult(scope, "all", modifier=(int(match["p"]), int(match["t"])))
+        subtype_set = "all" if match["change"].casefold() == "gain" else "none"
+        try:
+            return CreatureSubtypeSetResult(scope, subtype_set, modifier=(int(match["p"]), int(match["t"])))
+        except ValueError:
+            return None
     if match := _BASE.fullmatch(text):
         return CreatureSubtypeSetResult("one_creature", "all", base=(int(match["p"]), int(match["t"])), flying=True)
     return None

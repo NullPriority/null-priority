@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 
@@ -28,6 +28,24 @@ def attached_creature_no_other_creatures_condition():
     )
 
 
+def attached_creature_another_creature_condition():
+    """Require the attached creature's controller to control another creature."""
+    from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+    from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec
+    from .object_predicate import ObjectQuerySpec
+
+    return FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+        amount=1,
+        quantity=CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',)),
+            exclude_source=True,
+        ),
+        schema_version=2,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ConditionalRecipientSpec:
     role: str
@@ -43,13 +61,10 @@ class ConditionalRecipientSpec:
 
     @classmethod
     def from_dict(cls, value):
-        if cls is ConditionalRecipientSpec:
-            native = _generated_decode("decode_conditional_recipient_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'role'}:
+        fields = _native_codecs.decode_conditional_recipient_spec(value)
+        if fields is None:
             raise ValueError('Conditional recipient fields are closed')
-        return cls(value['role'], value['schema_version'])
+        return cls(**fields)
 
 
 def validate_conditional_recipient_descriptor(row):

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -170,8 +172,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_high_score_checks_power_at_resolution_and_keeps_the_counter_replacement(self):
@@ -185,8 +186,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
         self.add(game.engine, "Island")
         for card in (score, own, opponent, veil, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", veil, [own.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.state.cards[own.object_id].counters.get("+1/+1"))
@@ -211,8 +211,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
                 self.add(game.engine, "Forest", seat="B")
                 for card in (rider, rival, boost):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(rider, "C")])
                 self.assertEqual(1, len(self._queued(game, rider)))
                 if grow:
@@ -245,8 +244,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
                 self.add(game.engine, "Forest", seat="B")
                 for card in (enchantment, leader, body, buff):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.until(game, lambda s: s.state.step == "beginning_combat")
                 if mode == "initial_tie":
                     self.assertFalse(self._queued(game, enchantment))
@@ -281,8 +279,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
                     opponent = self.add(game.engine, "Walking Corpse", seat="B", ref="greatest-power-opponent")
                     self.assert_closed(game, controlled)
                     self.assert_closed(game, opponent)
-                self.prepare(game, active="D", actor="D")
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, active="D", actor="D")
                 self.finish_turn(game)
                 self.until(game, lambda s: s.state.active_player == "A" and s.state.step == "upkeep")
                 self.assertEqual(1, len(self._queued(game, empathy)))
@@ -303,8 +300,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
                     legit = {"action_id": "choose", "objects": [controlled.ref]}
                     self._reject(game, "C", legit)
                     game = self.replay(game, load=True)
-                    accepted = game.act("pilot:A", legit)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", legit)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(1, game.state.cards[controlled.object_id].counters.get("+1/+1"))
                     self.assertEqual(before, self._hand(game))
@@ -326,7 +322,7 @@ class GreatestCreaturePowerConditionTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declared = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (POWER, COUNTER):

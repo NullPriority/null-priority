@@ -1,4 +1,5 @@
 """Pinned CR702.103: a represented Bestow face can supply an Aura-mode quote."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -16,6 +17,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='casting.bestow.fixed_mana'
 QUOTE='Enchanted creature gets +4/+4 and has "When this creature becomes the target of a spell or ability, sacrifice it."'
@@ -44,7 +46,7 @@ class BestowTypedGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['Bestow parent withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['Bestow parent withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
@@ -80,8 +82,7 @@ class BestowTypedGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Bestow typed grants',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def bestow(self,session,source,target,*,reserve=None):
         self.priority(session,'A');offered=self.action(session,'A',session.state.cards[source.object_id])

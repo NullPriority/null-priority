@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """CR 601.2f/i: spell ordinals count committed casts, with closed type unions."""
 
 import json
@@ -8,8 +9,6 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -17,6 +16,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicCostSubjectCompilerTests(unittest.TestCase):
@@ -130,13 +130,9 @@ class PublicCostSubjectRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/legend-rule-exemption-cards.json',
             ROOT / 'tests/fixtures/cast-target-copy-cards.json',
         ], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public cost subject witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public cost subject witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def requirements(self, session, card):
         current = session.state.cards[card.object_id]
@@ -184,8 +180,7 @@ class PublicCostSubjectRuntimeTests(unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand")
         for card in (first, second, gallery, sorcery, phase, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 3})
 
         # Mirror Gallery keeps both legendary providers in play.
         self.assertEqual(4, fixed_generic_reduction(game.engine, "A", sorcery))

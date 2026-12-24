@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -8,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase
@@ -42,6 +44,8 @@ from quorune.rules.spell_cast_events import (
 from quorune.selection.storm import StormCompletionContext
 from quorune.storm import STORM_SEMANTIC_KEY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -78,10 +82,7 @@ class AbilityWordEventTriggerCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str):
         return compile_oracle_card(
@@ -270,10 +271,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -285,16 +283,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -382,11 +371,10 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             value["id"]
             for value in decision.payload_by_actor[seat]["triggers"]
         ]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {"action_id": "order", "triggers": refs},
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_targeted_cast_triggers_heroic_and_magecraft_in_one_batch(self):
         session = self.session(170001, players=4)
@@ -855,14 +843,13 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
                         )
                     )
                 engine._issue_attackers()
-                declared = session.act(
+                declared = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "a": "attack",
                         "atk": {card.ref: "B" for card in attackers},
                     },
                 )
-                self.assertTrue(declared.ok, declared.summary)
                 matching = [
                     item
                     for item in engine.state.stack
@@ -914,7 +901,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -922,7 +909,6 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         trigger = next(
             item for item in engine.state.stack if item.semantic_key == program.key
         )
@@ -940,11 +926,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             self.assertNotIn(source.logical_object_id, projected)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "ability-word-event-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ability-word-event-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

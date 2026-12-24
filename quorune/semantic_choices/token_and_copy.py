@@ -11,17 +11,33 @@ from ..semantic_runtime.intents import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _FABRICATE_OPERATION = "".join(("fabri", "cate"))
+
+
+def _can_receive_fabricate_counters(
+    query: SemanticChoiceQuery, ref: str | None, identity: str | None,
+) -> bool:
+    if not ref or not isinstance(identity, str) or not identity.strip():
+        return False
+    source = query.object(ref, zones=("battlefield",))
+    return (source is not None and not getattr(source, "phased_out", False)
+            and source.logical_object_id == identity)
+
+
+def _fabricate_amount(effect):
+    amount = effect.get("amount")
+    if type(amount) is not int or amount < 1:
+        raise SemanticChoiceError("Fabricate lost its printed or granted amount")
+    return amount
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +49,10 @@ class FabricateChoiceHandler:
     capability_dependencies: tuple[str, ...] = ()
     continuation_fields: tuple[str, ...] = (
         "amount",
+        "_fabricate_trigger",
         "_choice_actor",
         "_source_ref",
+        "_source_logical_object_id",
         "_legal_values",
         "_stack_label",
     )
@@ -55,47 +73,50 @@ class FabricateChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        source = (
-            context.query.object(context.source_ref or "")
-            if context.source_ref
-            else None
-        )
-        legal_values = ("counter", "token") if (
-            source is not None and source.zone == "battlefield"
+        amount = _fabricate_amount(effect)
+        if (getattr(context, "stack_controller", context.actor) != context.actor
+                or effect.get("op", self.operation) != self.operation):
+            raise SemanticChoiceError("Fabricate requires its resolving trigger controller")
+        legal_values = ("counter", "token") if _can_receive_fabricate_counters(
+            context.query, context.source_ref, context.source_logical_object_id,
         ) else ("token",)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose whether to put +1/+1 counter(s) on the source "
-                    "or create Servo token(s)."
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=legal_values,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": [
-                            {
-                                "id": value,
-                                "label": (
-                                    "Put +1/+1 counters on this creature"
-                                    if value == "counter"
-                                    else "Create Servo tokens"
-                                ),
-                            }
-                            for value in legal_values
-                        ],
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                "Choose whether to put +1/+1 counter(s) on the source "
+                "or create Servo token(s)."
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=legal_values,
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": [
+                        {
+                            "id": value,
+                            "label": (
+                                "Put +1/+1 counters on this creature"
+                                if value == "counter"
+                                else "Create Servo tokens"
+                            ),
+                        }
+                        for value in legal_values
+                    ],
+                }
             ),
             continuation_effect=FrozenMap(
                 {
                     **dict(effect),
+                    "_fabricate_trigger": (
+                        context.stack_ref, amount, legal_values,
+                        getattr(context, "semantic_program_id", None),
+                        getattr(context, "semantic_program_version", None),
+                    ),
                     "_choice_actor": context.actor,
                     "_source_ref": context.source_ref,
+                    "_source_logical_object_id": context.source_logical_object_id,
                     "_legal_values": legal_values,
                     "_stack_label": context.stack_label,
                 }
@@ -109,19 +130,41 @@ class FabricateChoiceHandler:
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
-        choice = str(response.get("choice") or "")
-        legal = {str(value) for value in effect.get("_legal_values", ())}
-        if choice not in legal:
+        frame = continuation.semantic_frame
+        if (continuation.handler_id != self.handler_id or continuation.handler_version != self.schema_version
+                or frame.stack_object != continuation.stack_ref or frame.controller != effect.get("_choice_actor")):
+            raise SemanticChoiceError("Fabricate trigger or controller changed")
+        choice = response.get("choice")
+        amount = _fabricate_amount(effect)
+        values = effect.get("_legal_values")
+        if not isinstance(values, (list, tuple)) or effect.get("op", self.operation) != self.operation:
+            raise SemanticChoiceError("Fabricate lost its original options")
+        legal = tuple(values)
+        # Older replay records have no trigger snapshot. They still undergo
+        # frame, controller, option, amount and live incarnation checks.
+        if "_fabricate_trigger" in effect:
+            saved = effect["_fabricate_trigger"]
+            if (not isinstance(saved, tuple) or len(saved) != 5 or type(saved[1]) is not int
+                    or saved[:3] != (continuation.stack_ref, amount, legal)
+                    or saved[3] is not None and saved[3:] != (
+                        frame.semantic_program_id, frame.semantic_program_version)):
+                raise SemanticChoiceError("Fabricate choice belongs to another trigger")
+        if legal not in (("counter", "token"), ("token",)) or choice not in legal:
             raise SemanticChoiceError(
                 "Choose an authoritative fabricate option"
             )
         actor = str(effect["_choice_actor"])
-        amount = max(0, int(effect.get("amount", 1)))
         label = str(effect["_stack_label"])
+        source_ref = str(effect.get("_source_ref") or "")
+        source = getattr(query, "resolution_source", None)
+        identity = effect.get("_source_logical_object_id")
+        # A departed source still creates Servos, but only for this trigger.
+        if source is not None and (source.stack_ref != continuation.stack_ref
+                                   or source.card_ref != source_ref
+                                   or source.logical_object_id != identity):
+            raise SemanticChoiceError("Fabricate resolution belongs to another trigger")
         if choice == "counter":
-            source_ref = str(effect.get("_source_ref") or "")
-            source = query.object(source_ref, zones=("battlefield",))
-            if source is None:
+            if not _can_receive_fabricate_counters(query, source_ref, identity):
                 raise SemanticChoiceError(
                     "The fabricate source is no longer on the battlefield"
                 )
@@ -149,7 +192,7 @@ class FabricateChoiceHandler:
                 ),
                 reason=label,
             )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,8 +261,10 @@ class TokenCopyChoiceHandler:
             except (TypeError, ValueError, KeyError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             if not count:
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="The announced Populate count is zero"))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="The announced Populate count is zero",
+                )
         options = tuple(
             row
             for row in context.query.objects(
@@ -230,10 +275,9 @@ class TokenCopyChoiceHandler:
             if row.token and (self.mode == "all" or "creature" in row.types)
         )
         if not options:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no eligible token"),
+                reason="no eligible token",
             )
         if repeated or optional_copy or source_bound:
             options = tuple(sorted(options, key=lambda row: row.ref))
@@ -243,25 +287,23 @@ class TokenCopyChoiceHandler:
             if self.mode == "populate"
             else "Choose a token for every other token to copy."
         )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=refs,
-                    zones=("battlefield",),
-                    controller_relation="actor",
-                    minimum=0 if optional_copy else 1,
-                    optional=optional_copy,
-                    predicates=FrozenMap({"token": True}),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=refs,
+                zones=("battlefield",),
+                controller_relation="actor",
+                minimum=0 if optional_copy else 1,
+                optional=optional_copy,
+                predicates=FrozenMap({"token": True}),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -327,9 +369,11 @@ class TokenCopyChoiceHandler:
                         or set(effect) - {"op", "attacking", "_choice_actor", "_legal_refs", "_stack_label", "_object_identities"}):
                     raise SemanticChoiceError("Attacking populate selection changed")
                 if not query.attacking_token_entry_allowed:
-                    return SemanticChoiceCompletion(intents=(CreateTokenIntent(
-                        actor=actor, controller=actor, name="", quantity=1, tapped=True,
-                        copy_of=row.ref, reason=label),))
+                    return intent_completion(
+                        intent=CreateTokenIntent(
+                            actor=actor, controller=actor, name="", quantity=1, tapped=True,
+                            copy_of=row.ref, reason=label),
+                    )
                 return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
                     "op": ATTACKING_TOKEN_OPERATION, "token_entry_version": 7,
                     "player": actor, "quantity": 1, "tapped": True,
@@ -370,7 +414,7 @@ class TokenCopyChoiceHandler:
                 raise SemanticChoiceError("A zero-count Populate cannot request a token choice")
             if count > 1:
                 remaining = (FrozenMap({**repeat, "count": count - 1}),)
-        return SemanticChoiceCompletion(intents=(intent,), prepend_effects=remaining)
+        return intent_completion(intent=intent, prepend_effects=remaining)
 
 
 def _source_bound_populate_intent(continuation, response, query, row, label):

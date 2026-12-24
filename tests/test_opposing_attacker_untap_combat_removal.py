@@ -1,22 +1,18 @@
 """Use the real transformed land and a declared opposing attacker."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history import current_turn_history_events
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,16 +20,11 @@ COMPASS = "Thaumatic Compass // Spires of Orazca"
 
 
 class OpposingAttackerUntapCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opposing-attacker-removal.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opposing-attacker-untap-combat-removal-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opposing attacker removal", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opposing-attacker-removal.sqlite3",
+        sources=("opposing-attacker-untap-combat-removal-cards.json",),
+        deck_name="Opposing attacker removal",
+    )
 
     def test_complete_printed_faces_preserve_search_transform_mana_and_exact_back_activation(self):
         card = self.db.lookup(COMPASS, fuzzy=False)
@@ -82,8 +73,7 @@ class OpposingAttackerUntapCombatRemovalTests(InheritedNativeFixture, unittest.T
             self.add(engine, "Plains", ref=f"spires-land-{index}")
         for card in (source, *controls):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         self.assertNotEqual("Spires of Orazca", game.state.cards[source.object_id].active_face)
@@ -119,8 +109,7 @@ class OpposingAttackerUntapCombatRemovalTests(InheritedNativeFixture, unittest.T
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [idle.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertTrue(game.state.cards[attacker.object_id].tapped)
         after = game.state.event_sequence
@@ -148,8 +137,7 @@ class OpposingAttackerUntapCombatRemovalTests(InheritedNativeFixture, unittest.T
         source, attacker, _ = self.transform_and_attack(game, bounce)
         action = self.offer(game, source)
         command = {"action_id": action["id"], "targets": [attacker.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.cast_for(game, "C", bounce, [attacker.ref])
         self.resolve_top(game)
         self.assertEqual("hand", game.state.cards[attacker.object_id].zone)

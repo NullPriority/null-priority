@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -54,6 +56,8 @@ from quorune.semantic_runtime.crew_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.tap_state import set_permanent_tapped
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 COMBINED_POWER_BONUS = "This creature saddles Mounts and crews Vehicles as though its power were 2 greater."
@@ -171,9 +175,7 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Demonic Junker")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, keywords=("Crew",)):
         return compile_oracle_card(
@@ -233,12 +235,20 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
             "This creature saddles legendary Mounts and crews Vehicles as though its power were 2 greater.",
             "Target Vehicle becomes crewed until end of turn.",
             "Whenever this Vehicle becomes crewed, draw a card.",
-            "This creature can't crew Vehicles.",
         ):
             with self.subTest(text=text):
                 ir = self.compile(text)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
+
+        # activation.crew.prohibition is now promoted to trusted in the shipped registry.
+        prohibition_text = "This creature can't crew Vehicles."
+        prohibition_ir = self.compile(prohibition_text)
+        self.assertEqual("exact", prohibition_ir.status, prohibition_ir.material_residuals)
+        self.assertIn(
+            "activation.crew.prohibition",
+            prohibition_ir.faces[0].nodes[0].capability_dependencies,
+        )
 
     def test_fixed_crew_bonus_is_source_spanned_and_closed(self):
         text = "This creature crews Vehicles as though its power were 2 greater."
@@ -257,7 +267,7 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         crew = next(row for row in raw["capabilities"] if row["id"] == "activation.crew.fixed_power")
         crew.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -300,7 +310,7 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         saddle = next(row for row in raw["capabilities"] if row["id"] == "activation.saddle.fixed_power")
         saddle.update(status="blocked", blockers=["withdrawn for the dependency witness"])
         registry = CapabilityRegistry(raw)
@@ -394,9 +404,7 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -537,15 +545,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             all(is_summoning_sick(engine, card) for card in candidates)
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(card.tapped for card in candidates))
         self.assertNotIn("creature", self.effective_types(engine, source))
         item = engine.state.stack[-1]
@@ -593,14 +599,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             )
         )
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [candidates[0].ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_until(
             session,
             lambda: "creature" in self.effective_types(engine, source),
@@ -694,15 +699,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         )
         before = authoritative_state_hash(engine.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertTrue(all(not card.tapped for card in candidates))
         self.assertFalse(engine.state.stack)
@@ -713,14 +716,13 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             payable,
             powers=(4, -2),
         )
-        result = payable.act(
+        result = scenario.accepted_action(self, payable.act,
             "pilot:A",
             {
                 "action_id": action_id,
                 "cost_cards": [card.ref for card in candidates],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(card.tapped for card in candidates))
         self.assertEqual(
             2,
@@ -845,11 +847,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         candidate = candidates[0]
         self.assertEqual(2, engine._numeric_stat(candidate.object_id, "power"))
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidate.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_until(
             session,
             lambda: "creature" in self.effective_types(engine, source),
@@ -886,11 +887,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         engine = session.engine
         source, candidates, action_id = self.prepare(session, powers=(2,))
         original_incarnation = source.logical_object_id
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.move_card(
             source.object_id,
@@ -911,11 +911,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
             controlled,
             powers=(2,),
         )
-        result = controlled.act(
+        result = scenario.accepted_action(self, controlled.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         engine.change_control(
             source.object_id,
             "B",
@@ -932,11 +931,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         phased = self.session(70212211)
         engine = phased.engine
         source, candidates, action_id = self.prepare(phased, powers=(2,))
-        result = phased.act(
+        result = scenario.accepted_action(self, phased.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidates[0].ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         source.phased_out = True
 
         self.resolve_until(phased, lambda: not engine.state.stack)
@@ -989,11 +987,10 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action_id, "cost_cards": [candidate.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         stack_context = engine.state.stack[-1].context["crew"]
         self.assertEqual(2, stack_context["threshold"])
         self.assertEqual(1, len(stack_context["crewed_by"]))
@@ -1014,12 +1011,7 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "ordinary-crew-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ordinary-crew-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_original_pilots_pay_crew_without_changing_actual_power_and_replay(self):
@@ -1065,16 +1057,14 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
 
         action, = actions_for(shorikai)
         hand_before = set(session.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("choice.apnap", self.resolve(session).kind)
         new_cards = set(session.state.players["A"].zones["hand"]) - hand_before
         self.assertEqual(2, len(new_cards))
         chosen = session.state.cards[sorted(new_cards)[0]].ref
         for seat in "BCD":
             self.assertNotIn(chosen, json.dumps(session.packet(f"pilot:{seat}", full=True)))
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [chosen]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [chosen]})
         self.assertIsNone(self.resolve(session))
 
         def created_pilots():

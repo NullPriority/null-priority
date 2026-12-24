@@ -1,5 +1,7 @@
 """Closed quote punctuation and recipient-owned attachment grants."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -20,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 CANDIDATES = {"Thief's Knife", "Black Mage's Rod", "Sage's Nouliths",
@@ -33,7 +36,7 @@ class AttachedQuoteDelimiterModelTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Equipped creature gets +1/+1, has "Whenever this creature deals combat damage to a player, draw a card," and is a Rogue in addition to its other types.'
         card = replace(query_record(text), type_line='Artifact — Equipment')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('continuous.attached.fixed_characteristics', 'zone.draw.library_to_hand'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted attached grant authority'])
@@ -90,10 +93,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Attached quotes', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_candidates_have_complete_normal_binding(self):
         for name in sorted(CANDIDATES):
@@ -139,8 +139,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
                 self.fail('Unexpected grant witness decision ' + decision.kind)
             principal = session.pending_principals()[0]
             session.packet(principal, full=True)
-            result = session.act(principal, response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, response)
         self.fail('Grant action did not reach the required state')
 
     def attack(self, session, recipient):
@@ -150,8 +149,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         unchanged = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', command).ok)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
 
     def test_actual_combat_draw_belongs_to_recipient_and_survives_equipment_removal(self):
         session, sources, recipient, private = self.fixture(109_005_001, ["Thief's Knife"])
@@ -200,8 +198,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         self.assertEqual('trigger.order', session.state.pending_decision.kind)
         refs = [item.ref for batch in session.state.pending_trigger_batches for item in batch.items]
         self.assertEqual(2, len(refs))
-        result = session.act('pilot:B', {'action_id':'order', 'triggers':refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id':'order', 'triggers':refs})
         self.assertIsNone(self.resolve(session))
         self.assertEqual({seat:value - (seat != 'B') for seat,value in life.items()},
             {seat:session.state.players[seat].life for seat in 'ABCD'})
@@ -281,8 +278,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         for equipment in (first, second):
             self.assert_closed(session, equipment)
             self.equip_fixture(session, creature, equipment)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         offers = {row['cost_summary']['granting_attachment']['card']: row for row in self.offers(session, creature)}
         self.assertEqual({first.ref, second.ref}, set(offers))
         action = offers[second.ref]
@@ -292,8 +288,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertFalse(session.act('pilot:A', {**command, 'targets': ['C']}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertTrue(session.state.cards[creature.object_id].tapped)
         self.assertEqual(creature.object_id, session.state.cards[first.object_id].attached_to)
         self.assertIsNone(session.state.cards[second.object_id].attached_to)
@@ -316,8 +311,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         for equipment in (owned, foreign):
             self.assert_closed(session, equipment)
             self.equip_fixture(session, creature, equipment)
-        self.prepare(session, mana={'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3})
         offered, = self.offers(session, creature)
         self.assertEqual(owned.ref, offered['cost_summary']['granting_attachment']['card'])
         result = session.act('pilot:A', {'action_id': offered['id'], 'targets': [target.ref], 'pay': 'auto'})
@@ -338,8 +332,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         creature.acquired_control_turn_count = -1
         self.assert_closed(session, bola)
         self.equip_fixture(session, creature, bola)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         action, = self.offers(session, creature)
         result = session.act('pilot:A', {'action_id': action['id'], 'targets': [target.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
@@ -364,8 +357,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         ):
             replacement = self.add(session.engine, name, seat=seat)
             self.assert_closed(session, replacement)
-        self.prepare(session, mana={'C': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3})
         action, = self.offers(session, creature)
         result = session.act('pilot:A', {'action_id': action['id'], 'targets': [target.ref], 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
@@ -383,8 +375,7 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         paid = session.state.cards[hammer.object_id]
         self.assertEqual('exile', paid.zone)
         self.assertEqual(1, sum(paid.counters.values()))

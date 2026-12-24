@@ -6,7 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..abilities import CostChoice
-from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST
+from ..activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST
 from ..rules.selected_counter_costs import (
     BLIGHT_ACTIVATION_COST_KIND,
     DISTRIBUTED_PLUS_COUNTER_COST_KIND,
@@ -22,18 +22,35 @@ def storage_activation(ability):
     from ..rules.activation_counter_cost import ANNOUNCED_NAMED_COUNTER_COST_VERSION
     from ..rules.storage_mana import PREFIX
 
-    if (len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None
-            or " ".join(ability.cost_text.split()) != "{1}, Remove X storage counters from this land"):
+    if len(ability.uncompiled_costs) != 1 or ability.source_counter_removal_cost is not None:
         return None
-    match = re.fullmatch(
-        r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
-        " ".join(ability.effect_text.split()),
-    )
-    if not match or match[1] == match[2]:
-        return None
-    return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "".join(match.groups()),
-                   source_counter_removal_cost=SourceCounterRemovalCost(
-                       "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    cost_text = " ".join(ability.cost_text.split())
+    effect_text = " ".join(ability.effect_text.split())
+    if cost_text == "{1}, Remove X storage counters from this land":
+        match = re.fullmatch(
+            r"Add X mana in any combination of \{([WUBRG])\} and/or \{([WUBRG])\}[.]?",
+            effect_text,
+        )
+        if not match or match[1] == match[2]:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "".join(match.groups()),
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    if (cost_text == "{T}, Remove X storage counters from this land"
+            and ability.tap_source and not sum(ability.mana.values())):
+        match = re.fullmatch(
+            r"Add X mana in any combination of colors\.(?: (?P<tail>Spend this mana only to .+?\.?))?",
+            effect_text,
+        )
+        if not match:
+            return None
+        restriction = ability.mana_spend_restriction
+        if match["tail"] and not restriction:
+            return None
+        return replace(ability, uncompiled_costs=(), dynamic_mana_output=PREFIX + "WUBRG",
+                       source_counter_removal_cost=SourceCounterRemovalCost(
+                           "storage", 0, ANNOUNCED_NAMED_COUNTER_COST_VERSION))
+    return None
 
 
 def storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
@@ -54,25 +71,43 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
         (CAPABILITY, *activated_ability_cost_capabilities(bound)),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    residual_ids = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Storage mana requires its announced counter payment and split", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    residual_ids = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Storage mana requires its announced counter payment and split",
+    )
     return bound, OracleNode(
         node_id=node_id, kind="mana_ability", text=line, span=span, active_zone="battlefield",
         event="activate", lowerable=True, exact=not gate.blockers, template_id="storage-split-mana-v1",
         cost=activated_ability_cost(bound), handlers=({
             "handler_id": HANDLER, "schema_version": 1, "event": "activate", "ability": bound.to_dict(),
-        },), mechanics=(), residual_ids=residual_ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure else (),
-        capability_profile=gate.closure.profile if gate.closure else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+        },), mechanics=(), residual_ids=residual_ids, **gate.node_capabilities(),
     )
 
 
 def fixed_source_counter_placement_activation(ability):
     clauses = tuple(" ".join(value.casefold().split()) for value in ability.uncompiled_costs)
     effect = " ".join(ability.effect_text.strip().casefold().removesuffix(".").split())
+    if clauses == ("put a page counter on this artifact",):
+        from ..rules.page_counter_cost import PAGE_PRICE, page_result
+
+        from .oracle_source_text import without_parenthetical_reminder
+
+        expected = {"scry": "scry 1.", "draw": "draw a card."}
+        if without_parenthetical_reminder(ability.effect_text).strip().casefold() != expected.get(page_result(ability)):
+            return ability
+        return replace(ability, source_counter_placement_cost=PAGE_PRICE, uncompiled_costs=())
+    if clauses == ("put a -0/-1 counter on this creature",) and effect == "add {g}. activate only once each turn":
+        from ..abilities import ActivationLimit
+        try:
+            return replace(
+                ability,
+                source_counter_placement_cost=SOURCE_MINUS_ZERO_MINUS_ONE_COST,
+                activation_limit=ActivationLimit.ONCE_PER_TURN,
+                mana_ability=True,
+                uncompiled_costs=(),
+            )
+        except ValueError:
+            return ability
     if clauses != ("put a -1/-1 counter on this creature",) or effect != "untap this creature":
         return ability
     try:
@@ -98,8 +133,9 @@ def fixed_selected_counter_activation(ability):
     elif distributed := ActivationPriceCompiler.distributed_plus_counter_payer(clause):
         kind = DISTRIBUTED_PLUS_COUNTER_COST_KIND
         card_type = distributed
-    elif (ability.tap_source and not any(ability.mana.values())
-          and (permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))):
+    elif ((permanent := ActivationPriceCompiler.selected_any_counter_payer(clause))
+          and (permanent in ("other creature", "permanent:+1/+1|charge", "permanent:quest")
+               or (ability.tap_source and not any(ability.mana.values())))):
         kind = SELECTED_PERMANENT_COUNTER_COST_KIND
         card_type = permanent
     else:

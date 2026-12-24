@@ -1,37 +1,27 @@
 """CR 509.1 and 502.2: a block can restrict an untap without tapping either creature."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 
 
 class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "wall-of-frost.sqlite3"
-        fixture = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixture / "bound-effect-program-cards.json",
-            fixture / "qualified-block-pair-cards.json",
-            fixture / "wall-of-frost-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Wall of Frost", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-                              DeckEntry("Generic Bound Plains", 30)], ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="wall-of-frost.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "qualified-block-pair-cards.json",
+            "wall-of-frost-cards.json",
+        ),
+        deck_name="Wall of Frost",
+        land="Generic Bound Plains",
+    )
 
     def test_exact_restriction_uses_only_the_original_block_counterpart(self):
         wall = self.db.lookup("Wall of Frost")
@@ -55,9 +45,7 @@ class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
                 wall = self.add(game.engine, name, seat="B", ref="frost-blocker")
                 for card in (attacker, bystander):
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, wall)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, wall)
                 self.attack(game, [(attacker, "B"), (bystander, "B")])
                 self.until(game, lambda session: session.state.pending_decision.kind == "combat.blockers")
 
@@ -65,8 +53,7 @@ class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.until(game, lambda session: len(session.state.stack) == 1 and not session.state.pending_trigger_batches)
                 stack_item, = game.state.stack
                 self.assertFalse(stack_item.targets)

@@ -1,5 +1,6 @@
 """Original target, colorless source facts, DEBT and replay witnesses."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,13 +12,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ProtectionQualityKind, ability_fragment_to_dict, parse_protection_line, protection_specs
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.protection import ProtectionSource, ProtectionVerdict, protection_verdict
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.replacement.immutable import freeze_value, thaw_value
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -38,10 +37,7 @@ class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         path = folder / "chroma-ward.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spectrum Sentinel", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Spectrum Sentinel")
 
     def _begin(self, seed):
         game = self.session(seed)
@@ -49,9 +45,7 @@ class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
         recipient = self.add(game.engine, "Larkspur Escort", ref="WARD-OWN")
         opponent = self.add(game.engine, "Larkspur Escort", seat="C", ref="WARD-OTHER")
         source.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in offers if row["id"].startswith(f"activate:{source.ref}:")]
         self.assertEqual({recipient.ref}, set(action["target_schema"]["legal_refs"]))
@@ -61,8 +55,7 @@ class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
             result = game.act("pilot:A", {**command, "targets": [invalid]})
             self.assertFalse(result.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         schema = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
@@ -99,11 +92,9 @@ class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "choose", field: selection}
                 before = authoritative_state_hash(game.state)
                 for actor, response in (("C", command), ("A", {**command, field: "C"})):
-                    denied = game.act("pilot:" + actor, response)
-                    self.assertFalse(denied.ok)
+                    denied = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, response)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 current, = protection_specs(game.engine._effective_ability_fragments(game.state.cards[target.object_id]))
                 self.assertIs(expected, current.quality_kind)

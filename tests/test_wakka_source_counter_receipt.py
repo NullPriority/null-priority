@@ -1,5 +1,6 @@
 """Native CR 603.3d, 608.2b, and 122.6 evidence on the pinned Wakka card."""
 
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -11,8 +12,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import counter_placement
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
     current_plus_one_counter_placement_query,
@@ -21,7 +20,6 @@ from quorune.public_history_query_model import (
     SOURCE_COUNTER_RECEIPT_CAPABILITY,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history_model import PERMANENT_COUNTER_RECEIVED_EVENT, TurnHistory
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
@@ -60,11 +58,7 @@ class WakkaSourceCounterReceiptTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         path = directory / "wakka-native.sqlite3"
         build_fixture_database([fixtures / "wakka-source-counter-receipt-cards.json", support], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter receipt witness", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Counter receipt witness')
 
     def scene(self, seed, *, from_hand=False):
         game = self.session(seed)

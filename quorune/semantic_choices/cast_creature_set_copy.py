@@ -6,9 +6,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.cast_creature_set_spell_copy import CAST_CREATURE_SET_COPY_FIELD
 from ..semantic_runtime.intents import CopyStackItemIntent
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _receiver_plans(effect, actor, query):
@@ -42,17 +42,15 @@ def prepare_cast_creature_set_copy(effect, context):
     })
     refs = tuple(plans)
     if len(refs) <= 1:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=durable,
-            preparation_intents=_copy_intents(durable, refs, plans, context.query) if refs else (),
-            auto_continue=AutoContinue("The copies need no placement choice"),
+        return automatic_preparation(
+            continuation_effect=durable,
+            intents=_copy_intents(durable, refs, plans, context.query) if refs else (),
+            reason="The copies need no placement choice",
         )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Order the copies from bottom to top of the stack.",
-            choice=OrderingChoice(field_name="order", legal_refs=refs, visibility="public"),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "target_stack": effect["stack"]}),
-        ),
+    return requested_preparation(
+        prompt="Order the copies from bottom to top of the stack.",
+        choice=OrderingChoice(field_name="order", legal_refs=refs, visibility="public"),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"], "target_stack": effect["stack"]}),
         continuation_effect=durable,
     )
 

@@ -1,28 +1,37 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from ..banding_model import AttackBand, LEGENDARY_BANDING, band_member_ids, normalize_attack_bands
+from ..banding_model import AttackBand, BandEligibility, LEGENDARY_BANDING, band_member_ids, normalize_attack_bands
 from ..errors import GameRuleError
 
 
-def _legendary(host, card):
-    data = host._effective_card_data(card)
-    return "legendary" in host._type_parts(str(data.get("type_line") or ""))[2]
+def _eligibility(host, cards) -> dict[str, BandEligibility]:
+    keywords = {ref: host._combat_keywords(card) for ref, card in cards.items()}
+    check_types = any(BandEligibility.requires_characteristics(keys) for keys in keywords.values())
+    members = {}
+    for ref, card in cards.items():
+        colors = subtypes = supertypes = ()
+        if check_types:
+            data = host._effective_card_data(card)
+            _, subtypes, supertypes = host._type_parts(str(data.get("type_line") or ""))
+            colors = data.get("colors") or ()
+        members[ref] = BandEligibility.current(
+            keywords[ref], legendary="legendary" in supertypes,
+            colors=colors, subtypes=subtypes,
+        )
+    return members
 
 
 def banding_offer(host, candidates):
     cards = {row['id']: host._resolve_object(host.state.active_player, row['id'], zones={'battlefield'})
              for row in candidates}
-    keywords = {ref: host._combat_keywords(card) for ref, card in cards.items()}
-    ordinary = [ref for ref, abilities in keywords.items() if 'banding' in abilities]
-    has_qualified = any(LEGENDARY_BANDING in abilities for abilities in keywords.values())
-    legendary = {ref for ref, card in cards.items() if _legendary(host, card)} if has_qualified else set()
-    qualified = [ref for ref, abilities in keywords.items() if ref in legendary and LEGENDARY_BANDING in abilities]
-    eligible = [ref for ref in cards if ref in ordinary or ref in qualified]
+    facts = _eligibility(host, cards)
+    qualified = [ref for ref, member in facts.items() if LEGENDARY_BANDING in member.leads]
+    eligible = [ref for ref, member in facts.items() if member.can_lead]
     if not eligible:
         return None
     rows = [{'value': ref, 'options': [{'value': leader, 'label': leader} for leader in eligible
-                                      if leader in ordinary or ref in legendary]} for ref in cards]
+                                      if facts[leader].may_lead(facts[ref])]} for ref in cards]
     return {'banding_attackers': eligible, 'maximum_without_banding': 1, 'same_defender': True, 'rows': rows,
             **({'legendary_band_leaders': qualified} if qualified else {})}
 
@@ -30,24 +39,21 @@ def banding_offer(host, candidates):
 def prepare_attack_bands(host, chosen, raw):
     if raw is None:
         return ()
+    by_ref = {card.ref: (card, details) for card, details in chosen}
+    leaders = {}
     if isinstance(raw, Mapping):
         groups = {}
         for member, leader in raw.items():
             if type(member) is not str or type(leader) is not str:
                 raise GameRuleError('Band assignments require attacker references')
             groups.setdefault(leader, []).append(member)
-        by_ref = {card.ref: card for card, _details in chosen}
         for leader, members in groups.items():
             if leader not in members or leader not in by_ref:
                 raise GameRuleError('Each band leader must be a member with banding')
-            card = by_ref[leader]
-            keywords = host._combat_keywords(card)
-            if 'banding' not in keywords and not (LEGENDARY_BANDING in keywords and _legendary(host, card)):
-                raise GameRuleError('Each band leader must be a member with banding')
+            leaders[members[0]] = leader
         raw = list(groups.values())
     if not isinstance(raw, (list, tuple)):
         raise GameRuleError('Attack bands must be arrays of attacker references')
-    by_ref = {card.ref: (card, details) for card, details in chosen}
     used = set()
     result = []
     for group in raw:
@@ -56,13 +62,17 @@ def prepare_attack_bands(host, chosen, raw):
         if len(set(group)) != len(group) or used.intersection(group) or any(ref not in by_ref for ref in group):
             raise GameRuleError('Band members must be distinct declared attackers in only one band')
         cards = [by_ref[ref][0] for ref in group]
-        keywords = [host._combat_keywords(card) for card in cards]
-        banding = ['banding' in abilities for abilities in keywords]
-        if not any(banding) or banding.count(False) > 1:
-            if not any(LEGENDARY_BANDING in abilities for abilities in keywords):
-                raise GameRuleError('Ordinary attack bands require banding and at most one member without banding')
-            if not all(_legendary(host, card) for card in cards):
-                raise GameRuleError('A legendary attack band requires every member to be legendary')
+        facts = _eligibility(host, {card.ref: card for card in cards})
+        members = tuple(facts.values())
+        # The mapping is a grouping shortcut. Preserve recorded declarations
+        # where another qualified member supplies the group's common quality.
+        if leaders:
+            selected = facts[leaders[group[0]]]
+            if not selected.can_lead:
+                raise GameRuleError('Each band leader must be a member with banding')
+        if not any(leader.may_lead_group(members) for leader in members):
+            raise GameRuleError('Band requires an ordinary leader and at most one nonbander, '
+                                'or a qualified leader matching every member')
         if len({by_ref[ref][1]['target'] for ref in group}) != 1:
             raise GameRuleError('All members of an attack band must attack the same defender')
         result.append(AttackBand(tuple((card.object_id, card.logical_object_id) for card in cards)))

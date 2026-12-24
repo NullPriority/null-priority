@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.life_templates import fixed_life_effect_template
 from quorune.model import CardInstance
@@ -26,6 +29,8 @@ from quorune.rules.fixed_controller_effect_shapes import (
     fixed_life_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -40,33 +45,22 @@ TARGET_CAPABILITY_ID = "target.revalidate_resolution"
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
         value
-        or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
 
 
 def fixture_card(text: str, *, type_line: str = "Sorcery") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000119003",
         name="Fixed Player Life Fixture",
         mana_cost="{1}{B}",
         mana_value=2.0,
         type_line=type_line,
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -85,9 +79,7 @@ def focused_card_database(directory: str) -> CardDatabase:
 
 class FixedPlayerLifeCompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        self.registry_value = read_capability_registry_document(REGISTRY_PATH)
         self.capabilities = trusted_registry(self.registry_value)
 
     def compile(self, text: str, *, capabilities=None, type_line="Sorcery"):
@@ -340,7 +332,7 @@ class EachPlayerLifeCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 fixture_card(text), capability_registry=registry,
             ).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         row = next(row for row in value["capabilities"] if row["id"] == LIFE_CAPABILITY_ID)
         row["status"] = "blocked"
         row["blockers"] = ["focused all-player loss authority omission"]
@@ -357,10 +349,7 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -497,21 +486,16 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"], "targets": ["A"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.resolve_stack_with_passes(session)
         self.assertEqual(38, engine.state.players["A"].life)
         self.assertEqual(44, engine.state.players["B"].life)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-player-life-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-player-life-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_each_opponent_drain_is_one_four_player_life_batch(self):
@@ -571,10 +555,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -616,8 +597,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual([3, 1, 1, 3], [session.state.players[seat].life for seat in "ABCD"])
         self.assertEqual(0, session.state.players["A"].mana_pool.get("B", 0))
         for seat in "ABC":
@@ -713,8 +693,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(source.printed_name)
         action = self.ready(session, source, {"B": 2})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual([1, 0, 0, 1], [session.state.players[seat].life for seat in "ABCD"])
         self.assertTrue(all(session.state.players[seat].in_game for seat in "ABCD"))

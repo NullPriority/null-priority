@@ -19,6 +19,8 @@ SOURCE_ENTRY_CAST_CAPABILITY='trigger.condition.source_entry_cast'
 SOURCE_ENTRY_CAST_MECHANIC='source-entry-cast-condition'
 PAID_COLOR_SACRIFICE_MECHANIC = "source-entry-sacrifice-unless-paid"
 PAID_COLOR_CONDITION_MECHANIC = "source-entry-paid-color"
+PAID_TREASURE_CONDITION_MECHANIC = "source-entry-paid-treasure"
+TREASURE_PAID_CAST_CAPABILITY = "trigger.condition.cast_paid_with_treasure_mana"
 SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY='trigger.result.source_entry_escape_sacrifice'
 SOURCE_ENTRY_CAST_HAND_CAPABILITY='trigger.condition.source_entry_cast_hand'
 SOURCE_ENTRY_CAST_HAND_COVERAGE='source_entry_cast_hand_intervening'
@@ -26,11 +28,13 @@ SOURCE_ENTRY_CAST_HAND_MECHANIC='source-entry-cast-hand-condition'
 _CAST_ORIGINS=frozenset({'hand','library','graveyard','exile','command','outside'})
 
 
-def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None):
+def source_entry_cast_condition(*,origin=None,any_caster=False,spent_color=None,paid_treasure=False,graveyard_subtype_minimum=None):
     value={'field':SOURCE_ENTRY_CAST_CONDITION,'op':'eq','value':True}
     if origin is not None:value['origin']=origin
     if any_caster:value['caster']='any'
     if spent_color is not None:value['spent_color']=spent_color
+    if paid_treasure:value['paid_treasure']=True
+    if graveyard_subtype_minimum is not None:value['graveyard_subtype_minimum']=graveyard_subtype_minimum
     validate_source_entry_cast_condition(value)
     return value
 
@@ -41,6 +45,26 @@ def validate_source_entry_cast_condition(value):
         if type(count) is not int or count != 5 or value.get("origin") != "hand":
             raise ValueError("Only the hand-cast five-other-creatures condition is supported")
         value = {k: v for k, v in value.items() if k != "minimum_other_creatures"}
+    if isinstance(value, Mapping) and "paid_treasure" in value:
+        if value["paid_treasure"] is not True or "spent_color" in value:
+            raise ValueError("Treasure-paid entry requires the exact true predicate")
+        value = {k: v for k, v in value.items() if k != "paid_treasure"}
+        if value.get("caster") != "any":
+            raise ValueError("A Treasure-paid entry checks the original spell regardless of its caster")
+    if isinstance(value, Mapping) and "graveyard_subtype_minimum" in value:
+        spec = value["graveyard_subtype_minimum"]
+        if (
+            not isinstance(spec, Mapping)
+            or set(spec) != {"subtypes", "minimum"}
+            or type(spec["minimum"]) is not int
+            or spec["minimum"] < 1
+            or not isinstance(spec["subtypes"], (list, tuple))
+            or not spec["subtypes"]
+            or any(type(s) is not str or not s or s != s.casefold().strip() for s in spec["subtypes"])
+            or list(spec["subtypes"]) != sorted(set(spec["subtypes"]))
+        ):
+            raise ValueError("Graveyard subtype minimum requires sorted unique subtypes and a positive minimum")
+        value = {k: v for k, v in value.items() if k != "graveyard_subtype_minimum"}
     if isinstance(value, Mapping) and "spent_color" in value:
         color = value["spent_color"]
         if type(color) is not str or len(color) != 1 or color not in MANA_TYPES:
@@ -66,12 +90,17 @@ def source_entry_cast_program_dependencies(program):
     paid = "spent_color" in program.event_condition
     if paid != (PAID_COLOR_CONDITION_MECHANIC in program.coverage):
         raise ValueError("Entry mana counts require the exact sealed color condition")
+    treasure = "paid_treasure" in program.event_condition
+    if treasure != (PAID_TREASURE_CONDITION_MECHANIC in program.coverage):
+        raise ValueError("Treasure-paid entry requires the exact sealed Treasure condition")
     if (not marker or 'intervening_condition' not in program.coverage or program.event!='permanent.enter.self'
             or program.active_zone!='battlefield'):
         raise ValueError('Source-entry cast information requires its complete self-entry/intervening contract')
     hand=program.event_condition.get('origin')=='hand'
     if hand!=(SOURCE_ENTRY_CAST_HAND_COVERAGE in program.coverage) or hand_claim and not hand:
         raise ValueError('A hand-origin cast condition requires its explicit predicate and coverage')
+    if treasure:
+        return SOURCE_ENTRY_CAST_CAPABILITY, TREASURE_PAID_CAST_CAPABILITY
     if paid:
         from .spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
 

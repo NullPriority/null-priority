@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -68,10 +69,7 @@ class EnchantedCombatDamageOtherOpponentsTests(InheritedNativeFixture, TestCase)
         healer = self.add(host, "Samite Healer", seat="B")
         healer.acquired_control_turn_count = -1
         hidden = self.add(host, "Unsummon", seat="D", zone="hand", ref="super-state-private")
-        self.assert_closed(game, aura)
-        self.assert_closed(game, healer)
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, healer, mana={"C": 7})
         self.assert_aura(game, aura, dealer, healer)
 
         self.attack(game, [(dealer, "B"), (secondary, "C")])
@@ -123,8 +121,7 @@ class EnchantedCombatDamageOtherOpponentsTests(InheritedNativeFixture, TestCase)
             self.add(host, "Island", ref=f"super-state-donate-{index}")
             self.add(host, "Mountain", seat="C", ref=f"super-state-copy-{index}")
         self.add(host, "Island", seat="B")
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 7})
         self.assert_aura(game, aura, dealer, opposing)
 
         self.attack(game, [(dealer, "B")])

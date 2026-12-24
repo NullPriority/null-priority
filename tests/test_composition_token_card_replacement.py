@@ -4,17 +4,15 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.composition_merge import prepare_composition_merge
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CardComponentReplacementModelTests(unittest.TestCase):
@@ -178,13 +176,9 @@ class CompositionTokenCardReplacementTests(unittest.TestCase):
             ROOT/'tests/fixtures/face-down-copy-cards.json',
             ROOT/'tests/fixtures/double-faced-spell-copy-cards.json',
             ROOT/'tests/fixtures/state-based-destination-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mixed token/card replacement',[
-            DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mixed token/card replacement')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,session,card):
         program=compile_best_available_card_program(self.db,self.db.by_oracle_id(card.oracle_id),

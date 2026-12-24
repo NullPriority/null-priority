@@ -1,4 +1,4 @@
-"""Prepare and commit a resolving controllerâ€™s public counter-removal choice."""
+"""Prepare and commit a resolving controller’s public counter-removal choice."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from ..chosen_counter_removal_model import (
@@ -23,6 +23,7 @@ from ..rules.loyalty_spell_results import LOYALTY_IMPULSE_CANDIDATES_FIELD, LOYA
 from ..semantic_runtime.intents import RemoveCountersIntent
 from .model import (AutoContinue, DistributionChoice, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _LOCAL = frozenset({'_chooser', '_target_identity', '_offered_kinds'})
 _RESPONSE = frozenset({'counter_kind', 'action', 'action_id', 'a', 'cap', 'reason', 'plan',
@@ -57,20 +58,18 @@ def _counter_amounts(target):
 def _prepare_quantities(effect, context, target):
     offered = _counter_amounts(target)
     if not offered:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The original permanent has no counters to remove"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The original permanent has no counters to remove",
         )
     maximum = min(effect["maximum"], sum(offered.values()))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose up to three counters to remove.",
-            choice=DistributionChoice("counter_amounts", tuple(offered), maximum_total=maximum),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": CHOSEN_COUNTER_REMOVAL_OPERATION,
-                "target": target.ref, "available_counter_amounts": offered,
-            }),
-        ),
+    return requested_preparation(
+        prompt="Choose up to three counters to remove.",
+        choice=DistributionChoice("counter_amounts", tuple(offered), maximum_total=maximum),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": CHOSEN_COUNTER_REMOVAL_OPERATION,
+            "target": target.ref, "available_counter_amounts": offered,
+        }),
         continuation_effect=FrozenMap({
             **effect, "_chooser": context.actor, "_offered_amounts": offered,
             "_target_identity": ContinuousObjectIdentity(target.object_id, target.logical_object_id).to_dict(),
@@ -159,12 +158,16 @@ class ChosenCounterRemovalHandler:
             '_target_identity': {'object_id': target.object_id, 'logical_object_id': target.logical_object_id}
             if target is not None else None})
         if not kinds:
-            return SemanticChoicePreparation(request=None, continuation_effect=local,
-                auto_continue=AutoContinue(reason='The original permanent has no counter to remove'))
-        return SemanticChoicePreparation(continuation_effect=local,
-            request=SemanticChoiceRequest(prompt='Choose a counter to remove.',
-                choice=ScalarChoice(field_name='counter_kind', legal_values=kinds),
-                public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation, 'target': ref})))
+            return automatic_preparation(
+                continuation_effect=local,
+                reason='The original permanent has no counter to remove',
+            )
+        return requested_preparation(
+            continuation_effect=local,
+            prompt='Choose a counter to remove.',
+            choice=ScalarChoice(field_name='counter_kind', legal_values=kinds),
+            public_context=FrozenMap({'stack': context.stack_ref, 'operation': self.operation, 'target': ref}),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -194,8 +197,10 @@ class ChosenCounterRemovalHandler:
         chosen = response.get('counter_kind')
         if type(chosen) is not str or chosen not in offered or chosen not in _counter_kinds(target):
             raise SemanticChoiceError('Choose one currently present offered counter kind')
-        return SemanticChoiceCompletion(intents=(RemoveCountersIntent(actor=actor, object_ref=ref,
-            counter_name=chosen, amount=1, reason='Remove one chosen counter', source_ref=source),))
+        return intent_completion(
+            intent=RemoveCountersIntent(actor=actor, object_ref=ref,
+                counter_name=chosen, amount=1, reason='Remove one chosen counter', source_ref=source),
+        )
 
 
 def _loyalty_removal_candidates(query, actor):
@@ -220,17 +225,17 @@ def prepare_loyalty_impulse_choice(effect, context):
     _loyalty_choice_source(effect, actor)
     rows = _loyalty_removal_candidates(context.query, actor)
     if not rows:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No controlled permanent has a loyalty counter."))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No controlled permanent has a loyalty counter.",
+        )
     candidates = {row.ref: ContinuousObjectIdentity(row.object_id, row.logical_object_id).to_dict() for row in rows}
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose any number of permanents you control to remove one loyalty counter from each.",
-            choice=ObjectChoice(field_name="objects", legal_refs=tuple(candidates), zones=("battlefield",),
-                                minimum=0, maximum=len(candidates), optional=True, controller_relation="actor"),
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
-        ),
+    return requested_preparation(
+        prompt="Choose any number of permanents you control to remove one loyalty counter from each.",
+        choice=ObjectChoice(field_name="objects", legal_refs=tuple(candidates), zones=("battlefield",),
+                            minimum=0, maximum=len(candidates), optional=True, controller_relation="actor"),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": row.ref, "name": row.printed_name} for row in rows]}),
         continuation_effect=FrozenMap({**effect, LOYALTY_IMPULSE_CANDIDATES_FIELD: candidates}),
     )
 
@@ -259,7 +264,7 @@ def complete_loyalty_impulse_choice(continuation, response, query):
     if any(ref not in current or (current[ref].object_id, current[ref].logical_object_id)
            != (identity.object_id, identity.logical_object_id) for ref, identity in zip(ordered, identities, strict=True)):
         raise SemanticChoiceError("A selected loyalty counter recipient changed incarnation or control")
-    return SemanticChoiceCompletion(intents=(LoyaltyRemovalForImpulseIntent(actor, identities, source),))
+    return intent_completion(intent=LoyaltyRemovalForImpulseIntent(actor, identities, source))
 
 
 def commit_loyalty_for_impulse(host, intent: LoyaltyRemovalForImpulseIntent):

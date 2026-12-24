@@ -9,12 +9,14 @@ from ..rules.event_subscriptions import (
 
 
 def _hand_cast_event_requirements(program):
+    from ..rules.kellan_the_kid import kellan_runtime_dependencies
     from ..rules.bounded_hand_cast import (
         damaged_player_hand_cast_runtime_dependencies, equipped_damage_hand_cast_runtime_dependencies,
         legendary_wizard_hand_cast_runtime_dependencies, own_combat_hand_cast_runtime_dependencies,
     )
 
     return (
+        *kellan_runtime_dependencies(program),
         *legendary_wizard_hand_cast_runtime_dependencies(program),
         *damaged_player_hand_cast_runtime_dependencies(program),
         *own_combat_hand_cast_runtime_dependencies(program),
@@ -59,6 +61,7 @@ def _event_subscription_runtime_requirements(program):
         physical_card_play_runtime_dependencies, legendary_play_draw_life_dependencies,
     )
     from ..rules.attached_greatest_power_condition import attached_greatest_power_runtime_dependencies
+    from ..rules.attached_attack_power_unblockable import attached_attack_power_runtime_dependencies
     from ..rules.named_creature_entry_condition import named_creature_entry_runtime_dependencies
     from ..rules.attached_temporary_control import attached_temporary_control_runtime_dependencies
     from ..rules.announced_x_damage_hand_cast import announced_x_damage_hand_cast_program_dependencies
@@ -130,6 +133,9 @@ def _event_subscription_runtime_requirements(program):
 
         required.update(sacrifice_lesser_return_dependencies(program))
         required.update(owned_land_arrival_program_dependencies(program))
+        from ..rules.hero_exile_batch import hero_exile_batch_program_dependencies
+
+        required.update(hero_exile_batch_program_dependencies(program))
         required.update(opponent_attack_draw_cast_runtime_dependencies(program, subscriptions))
         from ..rules.opposing_end_step_advantage import opposing_end_step_runtime_dependencies
         required.update(opposing_end_step_runtime_dependencies(program))
@@ -141,6 +147,7 @@ def _event_subscription_runtime_requirements(program):
 
         required.update(main_phase_extra_combat_program_dependencies(program))
         required.update(attached_greatest_power_runtime_dependencies(program))
+        required.update(attached_attack_power_runtime_dependencies(program))
         required.update(named_creature_entry_runtime_dependencies(program))
         required.update(attached_temporary_control_runtime_dependencies(program))
         required.update(announced_x_damage_hand_cast_program_dependencies(program))
@@ -260,6 +267,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
     from ..rules.opponent_hand_threshold_draw import runtime_dependencies as hand_threshold_draw_dependencies
     from ..rules.monarch_combat_creatures import runtime_dependencies as monarch_combat_dependencies
     from ..rules.attack_reselection import runtime_dependencies as reselection_dependencies
+    from ..rules.attack_reselection_batch import runtime_dependencies as reselection_batch_dependencies
     from ..rules.combat_artifact_counter_choice import runtime_dependencies as artifact_counter_choice_dependencies
     from ..rules.graveyard_entry_counters import runtime_dependencies as graveyard_entry_counter_dependencies
     from ..rules.controlled_connive_trigger import runtime_dependencies as controlled_connive_dependencies
@@ -278,6 +286,7 @@ def collect_bound_result_runtime_requirements(program, required, blockers):
         (hand_threshold_draw_dependencies, "opponent_hand_threshold_draw"),
         (monarch_combat_dependencies, 'monarch_combat_creatures'),
         (reselection_dependencies, "reselect_attack"),
+        (reselection_batch_dependencies, "reselect_attack_batch"),
         (artifact_counter_choice_dependencies, "combat_artifact_counter_choice"),
         (graveyard_entry_counter_dependencies, 'graveyard_entry_counters'),
         (controlled_connive_dependencies, 'controlled_connive_trigger'),

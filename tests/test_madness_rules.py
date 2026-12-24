@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
@@ -53,6 +56,8 @@ from quorune.zone_trigger_events import (
     ZoneTransitionKind,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "madness-cards.json"
@@ -68,26 +73,16 @@ def current_capabilities() -> CapabilityRegistry:
 
 
 def card_record(text: str) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:madness-compiler",
         name="Generic Madness Compiler Fixture",
         mana_cost="{3}{B}",
         mana_value=4,
         type_line="Sorcery",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
         keywords=("Madness",),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -169,9 +164,7 @@ class MadnessCompilerTests(unittest.TestCase):
                     )
                 )
 
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability_id in (
             MADNESS_CAPABILITY_ID,
             MADNESS_DISCARD_CAPABILITY_ID,
@@ -251,10 +244,7 @@ class MadnessRuntimeTests(unittest.TestCase):
         build_fixture_database((PAIRING_FIXTURE, FIXTURE), database)
         cls.db = CardDatabase(database)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def deck() -> DeckDefinition:
@@ -287,8 +277,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             and session.state.pending_decision.kind == "mulligan.declare"
         ):
             for principal in tuple(session.pending_principals()):
-                result = session.act(principal, {"a": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         session.engine.permissions.invalidate_current()
         session.engine.state.pending_decision = None
         session.engine.state.priority_player = None
@@ -311,8 +300,7 @@ class MadnessRuntimeTests(unittest.TestCase):
                 return
             principals = session.pending_principals()
             self.assertTrue(principals)
-            result = session.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principals[0], {"action_id": "pass"})
         self.fail("Madness resolution did not reach the expected state")
 
     def begin_madness_choice(
@@ -426,26 +414,20 @@ class MadnessRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        chosen = session.act("pilot:A", {"action_id": "choose", "choice": "cast"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": "cast"})
         self.assertTrue(session.state.stack)
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual("graveyard", card.zone)
         self.assertEqual(life_before + 3, session.state.players["A"].life)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "madness-cast"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "madness-cast")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         declined = self.session(702_035_004)
         declined_card = self.begin_madness_choice(declined)
-        result = declined.act(
+        result = scenario.accepted_action(self, declined.act,
             "pilot:A", {"action_id": "choose", "choice": "decline"}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", declined_card.zone)
         self.assertFalse(declined.state.stack)
 
@@ -471,11 +453,10 @@ class MadnessRuntimeTests(unittest.TestCase):
             for value in engine._priority_action_hints("A")["actions"]
             if value.get("source") == outlet.ref
         )
-        activated = activation.act(
+        activated = scenario.accepted_action(self, activation.act,
             "pilot:A",
             {"action_id": action["id"], "cost_cards": [paid.ref]},
         )
-        self.assertTrue(activated.ok, activated.summary)
         self.assertEqual("exile", paid.zone)
 
         casting = self.session(702_035_012)
@@ -504,11 +485,10 @@ class MadnessRuntimeTests(unittest.TestCase):
             "discard_cards"
         ]
         self.assertIn(paid.ref, cost_schema["legal_refs"])
-        cast = casting.act(
+        cast = scenario.accepted_action(self, casting.act,
             "pilot:A",
             {"action_id": action["id"], "discard_cards": [paid.ref]},
         )
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("exile", paid.zone)
         self.assertEqual("stack", spell.zone)
 
@@ -519,9 +499,18 @@ class MadnessRuntimeTests(unittest.TestCase):
         cleanup.state.players["A"].max_hand_size = (
             len(cleanup.state.players["A"].zones["hand"]) - 1
         )
+        cleanup.state.active_player = "A"
+        cleanup.state.phase = "ending"
+        cleanup.state.step = "cleanup"
+        cleanup.state.priority_player = None
+        offered_hand = [
+            {"id": cleanup.state.cards[oid].ref}
+            for oid in cleanup.state.players["A"].zones["hand"]
+        ]
         cleanup.engine._complete_cleanup_discard(
             SimpleNamespace(
                 actors=("A",),
+                payload_by_actor={"A": {"count": 1, "hand": offered_hand}},
                 responses={"A": {"cards": [cleanup_card.ref]}},
             )
         )
@@ -555,20 +544,18 @@ class MadnessRuntimeTests(unittest.TestCase):
                 "legal_values"
             ],
         )
-        rejected = insufficient.act(
+        rejected = scenario.rejected_action_without_message(self, insufficient.act,
             "pilot:A", {"action_id": "choose", "choice": "cast"}
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual("exile", card.zone)
 
         stale_cost = self.session(702_035_015)
         stale_cost_card = self.begin_madness_choice(stale_cost)
         stale_cost.state.players["A"].mana_pool["B"] = 0
         before = authoritative_state_hash(stale_cost.state)
-        rejected = stale_cost.act(
+        rejected = scenario.rejected_action_without_message(self, stale_cost.act,
             "pilot:A", {"action_id": "choose", "choice": "cast"}
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(stale_cost.state))
         self.assertEqual("exile", stale_cost_card.zone)
 
@@ -577,10 +564,9 @@ class MadnessRuntimeTests(unittest.TestCase):
         stale.engine.move_card(stale_card.object_id, "hand", log=False)
         stale.engine.move_card(stale_card.object_id, "exile", log=False)
         before = authoritative_state_hash(stale.state)
-        result = stale.act(
+        result = scenario.rejected_action_without_message(self, stale.act,
             "pilot:A", {"action_id": "choose", "choice": "cast"}
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(stale.state))
 
         removed = self.session(702_035_007)
@@ -621,10 +607,9 @@ class MadnessRuntimeTests(unittest.TestCase):
 
         countered = self.session(702_035_010)
         countered_card = self.begin_madness_choice(countered)
-        cast = countered.act(
+        cast = scenario.accepted_action(self, countered.act,
             "pilot:A", {"action_id": "choose", "choice": "cast"}
         )
-        self.assertTrue(cast.ok, cast.summary)
         spell = next(
             item
             for item in countered.state.stack
@@ -704,7 +689,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             simple_target.ref,
             simple_options[0]["target_schema"]["legal_refs"],
         )
-        result = simple.act(
+        result = scenario.accepted_action(self, simple.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -712,7 +697,6 @@ class MadnessRuntimeTests(unittest.TestCase):
                 "targets": [simple_target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(simple, lambda: not simple.state.stack)
         self.assertEqual("battlefield", simple_aura.zone)
         self.assertEqual(simple_target.object_id, simple_aura.attached_to)
@@ -739,7 +723,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             typed_target.ref,
             typed_options[0]["target_schema"]["legal_refs"],
         )
-        result = typed.act(
+        result = scenario.accepted_action(self, typed.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -747,7 +731,6 @@ class MadnessRuntimeTests(unittest.TestCase):
                 "targets": [typed_target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(typed, lambda: not typed.state.stack)
         self.assertEqual("battlefield", typed_aura.zone)
         self.assertEqual(typed_target.object_id, typed_aura.attached_to)
@@ -768,7 +751,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             "cast_options"
         ]
         self.assertIn(target.ref, options[0]["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -776,7 +759,6 @@ class MadnessRuntimeTests(unittest.TestCase):
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         cast_item = next(
             item
             for item in session.state.stack
@@ -799,7 +781,7 @@ class MadnessRuntimeTests(unittest.TestCase):
             "cast_options"
         ]
         self.assertIn("B", options[0]["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -807,7 +789,6 @@ class MadnessRuntimeTests(unittest.TestCase):
                 "targets": ["B"],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(life_before - 2, session.state.players["B"].life)
         self.assertEqual("graveyard", spell.zone)

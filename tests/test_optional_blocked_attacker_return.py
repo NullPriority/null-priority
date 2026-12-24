@@ -1,20 +1,16 @@
 """A sealed newly blocked attacker can return before damage, with separate grouped draw."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.combat_removal import OPTIONAL_BLOCKED_ATTACKER_RETURN_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,16 +18,11 @@ ORIGINAL = "Grazilaxx, Illithid Scholar"
 
 
 class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-blocked-attacker-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-blocked-attacker-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Blocked attacker return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-blocked-attacker-return.sqlite3",
+        sources=("optional-blocked-attacker-return-cards.json",),
+        deck_name="Blocked attacker return",
+    )
 
     def test_complete_original_keeps_the_blocked_attacker_and_separate_damage_batch(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -86,8 +77,7 @@ class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
         self.assertFalse(game.state.stack[-1].targets)
         self.assertEqual("declare_blockers", game.state.step)
@@ -106,8 +96,7 @@ class OptionalBlockedAttackerReturnTests(InheritedNativeFixture, unittest.TestCa
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         returned = game.state.cards[attacker.object_id]
         self.assertEqual(("B", "hand"), (returned.owner, returned.zone))

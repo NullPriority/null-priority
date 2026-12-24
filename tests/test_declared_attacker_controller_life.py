@@ -1,21 +1,16 @@
 """Native evidence for life changes triggered by a creature attacking a defender."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_controller_information import is_occurrence_controller_reference
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,16 +18,11 @@ ORIGINALS = ("Hissing Miasma", "Blood Reckoning", "Marchesa's Decree", "Revenge 
 
 
 class DeclaredAttackerControllerLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "declared-attacker-controller-life.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/declared-attacker-controller-life-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Declared attacker life effects", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='declared-attacker-controller-life.sqlite3',
+        sources=('declared-attacker-controller-life-cards.json',),
+        deck_name='Declared attacker life effects',
+    )
 
     def programs(self, name):
         original = self.db.lookup(name, fuzzy=False)
@@ -91,8 +81,7 @@ class DeclaredAttackerControllerLifeTests(InheritedNativeFixture, unittest.TestC
         attackers = [self.add(game.engine, "Grizzly Bears", ref=f"declared-attacker-{n}") for n in range(4)]
         for card in (hissing, reckoning, walker, *attackers):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, ("B", walker.ref, battle.ref, "C"), strict=True)))
         self.assertEqual((1, 2), (self.trigger_count(game, hissing), self.trigger_count(game, reckoning)))
         game = self.replay(game, load=True)
@@ -110,29 +99,25 @@ class DeclaredAttackerControllerLifeTests(InheritedNativeFixture, unittest.TestC
         private = self.add(game.engine, "Plains", seat="D", zone="hand", ref="defender-family-private")
         for card in (decree, adeline, attacker):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 1, "C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 3})
         self.cast_for(game, "A", decree)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.monarch)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "cleanup.discard")
         cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
-        discarded = game.act("pilot:A", {
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": "discard",
             "cards": [card["id"] for card in cleanup["hand"][:cleanup["count"]]],
         })
-        self.assertTrue(discarded.ok, discarded.summary)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers"
                    and current.state.pending_decision.actors == ["B"])
         order = {"action_id": "attack", "attackers": {attacker.ref: "C"}}
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:D", order)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, "pilot:D", order)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", order)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", order)
         self.assertEqual((0, 1), (self.trigger_count(game, decree), self.trigger_count(game, adeline)))
         game = self.replay(game, load=True)
         self.resolve_top(game)
@@ -153,8 +138,7 @@ class DeclaredAttackerControllerLifeTests(InheritedNativeFixture, unittest.TestC
         for card in (ravens, adeline, attacker):
             self.assert_closed(game, card)
         game.state.players["A"].life = 1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.assertEqual([adeline.object_id, ravens.object_id], [item.source_object_id for item in game.state.stack])
         game = self.replay(game, load=True)
@@ -181,8 +165,7 @@ class DeclaredAttackerControllerLifeTests(InheritedNativeFixture, unittest.TestC
                 self.add(game.engine, "Mountain", seat="C")
                 if bounce is not None:
                     self.add(game.engine, "Island", seat="B")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(attacker, "B")])
                 self.assertEqual(1, self.trigger_count(game, hissing))
                 self.cast_for(game, "C", theft, [attacker.ref])

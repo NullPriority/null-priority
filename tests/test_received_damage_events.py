@@ -1,4 +1,6 @@
 """Receiving-damage subscriptions observe one simultaneous recipient event."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from dataclasses import replace
 import tempfile
@@ -14,20 +16,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'received-damage.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/received-damage-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Received damage', [
-            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30),
-        ], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='received-damage.sqlite3',
+        sources=('bound-effect-program-cards.json', 'received-damage-cards.json'),
+        deck_name='Received damage',
+        land='Generic Bound Plains',
+    )
 
     def receiving_items(self, session, source):
         stacked = [item for item in session.state.stack if item.kind == 'triggered_ability'
@@ -55,9 +49,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                     else:
                         target = "A" if applies else "B"
                     damage = self.add(game.engine, "Shock", zone="hand")
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana={"R": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
                     self.cast_for(game, "A", damage, [target])
                     self.resolve_top(game)
                     self.assertEqual(int(applies), len(self.receiving_items(game, source)))
@@ -85,9 +77,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         attacker = self.add(game.engine, "Air Elemental")
         attacker.acquired_control_turn_count = -1
         hit = self.add(game.engine, "Shock", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
         self.cast_for(game, "A", hit, ["B"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
@@ -130,9 +120,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                     source.acquired_control_turn_count = -1
                     self.add(game.engine, "Grizzly Bears")
                     self.add(game.engine, "Grizzly Bears", seat="C", ref="FOREIGN")
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana=mana)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana=mana)
                     if entering:
                         self.cast_for(game, "A", source)
                         self.resolve_top(game)
@@ -163,9 +151,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                 crew = self.add(game.engine, "Air Elemental")
                 reply = self.add(game.engine, "Unsummon", zone="hand", seat="B")
                 self.add(game.engine, "Island", seat="B")
-                self.assert_closed(game, ship)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, ship)
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 ability, = [o for o in options if o["id"].startswith(f"activate:{ship.ref}:")]
                 accepted = game.act("pilot:A", {"action_id": ability["id"], "cost_cards": [crew.ref]})
@@ -199,9 +185,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                     if enough:
                         self.add(game.engine, "Memnite", ref="SECOND")
                     other = self.add(game.engine, "Memnite", ref="OTHER", seat="B")
-                    self.assert_closed(game, source)
-                    self.prepare(game, mana={"C": 3, "W": 1, "R": 1})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "W": 1, "R": 1})
                     self.cast_for(game, "A", source)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(enough, has_story(game.state.players["A"]))
@@ -230,9 +214,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                 ally = self.add(game.engine, "Memnite", ref="ALLY")
                 source.tapped = ally.tapped = True
                 third = self.add(game.engine, "Memnite", ref="THIRD", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 if enough:
                     self.cast_for(game, "A", third)
                     self.assertIsNone(self.resolve(game))
@@ -252,9 +234,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                 if extra:
                     body.counters["+1/+1"] = extra
                 hit = self.add(game.engine, "Shock", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
                 self.cast_for(game, "A", hit, [body.ref])
                 self.resolve_top(game)
                 self.assertEqual(triggers, len(self.receiving_items(game, source)))
@@ -271,9 +251,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         blockers = [self.add(session.engine, 'Grizzly Bears', seat='B', ref='received-blocker-' + str(i))
                     for i in range(2)]
         self.add(session.engine, 'Divination', zone='hand', ref='private-received-hand')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.multiblock(session, source, blockers)
         self.assertEqual(4, session.state.cards[source.object_id].marked_damage)
         self.assertEqual(1, len(self.receiving_items(session, source)))
@@ -289,10 +267,9 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         self.attack(session, [(source, 'B')])
         self.until(session, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == 'combat.blockers')
-        result = session.act('pilot:B', {
+        result = scenario.accepted_action(self, session.act, 'pilot:B', {
             'action_id': 'block', 'blocks': {card.ref: source.ref for card in blockers},
         })
-        self.assertTrue(result.ok, result.summary)
         for _ in range(60):
             session.engine.pump()
             if self.receiving_items(session, source):
@@ -315,8 +292,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                            if 'pilot:' + seat not in session.pending_principals())
             self.assertFalse(session.act(foreign, command).ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            result = session.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, command)
         else:
             self.fail('Combat did not produce a receiving occurrence')
         return session
@@ -328,14 +304,11 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         damage = [self.add(session.engine, name, zone='hand', ref='received-hit-' + str(i))
                   for i, name in enumerate(('Shock', 'Lightning Bolt', 'Shock'))]
         self.add(session.engine, 'Divination', zone='hand', ref='private-received-hand')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'W': 1, 'R': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'W': 1, 'R': 3})
         offered = self.action(session, 'A', salve)
-        result = session.act('pilot:A', {
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': offered['id'], 'modes': ['mode_2'], 'targets': [source.ref], 'pay': 'auto',
         })
-        self.assertTrue(result.ok, result.summary)
         self.settle(session)
         for spell, marked, draws in zip(damage, (0, 2, 4), (0, 1, 1), strict=True):
             hand = len(session.state.players['A'].zones['hand'])
@@ -357,16 +330,13 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         salve = self.add(session.engine, 'Healing Salve', zone='hand')
         shock = self.add(session.engine, 'Shock', zone='hand')
         bolt = self.add(session.engine, 'Lightning Bolt', zone='hand')
-        self.assert_closed(session, aura)
-        self.prepare(session, mana={'C': 1, 'B': 1, 'W': 1, 'R': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, aura, mana={'C': 1, 'B': 1, 'W': 1, 'R': 3})
         self.cast(session, 'A', aura, [creature.ref])
         self.resolve_top(session)
         offered = self.action(session, 'A', salve)
-        result = session.act('pilot:A', {
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {
             'action_id': offered['id'], 'modes': ['mode_2'], 'targets': [creature.ref], 'pay': 'auto',
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(session)
         self.cast(session, 'A', shock, [creature.ref])
         self.resolve_top(session)
@@ -448,10 +418,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Ripjaw Raptor')
         first = self.add(session.engine, 'Grizzly Bears', seat='B')
         other_receiver = self.add(session.engine, 'Fungusaur', seat='B')
-        self.assert_closed(session, source)
-        self.assert_closed(session, other_receiver)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, other_receiver)
         self.multiblock(session, source, [first, other_receiver])
         self.assertEqual(1, len(self.receiving_items(session, source)))
         self.assertEqual(1, len(self.receiving_items(session, other_receiver)))
@@ -471,9 +438,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
         source = self.add(session.engine, 'Boros Reckoner')
         blockers = [self.add(session.engine, 'Grizzly Bears', seat='B', ref='reckoner-blocker-' + str(i))
                     for i in range(2)]
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.multiblock(session, source, blockers)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertEqual(1, len(self.receiving_items(session, source)))
@@ -510,8 +475,7 @@ class ReceivedDamageNativeTests(actions.InheritedNativeFixture, unittest.TestCas
                         profile='commander_review')['strict'])
         session.engine.semantics.put(legacy)
         self.assertTrue(session.engine.semantic_program_is_current_trusted(legacy))
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.multiblock(session, source, blockers)
         self.assertEqual(2, len(self.receiving_items(session, source)))
         hand = len(session.state.players['A'].zones['hand'])

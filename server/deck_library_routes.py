@@ -5,12 +5,14 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 
 from quorune import CardDatabase, DeckDefinition
+from quorune.physical_face_layout import reference_faces
 from quorune.util import normalize_card_name
 
 from .data import CardImageCache
 from .deck_discovery import add_commander_art
 from .deck_workspace import register_deck_workspace_routes
 from .local_print_routes import register_local_print_routes
+from .precon_routes import register_precon_routes
 from .request_auth import _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreConflict, StoreNotFound
 
@@ -45,6 +47,7 @@ def deck_editor_payload(database: CardDatabase, definition: DeckDefinition) -> d
 def register_deck_library_routes(app: FastAPI) -> None:
     register_deck_workspace_routes(app, editor_card_summary)
     register_local_print_routes(app)
+    register_precon_routes(app, editor_card_summary)
 
     @app.get("/api/v1/cards/reference")
     def card_reference(
@@ -55,7 +58,7 @@ def register_deck_library_routes(app: FastAPI) -> None:
         card = _editor_card(runtime.card_db, name)
         if card is None:
             raise HTTPException(status_code=404, detail="Card not found in the local catalog.")
-        faces = [card.presentation_face(index) for index in range(len(card.faces) or 1)]
+        faces = reference_faces(card)
         normalized = normalize_card_name(name)
         selected = next((face["index"] for face in faces if normalize_card_name(face["name"]) == normalized), 0)
         response.headers["Cache-Control"] = "public, max-age=300"

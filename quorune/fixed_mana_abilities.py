@@ -213,6 +213,53 @@ def supports_hybrid_filter_price(ability, options, modes) -> bool:
             and _fixed_hybrid_filter_modes(options, modes))
 
 
+def supports_fixed_mana_price(ability) -> bool:
+    """Admit ordinary fixed-mana-cost tap mana abilities (e.g., Signets, Odyssey filters)."""
+    return bool(
+        ability.mana_ability
+        and ability.tap_source
+        and ability.zones == ("battlefield",)
+        and sum(ability.mana.values()) > 0
+        and ability.fixed_mana_outputs
+        and not any((
+            ability.complex_symbols,
+            ability.uncompiled_costs,
+            ability.ticket_payment,
+            ability.energy_payment,
+            ability.sorcery_speed,
+            ability.activation_limit is not None,
+            ability.source_counter_removal_cost is not None,
+            ability.source_counter_placement_cost is not None,
+            ability.loyalty_delta is not None,
+            ability.choices,
+            ability.target_schema,
+            ability.sacrifice_source,
+            ability.exile_source,
+            ability.discard_source,
+            ability.random_discard_payment,
+            ability.untap_source,
+            ability.exert_source,
+            ability.mana_cost_options,
+            ability.announced_x_symbols,
+            ability.generic_reduction_per_legendary_creature,
+            ability.linked_exile_mana_value,
+            ability.variable_colored_reveal_price,
+            ability.waterbend,
+            ability.forecast,
+            ability.source_hand_return,
+            ability.source_library_bottom,
+            ability.announced_energy_reanimation,
+            ability.granting_attachment_payment,
+            ability.exile_library_top,
+            ability.mill_library_cost,
+            ability.discard_hand,
+            ability.activation_conditions,
+            ability.mana_spend_restriction,
+            ability.fixed_mana_result,
+        ))
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class FixedActivatedManaAbilitySpec:
     ability_id: str
@@ -229,6 +276,7 @@ class FixedActivatedManaAbilitySpec:
     activation_limit: ActivationLimit | None = None
     activation_conditions: tuple[ActivationCondition, ...] = ()
     source_counter_removal_cost: SourceCounterRemovalCost | None = None
+    source_counter_placement_cost: Any = None
     result: FixedManaResultSpec | None = None
     choices: tuple[Any,...] = ()
     mana_cost_options: tuple[ActivationManaCostOption, ...] = ()
@@ -514,6 +562,10 @@ class FixedActivatedManaAbilitySpec:
             value["source_counter_removal_cost"] = (
                 self.source_counter_removal_cost.to_dict()
             )
+        if self.source_counter_placement_cost is not None:
+            value["source_counter_placement_cost"] = (
+                self.source_counter_placement_cost.to_dict()
+            )
         return value
 
     @classmethod
@@ -545,6 +597,8 @@ class FixedActivatedManaAbilitySpec:
             expected.add("spend_restriction")
         if "source_counter_removal_cost" in value:
             expected.add("source_counter_removal_cost")
+        if "source_counter_placement_cost" in value:
+            expected.add("source_counter_placement_cost")
         if 'result' in value:
             expected.add('result')
         if 'choices' in value:expected.add('choices')
@@ -620,6 +674,13 @@ class FixedActivatedManaAbilitySpec:
                     raw_source_counter_cost
                 )
             ),
+            source_counter_placement_cost=(
+                None
+                if "source_counter_placement_cost" not in value
+                else __import__(
+                    "quorune.activated_ability_descriptor", fromlist=("decode_source_counter_placement_cost")
+                ).decode_source_counter_placement_cost(value["source_counter_placement_cost"])
+            ),
             result=FixedManaResultSpec.from_dict(value['result']) if 'result' in value else None,
             luck_counter_color_choice=value.get("luck_counter_color_choice", False),
             exile_source_from_hand=value.get("exile_source_from_hand", False),
@@ -650,6 +711,7 @@ class FixedActivatedManaAbilitySpec:
             activation_limit=self.activation_limit,
             activation_conditions=self.activation_conditions,
             source_counter_removal_cost=self.source_counter_removal_cost,
+            source_counter_placement_cost=self.source_counter_placement_cost,
             fixed_mana_result=self.result,
             choices=self.choices,
             mana_cost_options=self.mana_cost_options,
@@ -879,6 +941,14 @@ def _supported_activation_constraints(ability: Any) -> bool:
 
 
 def _luck_counter_color_output(ability, effect: str, source_name: str) -> bool:
+    if (not ability.tap_source or any(ability.mana.values())
+            or any((ability.sacrifice_source, ability.life_payment, ability.choices,
+                    ability.activation_limit, ability.activation_conditions, ability.mana_cost_options,
+                    ability.source_counter_removal_cost, ability.mana_spend_restriction))):
+        return False
+    head = effect[:12]
+    if head.isascii() and head.lower() != "add {c}. if ":
+        return False
     from .rules.source_references import SourceReferenceSpec
 
     named = "|" + SourceReferenceSpec(source_name).regex_pattern if source_name else ""
@@ -886,13 +956,7 @@ def _luck_counter_color_output(ability, effect: str, source_name: str) -> bool:
         rf"Add \{{C\}}\. If (?:this (?:land|permanent){named}) has a luck counter on it, "
         r"instead add one mana of any color\."
     )
-    return bool(
-        re.fullmatch(pattern, effect, re.I)
-        and ability.tap_source and not any(ability.mana.values())
-        and not any((ability.sacrifice_source, ability.life_payment, ability.choices,
-                     ability.activation_limit, ability.activation_conditions, ability.mana_cost_options,
-                     ability.source_counter_removal_cost, ability.mana_spend_restriction))
-    )
+    return bool(re.fullmatch(pattern, effect, re.I))
 
 
 def is_hand_exile_mana_text(cost_text: str, effect_text: str) -> bool:
@@ -933,14 +997,22 @@ def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output
         version, operation = next((version, details[1]) for version, details in SOURCE_COUNTER_MANA_RESULTS.items()
                                   if details[0] == name)
         return FixedManaResultSpec(operation, 1, schema_version=version, counter_name=name)
-    damage = re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
+    tail_low = tail.casefold()
+    damage = (
+        re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
+        if "damage to you" in tail_low else None
+    )
     if damage is not None:
         return FixedManaResultSpec("damage_controller", int(damage["amount"]))
-    if re.fullmatch(rf"\s*{subject} doesn['â€™]t untap during your next untap step\.\s*", tail, re.I):
+    if ("untap" in tail_low
+            and re.fullmatch(rf"\s*{subject} doesn['’]t untap during your next untap step\.\s*", tail, re.I)):
         return FixedManaResultSpec("skip_actor_untap")
-    depletion = re.fullmatch(
-        rf"\s*If there are no (?P<counter>[a-z][a-z -]*) counters on {subject}, sacrifice it\.\s*",
-        tail, re.I,
+    depletion = (
+        re.fullmatch(
+            rf"\s*If there are no (?P<counter>[a-z][a-z -]*) counters on {subject}, sacrifice it\.\s*",
+            tail, re.I,
+        )
+        if "if there are no" in tail_low else None
     )
     counter_cost = ability.source_counter_removal_cost
     if (depletion is not None and counter_cost is not None and counter_cost.schema_version == 1
@@ -1033,7 +1105,8 @@ def compile_fixed_activated_mana_ability(
             life_payment=ability.life_payment, modes=(), result=FixedManaResultSpec(DOUBLE_UNSPENT_MANA, schema_version=7),
             spend_restriction=ability.mana_spend_restriction, choices=ability.choices,
             activation_limit=ability.activation_limit, activation_conditions=ability.activation_conditions,
-            source_counter_removal_cost=ability.source_counter_removal_cost, mana_cost_options=ability.mana_cost_options,
+            source_counter_removal_cost=ability.source_counter_removal_cost,
+        source_counter_placement_cost=ability.source_counter_placement_cost, mana_cost_options=ability.mana_cost_options,
         )
     if has_forage_mana_choice(ability):
         return _compile_forage_mana_ability(ability)
@@ -1155,6 +1228,7 @@ def compile_fixed_activated_mana_ability(
         activation_limit=ability.activation_limit,
         activation_conditions=tuple(ability.activation_conditions),
         source_counter_removal_cost=ability.source_counter_removal_cost,
+        source_counter_placement_cost=ability.source_counter_placement_cost,
         result=result,
         choices=tuple(ability.choices),
         mana_cost_options=ability.mana_cost_options,

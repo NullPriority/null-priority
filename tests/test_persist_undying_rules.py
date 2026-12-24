@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from runtime_card_fixture import RuntimeCardFixture
 from inherited_composition_fixture import InheritedNativeFixture
@@ -41,6 +44,7 @@ from quorune.semantic_choices.intent_replacement import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.intents import ZoneMoveIntent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -68,10 +72,7 @@ class PersistUndyingCompilerTests(unittest.TestCase):
         cls.undying = cls.db.lookup("Young Wolf")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_effect_entry_counter_model_and_zone_intent_are_canonical(self):
         counter = EffectEntryCounter(
@@ -254,7 +255,7 @@ class PersistUndyingCompilerTests(unittest.TestCase):
                     )
 
     def test_death_return_dependencies_and_compiler_mutation_fail_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -301,10 +302,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         if not isinstance(self.db, RuntimeCardFixture):
@@ -318,16 +316,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        engine.state.pending_trigger_batches.clear()
-        engine.state.stack.clear()
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session_with_empty_triggers(session)
 
     def add_card(
         self,
@@ -515,8 +504,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
         self.die(engine, source)
         self.assertEqual("trigger.order", engine.state.pending_decision.kind)
         refs = [item.ref for item in engine.state.pending_trigger_batches[0].items]
-        result = session.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertEqual(
             {program.key for program in programs},
             {item.semantic_key for item in engine.state.stack},
@@ -626,14 +614,13 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
                     "pilot:A"
                 )
                 selection = packet["ctx"]["options"][0]["id"]
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "choose",
                         "choices": {"replacement": selection},
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("battlefield", source.zone)
                 self.assertIn(source.counters[counter], {3, 4})
 
@@ -761,14 +748,13 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
                 self.assertNotIn("replacement_batch", serialized)
                 self.assertNotIn(source.object_id, serialized)
                 selection = packet["ctx"]["options"][0]["id"]
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "choose",
                         "choices": {"replacement": selection},
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
                 self.assertEqual("battlefield", source.zone)
                 expected_hash = authoritative_state_hash(engine.state)
 
@@ -824,14 +810,13 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
                             )._decision(f"pilot:{seat}")
                         )
                     selection = packet["ctx"]["options"][0]["id"]
-                    result = restarted.act(
+                    result = scenario.accepted_action(self, restarted.act,
                         "pilot:A",
                         {
                             "action_id": "choose",
                             "choices": {"replacement": selection},
                         },
                     )
-                    self.assertTrue(result.ok, result.summary)
                     restarted_source = restarted.engine.state.cards[
                         source.object_id
                     ]
@@ -880,8 +865,7 @@ class CounterlessSelfDeathStunReturnTests(InheritedNativeFixture, unittest.TestC
 
     def start(self, game):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
     def kill(self, game, removal, target):
         self.cast(game, "B", removal, [target.ref])
@@ -903,8 +887,7 @@ class CounterlessSelfDeathStunReturnTests(InheritedNativeFixture, unittest.TestC
         turn = engine.state.turn_sequence
         for _ in engine.active_seats:
             principal, = game.pending_principals()
-            outcome = game.act(principal, {"action_id": "pass"})
-            self.assertTrue(outcome.ok, outcome.summary)
+            outcome = scenario.accepted_action(self, game.act, principal, {"action_id": "pass"})
         self.assertEqual((turn + 1, owner, "upkeep"),
                          (engine.state.turn_sequence, engine.state.active_player, engine.state.step))
 
@@ -1026,8 +1009,7 @@ class CounterlessSelfDeathStunReturnTests(InheritedNativeFixture, unittest.TestC
                 command = {"action_id": "block", "blockers": {}}
             else:
                 self.assertEqual("priority", decision.kind)
-            result = game.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, command)
         else:
             self.fail("Expected actual two-point combat damage and the half-life trigger")
         item, = game.state.stack

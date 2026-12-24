@@ -7,11 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Flying\nWhenever a creature you control attacks, that creature deals 1 damage to each opponent.\n'
       '{4}: Create a 2/2 colorless Wizard Soldier creature token named Cadet. Then creatures you control gain haste until end of turn.')
@@ -36,9 +34,7 @@ class AttackerCadetTests(InheritedNativeFixture,unittest.TestCase):
         ))
         fixture=folder/'attacker-cadet.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'attacker-cadet.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attacker source Cadet',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Attacker source Cadet')
 
     def test_original_two_results_and_native_mutations(self):
         record=self.db.lookup('Ingris Stingerquill',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

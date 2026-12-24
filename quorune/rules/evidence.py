@@ -142,40 +142,57 @@ def validate_capability_evidence_index(
     # children and only removes the fingerprint from the shallow root copy.
     raw = dict(value) if _owns_document else json.loads(json.dumps(dict(value)))
     declarations = _checked_evidence_declarations(raw, registry)
-    known_profiles = set(registry.profiles)
+    known_profiles = frozenset(registry.profiles)
     capabilities = {row["id"]: row for row in registry.capabilities()}
+    capability_rules_profiles = {
+        cap_id: (frozenset(cap["official_rules"]), frozenset(cap["supported_profiles"]))
+        for cap_id, cap in capabilities.items()
+    }
     evidence_by_capability: dict[str, set[str]] = {}
     profiles_by_capability_evidence: dict[
         tuple[str, str], set[str]
     ] = {}
     identities: set[tuple[str, str, str]] = set()
     verified_strings: dict[tuple[str, ...], tuple[str, ...]] = {}
+    verified_sets: dict[tuple[str, ...], frozenset[str]] = {}
+    valid_test_ids: set[str] = set()
+    declaration_fields = _DECLARATION_FIELDS
+    declaration_field_count = len(declaration_fields)
+    test_id_pattern = _TEST_ID
+    evidence_classes = EVIDENCE_CLASSES
     previous_identity: tuple[str, str, str] | None = None
     canonical_order = True
     for index, row in enumerate(declarations):
-        if not isinstance(row, Mapping):
-            raise CapabilityEvidenceError(
-                f"declarations[{index}] must be an object"
+        if type(row) is dict:
+            if len(row) != declaration_field_count or row.keys() != declaration_fields:
+                _exact_fields(row, declaration_fields, field=f"declarations[{index}]")
+        else:
+            if not isinstance(row, Mapping):
+                raise CapabilityEvidenceError(
+                    f"declarations[{index}] must be an object"
+                )
+            _exact_fields(
+                row, declaration_fields, field=f"declarations[{index}]"
             )
-        _exact_fields(
-            row, _DECLARATION_FIELDS, field=f"declarations[{index}]"
-        )
         capability_id = str(row.get("capability_id") or "")
-        capability = capabilities.get(capability_id)
-        if capability is None:
+        expected_meta = capability_rules_profiles.get(capability_id)
+        if expected_meta is None:
             raise CapabilityEvidenceError(
                 f"Unknown capability evidence target: {capability_id}"
             )
+        expected_rules, expected_cap_profiles = expected_meta
         evidence_class = str(row.get("evidence_class") or "")
-        if evidence_class not in EVIDENCE_CLASSES:
+        if evidence_class not in evidence_classes:
             raise CapabilityEvidenceError(
                 f"Unknown evidence class: {evidence_class}"
             )
         test_id = str(row.get("test_id") or "")
-        if _TEST_ID.fullmatch(test_id) is None:
-            raise CapabilityEvidenceError(
-                f"Invalid fully qualified test_id: {test_id!r}"
-            )
+        if test_id not in valid_test_ids:
+            if test_id_pattern.fullmatch(test_id) is None:
+                raise CapabilityEvidenceError(
+                    f"Invalid fully qualified test_id: {test_id!r}"
+                )
+            valid_test_ids.add(test_id)
         identity = (capability_id, evidence_class, test_id)
         if identity in identities:
             raise CapabilityEvidenceError(
@@ -197,14 +214,22 @@ def validate_capability_evidence_index(
             raise CapabilityEvidenceError(
                 f"declarations[{index}] requires official_rule_ids"
             )
-        if set(rules) != set(capability["official_rules"]):
+        rules_set = verified_sets.get(rules)
+        if rules_set is None:
+            rules_set = frozenset(rules)
+            verified_sets[rules] = rules_set
+        if rules_set != expected_rules:
             raise CapabilityEvidenceError(
                 f"{test_id} must cite the current official rules for "
                 f"{capability_id}"
             )
-        if not profiles or set(profiles) - known_profiles or set(
-            profiles
-        ) - set(capability["supported_profiles"]):
+        profiles_set = verified_sets.get(profiles)
+        if profiles_set is None:
+            profiles_set = frozenset(profiles)
+            verified_sets[profiles] = profiles_set
+        if not profiles or not (
+            profiles_set <= known_profiles and profiles_set <= expected_cap_profiles
+        ):
             raise CapabilityEvidenceError(
                 f"{test_id} cites unsupported profiles for {capability_id}"
             )
@@ -216,7 +241,7 @@ def validate_capability_evidence_index(
         if canonical_order:
             canonical_order = (
                 (previous_identity is None or previous_identity < identity)
-                and len(row) == len(_DECLARATION_FIELDS)
+                and len(row) == declaration_field_count
                 and row["capability_id"] == capability_id
                 and row["evidence_class"] == evidence_class
                 and row["test_id"] == test_id
@@ -321,11 +346,13 @@ class _VerifiedEvidenceFingerprintCache:
         from .capabilities import _json_decoder_policy
 
         path = Path(path)
-        source = path.read_bytes()
+        manifest_bytes, shard_entries = evidence_storage._read_evidence_bundle(path)
         functions = (
             validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _verified_strings,
             _strings, _hash, component_resolution.decode_utf8_source,
             stable_json, evidence_storage.unpack_evidence_document,
+            evidence_storage._read_evidence_bundle, evidence_storage._decode_evidence_bundle,
+            evidence_storage._parse_evidence_manifest, evidence_storage._resolve_shard_path,
             hashlib.sha256, type(registry).capabilities,
             type(registry).profiles.fget, type(registry).fingerprint.fget,
         )
@@ -336,16 +363,21 @@ class _VerifiedEvidenceFingerprintCache:
             frozenset(MINIMUM_TRUSTED_EVIDENCE), frozenset(_INDEX_FIELDS),
             frozenset(_DECLARATION_FIELDS), type(registry), _json_decoder_policy(),
         )
+        content_digest = hashlib.sha256(manifest_bytes)
+        for rel_path, shard_bytes in shard_entries:
+            content_digest.update(rel_path.encode('utf-8'))
+            content_digest.update(b'\0')
+            content_digest.update(hashlib.sha256(shard_bytes).digest())
         key = (str(path.resolve()), registry.fingerprint,
-               hashlib.sha256(source).hexdigest(), policy)
+               content_digest.hexdigest(), policy)
         with self._lock:
             if key in self._entries:
                 self._entries.move_to_end(key)
                 return self._entries[key]
             # Validate the same captured bytes that established identity; a
             # second path read could certify different content under this key.
-            value = evidence_storage.unpack_evidence_document(
-                json.loads(component_resolution.decode_utf8_source(source))
+            value = evidence_storage._decode_evidence_bundle(
+                manifest_bytes, shard_entries, use_cache=False,
             )
             fingerprint = validate_capability_evidence_index(value, registry=registry, _owns_document=True)
             self._entries[key] = fingerprint
@@ -360,10 +392,11 @@ _DEFAULT_EVIDENCE_FINGERPRINT_CACHE = _VerifiedEvidenceFingerprintCache()
 @dataclass(frozen=True, slots=True)
 class _PreparedRegistry:
     path: Path
-    source: bytes
+    source: tuple[bytes, tuple[tuple[str, bytes], ...]]
     root: Path
     manifest: Any
     backing: _NormalizedRegistryBacking
+    verified_rows: Mapping[str, bytes] | None = None
 
 
 _SOURCE_MANIFEST_TYPE = getattr(_native, "CapabilitySourceManifest", None)
@@ -392,7 +425,8 @@ class _VerifiedRegistryBackingCache:
             return registry_type.from_path(registry_path)
 
         path = Path(registry_path).absolute()
-        source = path.read_bytes()
+        manifest_bytes, shard_entries = capabilities._read_capability_registry_bundle(path)
+        source = (manifest_bytes, shard_entries)
         root = component_resolution.component_source_root()
         with self._lock:
             entry = self._entry
@@ -403,12 +437,25 @@ class _VerifiedRegistryBackingCache:
             return registry_type._from_normalized_backing(entry.backing)
 
         with component_resolution._component_source_snapshot(capture_bytes=True) as sources:
-            registry = registry_type._from_registry_text(component_resolution.decode_utf8_source(source))
+            registry = registry_type._from_registry_bundle(manifest_bytes, shard_entries)
         if sources.source_bytes is not None and capabilities._registry_preparation_policy() == stock_policy:
             manifest = _SOURCE_MANIFEST_TYPE(
                 list(sources.containing_directories.items()), list(sources.files.items()), list(sources.source_bytes.items()),
             )
-            prepared = _PreparedRegistry(path, source, sources.root, manifest, registry._normalized_backing())
+            verified_rows = None
+            registry_rows = registry._registry_rows()
+            if len(registry_rows) >= 64:
+                import marshal as _marshal
+                from types import MappingProxyType as _MappingProxyType
+
+                try:
+                    verified_rows = _MappingProxyType({
+                        cap_id: _marshal.dumps(row, 4)
+                        for cap_id, row in registry_rows.items()
+                    })
+                except (TypeError, ValueError):
+                    verified_rows = None
+            prepared = _PreparedRegistry(path, source, sources.root, manifest, registry._normalized_backing(), verified_rows)
             with self._lock:
                 self._entry = prepared
         return registry

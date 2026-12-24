@@ -7,8 +7,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -17,9 +15,30 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TargetCharacteristicSetCompilerTests(unittest.TestCase):
+    def test_seven_is_scoped_to_attacking_creature_flight(self):
+        from quorune.compiler.target_characteristic_sets import target_characteristic_set_template
+        from quorune.rules.target_characteristic_sets import target_characteristic_set_capabilities
+
+        text = "Up to seven target attacking creatures gain flying until end of turn."
+        _, effects, schema, mechanics = target_characteristic_set_template(text)
+        self.assertEqual(7, schema["up_to"])
+        self.assertEqual("attacking", schema["combat_state"])
+        self.assertTrue(target_characteristic_set_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanics))
+        for replacement in ("blocking", "untapped", ""):
+            self.assertIsNone(target_characteristic_set_template(text.replace("attacking", replacement)))
+        for edited in (text.replace("seven", "eight"), text.replace("flying", "trample")):
+            self.assertIsNone(target_characteristic_set_template(edited))
+        for forged in ({**schema, "combat_state": "blocking"}, {**schema, "up_to": 6}):
+            self.assertFalse(target_characteristic_set_capabilities(
+                effects=effects, target_schema=forged, mechanic_ids=mechanics))
+        with self.assertRaises(ValueError):
+            decode_target_characteristics({**effects[0], "keywords": ["Trample"]})
+
     def test_fixed_target_sets_keep_count_range_modifier_and_source_span(self):
         for text,count in [('Up to two target creatures each get +2/+0 until end of turn.',('up_to',2)),
                            ('Two target creatures each get -1/-1 until end of turn.',('count',2)),
@@ -67,10 +86,8 @@ class TargetCharacteristicSetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'sets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-characteristic-sets.json',ROOT/'tests/fixtures/batched-public-assurance-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target sets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Target sets')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

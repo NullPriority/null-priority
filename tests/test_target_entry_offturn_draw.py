@@ -1,9 +1,9 @@
 """Targeted entry draw, private offer and committed off-turn draw usage."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,15 +11,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_off_turn_draw import OFF_TURN_DRAW_CAPABILITY
 from quorune.rules.target_entry_draw import TARGET_ENTRY_DRAW_CAPABILITY, target_entry_draw_schema
 from quorune.rules.trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Tataru Taru"
@@ -28,21 +24,19 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-entry-offturn-draw.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "target-entry-and-offturn-draw-cards.json", "player-target-protection-cards.json",
-            "activation-result-views-cards.json", "bound-effect-program-cards.json",
-            "event-player-fixed-damage-cards.json", "draw-rules-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Target entry and off-turn draw", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-entry-offturn-draw.sqlite3',
+        sources=(
+            'target-entry-and-offturn-draw-cards.json',
+            'player-target-protection-cards.json',
+            'activation-result-views-cards.json',
+            'bound-effect-program-cards.json',
+            'event-player-fixed-damage-cards.json',
+            'draw-rules-cards.json',
+        ),
+        deck_name='Target entry and off-turn draw',
+        land='Generic Bound Plains',
+    )
 
     def test_two_source_spans_have_independent_closed_authorities(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -86,8 +80,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def treasures(self, game):
         return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
@@ -106,9 +99,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, CARD, zone="hand")
         removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, removal)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, removal, mana={"C": 1, "W": 1})
         count = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         self.cast_source(game, source, "B")
         pending = self.resolve(game)
@@ -144,8 +135,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Plains", seat="B", ref="target-draw-second-plains")
         for card in (aegis, orrery):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         before = {seat: len(game.state.players[seat].zones["library"]) for seat in "ABCD"}
         self.cast_source(game, source, "B")
         self.cast(game, "B", aegis)
@@ -167,8 +157,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, "Swamp", seat="B", ref=f"offturn-swamp-{i}")
         for card in (source, first, own, next_draw):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2})
         self.cast(game, "A", first, ["B"])
         self.resolve_top(game)
         self.assertEqual(1, self.trigger_count(game, source))

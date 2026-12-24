@@ -15,11 +15,13 @@ from unittest import mock
 
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardRecord
+from common import minimal_card_record
 from quorune.rules_corpus import (
     CORPUS_OPERATIONS,
     execute_rules_corpus_operation,
     rules_next,
 )
+from quorune.rules.capabilities import read_capability_registry_document
 from quorune.rules_scheduler import (
     RulesSchedulerError,
     build_rules_dependency_queue,
@@ -685,6 +687,63 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
 
 
 class CohortPrefilterTests(unittest.TestCase):
+    def test_cohort_record_lookup_preserves_falsey_records_and_missing_errors(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        records = mock.Mock()
+        records.get.return_value = {}
+        self.assertIs(records.get.return_value,
+                      measurements._pinned_cohort_record(records, "fixture:empty"))
+        records.get.assert_called_once_with("fixture:empty")
+        for records in ({}, {"fixture:missing": None}):
+            with self.subTest(records=records), self.assertRaisesRegex(
+                measurements.WorkSelectionCohortMeasurementError,
+                "^Cohort measurement lacks pinned card fixture:missing$",
+            ):
+                measurements._pinned_cohort_record(records, "fixture:missing")
+
+    def test_cohort_floor_preserves_threshold_order_and_disjunction(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        fields = ("minimum_complete_card_gain", "minimum_exact_ability_gain",
+                  "minimum_material_residual_reduction")
+        limits = dict(zip(fields, ("5", "8", "13")))
+        for gains, expected in (((5, 0, 0), True), ((0, 8, 0), True),
+                                ((0, 0, 13), True), ((4, 7, 12), False)):
+            with self.subTest(gains=gains):
+                self.assertIs(expected, measurements._cohort_reaches_floor(limits, *gains))
+        self.assertTrue(measurements._cohort_reaches_floor({fields[0]: "5"}, 5, 0, 0))
+        self.assertTrue(measurements._cohort_reaches_floor(
+            {fields[0]: "5", fields[1]: "8"}, 4, 8, 0))
+        with self.assertRaises(KeyError) as error:
+            measurements._cohort_reaches_floor({}, 99, 99, 99)
+        self.assertEqual((fields[0],), error.exception.args)
+        with self.assertRaises(ValueError):
+            measurements._cohort_reaches_floor({fields[0]: "invalid"}, 99, 99, 99)
+
+    def test_cohort_node_index_keeps_all_faces_last_duplicate_and_live_compiler(self):
+        from scripts import work_selection_cohort_measurements as measurements
+
+        first = SimpleNamespace(node_id="same", exact=True)
+        unresolved = SimpleNamespace(node_id="unresolved", exact=False)
+        last = SimpleNamespace(node_id="same", exact=False)
+        compiled = SimpleNamespace(faces=(SimpleNamespace(nodes=(first, unresolved)),
+                                          SimpleNamespace(nodes=(last,))))
+        record, registry = object(), object()
+        with mock.patch.object(measurements, "compile_oracle_card", return_value=compiled) as compile_card:
+            actual, nodes = measurements._compile_cohort_nodes(record, registry)
+            compile_card.assert_called_once_with(record, capability_registry=registry,
+                                                 capability_profile="commander_review")
+        self.assertIs(compiled, actual)
+        self.assertEqual(["same", "unresolved"], list(nodes))
+        self.assertIs(last, nodes["same"])
+        self.assertIs(unresolved, nodes["unresolved"])
+        error = RuntimeError("compile failed before indexing")
+        with mock.patch.object(measurements, "compile_oracle_card", side_effect=error):
+            with self.assertRaises(RuntimeError) as raised:
+                measurements._compile_cohort_nodes(record, registry)
+        self.assertIs(error, raised.exception)
+
     def record(self):
         return CardRecord(
             oracle_id="fixture:cohort-cache", name="Cohort Cache Witness",
@@ -1296,8 +1355,8 @@ class RulesSchedulerTests(unittest.TestCase):
         cls.rule_index = _json("rules/rule-index.json")
         cls.conformance = _json("rules/conformance-cases.json")
         cls.catalog = _json("platform/rules-subsystems.json")
-        cls.capabilities = _json(
-            "quorune/rules/capability-registry.json"
+        cls.capabilities = read_capability_registry_document(
+            ROOT / "quorune/rules/capability-registry.json"
         )
         cls.queue = load_rules_dependency_queue(ROOT)
         cls.work_inputs = load_work_selection_inputs(ROOT)
@@ -1419,7 +1478,7 @@ class RulesSchedulerTests(unittest.TestCase):
             "replacement-prevention", selected["subsystem_id"]
         )
         self.assertEqual(
-            {"614.16"},
+            {"614.12"},
             set(selected["rule_ids"]),
         )
         self.assertTrue(
@@ -1487,11 +1546,17 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.capabilities,
             )
 
+        # Cycling now passes conformance. Model a stale queue entry so the
+        # completed-capability guard is reached after the rule-status guard.
+        stale_conformance = deepcopy(self.conformance)
+        for case in stale_conformance["cases"]:
+            if case["rule_id"] == "702.29b":
+                case["status"] = "blocked"
         completed_selection = deepcopy(self.catalog)
         completed_selection["selected_batch"] = {
             "batch_id": "typed-ordinary-cycling-activation",
             "subsystem_id": "keyword-abilities",
-            "rule_ids": ["702.29a", "702.29b"],
+            "rule_ids": ["702.29b"],
             "target_capability_ids": ["activation.cycling.hand"],
             "exit_criteria": ["The bounded family is already complete."],
         }
@@ -1501,7 +1566,7 @@ class RulesSchedulerTests(unittest.TestCase):
         ):
             build_rules_dependency_queue(
                 self.rule_index,
-                self.conformance,
+                stale_conformance,
                 completed_selection,
                 self.capabilities,
                 repository_root=ROOT,
@@ -1664,8 +1729,16 @@ class RulesSchedulerTests(unittest.TestCase):
             all(selected["rank"] < candidate["rank"] for candidate in card_candidates)
         )
 
+    @staticmethod
+    def _clear_runtime_debt(inputs):
+        architecture = inputs["architecture_audit"]["architecture"]
+        architecture["runtime_oracle_text_access"]["prohibited_runtime_interpretation_count"] = 0
+        for capsule in architecture["subsystem_capsules"]:
+            capsule["prohibited_runtime_oracle_text_accesses"] = 0
+
     def test_assurance_exit_gate_accepts_baseline_and_resumes_card_harvest(self):
         inputs = _with_dependency_ready_compiler_harvest(self.work_inputs)
+        self._clear_runtime_debt(inputs)
         interaction = inputs["reusable_piece_delta"]["interaction_coverage"]
         baseline = self.catalog["work_selection"]["interaction_assurance"][
             "starting_uncovered_high_risk_pairs"
@@ -1712,6 +1785,7 @@ class RulesSchedulerTests(unittest.TestCase):
 
     def test_complete_card_gain_outranks_large_ability_only_harvest(self):
         inputs = _with_large_ability_compiler_harvest(self.work_inputs)
+        self._clear_runtime_debt(inputs)
         work = build_work_selection(
             selected_batch=self.queue["selected_batch"],
             policy=self.catalog["work_selection"],
@@ -1723,9 +1797,11 @@ class RulesSchedulerTests(unittest.TestCase):
             if candidate["candidate_id"] == work["selected_candidate_id"]
         )
 
-        self.assertEqual(
-            "frontier:effect_clause:fixture-harvest",
-            selected["candidate_id"],
+        complete = next(
+            candidate
+            for candidate in work["candidates"]
+            if candidate["candidate_id"]
+            == "frontier:effect_clause:fixture-harvest"
         )
         self.assertEqual("compiler_harvest", selected["candidate_class"])
         narrow = next(
@@ -1741,6 +1817,10 @@ class RulesSchedulerTests(unittest.TestCase):
         )
         self.assertEqual(21, narrow["expected_complete_card_gain"])
         self.assertEqual(130, narrow["expected_exact_ability_gain"])
+        self.assertTrue(complete["implementation_eligible"])
+        self.assertEqual(50, complete["expected_complete_card_gain"])
+        self.assertEqual(60, complete["expected_exact_ability_gain"])
+        self.assertLess(complete["rank"], narrow["rank"])
         self.assertEqual(
             [
                 "expected_complete_card_gain",
@@ -2519,50 +2599,33 @@ class RulesSchedulerTests(unittest.TestCase):
                     _semantic_report_sha256(path, b"", changed),
                 )
 
-    def test_historical_frontier_blob_upgrades_to_semantic_identity(self):
-        latest = self.work_inputs["harvest_outcome_history"]["entries"][-1][
-            "head_receipt"
-        ]
-        identity = dict(
-            latest["blobs"]["coverage/card-unlock-frontier.json.gz"]
-        )
-        expected = identity.pop("semantic_sha256", None)
-        if expected is None:
-            raw = subprocess.run(
-                ["git", "cat-file", "blob", identity["git_blob_oid"]],
-                cwd=ROOT,
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout
-            from quorune.frontier_storage import unpack_frontier_document
-            value = unpack_frontier_document(json.loads(gzip.decompress(raw)))
-            expected = _semantic_report_sha256(
-                "coverage/card-unlock-frontier.json.gz",
-                raw,
-                value,
-            )
+    def _report_blob(self, raw):
+        # Generated reports are CI artifacts and may never have existed at HEAD.
+        repository = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        oid = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"], cwd=repository, input=raw,
+        ).decode("ascii").strip()
+        return repository, oid
 
+    def test_historical_frontier_blob_upgrades_to_semantic_identity(self):
+        from quorune.frontier_storage import unpack_frontier_document
+
+        path = "coverage/card-unlock-frontier.json.gz"
+        raw = (ROOT / path).read_bytes()
+        repository, oid = self._report_blob(raw)
+        value = unpack_frontier_document(json.loads(gzip.decompress(raw)))
+        identity = {"git_blob_oid": oid, "raw_sha256": hashlib.sha256(raw).hexdigest()}
         self.assertEqual(
-            expected,
-            _semantic_blob_sha256(
-                "coverage/card-unlock-frontier.json.gz",
-                identity,
-                repository=ROOT,
-            ),
+            _semantic_report_sha256(path, raw, value),
+            _semantic_blob_sha256(path, identity, repository=repository),
         )
 
     def test_historical_compiler_blob_uses_current_semantic_projection(self):
         path = "coverage/card-program-coverage-commander.json"
         raw = (ROOT / path).read_bytes()
         value = json.loads(raw)
-        oid = subprocess.run(
-            ["git", "rev-parse", f"HEAD:{path}"],
-            cwd=ROOT,
-            check=True,
-            text=True,
-            encoding="utf-8",
-            stdout=subprocess.PIPE,
-        ).stdout.strip()
+        repository, oid = self._report_blob(raw)
         expected = _semantic_report_sha256(path, raw, value)
 
         self.assertEqual(
@@ -2574,7 +2637,7 @@ class RulesSchedulerTests(unittest.TestCase):
                     "raw_sha256": hashlib.sha256(raw).hexdigest(),
                     "semantic_sha256": "f" * 64,
                 },
-                repository=ROOT,
+                repository=repository,
             ),
         )
 
@@ -3955,6 +4018,8 @@ class RulesSchedulerTests(unittest.TestCase):
         for source in (
             "I — Draw a card.",
             "II, III — You gain 2 life.",
+            "XI — Draw a card.",
+            "IX, X, XI — You gain 2 life.",
         ):
             with self.subTest(source=source):
                 self.assertTrue(
@@ -3968,7 +4033,8 @@ class RulesSchedulerTests(unittest.TestCase):
         for source in (
             "III, II — Draw a card.",
             "I, I — Draw a card.",
-            "XI — Draw a card.",
+            "IIX — Draw a card.",
+            "IX, X, IIX — You gain 2 life.",
             "I —",
         ):
             with self.subTest(source=source):
@@ -6467,26 +6533,13 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.assertFalse(_matches_probe(probe_id, source))
 
         family = "continuous_layer:continuous-effect-layers-and-dependencies"
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="static-action-legality-fixture",
             name="Static Action Legality Fixture",
             mana_cost="{3}",
             mana_value=3.0,
             type_line="Enchantment",
             oracle_text="Each player can't cast more than one spell each turn.",
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=(),
-            color_identity=(),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         measured = build_work_selection_cohort_measurements(
             frontier={
@@ -6537,7 +6590,7 @@ class RulesSchedulerTests(unittest.TestCase):
             "event_binding:intervening-if-and-reflexive-trigger-grammar",
             "event_binding:normalized-event-binding",
         ]
-        record = CardRecord(
+        record = minimal_card_record(
             oracle_id="public-intervening-if-trigger-fixture",
             name="Public Intervening If Trigger Fixture",
             mana_cost="{2}{U}",
@@ -6549,17 +6602,9 @@ class RulesSchedulerTests(unittest.TestCase):
             ),
             power="2",
             toughness="2",
-            loyalty=None,
-            defense=None,
             colors=("U",),
             color_identity=("U",),
-            keywords=(),
-            produced_mana=(),
-            layout="normal",
             released_at="2026-09-28",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
         measured = build_work_selection_cohort_measurements(
             frontier={

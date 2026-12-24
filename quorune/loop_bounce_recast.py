@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from .mana import MANA_COLORS
 from .loop_transcript import public_effect_events, state_changed_outside
 from .model import Event, GameState
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
+from .stack_resolution_authority_model import permanent_entry_counter
 
 
 BOUNCE_RECAST_EVENTS = frozenset({
@@ -107,6 +109,18 @@ def witnessed_bounce_recast(
     return outcome, (earlier, latest)
 
 
+def recast_historic_stats(state: GameState, seat: str, repeats: int) -> dict:
+    """Each certified cycle casts both artifacts once on the same turn."""
+    from .semantic_runtime.draw_library_03_runtime import (
+        HISTORIC_CAST_COUNT_FIELD, HISTORIC_CAST_TURN_FIELD, historic_spells_cast_this_turn,
+    )
+
+    return {
+        HISTORIC_CAST_TURN_FIELD: state.turn_sequence,
+        HISTORIC_CAST_COUNT_FIELD: historic_spells_cast_this_turn(state, seat) + 2 * repeats,
+    }
+
+
 def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome: BounceRecast, journal_fields: set[str]) -> bool:
     if (public_bounce_recast(after.events[len(before.events):], seat) != outcome
             or before.stack or after.stack or after.timestamp_sequence != before.timestamp_sequence + 6
@@ -121,15 +135,46 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
     source, alternate = cards[outcome.source], cards[outcome.alternate]
     if (source.zone, alternate.zone) != ("battlefield", "hand"):
         return False
+    cycle_step = permanent_entry_counter(2, before.permanent_entry_identity_version)
     current_source, current_alternate = after.cards[source.object_id], after.cards[alternate.object_id]
+    recast_events = _recast_effects(after.events[len(before.events):])
+    source_cast_stack_ref = recast_events[6].details.get("stack")
+    expected_source_provenance = {
+        "schema_version": 1,
+        "binding": {
+            "object_id": source.object_id,
+            "origin_zone": "stack",
+            "destination_zone": "battlefield",
+            "origin_logical_object_id": f"{source.object_id}@{source.zone_change_counter + 2}",
+            "destination_logical_object_id": current_source.logical_object_id,
+            "rule_id": "400.7d",
+        },
+        "caster": seat,
+        "cast_origin": "hand",
+        "origin_owner": seat,
+        "stack_ref": source_cast_stack_ref,
+        "declared_costs": [],
+        "mana_spent_by_type": {},
+        "treasure_mana_spent": 0,
+        "is_spell_copy": False,
+    }
     for prior, current, zone_delta, control_delta in ((source, current_source, 6, 6), (alternate, current_alternate, 5, 3)):
+        prior_annotations = prior.annotations
+        current_annotations = current.annotations
+        if prior is source and current_annotations != prior_annotations:
+            if current_annotations.get(CAST_COST_PROVENANCE_FIELD) != expected_source_provenance:
+                return False
+            prior_annotations = {k: v for k, v in prior_annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
+            current_annotations = {k: v for k, v in current_annotations.items() if k != CAST_COST_PROVENANCE_FIELD}
         if (prior.is_token or prior.is_commander or prior.face_down or prior.phased_out or prior.owner != seat
                 or prior.attachments or prior.attached_to is not None
-                or current.zone_change_counter != prior.zone_change_counter + 2
+                or current.zone_change_counter != prior.zone_change_counter + cycle_step
                 or current.zone_timestamp != before.timestamp_sequence + zone_delta
                 or current.acquired_control_timestamp != before.timestamp_sequence + control_delta
                 or replace(current, zone_change_counter=prior.zone_change_counter, zone_timestamp=prior.zone_timestamp,
-                           acquired_control_timestamp=prior.acquired_control_timestamp) != prior):
+                           acquired_control_timestamp=prior.acquired_control_timestamp,
+                           annotations=prior_annotations) != replace(prior, annotations=prior_annotations)
+                or current_annotations != prior_annotations):
             return False
     if any(card != after.cards[key] for key, card in before.cards.items() if key not in {source.object_id, alternate.object_id}):
         return False
@@ -143,6 +188,23 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
             return False
         prior_stats = {key: value for key, value in player.stats.items() if key != "decision_optimization"}
         current_stats = {key: value for key, value in latest.stats.items() if key != "decision_optimization"}
+        if actor == seat and prior_stats.get("mana_provenance_v1") != current_stats.get("mana_provenance_v1"):
+            prior_lots = prior_stats.get("mana_provenance_v1") or []
+            current_lots = current_stats.get("mana_provenance_v1") or []
+            expected_lot = {
+                "bundle": gains,
+                "snow": False,
+                "restriction": None,
+                "source_ref": source.ref,
+                "producer_identity": [source.object_id, source.logical_object_id],
+            }
+            if (not isinstance(prior_lots, list) or not isinstance(current_lots, list)
+                    or current_lots != [*prior_lots, expected_lot]):
+                return False
+            prior_stats = {key: value for key, value in prior_stats.items() if key != "mana_provenance_v1"}
+            current_stats = {key: value for key, value in current_stats.items() if key != "mana_provenance_v1"}
+        if actor == seat:
+            prior_stats.update(recast_historic_stats(before, seat, 1))
         if current_stats != prior_stats:
             return False
     ledger = before.spell_resolution_name_ledger
@@ -159,13 +221,16 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
     if (old is None or new is None or new.events[:len(old.events)] != old.events
             or replace(new, events=old.events) != old):
         return False
+    alt_cast = f"{alternate.object_id}@{alternate.zone_change_counter + 1}"
+    alt_entered = f"{alternate.object_id}@{permanent_entry_counter(alternate.zone_change_counter + 1, before.permanent_entry_identity_version)}"
+    src_cast = f"{source.object_id}@{source.zone_change_counter + 2}"
     return tuple((fact.kind, fact.actor, fact.object_incarnation) for fact in new.events[len(old.events):]) == (
-        ("spell_cast", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
+        ("spell_cast", seat, alt_cast),
         ("permanent_arrived_hand", seat, source.logical_object_id),
         ("permanent_left", seat, source.logical_object_id),
-        ("permanent_entered", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
-        ("spell_cast", seat, current_source.logical_object_id),
-        ("permanent_arrived_hand", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
-        ("permanent_left", seat, f"{alternate.object_id}@{alternate.zone_change_counter + 1}"),
+        ("permanent_entered", seat, alt_entered),
+        ("spell_cast", seat, src_cast),
+        ("permanent_arrived_hand", seat, alt_entered),
+        ("permanent_left", seat, alt_entered),
         ("permanent_entered", seat, current_source.logical_object_id),
     )

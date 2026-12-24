@@ -7,9 +7,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.graveyard_return_choices import each_graveyard_return_move
 from ..rules.opponent_graveyard_trigger_return import FIELD, opponent_graveyard_return_effect
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 SNAPSHOT_FIELD = "_opponent_graveyard_return_candidates"
@@ -43,18 +43,18 @@ def prepare_opponent_graveyard_return(effect, context):
         raise SemanticChoiceError("Only the entry trigger controller can choose which targets to return")
     rows = _rows(effect, context.query, actor=context.actor, stack_ref=context.stack_ref)
     if not rows:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("No creature cards were targeted."))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose which targeted creature cards to put onto the battlefield under your control.",
-            choice=ObjectChoice("cards", tuple(row.ref for row in rows), ("graveyard",),
-                                minimum=0, maximum=len(rows), optional=True),
-            public_context=FrozenMap({
-                "stack": context.stack_ref, "operation": effect["op"],
-                "objects": [{"id": row.ref, "owner": row.owner, "name": row.printed_name} for row in rows],
-            }),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No creature cards were targeted.",
+        )
+    return requested_preparation(
+        prompt="Choose which targeted creature cards to put onto the battlefield under your control.",
+        choice=ObjectChoice("cards", tuple(row.ref for row in rows), ("graveyard",),
+                            minimum=0, maximum=len(rows), optional=True),
+        public_context=FrozenMap({
+            "stack": context.stack_ref, "operation": effect["op"],
+            "objects": [{"id": row.ref, "owner": row.owner, "name": row.printed_name} for row in rows],
+        }),
         continuation_effect=FrozenMap({
             **effect, SNAPSHOT_FIELD: [PublicZoneMoveObject.from_row(row).to_dict() for row in rows],
         }),

@@ -1,35 +1,25 @@
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DestroyManifestDreadRecipientTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "destroy-manifest-dread-recipient.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/destroy-manifest-dread-recipient-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Target controller Manifest dread", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="destroy-manifest-dread-recipient.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "destroy-manifest-dread-recipient-cards.json",
+        ),
+        deck_name="Target controller Manifest dread",
+        land="Generic Bound Plains",
+    )
 
     def test_native_ordinary_destroy_then_manifest_dread_uses_exact_target_controller(self):
         record = self.db.lookup("Unwanted Remake", fuzzy=False)

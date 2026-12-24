@@ -1,16 +1,15 @@
 """A real paid-creature cast seals its private upper bound through replay."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
@@ -18,24 +17,18 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.paid_creature_library_search import CAPABILITY, paid_creature_search_effect
 from quorune.scalar_effect_amount_model import PAID_SACRIFICE_MANA_VALUE_CONTEXT
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
 class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-creature-search.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/paid-creature-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid creature search", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="paid-creature-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "paid-creature-search-cards.json",
+        ),
+        deck_name="Paid creature search",
+    )
 
     def test_exact_source_and_dependency_withdrawal(self):
         original = self.db.lookup("Eldritch Evolution")
@@ -53,7 +46,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
         known_tests = {row["test_id"] for row in current["declarations"]}
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Test-only result authority withdrawal"])
         registry = CapabilityRegistry(raw)
@@ -78,9 +71,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         if enter_replacement:
             self.add(game.engine, "Orb of Dreams", ref="evolution-entry-orb")
             self.add(game.engine, "Archelos, Lagoon Mystic", seat="C", ref="evolution-entry-archelos")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1, "G": 2})
         return game, spell, paid, foreign, good, high
 
     def cast_with_paid_creature(self, game, spell, paid, foreign, *, displaced):
@@ -90,8 +81,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", wrong).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         logical = paid.logical_object_id
-        result = game.act("pilot:A", {**wrong, "sacrifice_cards": [paid.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**wrong, "sacrifice_cards": [paid.ref]})
         item = game.state.stack[-1]
         receipt = item.context[PAID_SACRIFICE_MANA_VALUE_CONTEXT]
         self.assertEqual({"schema_version": 1, "logical_object_id": logical, "mana_value": 2}, receipt)
@@ -147,8 +137,7 @@ class PaidCreatureLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         orb = next(option["id"] for option in options if "evolution-entry-orb" in option["id"])
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "replacement": orb})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": orb})
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[good.object_id].zone)
         self.assertEqual(shuffles + 1, sum(event.code == "library.shuffle" for event in game.state.events))

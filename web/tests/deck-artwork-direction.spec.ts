@@ -29,6 +29,7 @@ test("saves and reloads editable deck direction and a private reference without 
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
 
   const artwork = page.getByTestId("deck-artwork");
   async function open() {

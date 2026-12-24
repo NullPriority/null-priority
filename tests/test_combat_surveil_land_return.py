@@ -1,23 +1,21 @@
 """An untargeted tapped land return reads the graveyard after native Surveil."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.graveyard_return_choices import TAPPED_LAND_RETURN_CAPABILITY, TAPPED_LAND_RETURN_VERSION
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
@@ -25,19 +23,14 @@ SOURCE = "Deeproot Wayfinder"
 
 
 class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "surveil-land-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/combat-surveil-land-return-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat Surveil and return witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="surveil-land-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-surveil-land-return-cards.json",
+        ),
+        deck_name="Combat Surveil and return witness",
+    )
 
     def scene(self, seed, *, mode="player", top_name="Forest", old_land=True, replacement=False):
         game = self.session(seed)
@@ -58,9 +51,7 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         if replacement:
             peace = self.add(game.engine, "Rest in Peace", seat="B", ref="rest-in-peace")
             self.assert_closed(game, peace)
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, recipient.ref if recipient else "B")])
         return game, source, top, old, foreign, nonland, recipient
 
@@ -81,13 +72,16 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def return_choice(self, game, card):
+        decision = game.packet("pilot:A", full=True)["decision"]
+        action = next(action for action in decision["legal_actions"] if action["id"] == "choose")
+        field, = action["form"]["fields"]
+        self.assertEqual(("card", "ref", False), (field["name"], field["control"], field["required"]))
+        self.assertEqual(action["choice_schema"]["legal_refs"], [row["value"] for row in field["options"]])
         response = {"action_id": "choose", "card": None if card is None else card.ref}
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
 
     def test_actual_player_damage_can_return_the_sealed_just_surveilled_land_and_replay(self):
         game, source, top, old, foreign, nonland, _recipient = self.scene(40072901)
@@ -171,7 +165,7 @@ class CombatSurveilLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                 different = compile_oracle_card(wrong, **options)
                 self.assertFalse(any(TAPPED_LAND_RETURN_CAPABILITY in n.capability_dependencies
                                      for face in different.faces for n in face.nodes))
-        registry_raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        registry_raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in registry_raw["capabilities"] if row["id"] == TAPPED_LAND_RETURN_CAPABILITY)
         row.update(status="blocked", blockers=["Test-only withdrawal of untargeted tapped land choice"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

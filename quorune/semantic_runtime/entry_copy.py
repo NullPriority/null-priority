@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import hashlib
 from ..util import stable_json
+from ..entry_copy import entry_copy_view
 from typing import Any, Mapping
 
 from ..rules.amplify import AMPLIFY_HANDLER
@@ -29,7 +30,8 @@ from ..rules.color_retaining_copy import (
     RETAINED_COLOR_ENTRY_HANDLER, RETAINED_COLOR_COPY_CAPABILITY, apply_color_retaining_copy, retained_color_flip_values,
 )
 from ..conditional_copy_model import CONDITIONAL_COPY_HANDLER,CONDITIONAL_COPY_CAPABILITY,EMBALMED_DESIGNATION
-from ..entry_copy_predicates import ENTRY_COPY_PREDICATE_HANDLER,ENTRY_COPY_PREDICATE_CAPABILITY,entry_copy_predicate_matches
+from ..entry_copy import OWN_GRAVEYARD_NAMED_COPY_VERSION, OWN_GRAVEYARD_NAMED_COPY_HANDLER, OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES
+from ..entry_copy_predicates import EntryCopyPredicate, ENTRY_COPY_PREDICATE_HANDLER,ENTRY_COPY_PREDICATE_CAPABILITY,entry_copy_predicate_matches
 
 _COPY_VERSIONS = {ENTRY_COPY_HANDLER: 1, ENTRY_COPY_QUERY_HANDLER: 2, ENTRY_COPY_VALUES_HANDLER: 3,
     ENTRY_COPY_PREDICATE_HANDLER: 4, CONDITIONAL_COPY_HANDLER: 5, ENTRY_COPY_TAPPED_HANDLER: 6,
@@ -37,6 +39,7 @@ _COPY_VERSIONS = {ENTRY_COPY_HANDLER: 1, ENTRY_COPY_QUERY_HANDLER: 2, ENTRY_COPY
     LEGENDARY_SNOW_COPY_HANDLER: 10, CONDITIONAL_VANISHING_COPY_HANDLER: 11, FACE_UP_OR_ENTRY_COPY_HANDLER: 12,
     GRAVEYARD_PAIR_COPY_HANDLER: 13, RETAINED_COLOR_ENTRY_HANDLER: 14,
     TEMPORARY_HASTE_COPY_HANDLER: TEMPORARY_HASTE_COPY_VERSION,
+    OWN_GRAVEYARD_NAMED_COPY_HANDLER: OWN_GRAVEYARD_NAMED_COPY_VERSION,
     NAMED_LEGENDARY_ENTRY_COPY_HANDLER: NAMED_LEGENDARY_ENTRY_COPY_VERSION}
 
 
@@ -132,6 +135,12 @@ def entry_copy_handler(version):
             capability_dependencies=TEMPORARY_HASTE_COPY_CAPABILITIES,
             rule_references=(*EntryCopyHandler().rule_references, '514.2', '702.10', '707.9a'),
         )
+    if version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+        return EntryCopyHandler(
+            handler_id=OWN_GRAVEYARD_NAMED_COPY_HANDLER, schema_version=version,
+            capability_dependencies=OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES,
+            rule_references=(*EntryCopyHandler().rule_references, "400.7", "707.9c", "707.9d"),
+        )
     if version == NAMED_LEGENDARY_ENTRY_COPY_VERSION:
         return EntryCopyHandler(
             handler_id=NAMED_LEGENDARY_ENTRY_COPY_HANDLER, schema_version=NAMED_LEGENDARY_ENTRY_COPY_VERSION,
@@ -142,17 +151,10 @@ def entry_copy_handler(version):
 
 
 def _copiable_values(host, target, spec, *, entering=None, target_characteristics=None):
-    from ..card_program_faces import selected_face_id
-    record = host.card_record(target)
-    if target.face_down:
-        from ..continuous_effect_model import Layer
-        values = dict(host._effective_card_data(target, maximum_layer=Layer.COPY))
-        values['activated_abilities'] = []
-        identity, face = 'custom-copy:face-down', 'front'
-    else:
-        values = dict(host._copyable_characteristics(target))
-        identity = copiable_oracle_id(target)
-        face = selected_face_id(record, target) if record is not None else 'front'
+    from ..rules.composition_capture import projected_copy_values
+
+    values = projected_copy_values(host, target)
+    identity, face = values[COPIABLE_ORACLE_FIELD], values[COPIABLE_FACE_FIELD]
     exception=spec.exception
     if spec.conditional_vanishing:
         from ..keyword_abilities import normalized_characteristic_keywords
@@ -193,9 +195,15 @@ def _copiable_values(host, target, spec, *, entering=None, target_characteristic
             flip = retained_color_flip_values(host, target, entering=entering, exception=exception)
             if flip is not None:
                 return flip
-        values = apply_color_retaining_copy(host._copyable_characteristics(entering), values, exception)
+        palette = host._copyable_characteristics(entering)
+        values = apply_color_retaining_copy(palette, values, exception)
     else:
         values = apply_copy_exception(values, exception)
+        if spec.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+            from ..token_copy_recipes import LEGENDARY_COPY_EXCEPTION_VERSION, TokenCopyExceptionSpec
+            values = apply_copy_exception(values, TokenCopyExceptionSpec(
+                schema_version=LEGENDARY_COPY_EXCEPTION_VERSION, add_supertypes=("legendary",),
+            ))
     from ..defined_token_faces import single_face_copy_values
     values = single_face_copy_values(values)
     values[COPIABLE_ORACLE_FIELD], values[COPIABLE_FACE_FIELD] = identity, face
@@ -213,20 +221,47 @@ def _copied_entry_effects(host, subject, source, target, values, *, form_key, si
     """Prebind copied intrinsic producers, enabled only after this copy choice."""
     from ..card_program_faces import program_matches_face
     from ..rules.copied_flip_faces import COPIED_FLIP_FACES
-    from ..entry_counters import intrinsic_entry_counter_effects, intrinsic_entry_counters
+    from ..entry_counters import intrinsic_entry_counters
     from ..entry_state_conditions import requested_optional_entry_metrics
     from ..entry_state_metrics import entry_condition_metrics
-    from .zone_replacements import default_zone_change_replacement_registry
+    from .zone_replacements import default_zone_change_replacement_registry, form_intrinsic_entry_effects
     from .self_entry_counters import dynamic_self_entry_counter_amounts_from_programs
     record = host.card_record(target)
-    if record is None or target.face_down:
-        card_types, card_subtypes, _ = host._type_parts(str(values["type_line"]))
-        return tuple(replace(effect, effect_id=f'copied-entry:{target.ref}:{effect.effect_id}',
-            conditions={**dict(effect.conditions), 'entry_copy_form':{'eq':form_key}})
-            for effect in intrinsic_entry_counter_effects(
-                object_ref=subject.object_ref, destination_controller=subject.destination_controller,
-                counters=tuple(counter for counter in intrinsic_entry_counters(values, card_types=card_types,
-                    card_subtypes=card_subtypes, keywords=values.get('keywords', ())) if counter.required_type is None)))
+    can_read_programs = record is not None and not target.face_down
+    card_types, card_subtypes, _ = host._type_parts(str(values["type_line"]))
+    counter_characteristics = values
+    granted_chapters = ()
+    if can_read_programs and "saga" in card_subtypes:
+        from ..ability_fragment_primitives import current_saga_intrinsic_abilities
+        from .zone_replacement_inputs import granted_read_ahead_entry_chapters, prospective_saga_entry
+
+        if current_saga_intrinsic_abilities(host.state):
+            counter_characteristics = prospective_saga_entry(
+                host, source, subject.destination_controller, values, copy_values=values,
+            )
+            # The recipient determines the grant. The donor determines the chapters.
+            granted_chapters = granted_read_ahead_entry_chapters(
+                host, record, target, counter_characteristics, values["name"],
+            )
+    counters = intrinsic_entry_counters(
+        counter_characteristics, card_types=card_types, card_subtypes=card_subtypes,
+        keywords=counter_characteristics.get('keywords', ()), read_ahead_supported=bool(granted_chapters),
+    )
+    if not can_read_programs:
+        # A represented token face can supply printed values without any
+        # Oracle program. Keep the existing Saga and face-down boundaries.
+        counters = tuple(
+            counter for counter in counters
+            if counter.required_type is None
+            or (not target.face_down and counter.from_printed_value)
+        )
+    effects = list(form_intrinsic_entry_effects(
+        copy_possible=True,
+        object_ref=subject.object_ref, destination_controller=subject.destination_controller,
+        counters=counters,
+    ))
+    if not can_read_programs:
+        return _bind_copied_effects(effects, target.ref, form_key)
     prospective_face = values["name"] if COPIED_FLIP_FACES in values else None
     programs = tuple(p for p in host.semantics.runtime_handler_programs_for_oracle(
         copiable_oracle_id(target,values), active_zone='all', event='zone.change')
@@ -234,52 +269,40 @@ def _copied_entry_effects(host, subject, source, target, values, *, form_key, si
         and program_matches_face(record, p, target, prospective_name=prospective_face))
     # This view owns no state. Cast provenance stays on the entering physical
     # object while copiable descriptors come from the selected source.
-    preview = replace(source, annotations={**source.annotations, 'copy_overrides':values},
-        active_face=values[COPIABLE_FACE_FIELD])
+    preview = _copy_form_view(source, values)
+    from .self_entry_counters import program_static_component_is_applicable
+    programs = tuple(program for program in programs if program_static_component_is_applicable(
+        host, program, preview, prospective_zone="battlefield",
+        prospective_controller=subject.destination_controller,
+    ))
     amounts = dynamic_self_entry_counter_amounts_from_programs(host, programs=programs,
         record=record, card=preview, destination='battlefield',
         destination_controller=subject.destination_controller,
         prospective_name=values['name'], mana_colors_spent=subject.mana_colors_spent)
-    types = (tuple(sorted(set().union(*host._type_parts(str(values['type_line'])))))
-             if prospective_types is None else prospective_types)
+    if prospective_types is None:
+        from .zone_replacement_inputs import conditional_counter_entry_types
+        prospective_types = conditional_counter_entry_types(
+            host, source, subject.destination_controller, copy_values=values,
+        )
+    types = prospective_types
     optional_metrics = requested_optional_entry_metrics(tuple(
         descriptor for program in programs for descriptor in program.handlers
     ))
     copied_subject = replace(subject, object_types=types, self_entry_counter_amounts=amounts,
+        granted_read_ahead_chapters=granted_chapters,
         entry_condition_metrics=entry_condition_metrics(
             host, subject.destination_controller, optional_metrics=optional_metrics,
         ))
-    card_types, card_subtypes, _ = host._type_parts(str(values["type_line"]))
-    counter_characteristics = values
-    from ..ability_fragment_primitives import current_saga_intrinsic_abilities
-
-    if "saga" in card_subtypes and current_saga_intrinsic_abilities(host.state):
-        from ..ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
-        from .zone_replacement_inputs import prospective_entry_loses_intrinsic_abilities
-
-        if prospective_entry_loses_intrinsic_abilities(
-            host, source, subject.destination_controller, copy_values=values,
-        ):
-            counter_characteristics = {**values, INTRINSIC_ABILITIES_REMOVED: True}
-    effects = list(intrinsic_entry_counter_effects(object_ref=subject.object_ref,
-        destination_controller=subject.destination_controller,
-        counters=intrinsic_entry_counters(counter_characteristics, card_types=card_types,
-            card_subtypes=card_subtypes, keywords=values.get('keywords', ()))))
+    from .zone_replacements import granted_chapter_effects
+    effects.extend(granted_chapter_effects(copied_subject, copy_possible=True))
     registry = default_zone_change_replacement_registry()
     for program in programs:
         for index, descriptor in enumerate(program.handlers):
             if descriptor.get('handler_id') in _COPY_VERSIONS:
                 continue
             from ..entry_reveal import ENTRY_REVEAL_HANDLER
-            from ..day_night_model import DAY_ENTRY_HANDLER
             from ..rules.entry_land_discard import HANDLER as ENTRY_LAND_DISCARD_HANDLER
             from ..devour import DEVOUR_HANDLER
-            from ..preparation_model import PREPARATION_HANDLER
-            from .self_entry_counters import ENTRY_COUNTER_TRANSFER_HANDLER_ID
-            if descriptor.get('handler_id') in {PREPARATION_HANDLER, AMPLIFY_HANDLER, ENTRY_COUNTER_TRANSFER_HANDLER_ID, DAY_ENTRY_HANDLER}:
-                from .self_entry_counters import program_static_component_is_applicable
-                if not program_static_component_is_applicable(host,program,preview,prospective_zone='battlefield',
-                        prospective_controller=subject.destination_controller):continue
             if descriptor.get("handler_id") == AMPLIFY_HANDLER:
                 from .amplify import amplify_replacement_effects
                 effects.extend(amplify_replacement_effects(host, copied_subject, descriptor,
@@ -302,10 +325,23 @@ def _copied_entry_effects(host, subject, source, target, values, *, form_key, si
                 continue
             effects.extend(registry.subject_replacement_effects(descriptor, subject=copied_subject,
                 component_id=f'{program.key}:{index}', host=host, simultaneous_departures=simultaneous_departures))
+    return _bind_copied_effects(effects, target.ref, form_key)
+
+
+def _bind_copied_effects(effects, donor_ref, form_key):
+    """Activate this donor's producers only for the selected copy form."""
     from ..replacement.tribute import copied_tribute_replacement
-    return tuple(copied_tribute_replacement(effect,prefix=f'copied-entry:{target.ref}:',form_key=form_key)
-        or replace(effect, effect_id=f'copied-entry:{target.ref}:{effect.effect_id}',
-            conditions={**dict(effect.conditions), 'entry_copy_form':{'eq':form_key}}) for effect in effects)
+
+    prefix = f"copied-entry:{donor_ref}:"
+    return tuple(
+        copied_tribute_replacement(effect, prefix=prefix, form_key=form_key)
+        or replace(
+            effect,
+            effect_id=prefix + effect.effect_id,
+            conditions={**dict(effect.conditions), "entry_copy_form": {"eq": form_key}},
+        )
+        for effect in effects
+    )
 
 
 def _copy_form_key(values):
@@ -315,13 +351,14 @@ def _copy_form_key(values):
 def _copy_form_view(source,values,history=None):
     from ..replacement.face_status_copy import COPY_HISTORY_FIELD
 
-    annotations={**source.annotations,'copy_overrides':dict(values)}
-    annotations.pop(COPY_HISTORY_FIELD,None)
+    view = entry_copy_view(source, values)
     if history is None:
-        return replace(source,annotations=annotations,active_face=values.get(COPIABLE_FACE_FIELD))
-    annotations[COPY_HISTORY_FIELD]=history.to_dict()
-    return replace(source,annotations=annotations,active_face=values.get(COPIABLE_FACE_FIELD),
-                   shared_type_doors=history.effective.doors)
+        return view
+    from ..entry_copy import validate_copy_scope
+    serialized = history.to_dict()
+    validate_copy_scope(values, serialized)
+    view.annotations[COPY_HISTORY_FIELD] = serialized
+    return replace(view, shared_type_doors=history.effective.doors)
 
 
 def _entry_copy_history(view, spec, values, *, prior_form):
@@ -357,7 +394,8 @@ def _copy_programs(host,source,*,controller):
 
 
 def _copy_candidates(host,spec,*,controller,source_ref):
-    query=replace(spec.selection,controller=controller if spec.selection.controller is not None else None,
+    query=replace(spec.selection,owner=controller if spec.selection.owner == "$controller" else spec.selection.owner,
+        controller=controller if spec.selection.controller is not None else None,
         excluded_controllers=(controller,) if spec.selection.excluded_controllers else (),
         exclude_ref=source_ref if spec.selection.exclude_ref == '$source.ref' else spec.selection.exclude_ref)
     for target in host._semantic_event_sources(zones=set(query.zones)):
@@ -399,6 +437,11 @@ def resolve_face_up_copy(host, card, *, preview, selections):
     if not isinstance(selections, (tuple, list)) or len(selections) > 1 or any(
             type(value) is not str or not value for value in selections):
         raise SemanticNodeError('Face-up copy selections must bind one offered choice')
+    subject = face_up_copy_subject(card)
+    if (host.state.cards.get(card.object_id) is not card or card.zone != "battlefield"
+            or card.phased_out or not card.face_down or preview.face_down
+            or preview.object_id != card.object_id or face_up_copy_subject(preview) != subject):
+        raise SemanticNodeError("Face-up copy requires the current face-down incarnation")
     matching = face_up_copy_spec_for(host, preview)
     if matching is None:
         if selections:
@@ -407,7 +450,7 @@ def resolve_face_up_copy(host, card, *, preview, selections):
     candidates = tuple(FaceUpCopyResult(target.ref, target.logical_object_id,
         _copiable_values(host,target,matching,entering=card,target_characteristics=effective))
         for target,effective in _copy_candidates(host,matching,controller=card.controller,source_ref=card.ref))
-    batch,effects = face_up_copy_batch(face_up_copy_subject(card), candidates,
+    batch,effects = face_up_copy_batch(subject, candidates,
         apnap_order=tuple(host.apnap_order()))
     progress = advance_replacement_batch(batch, effects, selections=selections)
     if progress.pending is not None:
@@ -491,12 +534,9 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
     if subject.destination!='battlefield':return ()
     source=(prospective_objects or {}).get(subject.object_id) or host.state.cards.get(subject.object_id)
     if source is None or host.card_record(source) is None:return ()
-    from ..rules.cross_zone_characteristics import battlefield_entry_type_addition_effects
     from .zone_replacement_inputs import conditional_counter_entry_types
 
-    entry_types_apply = bool(battlefield_entry_type_addition_effects(host, subject.destination_controller))
-    preview_types = entry_types_apply or any(counter.required_entry_type is not None
-                                                      for counter in subject.effect_entry_counters)
+    form_types = {}
     queue=[(source,initial_form)];seen=set();effects={};forms={};counter_permissions={}
     choice_counters = {}
     while queue:
@@ -521,21 +561,31 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                 candidates = _copy_candidates(host,spec,controller=subject.destination_controller,source_ref=subject.object_ref)
                 amount = _announced_copy_amount(host, source, subject.destination_controller) if candidates and spec.announced_x_counter else 0
                 for target, target_characteristics in candidates:
-                    if spec.predicate is not None and not entry_copy_predicate_matches(host,spec.predicate,entering=source,target=target,controller=subject.destination_controller):continue
+                    predicate = spec.predicate
+                    if spec.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+                        predicate = EntryCopyPredicate("graveyard_from_battlefield_this_turn")
+                    if predicate is not None and not entry_copy_predicate_matches(
+                        host, predicate, entering=source, target=target, controller=subject.destination_controller,
+                    ):
+                        continue
                     values = _copiable_values(host, target, spec, entering=view if spec.retains_color else source,
                                               target_characteristics=target_characteristics)
                     history=_entry_copy_history(view,spec,values,prior_form=form_key)
                     serialized=history.to_dict() if history is not None else None
                     next_key=_copy_form_key(values if serialized is None else {"values":values,"scope":serialized})
-                    types = (conditional_counter_entry_types(host, source, subject.destination_controller, copy_values=values)
-                             if preview_types or spec.type_directed_counters
-                             else tuple(sorted(set().union(*host._type_parts(str(values['type_line']))))))
+                    # One type-layer read per immutable form, shared by copied
+                    # programs, entry counters and ambient replacement predicates.
+                    if next_key not in form_types:
+                        form_types[next_key] = conditional_counter_entry_types(
+                            host, source, subject.destination_controller, copy_values=values,
+                        )
+                    types = form_types[next_key]
                     if next_key not in forms:
                         forms[next_key]=values
                         for effect in _copied_entry_effects(
                             host, subject, source, target, values, form_key=next_key,
                             simultaneous_departures=simultaneous_departures,
-                            prospective_types=types if entry_types_apply or spec.type_directed_counters else None,
+                            prospective_types=types,
                         ):
                             from ..replacement.tribute import copied_tribute_replacement
                             bound=copied_tribute_replacement(effect,prefix=next_key+':',form_key=next_key)
@@ -556,7 +606,9 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                         operations=(SetField('entry_copy_source',target.ref),SetField('entry_copy_form',next_key),
                             SetField('entry_copy',values),SetField('object_types',types),*scope_operation,
                             *((SetField('tapped', True),) if spec.tapped else ())),
-                        decline_operations=(SetField('entry_copy_source','declined'),),optional=True,
+                        # Declining an acquired ability keeps the accepted donor.
+                        decline_operations=((SetField('entry_copy_source','declined'),)
+                                            if form_key is None else ()),optional=True,
                         label=f'{subject.object_ref}: enter{" tapped" if spec.tapped else ""} as a copy of {target.ref}')
                     if spec.controlled_shield and target.controller == subject.destination_controller:
                         choice_counters[effect_id] = (CreateAffectedObjectCounter(
@@ -573,4 +625,12 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                     from .counter_permissions import copied_entry_counter_permissions
                     counter_permissions[effect_id] = copied_entry_counter_permissions(
                         host, subject, _copy_form_view(source, values))
+        from .tokens_counters_girl_master_runtime import append_master_formed_anew_entry_copy_effects
+        append_master_formed_anew_entry_copy_effects(
+            host, subject, view,
+            effects=effects, forms=forms, form_types=form_types,
+            counter_permissions=counter_permissions, choice_counters=choice_counters,
+            queue=queue, simultaneous_departures=simultaneous_departures,
+            form_key=form_key, key=key,
+        )
     return _finish_copy_entry_effects(effects, counter_permissions, choice_counters, subject)

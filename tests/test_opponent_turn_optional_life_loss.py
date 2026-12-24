@@ -1,4 +1,5 @@
 """Actual opponent-turn casts, optional losses, copy boundaries and replay."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -94,8 +95,7 @@ class OpponentTurnOptionalLifeLossTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def test_two_actual_casts_on_an_opponent_turn_offer_independent_choices(self):
@@ -121,8 +121,7 @@ class OpponentTurnOptionalLifeLossTests(InheritedNativeFixture, unittest.TestCas
 
         choose_copy = self.resolve(game)
         self.assertEqual("semantic.choice", choose_copy.kind)
-        keep_target = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(keep_target.ok, keep_target.summary)
+        keep_target = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40, 40, 36, 40], self.life_total(game))
         self.assertEqual(1, self.trigger_total(game, source))
@@ -143,9 +142,7 @@ class OpponentTurnOptionalLifeLossTests(InheritedNativeFixture, unittest.TestCas
         source = self.add(game.engine, ORIGINAL)
         controlled = self.add(game.engine, "Unsummon", zone="hand")
         target = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         self.cast(game, "A", controlled, [target.ref])
         self.assertEqual(0, self.trigger_total(game, source))
         self.assertIsNone(self.resolve(game))

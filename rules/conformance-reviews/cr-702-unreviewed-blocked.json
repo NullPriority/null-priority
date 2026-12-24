@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 702 \u2014 Blocked and unverified keyword behavioral rules",
+  "cases": [
+    {
+      "rule_id": "702.1a",
+      "rule_text_sha256": "7b29b1375610df9d99d5d3da424a43057f9309f5974a3771b8a82141d2e2e0c7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.keyword_meta.KeywordCostSpec",
+        "quorune.rules.keyword_meta.KEYWORD_FIXED_ACTIVATION_COSTS",
+        "quorune.rules.keyword_meta.extract_keyword_variable_cost",
+        "quorune.rules.keyword_meta.parse_keyword_variable_cost",
+        "quorune.rules.keyword_meta.cycling_variable_cost_from_activation",
+        "quorune.cycling_abilities.CyclingActivation",
+        "quorune.transmute.fixed_transmute_ability",
+        "quorune.rules.transfigure.transfigure_variable_cost",
+        "quorune.rules.aura_swap.aura_swap_variable_cost",
+        "quorune.compiler.echo_nodes.VariableEchoCostSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1a_variable_cost_exclusion_across_fixed_activation_keywords",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1a_variable_only_keyword_cost_excludes_fixed_costs",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_keyword_meta_typecycling_endash_reinforce_x_and_transmute_parity",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_transfigure_live_variable_cost_separate_from_fixed_sacrifice",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021aMetaTests.test_aura_swap_live_variable_cost_is_mana_only",
+        "tests.test_impl255_16.KeywordInstanceTests.test_cycling_variable_price_excludes_mandatory_source_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "General '[keyword ability] cost' variable-only extraction is not uniformly enforced across all keyword abilities.",
+        "Evidence: Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus prior 53/55 batch run): KeywordCostSpec enforces variable-only cost extraction excluding fixed activation costs across cycling, typecycling, transmute, reinforce, bloodrush, channel, transfigure, scavenge, embalm, eternalize, encore, outlast ({T}), ninjutsu, and commander ninjutsu (normalizing curly/straight apostrophes), with live owner parity in transfigure, aura_swap, cycling_abilities, transmute, and echo_nodes.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
+    },
+    {
+      "rule_id": "702.1b",
+      "rule_text_sha256": "f75622dd18506d08836e91d966d848eb78047c1af2d8f6c3983e48e19c670fe5",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.keyword_meta.GrantedKeywordVariableSpec",
+        "quorune.rules.keyword_meta.evaluate_granted_keyword_variable",
+        "quorune.rules.keyword_meta.reevaluate_granted_keyword_instance",
+        "quorune.compiler.echo_nodes.variable_echo_keyword_spec",
+        "quorune.flashback.live_card_flashback_variable_spec",
+        "quorune.flashback.split_card_flashback_variable_spec",
+        "quorune.rules.casting.flashback_grants.granted_flashback_variable_spec_for_card",
+        "quorune.rules.epic.dispatch_epic_upkeep_copies",
+        "quorune.rules.haunt.haunted_object_variable_spec",
+        "quorune.rules.ward_experience.ward_price_on_resolution"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1b_granted_keyword_variable_live_reevaluation_and_checkpoint",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1b_granted_keyword_variable_reevaluates_live",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_haunt_granted_keyword_variable_reevaluates_live_and_fails_closed",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_epic_copy_preserves_variants_and_reevaluates_granted_variables_live",
+        "tests.test_rules_b4w8_702_1.VariableEchoCostTests.test_variable_echo_reevaluates_live_without_caching",
+        "tests.test_rules_b4w8_702_1.GrantedFlashbackVariableTests.test_live_engine_fire_ice_graveyard_reevaluation_and_round_trip",
+        "tests.test_impl255_16.KeywordInstanceTests.test_mixed_ward_instances_keep_live_and_fixed_quotes_separate"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Continuous reevaluation of variables inside granted keyword abilities is not verified across all keyword families.",
+        "Evidence: Verified in B11-w7 (19/19 OK in B11-w7/B4-w6/B4-w7 plus all B4-w8 and impl255_16 tests passing): GrantedKeywordVariableSpec performs uncached live reevaluation across granted Flashback (Fire // Ice split-card faces and CR 400.7 incarnation invalidation), variable Echo, Haunt, Epic upkeep copies, and experience-based Ward, rejecting malformed evaluator outputs and preserving exact checkpoint state hashes.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
+    },
+    {
+      "rule_id": "702.1c",
+      "rule_text_sha256": "cc1e6b54578df3fe7d206273d7e0b492af2362245fbafd2ac366fc148588ca3f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.keyword_meta.VARIANT_KEYWORD_FAMILIES",
+        "quorune.rules.keyword_meta.parse_same_is_true_for_list",
+        "quorune.rules.keyword_meta.propagate_same_is_true_for_keywords",
+        "quorune.rules.keyword_meta.propagate_same_is_true_for_clause",
+        "quorune.rules.combat_keyword_share.shared_creature_keywords",
+        "quorune.keyword_counters.keyword_counter_abilities",
+        "quorune.rules.epic.create_epic_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b11w7_702_morph_unrev.RulesB11w7KeywordMetaTests.test_b11w7_702_1c_same_is_true_for_counters_variants_and_combat_share",
+        "tests.test_rules_b4w6_702_final.RulesB4w6KeywordMetaTests.test_702_1c_same_is_true_for_preserves_variants_and_variables",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_702_1c_propagation_preserves_aura_swap_transfigure_and_endash_variants",
+        "tests.test_rules_b4w7_702_meta.RulesB4w7Cr7021bAnd1cLiveTests.test_epic_copy_preserves_variants_and_reevaluates_granted_variables_live",
+        "tests.test_impl255_16.KeywordInstanceTests.test_exact_share_is_deterministic_for_compact_and_counter_sources"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "'The same is true for' propagation of keyword variants and variables is not generically implemented.",
+        "Evidence: Verified in B11-w7 (19/19 OK after tightening _SAME_IS_TRUE_FOR_LINE regex to reject 'The same is true for .'): parse_same_is_true_for_list and propagate_same_is_true_for_clause preserve exact variants and variables from both printed keywords and keyword counters (never collapsing qualified labels such as Hexproof from black, Protection from artifacts, Islandwalk, or Ward\u2013Pay 2 life to bare names), matching live shared_creature_keywords and Epic snapshot variant preservation.",
+        "Provenance source_file: cr-702-unreviewed-blocked.json"
+      ]
+    },
+    {
+      "rule_id": "702.174b",
+      "rule_text_sha256": "56c65dc76cfa2f98eac084504757016c6f4d03763b5724819f2937780cc07c6d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.gift_card_model.GIFT_CARD_PROMISE_FIELD",
+        "quorune.gift_card_model.GiftCardPromise",
+        "quorune.compiler.gift_card_spells.PERMANENT_GIFT_ETB_TEMPLATE",
+        "quorune.rules.casting.gift_card_costs.permanent_gift_promise_for_stack_item",
+        "quorune.stack_resolution._complete_stack_resolution",
+        "quorune.zone_object_state.reset_card_after_zone_change",
+        "quorune.zone_trigger_processing._committed_entry_context"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7w3_gift_refs.B7W3GiftAndSourceRefTests.test_b7w3_permanent_gift_etb_all_six_kinds_cr_702_174b",
+        "tests.test_rules_b7w4_gift_kicker.PermanentGiftWiringTests.test_stack_resolution_allows_trusted_permanent_gift_and_propagates_promise_on_entry",
+        "tests.test_rules_b1w13_603_10a.B1w13LookbackAndTriggerHookTests.test_b1w13_702_174b_gift_entry_context",
+        "tests.test_rules_b1w14_gift_bilbo_kellan.B1w14GiftBilboKellanTests.test_b1w14_702_174b_stack_to_battlefield_retains_promise_and_populates_etb_context",
+        "tests.test_rules_b1w14_gift_bilbo_kellan.B1w14GiftBilboKellanTests.test_b1w14_702_174b_stack_to_battlefield_replay_determinism"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "B1w14 (CR 702.174b): retained GIFT_CARD_PROMISE_FIELD in retained_annotation_keys for stack_to_battlefield transitions in quorune/zone_object_state.py so promised Gift permanent spells keep their recipient across the real CR 400.7 stack->battlefield zone reset into _committed_entry_context (gift_cost_paid=True, gift_recipient). Verified live against real Octomancer and its trusted engine.semantics program: promised entry retains promise and populates ETB trigger context; unpromised (recipient=None) and redirected stack->exile omit/clear it; later battlefield->graveyard drops it per CR 400.7; snapshot/restore replay determinism produces identical authoritative_state_hash."
+      ]
+    },
+    {
+      "rule_id": "702.196a",
+      "rule_text_sha256": "a987356eb2831a8d92225b0096e69e8c9518495291339920203b226f8e7a89f4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.beam_me_up.BeamMeUpSpec",
+        "quorune.beam_me_up.compile_beam_me_up",
+        "quorune.beam_me_up.beam_me_up_cast_allowed",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.is_admitted_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return",
+        "quorune.beam_me_up.mark_beam_me_up_stack_item",
+        "quorune.beam_me_up.beam_me_up_leave_stack_destination",
+        "quorune.beam_me_up.beam_me_up_stack_replacement",
+        "quorune.beam_me_up.redirect_beam_me_up_stack_departure",
+        "quorune.beam_me_up.remove_and_move_stack_item",
+        "quorune.beam_me_up.scotty_granted_beam_me_up_spec",
+        "quorune.rules.possibility_storm.resolve_possibility_storm_trigger",
+        "quorune.stack_counter.counter_stack_item",
+        "quorune.cast_lifecycles.fixed_cast_lifecycle_resolution_destination",
+        "quorune.compiler.p2_wire_kw_beam_partner.P2_FACE_HANDLERS"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_spec_parse_and_type_zone_gates",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_exiles_on_resolve_and_on_counter",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_all_printed_beam_me_up_sorceries_compile_and_gate",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_beam_me_up_proposal_commit_and_security_guard_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_scotty_grant_and_self_exclusion_ruling_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_non_counter_stack_departure_redirects_to_exile_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_possibility_storm_routes_through_remove_and_move_stack_item"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.196a keyword mechanism (all 10 Beam me up sorceries + Scotty, Miracle Worker). Unrelated spell body text remains left to P2/P3.",
+        "quorune/rules/possibility_storm.py now routes live stack spell removal through remove_and_move_stack_item so Beam me up's leave-stack exile redirect is never bypassed by external non-counter callers. All other stack.remove/pop callers in quorune/ handle triggers, synthetic abilities, or CR 111.7/800.4a outside departures.",
+        "Depends on casting.beam_me_up.fixed_mana (already queued in trust-prom Batch 10) and Hub wave execution of tests.test_rules_kw_beam_partner and tests.test_rules_kw2_beam_partner_mt."
+      ]
+    },
+    {
+      "rule_id": "702.196b",
+      "rule_text_sha256": "7bade23c3d460000371c3870c4a1e71ef04093caae2881a2cab81cb0fab3c456",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.beam_me_up.CANT_BE_BEAMED_UP_ANNOTATION",
+        "quorune.beam_me_up.CantBeBeamedUpEffect",
+        "quorune.beam_me_up.compile_cant_be_beamed_up_clause",
+        "quorune.beam_me_up.active_cant_be_beamed_up_effects",
+        "quorune.beam_me_up.creature_can_be_beamed_up",
+        "quorune.beam_me_up.eligible_beam_me_up_creatures",
+        "quorune.beam_me_up.build_beam_me_up_option",
+        "quorune.beam_me_up.validate_beam_me_up_commit",
+        "quorune.beam_me_up.commit_beam_me_up_return",
+        "quorune.compiler.untap_step_templates.static_untap_step_handler",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_marooned_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4BeamMeUpTests.test_rc4_beam_me_up_return_owner_hand_and_cant_be_beamed_up",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_marooned_and_scotty_clauses_compile_and_gate",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_marooned_aura_continuous_effect_4p",
+        "tests.test_rules_kw_beam_partner.RulesKwBeamMeUpTests.test_kw_bp_scotty_grant_and_self_exclusion_ruling_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_marooned_lowers_untap_step_restriction_and_gates_beam_me_up"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.196b keyword mechanism (Marooned and Scotty, Miracle Worker self-exclusion).",
+        "Marooned's untap-step restriction ('doesn't untap during its controller's untap step') is now lowered via static_untap_step_handler to untap-step-prohibit-enchanted-permanent-v1 (trusted capability untap.step.static_participation). Its unrelated ETB pay-{3}-to-tap trigger remains left to P2/P3.",
+        "Depends on casting.beam_me_up.fixed_mana (trust-prom Batch 10) and Hub wave execution of tests.test_rules_kw_beam_partner and tests.test_rules_kw2_beam_partner_mt."
+      ]
+    }
+  ]
+}

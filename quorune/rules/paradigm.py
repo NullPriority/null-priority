@@ -61,7 +61,7 @@ def schedule_paradigm_resolution(host, item):
     values = {**values, COPIABLE_ORACLE_FIELD: oracle_id, COPIABLE_FACE_FIELD: face_id}
     snapshot = RetainedSpellCopySnapshot(oracle_id, face_id, values)
     from ..trigger_processing import schedule_delayed_trigger
-    schedule_delayed_trigger(host, controller=item.controller, label='Paradigm: ' + values['name'],
+    schedule_delayed_trigger(host, resolving_spell=item, controller=item.controller, label='Paradigm: ' + values['name'],
         event_kind='step.begin', condition={'phase': 'precombat_main', 'step': 'main', 'player': item.controller},
         stack_template={'semantic_key': PARADIGM_TRIGGER_KEY, 'label': 'Paradigm: ' + values['name'],
             'context': {PARADIGM_SNAPSHOT_FIELD: snapshot.to_dict()}}, once=False)

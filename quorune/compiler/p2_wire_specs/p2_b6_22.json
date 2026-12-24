@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-22-thunder-salvo",
+      "card_name": "Thunder Salvo",
+      "face_name": "Thunder Salvo",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Thunder Salvo deals X damage to target creature, where X is 2 plus the number of other spells you've cast this turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-22-thunder-salvo-v1",
+          "effects": [
+            {
+              "op": "p2_b6_22_thunder_salvo",
+              "p2_b6_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-22",
+            "cr-120-1",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.thunder_salvo.damage_creature_two_plus_other_spells"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ThunderSalvoChoiceHandler and ThunderSalvoIntent: deals X damage to target creature where X is 2 plus the number of other spells its controller has cast this turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-22-auditore-ambush",
+      "card_name": "Auditore Ambush",
+      "face_name": "Auditore Ambush",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one or both —\n• Return target creature to its owner's hand.\n• Target player searches their library and/or graveyard for a card named Ezio, Blade of Vengeance, reveals it, and puts it into their hand. If they search their library this way, they shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-22-auditore-ambush-v1",
+          "effects": [
+            {
+              "op": "p2_b6_22_auditore_ambush",
+              "p2_b6_22_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-22",
+            "cr-400-3",
+            "cr-608-2c",
+            "cr-700-2",
+            "cr-701-19"
+          ],
+          "capability_deps": [
+            "spell.auditore_ambush.modal_bounce_or_search_ezio"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via AuditoreAmbushModeChoiceHandler, AuditoreAmbushBounceChoiceHandler, AuditoreAmbushPlayerChoiceHandler, AuditoreAmbushSearchChoiceHandler, and corresponding intents: choose one or both to return target creature to its owner's hand and/or have target player search their library and/or graveyard for Ezio, Blade of Vengeance, reveal it, put it into their hand, and shuffle if they searched their library."
+        }
+      ]
+    }
+  ]
+}

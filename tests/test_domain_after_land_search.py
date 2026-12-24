@@ -1,19 +1,16 @@
 """The original spell checks its live distinct land types after its tapped search."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.flashback import FLASHBACK_CAST_OPTION_ID
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import THREE_BASIC_LAND_TYPES_CONDITION
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,16 +18,11 @@ ORIGINAL = "Path to the Festival"
 
 
 class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "domain-after-land-search.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/domain-after-land-search-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Search then count basic types", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="domain-after-land-search.sqlite3",
+        sources=("domain-after-land-search-cards.json",),
+        deck_name="Search then count basic types",
+    )
 
     def test_complete_original_preserves_search_before_distinct_current_land_types(self):
         result, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -56,11 +48,10 @@ class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         if flashback:
             offer = self.action(game, "A", spell)
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": offer["id"], "from": "graveyard",
                 "cost_option": FLASHBACK_CAST_OPTION_ID, "pay": "auto",
             })
-            self.assertTrue(result.ok, result.summary)
         else:
             self.cast_for(game, "A", spell)
         self.assertEqual("stack", game.state.cards[spell.object_id].zone)
@@ -79,8 +70,7 @@ class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         entered = game.state.cards[land.object_id]
         self.assertEqual(("battlefield", "A", True), (entered.zone, entered.controller, entered.tapped))
         self.assertEqual(shuffles + 1, game.state.players["A"].stats.get("shuffle_count", 0))
@@ -101,8 +91,7 @@ class DomainAfterLandSearchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(top.object_id, game.state.players["A"].zones["library"][0])
         return self.replay(game, load=True)

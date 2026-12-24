@@ -1,5 +1,7 @@
 """Actual from-hand cast events, public reveal, free spell and random bottom."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,13 +11,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.revealed_library_cast import (
     CAPABILITY, HAND_CAST_CONDITION, MANA_VALUE_CAST_CONTEXT, mana_value_cast_instruction,
 )
@@ -51,11 +51,7 @@ class ManaValueRevealedLibraryCastTests(InheritedNativeFixture, unittest.TestCas
             sources.append(support)
         database = folder / "revealed-mana-value-cast.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reveal by committed cast mana value", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Reveal by committed cast mana value')
 
     def scene(self, seed, *, invocation_zone="battlefield"):
         game = self.session(seed)
@@ -103,13 +99,11 @@ class ManaValueRevealedLibraryCastTests(InheritedNativeFixture, unittest.TestCas
 
     def reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state), len(game.commands)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def accept(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def spell_on_stack(self, game, card):
         return next(item for item in game.state.stack if item.kind == "spell" and item.card_object_id == card.object_id)
@@ -255,16 +249,11 @@ class AttackingPowerLibraryLookTests(InheritedNativeFixture, unittest.TestCase):
     accept = ManaValueRevealedLibraryCastTests.accept
     spell_on_stack = ManaValueRevealedLibraryCastTests.spell_on_stack
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attacking-power-look.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attack-power-private-library-cast-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private attack look", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attacking-power-look.sqlite3",
+        sources=("attack-power-private-library-cast-cards.json",),
+        deck_name="Private attack look",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -300,8 +289,7 @@ class AttackingPowerLibraryLookTests(InheritedNativeFixture, unittest.TestCase):
     def commence(self, game, source, attackers):
         for card, _ in attackers:
             card.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, attackers)
         self.assertEqual(1, self.trigger_count(game, source))
 
@@ -431,14 +419,12 @@ class AttackingPowerLibraryLookTests(InheritedNativeFixture, unittest.TestCase):
         self.commence(game, source, [(bear, "C")])
         original = game.state.stack[-1]
         self.priority(game, "B")
-        result = game.act("pilot:B", {"action_id": "cast:" + favor.ref,
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "cast:" + favor.ref,
             "modes": ["mode_1"], "targets": [original.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual("B", game.state.stack[-1].controller)
         self.assertEqual([], self.open_look(game, "B", tuple(reversed(foreign)), tuple(own)))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
         bottom = game.state.players["B"].zones["library"][:6]
         self.assertEqual({card.object_id for card in foreign}, set(bottom))
         options = self.open_look(game, "A", tuple(reversed(own)), tuple(foreign))

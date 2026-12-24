@@ -1,18 +1,17 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import ability_fragment_from_dict, ability_fragment_to_dict, canonical_ability_fragments
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -21,35 +20,29 @@ from quorune.riot import RIOT_GRANT_CAPABILITY, RIOT_GRANT_HANDLER_ID
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 
 
 class RhythmOfTheWildTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        path = Path(cls.temporary.name) / "rhythm.sqlite3"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ripple-cards.json",
-            fixtures / "next-cast-counter-protection-cards.json",
-            fixtures / "attached-counter-prohibition-cards.json",
-            fixtures / "announced-populate-cards.json",
-            fixtures / "static-land-animation-cards.json",
-            fixtures / "upkeep-creature-token-absence-cards.json",
-            fixtures / "event-player-sacrifice-cards.json",
-            fixtures / "combat-damage-entry-history-cards.json",
-            fixtures / "countered-ability-source-loss-cards.json",
-            fixtures / "rhythm-of-the-wild-cards.json",
-            fixtures / "public-exile-followup-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Rhythm witnesses", [
-            DeckEntry("Sliver Hivelord", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="rhythm.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ripple-cards.json",
+            "next-cast-counter-protection-cards.json",
+            "attached-counter-prohibition-cards.json",
+            "announced-populate-cards.json",
+            "static-land-animation-cards.json",
+            "upkeep-creature-token-absence-cards.json",
+            "event-player-sacrifice-cards.json",
+            "combat-damage-entry-history-cards.json",
+            "countered-ability-source-loss-cards.json",
+            "rhythm-of-the-wild-cards.json",
+            "public-exile-followup-cards.json",
+        ),
+        deck_name="Rhythm witnesses",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def _options(self, session, seat="A"):
         packet = session.packet("pilot:" + seat, full=True)
@@ -165,10 +158,7 @@ class RhythmOfTheWildTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, "Island", ref="rhythm-thassa-island")
         for index in range(2):
             self.add(session.engine, "Wastes", ref=f"rhythm-thassa-generic-{index}")
-        self.assert_closed(session, steel)
-        self.assert_closed(session, thassa)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, steel, thassa, mana={"C": 3})
         self.cast_for(session, "A", steel)
         self.assertEqual("replacement.order", self.resolve(session).kind)
         initial = self._options(session)
@@ -242,7 +232,7 @@ class RhythmOfTheWildTests(InheritedNativeFixture, unittest.TestCase):
             omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual(["static_ability"], [row.kind for row in omitted.material_residuals])
         self.assertTrue(omitted.faces[0].nodes[0].exact)
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in source["capabilities"] if row["id"] == RIOT_GRANT_CAPABILITY).update(
             status="blocked", blockers=["test withdrawal of the live nontoken grant"],
         )
@@ -264,8 +254,7 @@ class RhythmOfTheWildTests(InheritedNativeFixture, unittest.TestCase):
         modal = self.add(game.engine, "Kazandu Mammoth // Kazandu Valley", zone="hand")
         for card in (rhythm, modal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         play, = [row for row in actions if row.get("card") == modal.ref and row.get("action") == "play_land"]
         result = game.act("pilot:A", {"action_id": play["id"], "face": "Kazandu Valley"})

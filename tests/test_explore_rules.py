@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import copy
 import json
 from pathlib import Path
@@ -32,6 +33,8 @@ from quorune.semantic_runtime.intents import (
     ZoneMoveIntent,
 )
 from quorune.semantic_runtime.explore import (
+    ExploreSubject,
+    prepare_batch_explore,
     capture_explore_source_departure,
     explore_source_controller,
 )
@@ -94,6 +97,83 @@ def _context(
 class ExploreRuleTests(unittest.TestCase):
     def setUp(self):
         self.handler = ExploreChoiceHandler()
+
+    def test_batch_identity_conflicts_are_rejected_before_reveal(self):
+        from dataclasses import replace
+
+        explorer = _row("e", zone="battlefield", logical="e@1", types=("creature",))
+        top = _row("top", zone="library", logical="top@1", types=("land",))
+        context = _context(explorer, top, pinned_logical="e@1")
+        context = replace(context, query=replace(context.query, apnap_order=("B", "A")))
+        original = ExploreSubject("object:e", "e@1", "e", "A", ("creature",))
+        for batch in (
+            (replace(original, object_id="different"),),
+            (original, replace(original, object_id="different", ref="alias")),
+            (original, replace(original, object_id="different", ref="alias", logical_object_id="")),
+        ):
+            with self.subTest(batch=batch), self.assertRaises(SemanticChoiceError):
+                prepare_batch_explore(context, batch, ["e"])
+        result, pending = prepare_batch_explore(context, (original,), ["e"])
+        self.assertEqual((), pending)
+        self.assertEqual(("top",), result.preparation_intents[0].refs_top_first)
+
+    def test_batch_explore_reselects_after_each_reveal_using_current_or_last_controller(self):
+        from dataclasses import replace
+
+        # D is active but has no explorer. A's original third explorer has
+        # departed, and the same physical card now belongs to a new incarnation.
+        subjects = tuple(ExploreSubject(f"object:{name}", name + "@1", name, controller, ("creature",))
+                         for name, controller in (("x", "A"), ("y", "A"), ("z", "A"), ("w", "B")))
+        x, y, z, w = (_row(row.ref, zone="battlefield", logical=row.logical_object_id,
+                           controller=row.controller, types=row.types) for row in subjects)
+        returned = replace(z, logical_object_id="z@2", controller="D")
+        land = _row("land", zone="library", logical="land@1", types=("land",))
+        spell = _row("spell", zone="library", logical="spell@1", types=("instant",))
+
+        def snapshot(actor, permanents, library):
+            query = SnapshotSemanticChoiceQuery(
+                explore_action_version=1, seat_order=("A", "B", "C", "D"),
+                active_order=("A", "B", "C", "D"), apnap_order=("D", "A", "B", "C"),
+                object_rows=(*permanents, *library),
+                libraries_by_seat=FrozenMap({actor: tuple(card.ref for card in reversed(library))}))
+            return replace(_context(x, None), actor=actor, query=query)
+
+        initial = (x, y, returned, w)
+        for actor, cards in (("B", ["w"]), ("D", ["z"]), ("A", ["x", "y", "z"]), ("A", ["w"])):
+            with self.subTest(actor=actor, cards=cards), self.assertRaises(SemanticChoiceError):
+                prepare_batch_explore(snapshot(actor, initial, (land, spell)), subjects, cards)
+        first, remaining = prepare_batch_explore(snapshot("A", initial, (land, spell)), subjects, ["y"])
+        reveal, move, completed = first.preparation_intents
+        self.assertEqual(("land",), reveal.refs_top_first)
+        self.assertEqual("hand", move.destination)
+        self.assertEqual(("y", "land_revealed"), (completed.explorer_ref, completed.result))
+        current = snapshot("A", initial, (spell,))
+        with self.assertRaises(SemanticChoiceError):
+            prepare_batch_explore(current, remaining, ["y"])
+        second, remaining = prepare_batch_explore(current, remaining, ["z"])
+        self.assertEqual((RevealLibraryCardsIntent,), tuple(map(type, second.preparation_intents)))
+        self.assertEqual(("spell",), second.preparation_intents[0].refs_top_first)
+        self.assertEqual("spell", second.request.public_context["card"]["id"])
+        continuation = SimpleNamespace(effect=second.continuation_effect)
+        with self.assertRaises(SemanticChoiceError):
+            self.handler.complete(continuation, {"choice": "graveyard"},
+                                  snapshot("A", initial, (land,)).query)
+        completion = self.handler.complete(continuation, {"choice": "graveyard"}, current.query)
+        self.assertEqual("graveyard", completion.intents[0].destination)
+        self.assertEqual("z@1", completion.intents[-1].explorer_logical_object_id)
+
+        # A no longer controls x. B goes before C, even though x was earlier
+        # in the input and A chose first on both prior iterations.
+        changed = (replace(x, controller="C"), y, returned, w)
+        for actor in ("A", "C"):
+            with self.assertRaises(SemanticChoiceError):
+                prepare_batch_explore(snapshot(actor, changed, ()), remaining, ["x"])
+        third, remaining = prepare_batch_explore(snapshot("B", changed, ()), remaining, ["w"])
+        self.assertEqual("B", third.preparation_intents[-1].player)
+        last, remaining = prepare_batch_explore(snapshot("C", changed, ()), remaining, ["x"])
+        self.assertEqual(("C", "x"), (last.preparation_intents[-1].player,
+                                     last.preparation_intents[-1].explorer_ref))
+        self.assertEqual((), remaining)
 
     def test_nonland_reveal_places_counter_before_request(self):
         explorer = _row(
@@ -366,14 +446,13 @@ class ExploreEngineTests(unittest.TestCase):
             self.database, session.engine.state
         )._decision(f"pilot:{seat}")
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_nonland_explore_uses_current_controller_and_completes(self):
         session = self._session(7014401)
@@ -387,7 +466,7 @@ class ExploreEngineTests(unittest.TestCase):
         engine._prepare_stack_resolution()
         self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
         self.assertEqual(1, explorer.counters.get("+1/+1"))
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -396,7 +475,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Keep the nonland card on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("library", top.zone)
         self.assertTrue(
             any(event.code == "explore.complete" for event in engine.state.events)
@@ -427,7 +505,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -436,7 +514,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Complete the LKI Explore instruction.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "explore-source-lki-replay"
@@ -589,7 +666,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.decisions.clear()
 
         self._select_replacement(session, "A")
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -598,7 +675,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Keep the revealed nonland on top.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / "explore-preparation-replay"
@@ -630,7 +706,7 @@ class ExploreEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -639,7 +715,6 @@ class ExploreEngineTests(unittest.TestCase):
                 "reason": "Move the revealed nonland to the graveyard.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         decision = engine.state.pending_decision
         self.assertEqual("replacement.order", decision.kind)
         self.assertEqual(
@@ -677,13 +752,12 @@ class ExploreEngineTests(unittest.TestCase):
         selected = packet["ctx"]["options"][0]["id"]
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("changed before replacement resume", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", explorer.counters)
@@ -693,13 +767,12 @@ class ExploreEngineTests(unittest.TestCase):
         decision.continuation["semantic_intent_kind"] = "future_intent"
         before = authoritative_state_hash(engine.state)
         capability = engine.permissions.capability_for("pilot:A")
-        rejected = engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, engine.try_submit,
             token=capability.token,
             principal="pilot:A",
             action="choose",
             payload={"replacement": selected},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("fields are malformed", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertNotIn("+1/+1", explorer.counters)

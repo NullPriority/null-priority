@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-05-sinister-waltz",
+      "card_name": "Sinister Waltz",
+      "face_name": "Sinister Waltz",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose three target creature cards in your graveyard. Return two of them at random to the battlefield and put the other on the bottom of your library."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-05-sinister-waltz-v1",
+          "effects": [
+            {
+              "op": "p2_b4_05_sinister_waltz",
+              "p2_b4_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-05",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.sinister_waltz.three_targets_random_reanimate_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SinisterWaltzChoiceHandler and SinisterWaltzIntent: targets three creature cards in your graveyard, deterministically chooses two at random via sample_identity_rows to return to the battlefield under your control, and puts the remaining one on the bottom of your library (handling fewer than three legal targets on resolution per CR 608.2b)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-05-sudden-salvation",
+      "card_name": "Sudden Salvation",
+      "face_name": "Sudden Salvation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose up to three target permanent cards in graveyards that were put there from the battlefield this turn. Return them to the battlefield tapped under their owners' control. You draw a card for each opponent who controls one or more of those permanents."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-05-sudden-salvation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_05_sudden_salvation",
+              "p2_b4_05_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-05",
+            "cr-115-1a",
+            "cr-121-1",
+            "cr-400-7",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.sudden_salvation.return_died_permanents_tapped_draw_per_opponent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SuddenSalvationChoiceHandler and SuddenSalvationIntent: targets up to three permanent cards in any graveyards put there from the battlefield this turn, returns them to the battlefield tapped under their owners' control, and draws a card for each distinct opponent who controls one or more of those returned permanents."
+        }
+      ]
+    }
+  ]
+}

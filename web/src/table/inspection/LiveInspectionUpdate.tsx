@@ -2,6 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { list, record } from "../../choices";
 import type { JsonValue } from "../../generated/protocol";
 import type { ProjectedView } from "../../protocol";
+import { cardDesignations } from "../../CardDesignations";
 import { projectedKeywords } from "../../tablePresentation";
 import { InspectionContext } from "./InspectionProvider";
 import { visibleCardRules } from "./visibleCardRules";
@@ -17,6 +18,7 @@ function visibleFields(card: Record<string, JsonValue>, definition: Record<strin
     "abilities": [...new Set(abilities.map(ability => ability.toLowerCase()))].sort(),
     "rules text": [display.text_mode ?? "printed", display.text ?? oracle],
     "counters": Object.entries(record(card.ctr)).sort(([left], [right]) => left.localeCompare(right)),
+    "designations": cardDesignations(card),
     "status": [Boolean(card.tap), Number(card.dmg ?? 0), Boolean(card.phased_out), Boolean(card.summoning_sick), card.ctl, card.owner, card.at],
   };
 }

@@ -1,11 +1,12 @@
 """Demonstrate delegates mutation and retargeting to the canonical stack-copy owner."""
 from collections.abc import Mapping
 
-from ..demonstrate_model import DemonstrateState, DemonstrateStage
-from ..event_spell_copy_model import EventSpellCopySource
+from ..rules.demonstrate import DemonstrateState, DemonstrateStage
+from ..rules.event_spell_copy_source import EventSpellCopySource
 from ..replacement.immutable import FrozenMap
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 _STATE = 'demonstrate_state'
 
@@ -41,6 +42,14 @@ def _copy_instruction(state, actor):
         'stack': state.source.item().ref, 'copy_source': state.source.to_dict()})
 
 
+def _opponents(state, query):
+    try:
+        return state.opponents(getattr(query, 'active_seats', query.seats),
+                               getattr(query, 'team_groups', ()))
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
 def prepare_demonstrate(effect, context):
     state = _state(effect, context.actor, context.stack_ref)
     saved = _effect(effect, state)
@@ -48,15 +57,19 @@ def prepare_demonstrate(effect, context):
         values = ('copy', 'decline')
         prompt = 'Copy this spell with demonstrate?'
     else:
-        values = state.opponents(context.query.seats)
+        values = _opponents(state, context.query)
         if not values:
-            return SemanticChoicePreparation(request=None, continuation_effect=saved,
-                auto_continue=AutoContinue(reason='No opponent remains to copy the spell'))
+            return automatic_preparation(
+                continuation_effect=saved,
+                reason='No opponent remains to copy the spell',
+            )
         prompt = 'Choose an opponent to copy the original spell.'
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt=prompt,
+    return requested_preparation(
+        prompt=prompt,
         choice=ScalarChoice(field_name='choice', legal_values=values),
-        public_context=FrozenMap({'stack': context.stack_ref, 'operation': 'choose_objects'})),
-        continuation_effect=saved)
+        public_context=FrozenMap({'stack': context.stack_ref, 'operation': 'choose_objects'}),
+        continuation_effect=saved,
+    )
 
 
 def complete_demonstrate(continuation, response, query):
@@ -65,7 +78,7 @@ def complete_demonstrate(continuation, response, query):
         raise SemanticChoiceError('Demonstrate choice has no saved state')
     actor = raw.get('actor')
     state = _state(continuation.effect, actor, continuation.stack_ref)
-    if actor not in query.seats:
+    if actor not in getattr(query, 'active_seats', query.seats):
         raise SemanticChoiceError('Demonstrate controller is no longer active')
     choice = response.get('choice')
     if state.stage is DemonstrateStage.SELF_COPY:
@@ -80,6 +93,6 @@ def complete_demonstrate(continuation, response, query):
         return SemanticChoiceCompletion(prepend_effects=(
             _copy_instruction(state, actor),
             _effect(continuation.effect, state.after_committed_self_copy())))
-    if choice not in state.opponents(query.seats):
+    if choice not in _opponents(state, query):
         raise SemanticChoiceError('Choose a current opponent')
     return SemanticChoiceCompletion(prepend_effects=(_copy_instruction(state, choice),))

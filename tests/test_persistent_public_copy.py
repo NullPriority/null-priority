@@ -1,4 +1,6 @@
 """Native evidence for persistent copying between two announced permanents."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,6 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -59,16 +62,14 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
     def _begin(self, game, spells, mana):
         for spell in spells:
             self.assert_closed(game, spell)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _command(self, game, spell, targets):
         action = self.action(game, "A", spell)
         return {"action_id": action["id"], "pay": "auto", "targets": [target.ref for target in targets]}
 
     def _cast(self, game, spell, *targets):
-        result = game.act("pilot:A", self._command(game, spell, targets))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self._command(game, spell, targets))
         self.assertEqual(tuple(target.ref for target in targets), tuple(game.state.stack[-1].targets))
 
     def _current(self, game, card):
@@ -98,8 +99,7 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         for actor, choices in (("A", (model, model)), ("A", (land, model)),
                                ("A", (recipient, hidden)), ("B", (model, original_form))):
-            result = game.act("pilot:" + actor, self._command(game, first, choices))
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:" + actor, self._command(game, first, choices))
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
 
@@ -213,8 +213,7 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
         game = self.replay(game, load=True)
         choose = {"action_id": "choose", "targets": [second.ref, second_model.ref]}
-        result = game.act("pilot:B", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", choose)
         copied, = (item for item in game.state.stack if item.kind == "spell_copy")
         self.assertEqual([second.ref, second_model.ref], copied.targets)
         original, = (item for item in game.state.stack if item.ref == original.ref)
@@ -236,7 +235,7 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(node.target_schema["globally_distinct"])
         for changed in (card.oracle_text.replace("another target","target"), card.oracle_text+" Draw a card."):
             self.assertNotEqual("exact", compiled(replace(card, oracle_text=changed), self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == PERSISTENT_PUBLIC_COPY_CAPABILITY)
         row.update(status="blocked", blockers=["Persistent public copy authority withdrawn."])
         registry = CapabilityRegistry(raw)
@@ -245,25 +244,25 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
                             discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
         self.assertNotEqual("exact", compiled(card, registry).status)
-        with patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None),
+        ):
             self.assertNotEqual("exact", compiled(card, self.registry).status)
 
 
 class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-artifact-temporary-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/scryfall-exact-lists.json",
-            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
-            ROOT / "tests/fixtures/saheeli-artifact-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled artifact copy", [
-            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Sliver Hivelord"])
+    setUpClass = native_database_setup(
+        filename="controlled-artifact-temporary-copy.sqlite3",
+        sources=(
+            "scryfall-exact-lists.json",
+            "fixed-qualified-stack-copy-cards.json",
+            "saheeli-artifact-copy-cards.json",
+        ),
+        deck_name="Controlled artifact copy",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def test_shuri_copy_is_strict_and_requires_its_tap_price_timing_and_closed_roles(self):
         from unittest.mock import patch
@@ -377,8 +376,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
         spare = [object_id for object_id in hand if object_id != signet.object_id]
         for object_id in spare[:max(0, len(hand) - 6)]:
             game.engine.move_card(object_id, "library", reason="Fixture keeps the initial hand below cleanup limit", log=False)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast_for(game, "A", signet)
         self.resolve_top(game)
         self.resolve_top(game)
@@ -391,8 +389,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
             result = game.act(f"pilot:{actor}", self.saheeli_command(game, source, recipient, subject))
             self.assertFalse(result.ok, result.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", self.saheeli_command(game, source, servo, model))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.saheeli_command(game, source, servo, model))
         self.assertEqual(3, game.state.cards[source.object_id].counters["loyalty"])
         self.cast_for(game, "B", removal, [source.ref])
         self.resolve_top(game)
@@ -426,8 +423,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
                 game.state.players["B"].mana_pool["U"] = 2
                 self.checkpoint(game)
                 command = self.saheeli_command(game, source, recipient, model)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 changed = recipient if missing == "recipient" else model
                 self.cast_for(game, "B", removal, [changed.ref])
                 self.resolve_top(game)
@@ -453,9 +449,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
         recipient.tapped = True
         recipient.counters["+1/+1"] = 1
         identity = recipient.logical_object_id
-        self.assert_closed(game, shuri)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, shuri, mana={"C": 3})
         self.cast_for(game, "A", signet, reserve={"C": 2})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
@@ -466,8 +460,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
                               ("A", self.copy_command(shuri, recipient, foreign))):
             self.assertFalse(game.act("pilot:" + seat, command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", self.copy_command(shuri, recipient, model))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.copy_command(shuri, recipient, model))
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.assertTrue(game.state.cards[shuri.object_id].tapped)
         self.cast(game, "B", bounce, [shuri.ref])
@@ -491,8 +484,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
         self.priority(game, "A")
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in options if row["id"].startswith(f"activate:{sundial.ref}:"))
-        ended = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(ended.ok, ended.summary)
+        ended = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("cleanup.discard", self.resolve(game).kind)
         cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
         discard = game.act("pilot:A", {"a": "discard", "cards": [x["id"] for x in cleanup["hand"][:cleanup["count"]]]})
@@ -512,8 +504,7 @@ class ControlledArtifactTemporaryCopyTests(InheritedNativeFixture, unittest.Test
                 self.add(game.engine, "Plains", seat="B")
                 self.add(game.engine, "Wastes", seat="B")
                 shuri.acquired_control_turn_count = -1
-                self.prepare(game, mana={"C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 1})
                 result = game.act("pilot:A", self.copy_command(shuri, recipient, model))
                 self.assertTrue(result.ok, result.summary)
                 lost = recipient if role == "copying" else model

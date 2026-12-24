@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-07-celebrate-the-harvest",
+      "card_name": "Celebrate the Harvest",
+      "face_name": "Celebrate the Harvest",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Search your library for up to X basic land cards, where X is the number of different powers among creatures you control. Put those cards onto the battlefield tapped, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-07-celebrate-the-harvest-v1",
+          "effects": [
+            {
+              "op": "p2_b4_07_celebrate_the_harvest",
+              "p2_b4_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-07",
+            "cr-205-4c",
+            "cr-613-4",
+            "cr-701-23"
+          ],
+          "capability_deps": [
+            "spell.celebrate_the_harvest.search_basic_lands_distinct_powers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CelebrateTheHarvestChoiceHandler and CelebrateTheHarvestIntent: searches controller's library for up to X basic land cards (X = distinct effective powers among creatures controller controls), puts them onto the battlefield tapped, then shuffles."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-07-celestial-judgment",
+      "card_name": "Celestial Judgment",
+      "face_name": "Celestial Judgment",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each different power among creatures on the battlefield, choose a creature with that power. Destroy each creature not chosen this way."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-07-celestial-judgment-v1",
+          "effects": [
+            {
+              "op": "p2_b4_07_celestial_judgment",
+              "p2_b4_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-07",
+            "cr-613-4",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.celestial_judgment.choose_one_per_power_destroy_rest"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CelestialJudgmentChoiceHandler and CelestialJudgmentDestroyIntent: for each distinct effective power among creatures on the battlefield, controller chooses one creature with that power (non-targeting), then destroys each creature not chosen this way."
+        }
+      ]
+    }
+  ]
+}

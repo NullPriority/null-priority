@@ -154,6 +154,10 @@ def valid_distinct_turn_trigger_modes(schema):
         return False
     version = schema[DISTINCT_TURN_TRIGGER_MODES_FIELD]
     groups = tuple(schema["modes"][mode].get("groups") for mode in _DISTINCT_TURN_MODES)
+    from .p2_b39 import DRAGON_MODES_VERSION, exact_dragon_combat_modes
+
+    if version == DRAGON_MODES_VERSION:
+        return exact_dragon_combat_modes(schema)
     if version == DISTINCT_TURN_PIRATE_ATTACK_MODES_VERSION:
         untargeted_first, targeted, untargeted_third = groups
         expected_target = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
@@ -179,6 +183,14 @@ def uses_distinct_turn_graveyard_modes(schema):
 
 
 def distinct_turn_trigger_context_matches(*, event, active_zone, event_condition, schema):
+    from .p2_b39 import uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(schema):
+        from .controlled_subtype_damage_batch import COMBAT_EVENT, opposing_subtype_combat_condition
+
+        return ((event, active_zone) == (COMBAT_EVENT, "battlefield")
+                and isinstance(event_condition, Mapping)
+                and FrozenMap(event_condition) == FrozenMap(opposing_subtype_combat_condition("dragon")))
     if uses_distinct_turn_pirate_attack_modes(schema):
         from ..qualified_attack_model import ATTACK_FACT_PREFIX
 
@@ -230,6 +242,17 @@ def _distinct_trigger_mode_choices(state, item):
 
 
 def bind_distinct_turn_trigger_modes(state, item, schema):
+    from .p2_b39 import uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(schema):
+        from .event_player_targets import bound_event_player_controller_schema
+
+        modes = dict(schema["modes"])
+        if "mode_1" in modes:
+            destroy = modes["mode_1"]
+            groups = [bound_event_player_controller_schema(group, item.context) for group in destroy["groups"]]
+            modes["mode_1"] = {**destroy, "groups": groups}
+        schema = {**schema, "modes": modes}
     if not has_distinct_turn_trigger_modes(schema) or not item.context.get("trigger_target_selection_pending"):
         return schema
     _, available = _distinct_trigger_mode_choices(state, item)

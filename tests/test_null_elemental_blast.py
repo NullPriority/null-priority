@@ -1,19 +1,16 @@
 """The printed Null Elemental Blast modes use two distinct current target domains."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import fixed_stack_counter_target_schema_is_closed
-from scripts.build_test_database import build_fixture_database
 
 
 CARD_NAME = "Null Elemental Blast"
@@ -22,26 +19,19 @@ DESTROY_MODE = "mode_2"
 
 
 class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        fixtures = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "null-elemental-blast.sqlite3"
-        build_fixture_database([
-            fixtures / "battlefield-spell-payment-grant-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "conditional-modal-target-color-cards.json",
-            fixtures / "fixed-resolution-mana-cards.json",
-            fixtures / "graveyard-self-return-cards.json",
-            fixtures / "live-modifier-quantity-cards.json",
-            fixtures / "null-elemental-blast-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Null Elemental Blast", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="null-elemental-blast.sqlite3",
+        sources=(
+            "battlefield-spell-payment-grant-cards.json",
+            "bound-effect-program-cards.json",
+            "conditional-modal-target-color-cards.json",
+            "fixed-resolution-mana-cards.json",
+            "graveyard-self-return-cards.json",
+            "live-modifier-quantity-cards.json",
+            "null-elemental-blast-cards.json",
+        ),
+        deck_name="Null Elemental Blast",
+    )
 
     def test_exact_two_modes_and_closed_counter_schema(self):
         card = CardRecord(
@@ -97,8 +87,7 @@ class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, source)
         game.state.players["B"].mana_pool.update({"C": 8, "B": 3, "R": 3, "W": 2})
         game.state.players["C"].mana_pool.update({"C": 3, "U": 3, "R": 1, "W": 2})
-        self.prepare(game, mana={"C": 3, "W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
 
     def _offer(self, game, source):
         self.priority(game, "A")
@@ -113,8 +102,7 @@ class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
 
     def _cast_mode(self, game, source, mode, target):
         self.assertIn(target, self._targets(self._offer(game, source), mode))
-        result = game.act("pilot:A", self._command(source, mode, target))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self._command(source, mode, target))
         item = game.state.stack[-1]
         self.assertEqual([mode], item.modes)
         self.assertEqual([target], item.targets)

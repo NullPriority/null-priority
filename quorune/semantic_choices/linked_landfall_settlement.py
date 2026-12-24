@@ -6,6 +6,7 @@ from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallS
 from ..rules.linked_landfall_play import EXPLORE_SETTLE_FIELD, exploration_links
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 from .model import AutoContinue, OrderingChoice, SemanticChoiceError, SemanticChoiceCompletion, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import automatic_preparation, requested_preparation
 
 
 ORDER_FIELD="_linked_landfall_orders"
@@ -23,10 +24,10 @@ def _decode(effect):
 def _offer(effect,orders,selections):
     group=orders.current_group
     saved=FrozenMap({**effect,"player":group.owner,ORDER_FIELD:{"orders":orders.to_dict(),"selections":selections}})
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(prompt="Order the cards entering your graveyard from bottom to top.",
-            choice=OrderingChoice("cards",group.refs,visibility="public",schema_extras=FrozenMap({"order":"bottom_to_top"})),
-            public_context=FrozenMap({"operation":effect["op"]})),
+    return requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=OrderingChoice("cards",group.refs,visibility="public",schema_extras=FrozenMap({"order":"bottom_to_top"})),
+        public_context=FrozenMap({"operation":effect["op"]}),
         continuation_effect=saved,
     )
 
@@ -39,14 +40,17 @@ def prepare_linked_settlement(effect,context):
                 raise ValueError("Only the current owner can order graveyard arrivals")
             return _offer(effect,orders,selections)
         refs=tuple(effect["_linked_settlement_refs"])
-        return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("Commit linked graveyard settlement",committed_effects_from_result=0),
-            preparation_intents=(LinkedLandfallSettlementIntent(
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Commit linked graveyard settlement",
+            committed_effects_from_result=0,
+            intent=LinkedLandfallSettlementIntent(
                 actor=context.stack_controller,object_refs=refs,expected_zones=("exile",),destination="graveyard",
                 reason=context.stack_label,damage_source=FrozenMap(effect.get("_linked_damage_source", {})),
                 spawn_receipt=effect.get("spawn_settlement_receipt"),
                 orders=orders,replacement_selections=selections,
-            ),))
+            ),
+        )
     except (TypeError,ValueError,KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
 

@@ -1,0 +1,306 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-09-hakbal-of-the-surging-soul",
+      "card_name": "Hakbal of the Surging Soul",
+      "face_name": "Hakbal of the Surging Soul",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, each Merfolk creature you control explores."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "beginning_combat"
+              }
+            ]
+          },
+          "template_id": "p2-b2-09-hakbal-combat-merfolk-explore-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_hakbal_combat_merfolk_explore",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-44-explore"
+          ],
+          "capability_deps": [
+            "trigger.beginning_combat.each_controlled_merfolk_explores",
+            "trigger.event.creature_explores",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HakbalCombatExploreChoiceHandler reusing ExploreChoiceHandler."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever Hakbal attacks, you may put a land card from your hand onto the battlefield. If you don't, draw a card."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-09-hakbal-attack-land-or-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_hakbal_attack_land_or_draw",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "cr-305-4-put-land-onto-battlefield",
+            "cr-508-1-declare-attackers",
+            "cr-603-handling-triggered-abilities"
+          ],
+          "capability_deps": [
+            "trigger.attack.optional_hand_land_or_draw",
+            "zone.draw.library_to_hand",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HakbalAttackLandOrDrawChoiceHandler."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-09-king-narfis-betrayal",
+      "card_name": "King Narfi's Betrayal",
+      "face_name": "King Narfi's Betrayal",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — Each player mills four cards. Then you may exile a creature or planeswalker card from each graveyard."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "template_id": "p2-b2-09-narfi-chapter-1-mill-exile-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_narfi_chapter_1_mill",
+              "p2_b2_09_version": 1,
+              "count": 4
+            },
+            {
+              "op": "p2_b2_09_narfi_chapter_1_exile",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "trigger-event-saga-chapter",
+            "cr-701-13-mill",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.chapter.each_player_mill_exile_creature_or_planeswalker",
+            "counter.producer.saga_lore",
+            "state_based.saga_final_chapter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NarfiMillAllHandler and NarfiChapterOneExileChoiceHandler."
+        },
+        {
+          "match": {
+            "exact_material": "II, III — Until end of turn, you may cast spells from among cards exiled with this Saga, and you may spend mana as though it were mana of any color to cast those spells."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "template_id": "p2-b2-09-narfi-chapter-23-cast-exiled-any-color-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_narfi_chapter_23_grant_cast",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "trigger-event-saga-chapter",
+            "cr-607-2a-linked-abilities",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.chapter.cast_linked_exiled_any_color_eot",
+            "counter.producer.saga_lore",
+            "state_based.saga_final_chapter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NarfiGrantCastHandler (chapter II)."
+        },
+        {
+          "match": {
+            "exact_material": "II, III — Until end of turn, you may cast spells from among cards exiled with this Saga, and you may spend mana as though it were mana of any color to cast those spells."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-09-narfi-chapter-23-cast-exiled-any-color-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_narfi_chapter_23_grant_cast",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "trigger-event-saga-chapter",
+            "cr-607-2a-linked-abilities",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.chapter.cast_linked_exiled_any_color_eot",
+            "counter.producer.saga_lore",
+            "state_based.saga_final_chapter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NarfiGrantCastHandler (chapter III)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-09-nicanzil-current-conductor",
+      "card_name": "Nicanzil, Current Conductor",
+      "face_name": "Nicanzil, Current Conductor",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control explores a land card, you may put a land card from your hand onto the battlefield tapped."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.explores",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "result",
+                "op": "eq",
+                "value": "land_revealed"
+              }
+            ]
+          },
+          "template_id": "p2-b2-09-nicanzil-explore-land-put-tapped-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_nicanzil_explore_land_put_tapped",
+              "p2_b2_09_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "cr-305-4-put-land-onto-battlefield",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-44-explore"
+          ],
+          "capability_deps": [
+            "trigger.creature_explores_land.optional_hand_land_tapped",
+            "trigger.event.creature_explores",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NicanzilExploreLandChoiceHandler."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control explores a nonland card, put a +1/+1 counter on Nicanzil."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.explores",
+          "event_condition": {
+            "all": [
+              {
+                "field": "controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "any": [
+                  {
+                    "field": "result",
+                    "op": "eq",
+                    "value": "nonland_graveyard_choice"
+                  },
+                  {
+                    "field": "result",
+                    "op": "eq",
+                    "value": "nonland_top_choice"
+                  }
+                ]
+              }
+            ]
+          },
+          "template_id": "p2-b2-09-nicanzil-explore-nonland-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b2_09_nicanzil_explore_nonland_counter",
+              "p2_b2_09_version": 1,
+              "counter": "+1/+1",
+              "amount": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-09",
+            "cr-122-1a-plus-one-counters",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-44-explore"
+          ],
+          "capability_deps": [
+            "trigger.creature_explores_nonland.self_plus_counter",
+            "trigger.event.creature_explores",
+            "counter.producer.fixed_effect",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NicanzilExploreNonlandCounterHandler."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 """Pinned CR 608.2h and 701.21a: inspect the creature that actually paid."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -113,8 +115,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
             rejected = game.act("pilot:A", {**command, "cost_objects": [invalid.ref]})
             self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_human_and_changeling_pay_and_apply_the_ordered_originals(self):
         for i, (name, body, keyword) in enumerate(zip(NAMES, ("Elite Vanguard", "Universal Automaton"),
@@ -128,9 +129,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
                 if i:
                     replacement = self.add(game.engine, "Rest in Peace")
                     self.assert_closed(game, replacement)
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.assertNotIn(keyword, game.engine._combat_keywords(source))
                 self.pay(game, source, paid, invalid=foreign)
                 self.assertEqual("exile" if i else "graveyard", game.state.cards[paid.object_id].zone)
@@ -151,9 +150,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
         source = self.add(game.engine, NAMES[0])
         paid = self.add(game.engine, "Elite Vanguard")
         frog = self.add(game.engine, "Turn to Frog", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "U": 1})
         self.cast_for(game, "A", frog, [paid.ref])
         self.assertIsNone(self.resolve(game))
         self.assertIn("Frog", game.engine._effective_card_data(game.state.cards[paid.object_id])["type_line"])
@@ -173,9 +170,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
                 source = self.add(game.engine, NAMES[1])
                 human = self.add(game.engine, "Elite Vanguard")
                 blink = self.add(game.engine, "Cloudshift", zone="hand")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 identity = source.logical_object_id
                 self.pay(game, source, source if self_paid else human)
                 if not self_paid:
@@ -209,7 +204,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid activation subtype authority withdrawn"])
         registry = CapabilityRegistry(raw)

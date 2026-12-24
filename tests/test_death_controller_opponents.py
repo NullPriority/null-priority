@@ -1,4 +1,6 @@
 """Printed named-counter death results distinguish owner, last controller, and observer."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -73,21 +76,18 @@ class DeathControllerOpponentsCompilerTests(unittest.TestCase):
 
 
 class BountyBoardNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'bounty-board.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bounty-board-cards.json',
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/event-creature-controller-result-cards.json',
-            ROOT / 'tests/fixtures/counter-qualified-zone-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Bounty death and private draw', [
-            DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Sliver Hivelord'])
+    setUpClass = native_database_setup(
+        filename="bounty-board.sqlite3",
+        sources=(
+            "bounty-board-cards.json",
+            "bound-effect-program-cards.json",
+            "event-creature-controller-result-cards.json",
+            "counter-qualified-zone-cards.json",
+        ),
+        deck_name="Bounty death and private draw",
+        commander="Sliver Hivelord",
+        land="Generic Bound Plains",
+    )
 
     def test_full_card_is_exact_and_runtime_binding_requires_each_death_result_owner(self):
         record = self.db.lookup(BOARD)
@@ -229,8 +229,7 @@ class BountyBoardNativeTests(InheritedNativeFixture, unittest.TestCase):
         destroy = self.add(session.engine, 'Disenchant', zone='hand', ref='bounty-artifact-destroy')
         for item in (board, exile, destroy):
             self.assert_closed(session, item)
-        self.prepare(session, mana={'W': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W': 2})
         mana, = [
             row for row in self._actions(session, 'A')
             if row.get('source') == board.ref and row.get('mana_ability') is True
@@ -264,10 +263,7 @@ class BountyBoardNativeTests(InheritedNativeFixture, unittest.TestCase):
         marked = self.add(session.engine, "Grizzly Bears", seat="B")
         marked.counters["bounty"] = 1
         wipe = self.add(session.engine, "Day of Judgment", zone="hand")
-        self.assert_closed(session, board)
-        self.assert_closed(session, wipe)
-        self.prepare(session, mana={"C": 2, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, board, wipe, mana={"C": 2, "W": 2})
 
         self.cast(session, "A", wipe)
         self.resolve_top(session)
@@ -346,7 +342,7 @@ class AttackingDepartureBranchTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(body=body):
                 changed = replace(source, oracle_text=body)
                 self.assertNotEqual('exact', compile_oracle_card(changed, **options).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != ATTACKING_DEATH_BRANCH_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -366,8 +362,7 @@ class AttackingDepartureBranchTests(InheritedNativeFixture, unittest.TestCase):
         for card in (source, spell):
             self.assert_closed(game, card)
         self.add(game.engine, 'Generic Bound Plains', seat='B', ref='branch-removal-mana')
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(runner, 'B')])
         victims = {'attacker': runner, 'idle': idle, 'foreign': foreign, 'observer': source}
         hands = {seat: len(p.zones['hand']) for seat, p in game.state.players.items()}

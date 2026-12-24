@@ -1,32 +1,19 @@
 """CR 401.4, 400.7 and the pinned owner-order ruling."""
-import tempfile
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        db = Path(cls.temporary.name) / "owners.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "fixed-public-zone-move-cards.json",
-            "precons-wave2-cards.json",
-        )], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owners", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='owners.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json', 'precons-wave2-cards.json'),
+        deck_name='Owners',
+    )
 
     def test_bottom_withdrawal(self):
         self.assert_requires_capability("3dd196b6-a85a-4e3e-bb57-ec34241f8117", "zone.move.owner_bottom_batch")
@@ -40,8 +27,7 @@ class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
                   for seat in ("B", "C")}
         game.engine.change_control(groups["B"][0].object_id, "A")
         land = self.add(game.engine, "Forest", seat="B")
-        self.prepare(game, mana={"C": 4, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "W": 2})
         self.cast_for(game, "A", spell)
         self.assertEqual(["B"], self.resolve(game).actors)
         return game, groups, land
@@ -96,7 +82,13 @@ class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_bottom_mutation(self):
-        with patch("quorune.zone_transitions.commit_ordered_library_arrivals", return_value=None):
+        from quorune.rules.library_partition import commit_ordered_library_arrivals
+
+        def reverse_arrivals(library, order, committed):
+            commit_ordered_library_arrivals(library, order, committed)
+            library[:len(order.members)] = reversed(library[:len(order.members)])
+
+        with patch("quorune.zone_transitions.commit_ordered_library_arrivals", side_effect=reverse_arrivals):
             self.assert_mutation_detected(type(self)("test_bottom_normal_action"))
 
     def test_bottom_native_parity(self):

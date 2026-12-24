@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .rules.team_combat import TeamCombat
+
 from dataclasses import dataclass
 from typing import Protocol, Sequence
 
@@ -91,6 +95,10 @@ class CombatDamageRecipient:
     kind: str
     legal: bool
     object_id: str | None = None
+    loyalty: int | None = None
+    defending_player: str | None = None
+    defender_active: bool = True
+    defending_choice_player: str | None = None
 
     def __post_init__(self) -> None:
         _identity(self.reference, label="Attack recipient reference")
@@ -99,6 +107,16 @@ class CombatDamageRecipient:
             label="Attack recipient logical identity",
         )
         _identity(self.controller, label="Attack recipient controller")
+        if self.defending_choice_player is not None:
+            _identity(self.defending_choice_player, label="Defending chooser")
+        if type(self.defender_active) is not bool:
+            raise CombatDamageSnapshotError("Defender activity must be boolean")
+        if self.defending_player is not None:
+            _identity(self.defending_player, label="Defending player")
+        if self.loyalty is not None:
+            if self.kind != "planeswalker" or not self.legal:
+                raise CombatDamageSnapshotError("Only a current planeswalker has loyalty")
+            _exact_integer(self.loyalty, label="Planeswalker loyalty", minimum=0)
         if self.kind not in {"player", "planeswalker", "battle"}:
             raise CombatDamageSnapshotError(
                 f"Unsupported attack recipient kind {self.kind!r}"
@@ -151,6 +169,7 @@ class CombatDamageSnapshot:
     attacks: tuple[CombatAttackRelationship, ...]
     blocks: tuple[CombatBlockRelationship, ...]
     was_blocked: frozenset[str]
+    shared_combat: TeamCombat | None = None
 
     def __post_init__(self) -> None:
         _identity(self.damage_step_id, label="Combat damage-step identity")
@@ -210,8 +229,20 @@ class CombatDamageSnapshot:
                 "Every current attacker must be a combat participant"
             )
         by_id = {value.object_id: value for value in participants}
+        attacking = (self.active_player,)
+        sides = self.shared_combat
+        if sides is not None:
+            from .rules.team_combat import TeamCombat
+
+            if not isinstance(sides, TeamCombat) or not sides.valid_shared(self.active_player):
+                raise CombatDamageSnapshotError("Invalid shared combat sides")
+            attacking = sides.attacking
+            sides.validate_recipients(
+                ((r.reference, r.kind, r.defending_player, r.logical_object_id, r.legal)
+                 for r in (attack.recipient for attack in attacks)), CombatDamageSnapshotError,
+            )
         if any(
-            by_id[attacker_id].controller != self.active_player
+            by_id[attacker_id].controller not in attacking
             for attacker_id in attack_ids
         ):
             raise CombatDamageSnapshotError(
@@ -233,6 +264,8 @@ class CombatDamageSnapshot:
                 "Combat blocker relationships must be internally closed"
             )
         blocker_ids = [blocker for _attacker, blocker in block_pairs]
+        if sides is not None and any(by_id[oid].controller not in sides.defending for oid in blocker_ids):
+            raise CombatDamageSnapshotError("Expected defending team blocker")
         if set(attack_ids).intersection(blocker_ids):
             raise CombatDamageSnapshotError(
                 "A represented participant cannot be both attacker and blocker"
@@ -352,6 +385,7 @@ def build_combat_damage_snapshot(query: CombatDamageQuery) -> CombatDamageSnapsh
         damage_step_index=query.damage_step_index(),
         first_strike_step=query.first_strike_step(),
         active_player=query.active_player(),
+        shared_combat=getattr(query, "shared_combat", lambda: None)(),
         participants=canonical_participants,
         attacks=attacks,
         blocks=tuple(blocks),

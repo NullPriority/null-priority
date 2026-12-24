@@ -5,14 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Mapping, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .characteristic_fragments import CharacteristicQuantitySpec
 from .public_characteristic_aggregate_model import (
     CONTROLLED_CREATURES_POWER_QUERY,
     PublicCharacteristicAggregateSpec,
 )
-from quorune.native_rules import translated_wire as _generated_decode
 
 
 
@@ -39,21 +38,14 @@ class DamageAllocationSpec:
             raise ValueError("Damage allocation total is outside its versioned range")
 
     def to_dict(self) -> dict[str, int]:
-        if type(self) is DamageAllocationSpec:
-            native = _generated_wire("wire_damage_allocation_spec", self)
-            if native is not None:
-                return native
-        return {"schema_version": self.schema_version, "total": self.total}
+        return _native_codecs.wire_damage_allocation_spec(self)
 
     @classmethod
     def from_dict(cls, value: Any) -> DamageAllocationSpec:
-        if cls is DamageAllocationSpec:
-            native = _generated_decode("decode_damage_allocation_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "total"}:
-            raise ValueError("Bound damage allocation fields are malformed")
-        return cls(value["total"], value["schema_version"])
+        fields = _native_codecs.decode_damage_allocation_spec(value)
+        if fields is None:
+            raise ValueError('Bound damage allocation fields are malformed')
+        return cls(**fields)
 
     def _validate_shares(self, shares: Any, *, count: int) -> tuple[int, ...]:
         if (not isinstance(shares, (list, tuple)) or len(shares) != count
@@ -189,6 +181,11 @@ def variable_damage_allocation(schema: Mapping[str, Any] | None) -> VariableDama
 def damage_allocation_spec(schema: Mapping[str, Any] | None) -> DamageAllocationSpec | VariableDamageAllocationSpec | None:
     if not schema or DAMAGE_ALLOCATION_FIELD not in schema:
         return None
+    spec, _ = _allocation_group(schema)
+    return spec
+
+
+def _allocation_group(schema):
     from .targets import target_plan
 
     spec = variable_damage_allocation(schema) or DamageAllocationSpec.from_dict(schema[DAMAGE_ALLOCATION_FIELD])
@@ -196,7 +193,22 @@ def damage_allocation_spec(schema: Mapping[str, Any] | None) -> DamageAllocation
     if (len(groups) != 1 or not groups[0].distinct or groups[0].allow_reuse
             or isinstance(spec, DamageAllocationSpec) and groups[0].max_targets > spec.total or schema.get("modes")):
         raise ValueError("Damage allocation requires one bounded group of distinct targets")
-    return spec
+    return spec, groups[0]
+
+
+def validate_copy_allocation(schema: Mapping[str, Any] | None, targets: Sequence[str],
+                             context: Mapping[str, Any]) -> None:
+    """Validate sealed target slots on both live and departed spell copies."""
+    if not schema or DAMAGE_ALLOCATION_FIELD not in schema:
+        if ANNOUNCED_DAMAGE_CONTEXT in context:
+            raise ValueError("Copied damage requires a target schema with a bound allocation")
+        return
+    spec, group = _allocation_group(schema)
+    if not isinstance(spec, DamageAllocationSpec):
+        raise ValueError("Copied damage requires a cast-bound allocation")
+    if not group.min_targets <= len(targets) <= group.max_targets or len(set(targets)) != len(targets):
+        raise ValueError("Copied damage requires a legal number of distinct targets")
+    spec.read_announcement(context.get(ANNOUNCED_DAMAGE_CONTEXT), count=len(targets))
 
 
 def _with_allocation_bound(schema, limit: int, spec: DamageAllocationSpec | None = None) -> dict[str, Any]:
@@ -266,6 +278,27 @@ def cast_allocation_details(
         raise CastProposalError(str(exc), reason="invalid_damage_allocation") from exc
 
 
+def revalidate_cast_allocation(
+    schema: Mapping[str, Any] | None,
+    targets: Sequence[str],
+    details: Mapping[str, Any],
+    response: Mapping[str, Any],
+) -> None:
+    """Check the sealed slots and the submitted division before payment."""
+    from .rules.casting.model import CastProposalError
+
+    if (ANNOUNCED_DAMAGE_CONTEXT not in details and DAMAGE_ALLOCATION_FIELD not in response
+            and (not schema or DAMAGE_ALLOCATION_FIELD not in schema)):
+        return
+    try:
+        validate_copy_allocation(schema, targets, details)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise CastProposalError("Invalid sealed damage allocation", reason="invalid_damage_allocation") from exc
+    current = cast_allocation_details(schema, targets, response)
+    if current.get(ANNOUNCED_DAMAGE_CONTEXT) != details.get(ANNOUNCED_DAMAGE_CONTEXT):
+        raise CastProposalError("Changed damage allocation", reason="invalid_damage_allocation")
+
+
 def validate_announced_damage_effect(effect: Mapping[str, Any]) -> DamageAllocationSpec | VariableDamageAllocationSpec:
     has_riders = ALLOCATED_DAMAGE_RIDERS_FIELD in effect
     if has_riders:
@@ -297,21 +330,14 @@ class AllocatedDamageRecipient:
             raise ValueError("Allocated damage recipient is malformed")
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is AllocatedDamageRecipient:
-            native = _generated_wire("wire_allocated_damage_recipient", self)
-            if native is not None:
-                return native
-        return {"ref": self.ref, "logical_object_id": self.logical_object_id, "amount": self.amount}
+        return _native_codecs.wire_allocated_damage_recipient(self)
 
     @classmethod
     def from_dict(cls, value: Any) -> AllocatedDamageRecipient:
-        if cls is AllocatedDamageRecipient:
-            native = _generated_decode("decode_allocated_damage_recipient", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"ref", "logical_object_id", "amount"}:
-            raise ValueError("Allocated damage recipient fields are missing or unknown")
-        return cls(**dict(value))
+        fields = _native_codecs.decode_allocated_damage_recipient(value)
+        if fields is None:
+            raise ValueError('Allocated damage recipient fields are missing or unknown')
+        return cls(**fields)
 
 
 def bind_announced_damage_recipients(host, effect, item) -> tuple[int, list[dict[str, Any]]]:

@@ -9,8 +9,8 @@ from .model import GameState, StackItem
 from .untargeted_untap_model import UNTARGETED_UNTAP_OPERATION
 
 BLINK_CYCLE_EVENTS = frozenset({
-    "mana.ability", "stack.activate", "priority.pass", "creature.unpaired", "stack.resolve",
-    "stack.trigger", "permanent.untap", "permanent.untap.choice", "creature.paired",
+    "mana.ability", "mana.remaining", "stack.activate", "priority.pass", "creature.unpaired", "stack.resolve",
+    "stack.trigger", "permanent.untap", "permanent.untap.choice", "creature.paired", "zone.move",
 })
 
 
@@ -120,6 +120,10 @@ def public_blink_cycle_outcome(
         return None
     if (sum(event.code == "creature.paired" for event in public) != 1
             or sum(event.code == "creature.unpaired" for event in public) != 1):
+        return None
+    moves = [(event.details.get("object"), event.details.get("from"), event.details.get("to"))
+             for event in public if event.code == "zone.move"]
+    if moves and moves != [(old.ref, "battlefield", "exile"), (old.ref, "exile", "battlefield")]:
         return None
     old_history, new_history = before.turn_history, after.turn_history
     if (old_history is None or new_history is None or old_history.turn_sequence != new_history.turn_sequence

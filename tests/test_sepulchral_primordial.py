@@ -1,5 +1,7 @@
 """Native independent graveyard targets and simultaneous chosen creature entry."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 import os
@@ -10,13 +12,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_graveyard_trigger_return import CAPABILITY, opponent_graveyard_target_schema
 from scripts.build_test_database import build_fixture_database
 
@@ -33,12 +32,7 @@ class SepulchralPrimordialTests(InheritedNativeFixture, unittest.TestCase):
         fixture = Path(os.environ.get("QUORUNE_SEPULCHRAL_FIXTURE", str(fallback)))
         db = Path(cls.temporary.name) / "sepulchral-primordial.sqlite3"
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Graveyard target witnesses", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='Graveyard target witnesses')
 
     def world(self, seed, *, owner="A", zone="hand"):
         game = self.session(seed)
@@ -50,15 +44,13 @@ class SepulchralPrimordialTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
 
     def send(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         def views():
@@ -67,8 +59,7 @@ class SepulchralPrimordialTests(InheritedNativeFixture, unittest.TestCase):
 
         original = authoritative_state_hash(game.state)
         visible = views()
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(original, authoritative_state_hash(game.state))
         self.assertEqual(visible, views())
 

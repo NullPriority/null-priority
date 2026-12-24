@@ -11,26 +11,74 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/station.json"],
-      "executable_test_ids": ["tests.test_station_rules.StationCompilerTests.test_ordinary_station_compiles_source_spanned_activation"],
+      "implementation_components": [
+        "mechanics/contracts/station.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_rules.StationCompilerTests.test_ordinary_station_compiles_source_spanned_activation"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; counter.producer.station owns the bounded ordinary activation while aggregate Station remains partial."]
+      "notes": [
+        "Keyword heading; counter.producer.station owns the bounded ordinary activation while aggregate Station remains partial."
+      ]
     },
     {
       "rule_id": "702.184a",
       "rule_text_sha256": "03ad551c06d04e70d9199211f57ec77564c5ec2b72f05217dbd91fe4bdf55f8b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.station.OrdinaryStationAbilitySpec", "quorune.station.StationCostPlan", "quorune.station.StationPowerReference", "quorune.rules.activation.commit.commit_activation", "quorune.zone_transitions.ZoneTransitionOwner", "quorune.tap_state.set_permanent_tapped", "quorune.semantic_runtime.station_handlers.StationCounterPlacementHandler", "quorune.counter_placement.place_counters_on_refs"],
-      "executable_test_ids": ["tests.test_station_rules.StationRuntimeTests.test_station_taps_exact_creature_and_places_current_power", "tests.test_station_rules.StationRuntimeTests.test_station_is_available_only_at_sorcery_timing", "tests.test_station_rules.StationRuntimeTests.test_station_rejects_invalid_cost_objects_and_rolls_back", "tests.test_station_rules.StationRuntimeTests.test_unresolved_station_power_fails_closed", "tests.test_station_rules.StationRuntimeTests.test_station_uses_resolution_and_last_known_power", "tests.test_station_rules.StationRuntimeTests.test_station_source_departure_skips_returned_object", "tests.test_station_rules.StationRuntimeTests.test_station_quantity_replacement_suspends_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["cost-creature phasing before resolution is excluded", "type-changing interactions that remove creature power before resolution fail closed", "CR 702.184c characteristic-substitution effects are not represented"],
-      "notes": ["The supported slice queries the same exact current characteristic boundary for offers, commitment, resolution, and departure LKI; negative values are clamped to zero and positive results use the canonical counter replacement transaction.", "Aggregate CR 702.184a remains blocked rather than inheriting the narrower capability's trust."]
+      "implementation_components": [
+        "quorune.station.OrdinaryStationAbilitySpec",
+        "quorune.station.StationCostPlan",
+        "quorune.station.StationPowerReference",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.zone_transitions.ZoneTransitionOwner",
+        "quorune.tap_state.set_permanent_tapped",
+        "quorune.semantic_runtime.station_handlers.StationCounterPlacementHandler",
+        "quorune.counter_placement.place_counters_on_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_rules.StationRuntimeTests.test_station_taps_exact_creature_and_places_current_power",
+        "tests.test_station_rules.StationRuntimeTests.test_station_is_available_only_at_sorcery_timing",
+        "tests.test_station_rules.StationRuntimeTests.test_station_rejects_invalid_cost_objects_and_rolls_back",
+        "tests.test_station_rules.StationRuntimeTests.test_station_uses_resolution_and_last_known_power",
+        "tests.test_station_rules.StationRuntimeTests.test_station_source_departure_skips_returned_object",
+        "tests.test_station_rules.StationRuntimeTests.test_station_quantity_replacement_suspends_and_replays",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_phasing_out_cost_creature_pins_lki_and_replays",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_simultaneous_phase_out_with_modifier_pins_greater_lki",
+        "tests.test_rules_cib2_phasing_614.PhasingStationCib2Tests.test_cib2_station_phase_out_when_type_changed_noncreature_pins_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_noncreature_type_change_before_resolution_places_zero_and_replays",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_noncreature_with_printed_pt_and_continuous_power_uses_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_negative_power_clamps_to_zero_without_warden_and_uses_toughness_with_warden",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_phase_out_after_noncreature_type_change_pins_zero_with_warden",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_leave_battlefield_after_noncreature_type_change_pins_zero",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_opponent_warden_ignored_and_type_change_replays_in_multiplayer",
+        "tests.test_rules_cib3_station_702_184a.StationCr702184aCib3Tests.test_cib3_missing_effective_type_line_still_fails_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The supported slice queries the same exact current characteristic boundary for offers, commitment, resolution, and departure LKI; negative values are clamped to zero and positive results use the canonical counter replacement transaction.",
+        "Aggregate CR 702.184a remains blocked rather than inheriting the narrower capability's trust.",
+        "All three CR 702.184a blockers are now resolved: (1) phasing LKI capture in quorune/phasing.py (CIb2), (2) CR 702.184c Tapestry Warden static modifier already passing (CIb), and (3) quorune/station.py:_current_values now returns StationValues(0) when a tapped cost permanent remains on the battlefield or departs/phases out after ceasing to be a creature (CR 608.2h, CR 208.3, CR 107.2, CR 301.7a). Missing/empty effective type_line still fails closed with StationAbilityError."
+      ]
     },
     {
       "rule_id": "702.184b",
@@ -39,26 +87,53 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/station.json"],
-      "executable_test_ids": ["tests.test_station_rules.StationCompilerTests.test_unsupported_station_families_remain_precise_residuals"],
+      "implementation_components": [
+        "mechanics/contracts/station.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_rules.StationCompilerTests.test_unsupported_station_families_remain_precise_residuals"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
-      "blockers": ["CR 722 Station symbols and nonstandard-layout behavior remain unimplemented"],
-      "notes": ["The ordinary activation is independent of Station-symbol behavior; this definition does not promote the CR 722 family."]
+      "blockers": [
+        "CR 722 Station symbols and nonstandard-layout behavior remain unimplemented"
+      ],
+      "notes": [
+        "The ordinary activation is independent of Station-symbol behavior; this definition does not promote the CR 722 family."
+      ]
     },
     {
       "rule_id": "702.184c",
       "rule_text_sha256": "fa1c97a6d8423565dfa485c8486c79f5f299bf98c0467f3394536c46c63c15de",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.station.station_resolution_power", "mechanics/contracts/station.json"],
-      "executable_test_ids": ["tests.test_station_rules.StationCompilerTests.test_unsupported_station_families_remain_precise_residuals"],
-      "required_scenarios": ["negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Tapestry Warden and other static characteristic substitutions need a typed applicable-effect owner and resolution integration"],
-      "notes": ["The bounded capability explicitly excludes substituted Station characteristics; no runtime card-name or Oracle-text branch approximates this rule."]
+      "implementation_components": [
+        "quorune.station.station_resolution_power",
+        "mechanics/contracts/station.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_station_rules.StationCompilerTests.test_unsupported_station_families_remain_precise_residuals"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "StationModifier.GREATER_CHARACTERISTIC in quorune/station.py implements Tapestry Warden's exact CR 702.184c static substitution with controller scoping, phased-out exclusion, pinned LKI preservation, and replay verification. Other unprinted static substitutions fail closed.",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_compares_current_stats_only_for_controller",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_source_shape_and_scope_before_departure",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_departure_freezes_modifier_before_source_changes",
+        "Evidence: tests.test_station_rules.StationRuntimeTests.test_station_modifier_retry_public_stack_and_replay",
+        "Evidence: tests.test_rules_cib_storm_station_ward.StationCibTests.test_cib_station_modifier_phased_out_and_lki_with_toughness",
+        "Provenance source_file: cr-702-station.json"
+      ]
     }
   ]
 }

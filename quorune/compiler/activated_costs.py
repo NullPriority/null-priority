@@ -44,17 +44,40 @@ _PUBLIC_ACTIVATION_WINDOWS = {
 }
 
 
+_OPPONENTS_ACTIVATION_TAIL = re.compile(
+    r"(?P<body>[^:\n]+:\s*.+?\.)\s+Only your opponents may activate this ability"
+    r"(?P<sorcery> and only as a sorcery)?\.",
+    re.IGNORECASE,
+)
+
+
 def public_activation_material(
     line: str, *, card_name: str, keywords: Sequence[str],
 ) -> tuple[str, PublicActivationTiming | None]:
-    match = _PUBLIC_ACTIVATION_TAIL.fullmatch(line.strip())
+    stripped = line.strip()
+    opp_match = _OPPONENTS_ACTIVATION_TAIL.fullmatch(stripped)
+    if opp_match is not None:
+        timing = (
+            PublicActivationTiming.OPPONENTS_SORCERY
+            if opp_match["sorcery"]
+            else PublicActivationTiming.OPPONENTS_PRIORITY
+        )
+        material = opp_match["body"] + (
+            " Activate only as a sorcery." if timing.is_sorcery else ""
+        )
+        abilities = parse_activated_abilities(card_name=card_name, oracle_text=material, keywords=keywords)
+        if (len(abilities) != 1 or abilities[0].zones != ("battlefield",) or abilities[0].mana_ability
+                or abilities[0].sorcery_speed != timing.is_sorcery):
+            return line, None
+        return material, timing
+    match = _PUBLIC_ACTIVATION_TAIL.fullmatch(stripped)
     if match is None:
         return line, None
     timing = _PUBLIC_ACTIVATION_WINDOWS[(match["window"] or "").casefold()]
-    material = match["body"] + (" Activate only as a sorcery." if timing is PublicActivationTiming.SORCERY else "")
+    material = match["body"] + (" Activate only as a sorcery." if timing.is_sorcery else "")
     abilities = parse_activated_abilities(card_name=card_name, oracle_text=material, keywords=keywords)
     if (len(abilities) != 1 or abilities[0].zones != ("battlefield",) or abilities[0].mana_ability
-            or abilities[0].sorcery_speed != (timing is PublicActivationTiming.SORCERY)):
+            or abilities[0].sorcery_speed != timing.is_sorcery):
         return line, None
     return material, timing
 
@@ -221,6 +244,9 @@ def _selected_object_cost_capabilities(ability: ActivatedAbility) -> list[str]:
         additional.append(KEYWORD_SACRIFICE_CAPABILITY)
     if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
         additional.append(NAMED_SACRIFICE_CAPABILITY)
+    from ..rules.chosen_type_sacrifice import CHOSEN_TYPE_CAPABILITY, CHOSEN_TYPE_PRICE
+    if any(choice.sacrifice_schema_version == CHOSEN_TYPE_PRICE for choice in ability.choices):
+        additional.append(CHOSEN_TYPE_CAPABILITY)
     from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
     if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
         additional.append(LAND_SUBTYPE_PAIR_CAPABILITY)
@@ -297,7 +323,8 @@ def activated_ability_cost_capabilities(
             sacrifice_source=ability.sacrifice_source,
             discard_cards=bool(ability.choices) and not ability.mana_cost_options
             and not has_controlled_land_return_x_price(ability) and not paid_graveyard_copy_ability(ability),
-            discard_source=ability.discard_source))
+            discard_source=ability.discard_source,
+            exile_source=ability.exile_source))
     if ability.waterbend is not None:
         from ..waterbend import WATERBEND_CAPABILITY
         additional.append(WATERBEND_CAPABILITY)
@@ -364,7 +391,14 @@ def activated_ability_cost_capabilities(
         additional.append("activation.source_zone_change.fixed")
     additional.extend(_selected_object_cost_capabilities(ability))
     if ability.source_counter_placement_cost is not None:
-        additional.append(SOURCE_COUNTER_PLACEMENT_CAPABILITY)
+        from ..activated_ability_descriptor import (
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
+        )
+        additional.append(
+            SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY
+            if ability.source_counter_placement_cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST
+            else SOURCE_COUNTER_PLACEMENT_CAPABILITY
+        )
     if ability.source_library_bottom:
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
     if ability.source_hand_return:

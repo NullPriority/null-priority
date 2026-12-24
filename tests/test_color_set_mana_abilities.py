@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
@@ -34,6 +37,7 @@ from quorune.semantic_runtime.color_set_mana_abilities import (
     color_set_mana_specs_from_descriptors,
 )
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 MOX_TEXT = (
@@ -54,26 +58,16 @@ GREY_HAVENS_TEXT = (
 
 
 def record(oracle_text: str, *, name: str = "Mox Amber") -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="7a43bd27-fdd8-41f0-9bc4-92568f3408f1",
         name=name,
         mana_cost="{0}",
         mana_value=0.0,
         type_line="Legendary Artifact",
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
         color_identity=("W", "U", "B", "R", "G"),
-        keywords=(),
         produced_mana=("W", "U", "B", "R", "G"),
-        layout="normal",
         released_at="2018-04-27",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -482,18 +476,16 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
             {mana_source.ref for mana_source in engine.available_mana_sources("A")},
         )
         before = dict(engine.state.players["A"].mana_pool)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "activate", "source": source.ref, "ability": ability.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertEqual(before, dict(engine.state.players["A"].mana_pool))
-        undo = session.act(
+        undo = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "undo_mana", "source": source.ref},
         )
-        self.assertTrue(undo.ok, undo.summary)
         self.assertFalse(source.tapped)
         self.assertEqual(before, dict(engine.state.players["A"].mana_pool))
 
@@ -554,7 +546,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         )
 
         before = engine.state.players["A"].mana_pool["B"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "activate",
@@ -563,8 +555,6 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
                 "mana_output": {"B": 1},
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertEqual(before + 1, engine.state.players["A"].mana_pool["B"])
 
@@ -861,17 +851,12 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{bloom.controller}",
             {"a": "activate", "source": bloom.ref, "ability": ability.ability_id},
         )
-        self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "color-set-mana-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "color-set-mana-replay")
 
 
 
@@ -944,18 +929,11 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
     def test_actual_commander_mana_offer_uses_partner_union_and_replays(self):
         from quorune.record import authoritative_state_hash
 
-        game = self.session(63211801)
+        game = self._paired_session(63211801)
         tower = self.add(game.engine, "Command Tower")
         signet = self.add(game.engine, "Arcane Signet")
         hidden = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="identity-private")
-        self.assert_closed(game, tower)
-        self.assert_closed(game, signet)
-        game.state.commander_oracle_ids["A"] = [
-            self.db.lookup("Thrasios, Triton Hero", fuzzy=False).oracle_id,
-            self.db.lookup("Vial Smasher the Fierce", fuzzy=False).oracle_id,
-        ]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, tower, signet)
         offer, command = self._activation(game, tower)
         modes = [option["value"] for option in offer["choice_schema"]["mana_output"]["options"]]
         self.assertEqual([{"U": 1}, {"B": 1}, {"R": 1}, {"G": 1}], modes)
@@ -963,8 +941,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {**command, "mana_output": {"U": 1}}).ok)
         self.assertFalse(game.act("pilot:A", {**command, "mana_output": {"W": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        outcome = game.act("pilot:A", {**command, "mana_output": {"G": 1}})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {**command, "mana_output": {"G": 1}})
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])
         self.assertTrue(game.state.cards[tower.object_id].tapped)
         for seat in "ABC":
@@ -972,16 +949,12 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_colorless_identity_taps_without_mana_and_preserves_sphere_draw(self):
-        game = self.session(63211802)
+        game = self._identity_session(63211802, ["Ulamog, the Ceaseless Hunger"])
         sphere = self.add(game.engine, "Commander's Sphere")
-        self.assert_closed(game, sphere)
-        game.state.commander_oracle_ids["A"] = [self.db.lookup("Ulamog, the Ceaseless Hunger", fuzzy=False).oracle_id]
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, sphere)
         before = dict(game.state.players["A"].mana_pool)
         _, command = self._activation(game, sphere)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(before, game.state.players["A"].mana_pool)
         self.assertTrue(game.state.cards[sphere.object_id].tapped)
         hand_size = len(game.state.players["A"].zones["hand"])
@@ -996,9 +969,11 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
 
     def _paired_session(self, seed):
+        return self._identity_session(seed, ["Thrasios, Triton Hero", "Vial Smasher the Fierce"])
+
+    def _identity_session(self, seed, pair):
         from quorune.deck import DeckDefinition, DeckEntry
 
-        pair = ["Thrasios, Triton Hero", "Vial Smasher the Fierce"]
         deck = DeckDefinition("Path partner witness",
             [*(DeckEntry(name, 1, "commander") for name in pair), DeckEntry("Island", 30)], pair)
         with mock.patch.object(self, "deck", deck):
@@ -1008,8 +983,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         _, command = self._activation(game, path)
         if color is not None:
             command["mana_output"] = {color: 1}
-        outcome = game.act(f"pilot:{path.controller}", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, f"pilot:{path.controller}", command)
 
     def _resolve_path_scry(self, game, *, reload=False):
         decision = self.resolve(game)
@@ -1026,8 +1000,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
             game = self.replay(game, load=True)
         command = {"action_id": "choose", "cards": {"top": [], "bottom": [card_ref]}}
         self.assertFalse(game.act("pilot:B", command).ok)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         library = game.state.players["A"].zones["library"]
         self.assertEqual(card_ref, game.state.cards[library[0]].ref)
         return game
@@ -1068,8 +1041,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
                                ("A", {**command, "payment": {"C": 2}})):
             self.assertFalse(game.act(f"pilot:{actor}", invalid).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertFalse(game.state.stack)
         self.cast_for(game, "A", spell)
         return game
@@ -1147,7 +1119,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         for old, new in (("{1}", "{2}"), ("your commander", "a creature"), ("scry X", "scry 1")):
             changed = replace(original, oracle_text=original.oracle_text.replace(old, new))
             self.assertTrue(compile_oracle_card(changed, **profile).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander spend Scry withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -1197,7 +1169,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
                     for face in original.faces))
                 self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry,
                     capability_profile="commander_review").status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_TYPE_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander Scry withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -1213,21 +1185,15 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
         game = self.session(63212901)
         path = self.add(game.engine, "Path of Ancestry", zone="hand")
-        self.assert_closed(game, path)
-        self.prepare(game)
-        self.checkpoint(game)
-        entered = game.act("pilot:A", {"action_id": f"play-land:{path.ref}"})
-        self.assertTrue(entered.ok, entered.summary)
+        scenario.prepare_checkpoint(self, game, path)
+        entered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{path.ref}"})
         self.assertTrue(game.state.cards[path.object_id].tapped)
         self.replay(game, load=True)
         for names in ((), ("Ulamog, the Ceaseless Hunger",)):
             with self.subTest(names=names):
-                game = self.session(63212902 + len(names))
+                game = self._identity_session(63212902 + len(names), list(names))
                 path = self.add(game.engine, "Path of Ancestry")
-                self.assert_closed(game, path)
-                game.state.commander_oracle_ids["A"] = [self.db.lookup(name, fuzzy=False).oracle_id for name in names]
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, path)
                 self._path_tap(game, path)
                 self.assertTrue(game.state.cards[path.object_id].tapped)
                 self.assertFalse(any(game.state.players["A"].mana_pool.values()))
@@ -1253,10 +1219,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(commander.object_id, "hand",
                     replacement_selections=[f"decline:{redirect}"])
                 self.assertEqual("hand", game.state.cards[commander.object_id].zone)
-                self.assert_closed(game, path)
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"C": index})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, path, spell, mana={"C": index})
                 offer, _ = self._activation(game, path)
                 self.assertEqual([{"U": 1}, {"B": 1}, {"R": 1}, {"G": 1}],
                                  [option["value"] for option in offer["choice_schema"]["mana_output"]["options"]])
@@ -1277,8 +1240,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         amplifier = self.add(game.engine, "Mana Reflection")
         for card in (deck_owner, spell, amplifier):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", spell)
         self.assertTrue(game.state.cards[deck_owner.object_id].tapped)
         decision = game.state.pending_decision
@@ -1286,8 +1248,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         refs = [row["id"] for row in decision.payload_by_actor["A"]["triggers"]]
         self.assertEqual(2, len(refs))
         self.assertEqual(2, len(set(refs)))
-        ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-        self.assertTrue(ordered.ok, ordered.summary)
+        ordered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
         self.assertEqual([deck_owner.object_id] * 2,
                          [item.source_object_id for item in game.state.stack if item.kind == "triggered_ability"])
         game = self._resolve_path_scry(game, reload=True)
@@ -1307,18 +1268,16 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(commander.object_id, "battlefield")
                 for card in (path, equipment, bears):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"C": 2, "G": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 1})
                 self._path_tap(game, path, "G")
                 if variant != "unrelated":
                     equip = next(ability for ability in game.engine._activated_abilities(equipment)
                                  if not ability.mana_ability)
                     payment = {"C": 1, "G": 1} if variant == "spent on equip" else {"C": 2}
-                    result = game.act("pilot:A", {
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {
                         "a": "activate", "source": equipment.ref, "ability": equip.ability_id,
                         "targets": [commander.ref], "pay": "manual", "payment": payment,
                     })
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual(1, len(game.state.stack))
                     self.assertIsNone(self.resolve(game))
                 self.cast_for(game, "A", bears)
@@ -1335,8 +1294,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         for card in (path, merfolk, bounce):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         original_source = path.logical_object_id
         self._path_tap(game, path, "U")
         self.priority(game, "B")
@@ -1370,11 +1328,8 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
         entry = self.session(63211803)
         land = self.add(entry.engine, "Hidden Hideout", zone="hand")
-        self.assert_closed(entry, land)
-        self.prepare(entry)
-        self.checkpoint(entry)
-        result = entry.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(result.ok, result.summary)
+        scenario.prepare_checkpoint(self, entry, land)
+        result = scenario.accepted_action(self, entry.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.assertEqual("battlefield", entry.state.cards[land.object_id].zone)
         self.assertTrue(entry.state.cards[land.object_id].tapped)
         self.replay(entry, load=True)
@@ -1386,11 +1341,9 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         plain = self.add(game.engine, "Generic Bound Body", ref="hideout-no-counter")
         foreign = self.add(game.engine, "Generic Bound Body", seat="B", ref="hideout-foreign-counter")
         foreign.counters["charge"] = creature.counters["charge"] = 1
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         _, mana_command = self._activation(game, mana_land)
-        added = game.act("pilot:A", {**mana_command, "mana_output": {"W": 1}})
-        self.assertTrue(added.ok, added.summary)
+        added = scenario.accepted_action(self, game.act, "pilot:A", {**mana_command, "mana_output": {"W": 1}})
         self.assertEqual(1, game.state.players["A"].mana_pool["W"])
         activated = next(ability for ability in game.engine._activated_abilities(source) if not ability.mana_ability)
         command = {"a": "activate", "source": source.ref, "ability": activated.ability_id, "pay": "auto"}
@@ -1398,8 +1351,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "targets": [plain.ref]}).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {**command, "targets": [creature.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [creature.ref]})
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertIn("lifelink", game.engine._combat_keywords(game.state.cards[creature.object_id]))

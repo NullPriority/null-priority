@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-44-crystalline-giant",
+      "card_name": "Crystalline Giant",
+      "face_name": "Crystalline Giant",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, choose a kind of counter at random that this creature doesn't have on it from among flying, first strike, deathtouch, hexproof, lifelink, menace, reach, trample, vigilance, and +1/+1. Put a counter of that kind on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b3-44-crystalline-giant-combat-counter-v1",
+          "effects": [
+            {
+              "op": "p2_b3_44_crystalline_giant_combat_counter",
+              "p2_b3_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-44",
+            "cr-122-1a-plus-one-counters",
+            "cr-122-1b-keyword-counters",
+            "cr-507-1-beginning-of-combat",
+            "cr-603-2-step-trigger"
+          ],
+          "capability_deps": [
+            "trigger.beginning_of_combat.crystalline_giant_random_counter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_44_crystalline_giant_combat_counter'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-44-declaration-in-stone",
+      "card_name": "Declaration in Stone",
+      "face_name": "Declaration in Stone",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature and all other creatures its controller controls with the same name as that creature. That player investigates for each nontoken creature exiled this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-44-declaration-in-stone-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_44_declaration_in_stone_resolve",
+              "p2_b3_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-44",
+            "cr-201-2a-same-name",
+            "cr-701-10-exile",
+            "cr-701-35-investigate"
+          ],
+          "capability_deps": [
+            "spell.declaration_in_stone.exile_same_name_and_investigate",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeclarationInStoneTargetChoiceHandler and DeclarationInStoneResolveIntent exiling target creature and same-named creatures its controller controls and investigating per nontoken creature exiled; awaiting trust promotion."
+        }
+      ]
+    }
+  ]
+}

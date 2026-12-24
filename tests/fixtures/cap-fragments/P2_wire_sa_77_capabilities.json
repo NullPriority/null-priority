@@ -1,0 +1,152 @@
+{
+  "wave": "P2-wire-sa-77",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-77",
+  "branch": "private/sa-77-20261219",
+  "status": "ready-to-wire",
+  "scope": "Five residual Stage A sa-77 Commander precon cards wired via quorune/compiler/p2_wire_sa_77.py auto-discovery, preserving all already-exact nodes untouched; Commander Sofia Daguerre is already 100% exact and skipped",
+  "cards": [
+    {"name": "C.A.M.P.", "oracle_id": "9bf498ce-6d6d-462f-9ec3-b36a2184aff7"},
+    {"name": "Cait, Cage Brawler", "oracle_id": "f24319a1-0662-44be-9027-11e7bc020e1d"},
+    {"name": "Cass, Hand of Vengeance", "oracle_id": "f9b6b1db-37c6-43d4-b762-6c9770da5964"},
+    {"name": "Colonel Autumn", "oracle_id": "5c6ce876-781b-437d-b20e-db0b6e2769f4"},
+    {"name": "Contaminated Drink", "oracle_id": "ee327c5e-ed29-4de3-bf50-92488f51a3a5"}
+  ],
+  "skipped_already_exact": [
+    {"name": "Commander Sofia Daguerre", "oracle_id": "a3fdb633-7fe9-4e72-a3a3-aa17b6f17864"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.fortified_land_mana.counter_and_color_match_junk",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["105.1", "106.1a", "111.10", "115.1a", "122.1a", "301.6", "603.2", "605.1b", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.make_junk_token_spec",
+        "quorune.rules.p2_sa_77.resolve_camp_fortified_land_mana_trigger",
+        "quorune.compiler.p2_wire_sa_77.compile_camp_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_camp_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_camp_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "attachment.fortify.fixed_mana",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1a", "301.6", "608.2b", "701.3a", "702.67a", "702.67b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.action.fixed_source",
+        "target.revalidate_resolution"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.resolve_camp_fortify_activate",
+        "quorune.compiler.p2_wire_sa_77.compile_camp_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_camp_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_camp_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.shared_loot_greatest_mv_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "202.3e", "603.2", "608.2c", "701.8a", "701.9a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.resolve_cait_cage_brawler_attack_trigger",
+        "quorune.compiler.p2_wire_sa_77.compile_cait_cage_brawler_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_cait_cage_brawler_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_cait_cage_brawler_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.enchanted_or_equipped_reattach_auras_equipment",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["301.5d", "303.4f", "603.2", "603.4", "603.10a", "608.2b", "701.3a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.action.controlled_aura_or_equipment",
+        "attachment.action.controlled_set_to_target",
+        "zone.return.own_graveyard_choice",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.cass_should_trigger",
+        "quorune.rules.p2_sa_77.resolve_cass_hand_of_vengeance_dies_trigger",
+        "quorune.compiler.p2_wire_sa_77.compile_cass_hand_of_vengeance_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_cass_hand_of_vengeance_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_cass_hand_of_vengeance_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.exploit.plus1_counter_each_creature_controlled",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.6a", "702.110a", "702.110b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.keyword.exploit.creature_sacrifice",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.colonel_autumn_should_trigger",
+        "quorune.rules.p2_sa_77.resolve_colonel_autumn_exploit_trigger",
+        "quorune.compiler.p2_wire_sa_77.compile_colonel_autumn_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_colonel_autumn_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_colonel_autumn_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.draw_x_half_x_rad_counters_rounded_up",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.1a", "107.3a", "121.1", "122.1a", "729.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "variant.rad.inherent_resolution"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_77.resolve_contaminated_drink",
+        "quorune.rules.p2_sa_77.resolve_rad_counter_trigger",
+        "quorune.compiler.p2_wire_sa_77.compile_contaminated_drink_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_contaminated_drink_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_77.P2WireSa77Tests.test_p2_wire_sa_77_contaminated_drink_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

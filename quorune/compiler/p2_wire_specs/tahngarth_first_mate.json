@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "tahngarth-first-mate",
+      "card_name": "Tahngarth, First Mate",
+      "face_name": "Tahngarth, First Mate",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Tahngarth can't be blocked by more than one creature."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "combat.declaration",
+          "template_id": "intrinsic-maximum-blockers-v1",
+          "effects": [],
+          "preserve_fields": [
+            "handlers",
+            "mechanics"
+          ],
+          "capability_deps": [
+            "combat.declaration.typed_components"
+          ],
+          "lowerable": true,
+          "reason": "Static declaration restriction limiting blocking creatures assigned to Tahngarth to at most one."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever an opponent attacks with one or more creatures, if Tahngarth is tapped, you may have that opponent gain control of Tahngarth until end of combat. If you do, choose a player or planeswalker that opponent is attacking. Tahngarth is attacking that player or planeswalker."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "player.attacks",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player_is_source_opponent",
+                "op": "eq",
+                "value": true
+              },
+              {
+                "field": "source_is_tapped",
+                "op": "eq",
+                "value": true
+              }
+            ]
+          },
+          "template_id": "tahngarth-first-mate-attack-hand-off-v1",
+          "effects": [
+            {
+              "op": "tahngarth_first_mate_attack_hand_off",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-508-3-attack-triggers",
+            "cr-508-4-enter-attacking",
+            "cr-511-2-end-of-combat",
+            "cr-603-4-intervening-if",
+            "cr-613-1b-control-change",
+            "cr-800-4a-player-leaves-game"
+          ],
+          "runtime_coverage": [
+            "intervening_condition"
+          ],
+          "capability_deps": [
+            "trigger.combat.tapped_opponent_attack_lend_attacking_until_eoc",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Wired via TahngarthFirstMateHandoffChoiceHandler and TahngarthFirstMateRecipientChoiceHandler: intervening-if tapped check at trigger and resolution, optional Layer 2 control change until end of combat, and atomic CR 508.4 attacking placement against a chosen live player or planeswalker that opponent is attacking."
+        }
+      ]
+    }
+  ]
+}

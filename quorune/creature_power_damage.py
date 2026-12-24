@@ -390,10 +390,17 @@ def _damage_for_creature_set(host, creatures, *, actor, reason, to_controller=Fa
 
 
 def _source_power_opponent_proposals(host, effect, *, actor, reason):
-    from .creature_power_damage_model import validate_source_power_opponent_damage
+    from .creature_power_damage_model import (
+        is_occurrence_power_opponent_damage,
+        validate_occurrence_power_opponent_damage,
+        validate_source_power_opponent_damage,
+    )
 
     try:
-        validate_source_power_opponent_damage(effect, resolved=True)
+        if is_occurrence_power_opponent_damage(effect):
+            validate_occurrence_power_opponent_damage(effect, resolved=True)
+        else:
+            validate_source_power_opponent_damage(effect, resolved=True)
     except (TypeError, ValueError) as exc:
         raise CreaturePowerDamageError(str(exc)) from exc
     source = _source_value(host, ref=effect["source"], lki=effect["source_lki"], public_only=True)
@@ -443,8 +450,8 @@ def _target_power_damage_cohort_proposals(host, effect, *, actor, reason):
 
 
 def _trample_bite_proposals(host, effect, *, actor, reason):
-    from .creature_power_damage_model import split_trample_bite_damage, validate_trample_bite
-    from .deathtouch import source_has_deathtouch
+    from .creature_power_damage_model import validate_trample_bite
+    from .damage import ExcessRoute, _route_excess, recipient_snapshot
 
     try:
         validate_trample_bite(effect, resolved=True)
@@ -463,19 +470,21 @@ def _trample_bite_proposals(host, effect, *, actor, reason):
         types = host._type_parts(str(effective.get("type_line") or ""))[0]
         if "creature" not in types:
             return ()
-        kept, excess = power, 0
-        if {"trample", "trample over planeswalkers"}.intersection(source.keywords):
-            kept, excess = split_trample_bite_damage(
-                power, toughness=exact_numeric_characteristic(target, effective, "toughness"),
-                marked=target.marked_damage, deathtouch=source_has_deathtouch(source),
-                loyalty=target.counters.get("loyalty", 0) if "planeswalker" in types else None,
-                defense=target.counters.get("defense", 0) if "battle" in types else None,
-            )
         base_id = f"damage.creature-power:{host.state.revision}:{host.state.event_sequence + 1}:trample"
-        return tuple(damage_proposal(
-            host, proposal_id=f"{base_id}:{index}", actor=actor, source_ref=source.ref,
-            target=recipient, amount=amount, combat=False, reason=reason, source_override=source,
-        ) for index, (recipient, amount) in enumerate(((target.ref, kept), (target.controller, excess))) if amount)
+        hit = damage_proposal(
+            host, proposal_id=f"{base_id}:0", actor=actor, source_ref=source.ref,
+            target=target.ref, amount=power, combat=False, reason=reason, source_override=source,
+        )
+        if not {"trample", "trample over planeswalkers"}.intersection(source.keywords):
+            return (hit,)
+        if type(exact_numeric_characteristic(target, effective, "toughness")) is not int:
+            raise CreaturePowerDamageError("Excess requires a known toughness")
+        # Split before matching saved replacement selections to the original :0/:1 receipts.
+        route = ExcessRoute(
+            hit.proposal_id, recipient_snapshot(host, target.controller, actor=actor),
+            spill_id=f"{base_id}:1",
+        )
+        return _route_excess(host, (hit,), route)
     except (DamageError, TypeError, ValueError) as exc:
         raise CreaturePowerDamageError(str(exc)) from exc
 
@@ -490,6 +499,7 @@ def resolve_creature_power_damage(
 ):
     """Resolve one creature-power instruction through the canonical damage batch."""
     from .creature_power_damage_model import (
+        is_occurrence_power_opponent_damage,
         uses_source_power_opponent_damage,
         uses_target_power_damage_cohort,
         uses_trample_bite,
@@ -499,8 +509,26 @@ def resolve_creature_power_damage(
         proposals = _target_power_damage_cohort_proposals(host, effect, actor=actor, reason=reason)
         return _resolve_power_damage_batch(host, effect, proposals)
     if uses_trample_bite(effect):
-        return _resolve_power_damage_batch(host, effect, _trample_bite_proposals(host, effect, actor=actor, reason=reason))
-    if uses_source_power_opponent_damage(effect):
+        proposals = _trample_bite_proposals(host, effect, actor=actor, reason=reason)
+        if "_replacement_event_ids" in effect:
+            saved = effect["_replacement_event_ids"]
+            if not proposals or not isinstance(saved, (list, tuple)) or len(saved) != len(proposals):
+                raise CreaturePowerDamageError("Stale trample damage receipt count")
+            # Revision and event sequence advance while a choice is pending. The
+            # two historical slots must still belong to the same original batch.
+            batch = None
+            for event_id, proposal in zip(saved, proposals):
+                if type(event_id) is not str:
+                    raise CreaturePowerDamageError("Malformed trample damage receipt")
+                fields = event_id.split(":")
+                if (len(fields) != 5 or fields[0] != "damage.creature-power"
+                        or any(not value.isascii() or not value.isdecimal() for value in fields[1:3])
+                        or fields[3:] != proposal.proposal_id.split(":")[3:]
+                        or (batch is not None and batch != fields[:3])):
+                    raise CreaturePowerDamageError("Stale trample damage receipt")
+                batch = fields[:3]
+        return _resolve_power_damage_batch(host, effect, proposals)
+    if uses_source_power_opponent_damage(effect) or is_occurrence_power_opponent_damage(effect):
         proposals = _source_power_opponent_proposals(host, effect, actor=actor, reason=reason)
         return _resolve_power_damage_batch(host, effect, proposals)
     if is_creature_self_damage_set(effect) or is_creature_controller_damage_set(effect):
@@ -660,14 +688,14 @@ def _resolve_power_damage_batch(host, effect, proposals, *, excess_target=None, 
             host,
             tuple(proposals),
             replacement_selections=tuple(selections),
-            collect_excess=collect_excess,
+            collect_excess=collect_excess or excess_target is not None,
         )
     except DamageError as exc:
         raise CreaturePowerDamageError(str(exc)) from exc
     if excess_target is not None:
         from .rules.fight_excess_damage import settle_fight_excess_red
 
-        settle_fight_excess_red(host, result.events, excess_target, actor)
+        settle_fight_excess_red(host, result.excess, excess_target, actor)
     amounts = tuple(event.dealt_amount for event in result.events)
     return (amounts, result.excess) if collect_excess else amounts
 

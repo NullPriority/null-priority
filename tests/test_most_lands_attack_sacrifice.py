@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -116,8 +118,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", ir.status)
 
     def _attack(self, game, source, defender="B"):
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, defender)])
         trigger, = game.state.stack
         self.assertEqual((source.object_id, [], "creature.attacks"),
@@ -168,8 +169,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(actor=actor, refs=[card.ref for card in attempted]):
                 self.assertFalse(self._choose_lands(game, actor, attempted).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-        result = self._choose_lands(game, "B", first)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose_lands, game, "B", first)
         self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in selected))
         self._choice(game, "C", c_lands, 2, prior={"B": [card.ref for card in first]})
 
@@ -186,8 +186,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self._choice(game, "C", c_lands, 2, prior={"B": [card.ref for card in first]})
 
         with patch.object(game.engine, "move_objects_simultaneously_intent", wraps=move_objects) as committed:
-            result = self._choose_lands(game, "C", second)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self._choose_lands, game, "C", second)
         move, = [call.args[0] for call in committed.call_args_list
                  if call.args[0].transition_kind is ZoneTransitionKind.SACRIFICE]
         self.assertEqual(tuple(card.ref for card in selected), move.object_refs)
@@ -207,10 +206,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, HELLION, zone="hand")
         response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         lands = {seat: self.add(game.engine, "Island", seat=seat, ref=f"one-land-{seat}") for seat in "ABCD"}
-        self.assert_closed(game, source)
-        self.assert_closed(game, response)
-        self.prepare(game, mana={"C": 7, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, response, mana={"C": 7, "R": 3})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.attack(game, [(source, "B")])
@@ -224,8 +220,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         for seat, land in lands.items():
             self._choice(game, seat, [land], 1, prior=prior)
             self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in lands.values()))
-            result = self._choose_lands(game, seat, [land])
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, self._choose_lands, game, seat, [land])
             prior[seat] = [land.ref]
         self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in lands.values()))
         self.assertFalse(game.state.stack)
@@ -249,8 +244,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn("B", game.engine.active_seats)
                     self.assertIsNotNone(self.resolve(game))
                     self._choice(game, "D", [remaining], 1)
-                    result = self._choose_lands(game, "D", [remaining])
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, self._choose_lands, game, "D", [remaining])
                     self.assertEqual("graveyard", game.state.cards[remaining.object_id].zone)
                 else:
                     self.assertIsNone(self.resolve(game))
@@ -271,7 +265,7 @@ class MostLandsAttackSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (ATTACK, SACRIFICE):

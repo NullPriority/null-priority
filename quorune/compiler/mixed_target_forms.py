@@ -6,7 +6,7 @@ from dataclasses import fields
 from . import regex_working_set as re
 
 from ..target_forms import TargetCharacteristicForm
-from .creature_subtypes import canonical_creature_subtype
+from ..creature_subtypes import canonical_creature_subtype
 
 
 # Here flying qualifies only the creature alternative, never the preceding types.

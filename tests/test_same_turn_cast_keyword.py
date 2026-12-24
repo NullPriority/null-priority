@@ -1,39 +1,27 @@
 """A chapter creates an end-of-turn repeated cast trigger after its Saga leaves."""
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_spell_copy_model import SAME_TURN_CAST_KEYWORD_FIELD
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.trigger_processing import enqueue_trigger_batch
-from scripts.build_test_database import build_fixture_database
 
 
 class SameTurnCastKeywordTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "same-turn-cast.sqlite3"
-        build_fixture_database(
-            [ROOT / "tests/fixtures" / name for name in (
-                "bound-effect-program-cards.json", "scryfall-exact-lists.json",
-                "attached-destruction-set-cards.json", "announced-x-public-damage-set-cards.json",
-                "rediscover-the-way-pinned-cards.json",
-            )],
-            path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Recurring cast keyword",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='same-turn-cast.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'scryfall-exact-lists.json',
+            'attached-destruction-set-cards.json',
+            'announced-x-public-damage-set-cards.json',
+            'rediscover-the-way-pinned-cards.json',
+        ),
+        deck_name='Recurring cast keyword',
+    )
 
     def test_original_rediscover_repeats_for_same_turn_noncreature_casts_after_saga_departure(self):
         game = self.session(603711)
@@ -99,7 +87,9 @@ class SameTurnCastKeywordTests(InheritedNativeFixture, unittest.TestCase):
         ir = compile_oracle_card(card, **arguments)
         self.assertEqual("exact", ir.status)
         TargetEffectCorpusCollector().observe(card, ir)
-        original = __import__("quorune.rules.event_spell_copy", fromlist=["same_turn_cast_keyword_node_capabilities"])
-        with patch.object(original, "same_turn_cast_keyword_node_capabilities", return_value=()):
-            modified = compile_oracle_card(card, **arguments)
+        from quorune.event_spell_copy_model import SAME_TURN_CAST_KEYWORD_CAPABILITY
+        from tests.common import registry_without_capability
+
+        arguments["capability_registry"] = registry_without_capability(SAME_TURN_CAST_KEYWORD_CAPABILITY)
+        modified = compile_oracle_card(card, **arguments)
         self.assertEqual(1, len(modified.material_residuals))

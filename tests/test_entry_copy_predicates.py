@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json,unittest
 from types import SimpleNamespace
@@ -82,6 +83,7 @@ class EntryCopyPredicateModelTests(unittest.TestCase):
 
 
 import test_entry_copy_values as values
+from native_database_fixture import native_database_teardown
 
 
 class EntryCopyPredicateCompilerTests(unittest.TestCase):
@@ -94,7 +96,7 @@ class EntryCopyPredicateCompilerTests(unittest.TestCase):
         text='Raid — If you attacked this turn, you may have this creature enter as a copy of any creature on the battlefield.'
         record=query_record(text);caps=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in ('zone.entry.fixed_copy','zone.entry.copy_source_predicates'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==capability).update(status='blocked',blockers=['omitted source predicate authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -135,8 +137,7 @@ class EntryCopyPredicateRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-predicate-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Copy predicates',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_mockingbird_filters_by_actual_total_mana_paid_and_copies_entry_draw(self):
         s=self.session(707230);e=s.engine

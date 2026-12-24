@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
+from common import minimal_card_record
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import activated_mana_nodes as activated_nodes_module
@@ -40,6 +43,8 @@ from quorune.semantic_runtime.self_zone_move import (
     SelfZoneMoveEffectHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -52,7 +57,7 @@ INTERACTION_FIXTURE_PATH = (
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
         value
-        or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -63,7 +68,7 @@ def fixture_card(
     *,
     type_line: str = "Creature — Skeleton",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="00000000-0000-4000-8000-000000701230",
         name="Self Zone Move Fixture",
         mana_cost="{1}{B}",
@@ -72,17 +77,8 @@ def fixture_card(
         oracle_text=text,
         power="1" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -187,9 +183,7 @@ class SelfZoneMoveModelTests(unittest.TestCase):
 
 class SelfZoneMoveCompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        self.registry_value = read_capability_registry_document(REGISTRY_PATH)
         self.capabilities = trusted_registry(self.registry_value)
 
     def compile(
@@ -355,10 +349,7 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -471,8 +462,7 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
                 for row in engine._priority_action_hints("A")["actions"]
             )
         )
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("graveyard", card.zone)
         self.resolve_stack_with_passes(session)
 
@@ -482,11 +472,7 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
             packet = json.dumps(session.packet(principal, full=True), sort_keys=True)
             self.assertNotIn(card.object_id, packet)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "self-zone-move-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "self-zone-move-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_tapped_reanimation_and_aura_return_use_zone_owners(self):
@@ -539,19 +525,14 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         action = self.action_for(session, source, "ab1")
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
 
         self.assertEqual("battlefield", source.zone)
         self.assertEqual("B", source.controller)
         self.assertFalse(source.tapped)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "self-zone-move-untapped-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "self-zone-move-untapped-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_partial_reanimation_and_stale_sources_fail_closed(self):
@@ -709,11 +690,10 @@ class SelfZoneMoveRuntimeTests(unittest.TestCase):
             "target_schema"
         ]
         self.assertIn(stale_target.ref, target_schema["legal_refs"])
-        chosen = session.act(
+        chosen = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": "choose", "targets": [stale_target.ref]},
         )
-        self.assertTrue(chosen.ok, chosen.summary)
         stale_target = engine.move_card(
             stale_target.object_id,
             "graveyard",
@@ -765,10 +745,7 @@ class RestrictedSelfReturnRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Restricted return',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session

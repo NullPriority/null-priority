@@ -96,6 +96,7 @@ function combatAnchor(document: Document, ref: string, seat?: string): Bounds | 
   if (portrait) return portrait;
   const id = CSS.escape(ref);
   const selectors = [
+    '[data-entering-attacker="' + id + '"]',
     '[data-testid="meridian-field"] button[data-scene-key][data-card-ref="' + id + '"]:not([data-zone-well])',
     '[data-meridian-plinth][data-player-ref="' + id + '"]',
     '.player-board .battlefield-card[data-card-ref="' + id + '"]',

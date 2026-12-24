@@ -1,5 +1,7 @@
 """Native secret commitments, public revelation and sequential wheel resolution."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -27,19 +29,11 @@ REVEAL = "semantic.secret_numbers.revealed"
 
 
 class SecretNumberExtremesTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "secret-numbers.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "secret-number-extremes-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Private number choices", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='secret-numbers.sqlite3',
+        sources=('bound-effect-program-cards.json', 'secret-number-extremes-cards.json'),
+        deck_name='Private number choices',
+    )
 
     def test_compile_the_complete_source_relative_instruction_and_fail_closed(self):
         pinned = self.db.lookup(CARD, fuzzy=False)
@@ -87,8 +81,7 @@ class SecretNumberExtremesTests(InheritedNativeFixture, unittest.TestCase):
                 game.engine.move_card(object_id, "library", position="bottom", log=False)
         if protected:
             game.state.players[protected].stats["protection_from_everything_until_next_turn"] = True
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", spell)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", list("ABCD")), (pending.kind, pending.actors))

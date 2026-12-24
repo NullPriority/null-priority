@@ -1,36 +1,27 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.damage_source import represented_toxic_value
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Karumonix, the Rat King"
 
 
 class OtherControlledRatToxicTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "other-controlled-rat-toxic.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/other-controlled-rat-toxic-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Other Rats gain toxic", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="other-controlled-rat-toxic.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "other-controlled-rat-toxic-cards.json",
+        ),
+        deck_name="Other Rats gain toxic",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_grant_requires_native_scope_and_a_typed_toxic_ability(self):
         record = self.db.lookup(CARD, fuzzy=False)
@@ -60,9 +51,7 @@ class OtherControlledRatToxicTests(InheritedNativeFixture, unittest.TestCase):
                 self.add(game.engine, "Island", seat="B")
                 for attacker in (source, rat, other):
                     attacker.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
 
                 def toxicity(card):
                     return represented_toxic_value(game.engine._effective_card_data(game.state.cards[card.object_id]))

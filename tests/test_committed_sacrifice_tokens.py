@@ -1,5 +1,6 @@
 """Only actually committed simultaneous sacrifices supply the fixed token count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -23,24 +25,17 @@ PROFILE = "commander_review"
 
 
 class CommittedSacrificeTokensTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "committed-sacrifice-tokens.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/committed-apnap-sacrifice-token-count-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed sacrifice tokens", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="committed-sacrifice-tokens.sqlite3",
+        sources=("committed-apnap-sacrifice-token-count-cards.json",),
+        deck_name="Committed sacrifice tokens",
+    )
 
     def start(self, game, *cards, mana):
         for card in cards:
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def choose(self, game, seat, card):
         decision = self.resolve(game)
@@ -51,8 +46,7 @@ class CommittedSacrificeTokensTests(InheritedNativeFixture, unittest.TestCase):
         initial = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(initial, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def tokens(self, game):
         return tuple(card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
@@ -120,8 +114,7 @@ class CommittedSacrificeTokensTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in actions if row.get("source") == food.ref)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life + 3, game.state.players["A"].life)
         self.assertEqual((), self.tokens(game))
@@ -213,8 +206,7 @@ class DepartingTokenAttackBranchTests(InheritedNativeFixture, unittest.TestCase)
         removal = self.add(game.engine, "Quench the Torch", seat="B", zone="hand")
         for card in (provider, makers, removal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "A", makers)
         self.resolve_top(game)
         runner, = [row for row in game.state.cards.values() if row.is_token and row.owner == "A" and row.zone == "battlefield"]
@@ -319,8 +311,7 @@ class OpposingTokenArrivalCopyTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.add(game.engine, "Take Down the Guard", seat="D", zone="hand")
         for card in (source, first, second, removal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast_for(game, "B", first)
         self.resolve_top(game)
         trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]

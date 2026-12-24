@@ -1,23 +1,20 @@
 """Witnesses for mandatory controller-selected returns at resolution."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import special_trigger_fixture as turn_fixtures
 from test_granted_skulk import record
-from quorune.carddb import CardDatabase
 from quorune.compiler import fixed_entry_return_requirements as return_owner
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 UPKEEP = "At the beginning of your upkeep, return a green creature you control to its owner's hand."
@@ -83,23 +80,17 @@ class ControlledReturnCompilerTests(unittest.TestCase):
 class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
     begin_prepared_turn = turn_fixtures.SpecialTriggerFixture.begin_prepared_turn
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-return.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/controlled-return-choice-cards.json",
-            ROOT / "tests/fixtures/attacking-card-entry-cards.json",
-            ROOT / "tests/fixtures/bound-static-declaration-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Controlled return",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_database_setup(
+        filename="controlled-return.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "controlled-return-choice-cards.json",
+            "attacking-card-entry-cards.json",
+            "bound-static-declaration-cards.json",
+        ),
+        deck_name="Controlled return",
+        land="Generic Bound Plains",
+    )
 
     def upkeep(self, session, seat):
         self.begin_prepared_turn(session, seat)
@@ -117,8 +108,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, session, seat, ref):
         before = authoritative_state_hash(session.state)
-        result = session.act(f"pilot:{seat}", {"action_id": "choose", "cards": [ref]})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, f"pilot:{seat}", {"action_id": "choose", "cards": [ref]})
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_self_entry_copy_keeps_prototype_values_and_does_not_retrigger_on_the_tokens(self):
@@ -130,8 +120,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.prepare(game, mana={"C": 3, "R": 2} if prototype else {"C": 9})
                 self.checkpoint(game)
                 action = ("cast-prototype:" if prototype else "cast:") + source.ref
-                paid = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
                 self.resolve_top(game)
                 self.assertEqual(1, self.trigger_count(game, source))
                 game = self.replay(game, load=True)
@@ -209,8 +198,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(session, "A", wrong_color.ref)
         self.reject(session, "A", other_seat.ref)
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [source.ref]})
         self.assertEqual("hand", session.state.cards[source.object_id].zone)
         self.replay(session, load=True)
 
@@ -222,9 +210,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         black = self.add(session.engine, "Typhoid Rats")
         other = self.add(session.engine, "Grizzly Bears")
         private = self.add(session.engine, "Twiddle", seat="D", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"U": 1, "B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"U": 1, "B": 1})
         self.cast(session, "A", source)
         self.resolve_top(session)
         self.assertEqual(1, self.trigger_count(session, source))
@@ -234,8 +220,7 @@ class ControlledReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(session, "B", blue.ref)
         self.assertNotIn(private.ref, json.dumps(session.packet("pilot:A", full=True)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "cards": [blue.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "cards": [blue.ref]})
         self.assertIn(blue.object_id, session.state.players["B"].zones["hand"])
         self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
         self.replay(session, load=True)

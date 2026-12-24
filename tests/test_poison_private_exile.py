@@ -12,6 +12,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT = ('Flying, vigilance, toxic 2\nCorrupted — At the beginning of your end step, each opponent who has three or more '
         'poison counters exiles the top card of their library face down. You may look at and play those cards '
@@ -33,9 +34,7 @@ class PoisonPrivateExileTests(InheritedNativeFixture, unittest.TestCase):
         cards.extend((source,bolt))
         fixture=folder/'poison-private-exile.json'; fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'poison-private-exile.sqlite3'; build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Poison private exile',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Poison private exile')
 
     def test_original_scope_and_native_condition_mutation(self):
         source=self.db.lookup('Ixhel, Scion of Atraxa',fuzzy=False)

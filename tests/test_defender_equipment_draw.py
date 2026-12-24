@@ -1,34 +1,25 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DefenderEquipmentDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "defender-equipment-draw.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/combat-surveil-land-return-cards.json",
-            ROOT / "tests/fixtures/defender-equipment-draw-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat declaration and damage draws", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="defender-equipment-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "combat-surveil-land-return-cards.json",
+            "defender-equipment-draw-cards.json",
+        ),
+        deck_name="Combat declaration and damage draws",
+        land="Generic Bound Plains",
+    )
 
     def test_draws_reject_unsupported_recipients_and_wrong_damage_sources(self):
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
@@ -56,9 +47,7 @@ class DefenderEquipmentDrawTests(InheritedNativeFixture, unittest.TestCase):
                 second = self.add(game.engine, "Grizzly Bears", ref="defender-attack-two")
                 for body in (first, second):
                     body.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 before = len(game.state.players["B"].draw_history)
                 attacks = {
                     "both": [(first, "B"), (second, walker.ref)],
@@ -83,9 +72,7 @@ class DefenderEquipmentDrawTests(InheritedNativeFixture, unittest.TestCase):
                 unrelated = self.add(game.engine, "Grizzly Bears", ref="other-attacker")
                 for card in (source, body, unrelated):
                     card.acquired_control_turn_count = -1
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4})
                 if equipped:
                     rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     attach, = (row for row in rows if row["id"].startswith(f"activate:{source.ref}:")

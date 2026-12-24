@@ -1,9 +1,8 @@
 """Flagbearer eligibility uses the canonical complete-target assignment owner."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -16,17 +15,14 @@ from quorune.selection.target_validation import (
 from quorune.targets import target_plan
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.target_requirements import (
     FLAGBEARER_TARGET_CAPABILITY, FLAGBEARER_TARGET_EVENT,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -138,17 +134,12 @@ class FlagbearerTargetFeasibilityTests(unittest.TestCase):
 
 
 class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "flagbearer.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/flagbearer-target-requirements-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Flagbearer testing", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Plains", 20),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="flagbearer.sqlite3",
+        sources=("flagbearer-target-requirements-cards.json",),
+        deck_name="Flagbearer testing",
+        land_count=20,
+    )
 
     def offer(self, game, seat, card, *, activation=False):
         self.priority(game, seat)
@@ -165,8 +156,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_all_three_originals_bind_a_closed_static_target_requirement(self):
@@ -199,9 +189,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears")
         growth = self.add(game.engine, "Giant Growth", zone="hand")
         private = self.add(game.engine, "Disenchant", seat="D", zone="hand")
-        self.assert_closed(game, flag)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, flag, mana={"G": 1})
         self.assertEqual({flag.ref}, self.target_refs(game, "A", growth), "A legal Flagbearer narrows the offered targets")
         rejected = {"action_id": f"cast:{growth.ref}", "targets": [other.ref], "pay": "auto"}
         self.reject(game, "A", rejected)
@@ -229,8 +217,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         pinger.acquired_control_turn_count = -1
         for card in (guard, other_flag, pinger):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         offer = self.offer(game, "A", pinger, activation=True)
         self.assertEqual({guard.ref, other_flag.ref}, set(offer["target_schema"]["legal_refs"]))
         for illegal in (body.ref, "B"):
@@ -252,9 +239,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest", seat="B")
         self.add(game.engine, "Plains", seat="B", ref="answer-plains-one")
         self.add(game.engine, "Plains", seat="B", ref="answer-plains-two")
-        self.assert_closed(game, aura)
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, aura, mana={"W": 1})
         self.cast_for(game, "A", aura, [bearer.ref])
         self.resolve_top(game)
         self.assertEqual(bearer.object_id, game.state.cards[aura.object_id].attached_to)
@@ -274,8 +259,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         growth = self.add(game.engine, "Giant Growth", zone="hand")
         guile = self.add(game.engine, "Ranger's Guile", seat="B", zone="hand")
         self.add(game.engine, "Forest", seat="B")
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1})
         self.assertEqual({flag.ref}, self.target_refs(game, "A", growth))
         self.cast_for(game, "B", guile, [flag.ref])
         self.resolve_top(game)
@@ -290,9 +274,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         flag = self.add(game.engine, "Standard Bearer", seat="B")
         body = self.add(game.engine, "Grizzly Bears")
         spell = self.add(game.engine, "Plunge into Winter", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"W": 1, "C": 1})
         offer = self.offer(game, "A", spell)
         self.assertEqual({flag.ref}, set(offer["target_schema"]["legal_refs"]))
         self.reject(game, "A", {"action_id": offer["id"], "targets": [body.ref], "pay": "auto"})
@@ -309,9 +291,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         blank = self.add(game.engine, "Dress Down", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B", ref="ability-loss-island")
         self.add(game.engine, "Island", seat="B", ref="ability-loss-generic")
-        self.assert_closed(game, blank)
-        self.prepare(game, mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, blank, mana={"G": 1})
         self.assertEqual({flag.ref}, self.target_refs(game, "A", growth))
         self.cast_for(game, "B", blank)
         self.resolve_top(game)
@@ -328,16 +308,13 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         flag = self.add(game.engine, "Standard Bearer", seat="B")
         body = self.add(game.engine, "Grizzly Bears", seat="B")
         jelly = self.add(game.engine, "Man-o'-War", zone="hand")
-        self.assert_closed(game, jelly)
-        self.prepare(game, mana={"U": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, jelly, mana={"U": 1, "C": 2})
         self.cast_for(game, "A", jelly)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, list(pending.actors)))
         schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
         self.assertLessEqual({flag.ref, body.ref}, set(schema["legal_refs"]))
-        accepted = game.act("pilot:A", {"action_id": "choose", "targets": [body.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [body.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[body.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[flag.object_id].zone)
@@ -375,9 +352,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         flag = self.add(game.engine, "Standard Bearer", seat="B")
         body = self.add(game.engine, "Grizzly Bears")
         bond = self.add(game.engine, "Common Bond", zone="hand")
-        self.assert_closed(game, bond)
-        self.prepare(game, mana={"G": 1, "W": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, bond, mana={"G": 1, "W": 1, "C": 1})
         offer = self.offer(game, "A", bond)
         schema = offer["target_schema"]
         self.assertEqual(2, len(schema["groups"]))
@@ -397,9 +372,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
                 body = self.add(game.engine, "Grizzly Bears", ref="normal-target-first")
                 other = self.add(game.engine, "Grizzly Bears", seat="C", ref="normal-target-second")
                 breath = self.add(game.engine, "Frost Breath", zone="hand")
-                self.assert_closed(game, breath)
-                self.prepare(game, mana={"U": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, breath, mana={"U": 1, "C": 2})
                 offer = self.offer(game, "A", breath)
                 schema = offer["target_schema"]
                 group, = schema["groups"]
@@ -424,9 +397,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
                 body = self.add(game.engine, "Grizzly Bears", seat="C")
                 artifact = self.add(game.engine, "Leather Armor", seat="C")
                 spell = self.add(game.engine, "Prismari Command", zone="hand")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"R": 1, "U": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"R": 1, "U": 1, "C": 1})
                 offer = self.offer(game, "A", spell)
                 rules = {tuple(row["modes"]): row["legal_refs"]
                          for row in offer["target_schema"]["combined_target_choice_requirements"]}
@@ -441,9 +412,8 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
                     (["mode_1", "mode_3"], [flag.ref, "A"]) if damage
                     else (["mode_3", "mode_4"], ["A", artifact.ref])
                 )
-                result = game.act("pilot:A", {"action_id": offer["id"], "modes": modes,
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "modes": modes,
                                                "targets": targets, "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
                 self.resolve_top(game)
                 self.assertEqual("graveyard" if damage else "battlefield", game.state.cards[flag.object_id].zone)
                 self.assertEqual("battlefield" if damage else "graveyard", game.state.cards[artifact.object_id].zone)
@@ -457,9 +427,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         other = self.add(game.engine, "Grizzly Bears")
         growth = self.add(game.engine, "Giant Growth", zone="hand")
         copy = self.add(game.engine, "Reverberate", zone="hand")
-        self.assert_closed(game, copy)
-        self.prepare(game, mana={"G": 1, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, copy, mana={"G": 1, "R": 2})
         self.assertEqual({flag.ref}, self.target_refs(game, "A", growth))
         self.cast_for(game, "A", growth, [flag.ref])
         original = game.state.stack[-1]
@@ -467,8 +435,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         choice = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(4, game.engine._numeric_stat(flag.object_id, "power"))
         self.assertEqual(5, game.engine._numeric_stat(other.object_id, "power"))
@@ -483,8 +450,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, armor)
         attach_objects(game.state.cards, armor, flag, source_timestamp=armor.zone_timestamp,
                        players=game.state.players)
-        self.prepare(game, mana={"G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "C": 1})
         self.assertEqual({flag.ref}, self.target_refs(game, "A", growth))
         self.cast_for(game, "A", growth, [flag.ref])
         ward, = [item for item in game.state.stack if item.semantic_key == "builtin:ward"]
@@ -495,8 +461,7 @@ class FlagbearerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("ward_counter_unless_pay", option["operation"])
         self.assertEqual({"GENERIC": 1}, option["cost"])
         self.assertTrue(option["payable"])
-        result = game.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertEqual("graveyard", game.state.cards[growth.object_id].zone)
         self.assertEqual(1, game.engine._numeric_stat(flag.object_id, "power"))
         self.replay(game, load=True)

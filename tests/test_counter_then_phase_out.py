@@ -1,5 +1,6 @@
 """The same-target counter placement and phasing sequence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -82,9 +83,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
                                                        profile=PROFILE)["strict"])
 
     def begin(self, game, source, creature):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"U": 1})
         self.cast(game, "A", source, [creature.ref])
 
     def reject(self, game, seat, command):
@@ -161,8 +160,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
         candidate, = [row["id"] for row in options if row["source"] == scales.ref]
         command = {"action_id": "choose", "replacement": candidate}
         self.reject(game, "C", command)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[target.object_id].phased_out)
         self.assertEqual({"+1/+1": 4}, game.state.cards[target.object_id].counters)

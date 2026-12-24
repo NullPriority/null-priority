@@ -3,11 +3,60 @@
 use crate::canonical_wire::write_string;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use pyo3::{intern, prelude::*};
+use std::cell::RefCell;
 use std::fmt::Write;
-use std::ops::Range;
+use std::rc::Rc;
 
 const MAX_DEPTH: usize = 96;
-type SortedDictRows<'py> = (String, Vec<(Range<usize>, Bound<'py, PyAny>)>);
+const STACK_DICT_ENTRIES: usize = 16;
+
+struct ColumnHeaderCache {
+    raw: Vec<String>,
+    formatted: Rc<Vec<String>>,
+}
+
+thread_local! {
+    static COLUMN_HEADER_CACHE: RefCell<ColumnHeaderCache> = RefCell::new(ColumnHeaderCache {
+        raw: Vec::new(),
+        formatted: Rc::new(Vec::new()),
+    });
+}
+
+#[inline]
+unsafe fn py_str_utf8<'a>(obj: *mut pyo3::ffi::PyObject) -> Option<&'a str> {
+    unsafe {
+        if pyo3::ffi::Py_TYPE(obj) != &raw mut pyo3::ffi::PyUnicode_Type {
+            return None;
+        }
+        let mut size: pyo3::ffi::Py_ssize_t = 0;
+        let ptr = pyo3::ffi::PyUnicode_AsUTF8AndSize(obj, &mut size);
+        if ptr.is_null() || size < 0 {
+            return None;
+        }
+        let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), size as usize);
+        std::str::from_utf8(bytes).ok()
+    }
+}
+
+#[inline]
+fn collect_sorted_dict_ptrs<'py>(
+    dict: &Bound<'py, PyDict>,
+    check_ascii: bool,
+) -> Option<Vec<(&'py str, *mut pyo3::ffi::PyObject)>> {
+    let mut rows = Vec::with_capacity(dict.len());
+    let mut pos: pyo3::ffi::Py_ssize_t = 0;
+    let mut key: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+    let mut value: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+    while unsafe { pyo3::ffi::PyDict_Next(dict.as_ptr(), &mut pos, &mut key, &mut value) } != 0 {
+        let text = unsafe { py_str_utf8(key) }?;
+        if check_ascii && (!text.is_ascii() || text.as_bytes().contains(&0x7f)) {
+            return None;
+        }
+        rows.push((text, value));
+    }
+    rows.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    Some(rows)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WireMode {
@@ -126,22 +175,47 @@ impl Writer {
         Some(())
     }
 
-    fn sorted_dict_rows<'py>(&mut self, dict: &Bound<'py, PyDict>) -> Option<SortedDictRows<'py>> {
-        let mut keys = String::new();
-        let mut rows = Vec::with_capacity(dict.len());
+    fn collect_dict_pairs<'py>(
+        dict: &Bound<'py, PyDict>,
+    ) -> Option<Vec<(Bound<'py, PyString>, Bound<'py, PyAny>)>> {
+        let mut pairs = Vec::with_capacity(dict.len());
         for (key, value) in dict.iter() {
-            let key = key.cast_into_exact::<PyString>().ok()?;
-            let start = keys.len();
-            keys.push_str(self.utf8(&key)?);
-            rows.push((start..keys.len(), value));
+            pairs.push((key.cast_into_exact::<PyString>().ok()?, value));
         }
-        rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
-        Some((keys, rows))
+        Some(pairs)
+    }
+
+    fn sorted_dict_refs<'a, 'py>(
+        &mut self,
+        pairs: &'a [(Bound<'py, PyString>, Bound<'py, PyAny>)],
+    ) -> Option<Vec<(&'a str, &'a Bound<'py, PyAny>)>> {
+        let mut rows = Vec::with_capacity(pairs.len());
+        for (key, value) in pairs {
+            let text = match key.to_str() {
+                Ok(value)
+                    if self.mode == WireMode::AsciiInventory
+                        && (!value.is_ascii() || value.as_bytes().contains(&0x7f)) =>
+                {
+                    return None;
+                }
+                Ok(value) => value,
+                Err(_) => {
+                    self.use_python_encoding()?;
+                    ""
+                }
+            };
+            rows.push((text, value));
+        }
+        rows.sort_unstable_by(|left, right| left.0.cmp(right.0));
+        Some(rows)
     }
 
     fn object(&mut self, dict: &Bound<'_, PyDict>, depth: usize, limit: usize) -> Option<()> {
         if self.mode == WireMode::CharacteristicCopy && depth == 1 {
             return None;
+        }
+        if depth == 0 && !dict.is_empty() && self.output.is_empty() {
+            self.output.reserve(dict.len().saturating_mul(32).min(4096));
         }
         self.output.push('{');
         if matches!(
@@ -159,13 +233,69 @@ impl Writer {
                 self.output.push(':');
                 self.append(&item, depth + 1, limit)?;
             }
-        } else {
-            let (keys, rows) = self.sorted_dict_rows(dict)?;
-            for (index, (range, item)) in rows.iter().enumerate() {
+        } else if dict.is_empty() {
+            self.output.push('}');
+            return Some(());
+        } else if dict.len() == 1 {
+            let (key, item) = dict.iter().next()?;
+            let key = key.cast_into_exact::<PyString>().ok()?;
+            let key = self.utf8(&key)?;
+            write_string(&mut self.output, key);
+            self.output.push(':');
+            let child_limit = if depth == 0
+                && self.mode == WireMode::CharacteristicCopy
+                && !matches!(key, "ability_fragments" | "activated_abilities")
+            {
+                2
+            } else {
+                limit
+            };
+            self.append(&item, depth + 1, child_limit)?;
+        } else if self.mode == WireMode::Ordinary && dict.len() <= STACK_DICT_ENTRIES {
+            let mut entries =
+                [("", std::ptr::null_mut::<pyo3::ffi::PyObject>()); STACK_DICT_ENTRIES];
+            let mut count = 0usize;
+            let mut pos: pyo3::ffi::Py_ssize_t = 0;
+            let mut key: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+            let mut value: *mut pyo3::ffi::PyObject = std::ptr::null_mut();
+            while unsafe { pyo3::ffi::PyDict_Next(dict.as_ptr(), &mut pos, &mut key, &mut value) }
+                != 0
+            {
+                let text = unsafe { py_str_utf8(key) }?;
+                entries[count] = (text, value);
+                count += 1;
+            }
+            let slice = &mut entries[..count];
+            slice.sort_unstable_by(|left, right| left.0.cmp(right.0));
+            let py = dict.py();
+            for (index, (key, item_ptr)) in slice.iter().enumerate() {
                 if index != 0 {
                     self.output.push(',');
                 }
-                let key = &keys[range.clone()];
+                write_string(&mut self.output, key);
+                self.output.push(':');
+                let item = unsafe { Borrowed::from_ptr(py, *item_ptr) };
+                self.append(&item, depth + 1, limit)?;
+            }
+        } else if self.mode == WireMode::Ordinary {
+            let rows = collect_sorted_dict_ptrs(dict, false)?;
+            let py = dict.py();
+            for (index, (key, item_ptr)) in rows.into_iter().enumerate() {
+                if index != 0 {
+                    self.output.push(',');
+                }
+                write_string(&mut self.output, key);
+                self.output.push(':');
+                let item = unsafe { Borrowed::from_ptr(py, item_ptr) };
+                self.append(&item, depth + 1, limit)?;
+            }
+        } else {
+            let pairs = Self::collect_dict_pairs(dict)?;
+            let rows = self.sorted_dict_refs(&pairs)?;
+            for (index, (key, item)) in rows.into_iter().enumerate() {
+                if index != 0 {
+                    self.output.push(',');
+                }
                 write_string(&mut self.output, key);
                 self.output.push(':');
                 let child_limit = if depth == 0
@@ -352,20 +482,43 @@ pub fn canonical_semantic_program_map<'py>(
     let programs = programs.cast_exact::<PyDict>().ok()?;
     let (trigger, dependencies, closure) = optional_positions;
     let mut writer = Writer::ordinary();
-    let mut fields = Vec::with_capacity(columns.len());
-    for column in columns.iter() {
-        let name = column.cast_exact::<PyString>().ok()?;
-        let mut field = String::new();
-        write_string(&mut field, writer.utf8(name)?);
-        field.push(':');
-        fields.push(field);
-    }
-
-    let (keys, rows) = writer.sorted_dict_rows(programs)?;
+    let py = programs.py();
+    let rows = collect_sorted_dict_ptrs(programs, false)?;
+    let fields: Rc<Vec<String>> = COLUMN_HEADER_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let mut matches = cache.raw.len() == columns.len();
+        if matches {
+            for (cached, column) in cache.raw.iter().zip(columns.iter()) {
+                let name = column.cast_exact::<PyString>().ok()?;
+                let text = writer.utf8(name)?;
+                if cached != text {
+                    matches = false;
+                    break;
+                }
+            }
+        }
+        if !matches {
+            cache.raw.clear();
+            let mut formatted = Vec::with_capacity(columns.len());
+            cache.raw.reserve(columns.len());
+            for column in columns.iter() {
+                let name = column.cast_exact::<PyString>().ok()?;
+                let text = writer.utf8(name)?;
+                let mut field = String::new();
+                write_string(&mut field, text);
+                field.push(':');
+                cache.raw.push(text.to_owned());
+                formatted.push(field);
+            }
+            cache.formatted = Rc::new(formatted);
+        }
+        Some(Rc::clone(&cache.formatted))
+    })?;
+    writer.output.reserve(programs.len().saturating_mul(3200));
     writer.output.push_str("{\"programs\":{");
     let mut separator = "";
-    for (range, program) in rows {
-        let key = &keys[range];
+    for (key, program_ptr) in rows {
+        let program = unsafe { Borrowed::from_ptr(py, program_ptr) };
         // The stock registry returns no declaration for a falsey key.
         if key.is_empty() || program.is_none() {
             continue;
@@ -374,7 +527,7 @@ pub fn canonical_semantic_program_map<'py>(
             return None;
         }
         let values = read_fields
-            .call1((program,))
+            .call1((&*program,))
             .ok()?
             .cast_into_exact::<PyTuple>()
             .ok()?;
@@ -407,7 +560,7 @@ pub fn canonical_semantic_program_map<'py>(
         writer.output.push('}');
     }
     write!(writer.output, "}},\"schema_version\":{schema_version}}}").ok()?;
-    Some(PyBytes::new(programs.py(), writer.output.as_bytes()))
+    Some(PyBytes::new(py, writer.output.as_bytes()))
 }
 
 #[pyfunction]

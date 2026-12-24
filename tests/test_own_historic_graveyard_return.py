@@ -1,5 +1,7 @@
 """Historic target offers and the original paid Food activation."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,13 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_owner_zone_move_templates import _battlefield_owner_zone_target_schema
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_target_unions import CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -47,11 +46,7 @@ class OwnHistoricGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase)
             pieces.append(path)
         db_path = folder / "historic-return.sqlite3"
         build_fixture_database(pieces, db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Historic return", [
-            DeckEntry(DOG, 1, "commander"), DeckEntry("Plains", 30),
-        ], [DOG])
+        native_fixture.finish_native_database(cls, db_path, deck_name='Historic return')
 
     def ir(self):
         return compile_oracle_card(self.db.lookup(SOURCE), capability_registry=self.registry,
@@ -111,9 +106,7 @@ class OwnHistoricGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase)
                 private = self.add(game.engine, "Grizzly Bears", zone="hand", seat="C", ref="spectator-hidden-unrelated")
                 response_card = self.add(game.engine, "Tormod's Crypt", seat="B") if response else None
                 game.state.config.semantic_policy = "trusted_only"
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "G": 3, "W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "G": 3, "W": 1})
                 for expected, creature in enumerate(creatures, start=1):
                     self.cast(game, "A", creature, [])
                     self.assertIsNone(self.resolve(game))
@@ -135,8 +128,7 @@ class OwnHistoricGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase)
                 selected = {**command, "targets": [target.ref]}
                 self.reject(game, "D", selected)
                 self.reject(game, "A", {**selected, "cost_cards": command["cost_cards"][:2]})
-                accepted = game.act("pilot:A", selected)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", selected)
                 self.assertFalse(self.foods(game))
                 if response_card is not None:
                     crypt = self.offer_for(game, "B", f"activate:{response_card.ref}:")

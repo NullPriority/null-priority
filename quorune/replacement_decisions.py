@@ -31,7 +31,7 @@ from .mana_payment_continuations import (
 )
 from .land_entry_coordination import (
     SKIP_UNAVAILABLE_LAND_ENTRY_PAYMENT, can_skip_unavailable_land_entry_payment,
-    resume_land_entry_priority_action,
+    resume_land_entry_priority_action, validate_pending_entry_origins,
 )
 from .semantic_choices.counter_coordination import (
     resume_semantic_counter_completion,
@@ -123,6 +123,8 @@ def issue_replacement_order_choice(
         if history:
             context["prompt"] = f"{history} {context['prompt']}"
     sealed_effect = copy.deepcopy(dict(effect))
+    if getattr(required, "life_answers", None):
+        sealed_effect["_life_answers"] = required.life_answers
     from .rules.library_bottom_results import library_bottom_input_snapshot
 
     bottom_input = library_bottom_input_snapshot(host, effect, actor=item.controller)
@@ -294,7 +296,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .rules.committed_mill_cards import uses_town_mill_hand_move
     from .rules.hand_entry_followup import uses_committed_hand_entry_life
     from .rules.reanimation_toughness_life import uses_returned_toughness_life
-    from .rules.reanimation_followup import QUALITY_VERSION, REANIMATE_OPERATION
+    from .rules.reanimation_followup import CONDITIONAL_ELF_WARRIORS_VERSION, QUALITY_VERSION, REANIMATE_OPERATION
     from .phasing_model import uses_counted_creature_phase_hold
     from .public_zone_moves import FixedMixedZoneExileSpec, MixedZoneExileScope
     from .rules.excess_damage_treasure import EXCESS_TREASURE_FIELD
@@ -302,6 +304,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .semantic_runtime.graveyard_recycling import GraveyardRecyclingIntent
     from .rules.hand_entry_followup import uses_committed_hand_entry_draw_repeat
     from .rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD
+    from .semantic_runtime.conditional_activations import EntryCountersIntent
 
     return any(
         isinstance(intent, DomainEffectIntent) and intent.operation == RESOLVE_OBJECT_ACTION
@@ -315,9 +318,9 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
             and "due_combat_departure_v1" in intent.effect)
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
-            and intent.effect.get("schema_version") == QUALITY_VERSION)
+            and intent.effect.get("schema_version") in {QUALITY_VERSION, CONDITIONAL_ELF_WARRIORS_VERSION})
         or isinstance(intent, DomainEffectIntent) and uses_counted_creature_phase_hold(intent.effect)
-        or isinstance(intent, (TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
+        or isinstance(intent, (EntryCountersIntent, TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
@@ -389,6 +392,7 @@ def apply_effect_with_replacement_choice(
         if not copied_token_instruction(effect):
             raise GameRuleError("Copied Aura token selections require their resolving copy recipe")
         copied_aura_token_selections(item, instruction_pointer=instruction_pointer)
+    from .effect_runtime.life_total_setting import LifeRecipientRequired
     from .composition_order_model import CompositionOrderChoiceRequired
     from .transform_order_model import TransformTimestampOrderRequired
     from .transform_timestamp_order import issue_transform_resolution_order
@@ -451,6 +455,9 @@ def apply_effect_with_replacement_choice(
                 result = execute_intent_plan(host, plan)
     except TransformTimestampOrderRequired as required:
         issue_transform_resolution_order(host,item,required,effect,remaining,destination,note,instruction_pointer)
+        return False
+    except LifeRecipientRequired as required:
+        _issue_life_team(host, item, effect, continuation, required)
         return False
     except CompositionOrderChoiceRequired as required:
         issue_composition_order_choice(host,item,required,effect,remaining,destination,note,instruction_pointer)
@@ -536,11 +543,16 @@ def _replacement_selection(
     if selected not in selected_choice.legal_selections:
         raise error_type("Selected replacement is not currently available for this event")
     allocation = response.get("prevention_allocation")
-    objects=response.get('replacement_objects')
-    if objects is not None and (not isinstance(objects,list) or any(type(v) is not str or not v for v in objects)
-            or len(set(objects))!=len(objects)):
-        raise error_type('Replacement object selections must be distinct references')
-    if objects and allocation is not None:raise error_type('One replacement cannot select objects and allocate prevention')
+    objects = None
+    if "replacement_objects" in response:
+        from .replacement.operations import entry_object_references
+
+        try:
+            objects = entry_object_references(response["replacement_objects"], wire=True)
+        except ReplacementEffectError as exc:
+            raise error_type(str(exc)) from exc
+        if allocation is not None or selected.startswith("decline:"):
+            raise error_type("An object choice cannot accompany a decline or prevention allocation")
     allocation_choice = next(
         (
             value
@@ -588,8 +600,10 @@ def _bind_entry_card_name_choice(host, effects, response, selection, *, error_ty
     from .entry_designations import entry_card_name_operation, resolve_entry_card_name
 
     selected = selection if isinstance(selection, str) else selection["effect_id"]
-    effect = next((effect for effect in effects if effect.effect_id == selected), None)
-    operation = entry_card_name_operation(effect) if effect is not None else None
+    matches = [effect for effect in effects if effect.effect_id == selected]
+    if len(matches) > 1 and any(entry_card_name_operation(item) for item in matches):
+        raise error_type("Ambiguous replacement effect identity")
+    operation = entry_card_name_operation(matches[0]) if matches else None
     submitted = response.get("card_name")
     if operation is None:
         if submitted is not None:
@@ -722,6 +736,7 @@ def _resume_land_entry_replacement(
         response = restored.thaw_priority_response()
     except ReplacementEffectError as exc:
         raise error_type(str(exc)) from exc
+    validate_pending_entry_origins(host.state, restored.batch, error_type=error_type)
     if selection == SKIP_UNAVAILABLE_LAND_ENTRY_PAYMENT:
         response["pay_life"] = False
         resume_land_entry_priority_action(host, seat=restored.priority_seat, response=response, selections=())
@@ -763,6 +778,7 @@ def _resume_semantic_replacement(
     except CounterPlacementError as exc:
         raise error_type(str(exc)) from exc
     current_effect = restored.thaw_effect()
+    life_answers = current_effect.pop("_life_answers", None)
     from .rules.library_bottom_results import library_bottom_input_snapshot
 
     bottom_input = current_effect.pop("_library_bottom_input", None)
@@ -793,13 +809,15 @@ def _resume_semantic_replacement(
     ]
     if damage_event_ids:
         current_effect["_replacement_event_ids"] = damage_event_ids
-    host._continue_resolution(
-        stack_ref=stack_ref,
-        effects=[current_effect, *restored.thaw_remaining()],
-        destination=restored.destination,
-        note=restored.note,
-        instruction_pointer=restored.instruction_pointer,
-    )
+    from .effect_runtime.life_total_setting import retry_recipients
+    with retry_recipients(host, life_answers):
+        host._continue_resolution(
+            stack_ref=stack_ref,
+            effects=[current_effect, *restored.thaw_remaining()],
+            destination=restored.destination,
+            note=restored.note,
+            instruction_pointer=restored.instruction_pointer,
+        )
 
 
 def _scope_replayed_event_choice(host, restored, pending, selection):
@@ -838,6 +856,9 @@ def complete_replacement_order_choice(
     seat = decision.actors[0]
     response = decision.responses[seat]
     continuation = decision.continuation
+    if "life_team" in continuation:
+        _resume_life_team(host, decision, seat, response)
+        return
     try:
         restored = ReplacementContinuation.from_dict(continuation)
     except ReplacementEffectError as exc:
@@ -898,6 +919,11 @@ def complete_replacement_order_choice(
 
         resume_dredge_mill_replacement(host, restored, selection, error_type=error_type)
         return
+    if restored.resume_kind == "special_discard":
+        from .rules.action_catalog import resume_special_discard
+
+        resume_special_discard(host, restored, selection, error_type=error_type)
+        return
     if restored.resume_kind == "draw_discard_or_mill":
         from .drawing.discard_coordination import resume_draw_discard_replacement
 
@@ -912,6 +938,10 @@ def complete_replacement_order_choice(
         resume_state_based_replacement(host, restored, selection, error_type=error_type)
         return
     if restored.resume_kind == "combat_damage":
+        if (batch.events and not restored.damage_proposal_ids
+                and all(event.kind == "damage" for event in batch.events)):
+            from .damage_prevention import validate_pending_damage_modifiers
+            validate_pending_damage_modifiers(host, effects, error_type=error_type)
         _resume_combat_replacement(host, restored, selection)
         return
     if restored.resume_kind == "combat_token_aftermath":
@@ -981,3 +1011,56 @@ def complete_replacement_order_choice(
     _resume_semantic_replacement(
         host, restored, selection, error_type=error_type
     )
+
+
+def _issue_life_team(host, item, effect, continuation, required):
+    from .effect_runtime.life_total_setting import _signature
+
+    remaining, destination, note, pointer = continuation
+    prompt = required.prompt
+    if (effect.get("op") != "set_life_total" or effect.get("scope") != "all_active_players"
+            or prompt.actor != item.controller):
+        raise GameRuleError("Unexpected team life instruction")
+    # The first APNAP member submits the team's collective choice.
+    seat = prompt.members[0]
+    context = {
+        "chooser": seat, "prompt": "Choose the member of your team affected by the life setting.",
+        "options": [{"id": s, "label": s} for s in prompt.members],
+        "legal_actions": [{"id": "choose", "action": "choose", "label": "Choose team member",
+                           "choice_schema": {"replacement": {"legal_values": list(prompt.members)}}}],
+    }
+    decision = host.permissions.issue(
+        kind="replacement.order", role=_PILOT_ROLE, actors=[seat], allowed_actions=["choose"],
+        payload_by_actor={seat: context},
+        continuation={"stack_ref": item.ref, "effect": thaw_value(effect),
+                      "remaining": [thaw_value(row) for row in remaining],
+                      "destination": destination, "note": note, "instruction_pointer": pointer,
+                      "semantic_frame": host._semantic_frame(item, instruction_pointer=pointer),
+                      "life_team": _signature(prompt), "answers": required.answers},
+    )
+    decision.continuation["semantic_frame"]["pending_choice_id"] = decision.decision_id
+
+
+def _resume_life_team(host, decision, seat, response):
+    from .effect_runtime.life_total_setting import retry_recipients
+
+    data = decision.continuation
+    prompt = data["life_team"]
+    item = next((i for i in host.state.stack if i.ref == data["stack_ref"]), None)
+    chosen = response.get("replacement")
+    if (item is None or item.controller != prompt["actor"]
+            or data["effect"].get("op") != "set_life_total"
+            or data["effect"].get("scope") != "all_active_players"
+            or len(decision.actors) != 1 or seat != prompt["members"][0]
+            or type(chosen) is not str or chosen not in prompt["members"]
+            or set(response) - {"action", "action_id", "choice_schema", "replacement"}
+            or response.get("action", "choose") != "choose"):
+        raise GameRuleError("Invalid team life response")
+    host._validate_semantic_frame(data["semantic_frame"], item)
+    answers = [*data["answers"], dict(prompt=prompt, chooser=seat, recipient=chosen)]
+    with retry_recipients(host, answers):
+        host._continue_resolution(
+            stack_ref=item.ref, effects=[data["effect"], *data["remaining"]],
+            destination=data["destination"], note=data["note"],
+            instruction_pointer=data["instruction_pointer"],
+        )

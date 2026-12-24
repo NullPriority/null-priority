@@ -46,15 +46,28 @@ def named_collection_quantity(text: str, *, compile_count) -> CharacteristicQuan
 
 def fixed_devotion_condition(text: str):
     from ..continuous_conditions import FixedPublicStateConditionSpec, FixedPublicStateConditionKind
-    match = re.fullmatch(r'(?P<quantity>your devotion to (?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) is less than (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+)', text, re.I)
+    match = re.fullmatch(
+        r'(?P<quantity>your devotion to (?:white|blue|black|red|green)(?: and (?:white|blue|black|red|green))?) '
+        r'is (?:less than (?P<less>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+)'
+        r'|(?P<at_least>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) or greater)',
+        text, re.I,
+    )
     if match is None:
         return None
     quantity = collection_quantity(match['quantity'], compile_count=lambda _text: None)
-    amount = fixed_number(match['amount'])
-    if quantity is None or amount < 1:
+    if quantity is None:
         return None
-    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
-        amount=amount - 1, quantity=quantity, schema_version=2)
+    if match['less'] is not None:
+        amount = fixed_number(match['less'])
+        if amount < 1:
+            return None
+        return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
+            amount=amount - 1, quantity=quantity, schema_version=2)
+    amount = fixed_number(match['at_least'])
+    if amount < 1:
+        return None
+    return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
+        amount=amount, quantity=quantity, schema_version=2)
 
 
 def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantitySpec | None:
@@ -94,7 +107,7 @@ def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantityS
             query=ObjectQuerySpec(zones=('battlefield',)),schema_version=2,
             reduction=CharacteristicQuantityReduction.DEVOTION,mana_colors=selected)
     symbol = re.fullmatch(
-        r"(?P<color>white|blue|black|red|green) mana symbols in the mana costs of (?P<objects>.+)",
+        r"(?P<color>white|blue|black|red|green|\{H\}) mana symbols in the mana costs of (?P<objects>.+)",
         value, re.IGNORECASE,
     )
     match = re.fullmatch(
@@ -135,7 +148,7 @@ def collection_quantity(value: str, *, compile_count) -> CharacteristicQuantityS
             quantity = replace(quantity, query=replace(quantity.query, token=False))
         mana_colors = ()
         if symbol is not None:
-            color_symbols = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
+            color_symbols = {"{h}": "H", "white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
             mana_colors = (color_symbols[symbol.group("color").casefold()],)
         return replace(quantity, schema_version=2, reduction=reduction, mana_colors=mana_colors)
     except ValueError:

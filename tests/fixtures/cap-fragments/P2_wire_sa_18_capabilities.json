@@ -1,0 +1,168 @@
+{
+  "wave": "sa-18",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-18",
+  "branch": "private/sa-18-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-18: 6 newest Commander precon cards",
+  "cards": [
+    {"name": "Lathiel, the Bounteous Dawn", "oracle_id": "d3c56fc4-3611-41b1-952e-4c5311b1510b"},
+    {"name": "Phyrexian Processor", "oracle_id": "36c800cb-b1ca-4432-ad3c-4d8b90337f4c"},
+    {"name": "Song of Freyalise", "oracle_id": "9fe1f3ef-2c30-4ccc-9a67-5349e98e2502"},
+    {"name": "Age of Ultron", "oracle_id": "51042581-4add-4487-a1b6-85446539b975"},
+    {"name": "Ancestral Communion", "oracle_id": "a45bb088-16fd-4d91-8fd6-3c52f1c24748"},
+    {"name": "Baron Strucker, HYDRA Overlord", "oracle_id": "c91e64d4-e687-4ccd-a56e-796cff6e052c"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.end_step.intervening_if_life_gained_distribute_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "601.2d", "603.2", "603.4", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.result.lifelink",
+        "life.gain.fixed_public_scope",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_lathiel_faces",
+        "quorune.rules.p2_sa_18.resolve_lathiel_end_step"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_lathiel_end_step"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "artifact.etb_pay_any_life_linked_token_factory",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "118.3", "119.4", "607.2d", "614.1c", "614.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "zone.change.destination_replacement"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_phyrexian_processor_faces",
+        "quorune.rules.p2_sa_18.record_phyrexian_processor_life_paid",
+        "quorune.rules.p2_sa_18.create_phyrexian_processor_token"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_phyrexian_processor"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "saga.song_of_freyalise.mana_grant_and_chapter_iii_buff",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "605.1a", "613.1f", "702.19a", "702.20a", "704.5s", "714.2a", "714.2b", "714.3", "714.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.attack.vigilance",
+        "combat.damage.assignment.trample",
+        "counter.producer.saga_lore",
+        "permanent.indestructible.ordinary",
+        "state_based.saga_final_chapter",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_song_of_freyalise_faces",
+        "quorune.rules.p2_sa_18.saga_chapters_triggered",
+        "quorune.rules.p2_sa_18.resolve_song_of_freyalise_chapter"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_song_of_freyalise"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "saga.age_of_ultron.robot_villain_tokens_and_artifact_buff",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "122.1a", "603.2", "613.1f", "702.2a", "704.5s", "714.2", "714.2b", "714.3", "714.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.damage.assignment.deathtouch",
+        "counter.producer.saga_lore",
+        "damage.result.deathtouch",
+        "state_based.saga_final_chapter",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_age_of_ultron_faces",
+        "quorune.rules.p2_sa_18.resolve_age_of_ultron_chapter_ii",
+        "quorune.rules.p2_sa_18.resolve_age_of_ultron_chapter_iii"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_age_of_ultron_and_ancestral_communion"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast.while_control_commander_copy_spell",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.4", "608.2b", "707.10", "707.10c", "903.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "stack.copy.additional_spell_copy",
+        "stack.copy.cast_event_spell",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_ancestral_communion_faces",
+        "quorune.rules.p2_sa_18.resolve_ancestral_communion_cast_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_age_of_ultron_and_ancestral_communion"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.other_villain_optional_connive_once_each_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.8", "701.50", "701.50a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.cost.modifier.fixed_query",
+        "hand.connive.fixed_count",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_18.compile_baron_strucker_faces",
+        "quorune.rules.p2_sa_18.resolve_baron_strucker_etb_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_18.P2WireSA18CompilerTests.test_p2_wire_sa_18_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_18.P2WireSA18RulesTests.test_p2_wire_sa_18_ruling_baron_strucker_connive"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All 6 cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_18.py. Pre-existing exact nodes (Lifelink, Age of Ultron Chapter I, Ancestral Communion return-permanent, Baron Strucker Villain cost modifier) are preserved untouched."
+}

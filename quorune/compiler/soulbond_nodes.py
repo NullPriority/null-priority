@@ -13,8 +13,8 @@ from .ir_model import OracleNode, append_residual
 def soulbond_keyword_nodes(*, node_id, line, span, instances, capability_registry, capability_profile, residuals):
     gate = explicit_capabilities_gate((SOULBOND_CAPABILITY,),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    ids = (append_residual(residuals, kind='dependency_contract', text=line, span=span,
-        reason='Soulbond requires its typed pair, choice and lifecycle owners', blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason='Soulbond requires its typed pair, choice and lifecycle owners',)
     nodes = []
     for instance in range(instances):
         for other in (False, True):
@@ -35,10 +35,7 @@ def soulbond_keyword_nodes(*, node_id, line, span, instances, capability_registr
                     'entered_identity':'$context.card_object_identity' if other else None},),
                 runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, SOULBOND_COVERAGE, 'intervening_condition'),
                 mechanics=('soulbond','cr-603-handling-triggered-abilities'), residual_ids=ids,
-                capability_dependencies=gate.capabilities,
-                capability_closure=gate.closure.reachable if gate.closure else (),
-                capability_profile=gate.closure.profile if gate.closure else None,
-                capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+                **gate.node_capabilities(),))
     return tuple(nodes)
 
 

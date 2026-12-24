@@ -1,4 +1,5 @@
 """Return the committed public destination cards of an exact opponent sacrifice."""
+from ..value_codec import record_to_dict as _value_record_to_dict
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -41,10 +42,7 @@ class SacrificedCardArrival:
             raise ValueError("Sacrifice return requires an exact public card incarnation")
 
     def to_dict(self):
-        return {
-            "object_id": self.object_id, "reference": self.reference,
-            "logical_object_id": self.logical_object_id, "zone": self.zone,
-        }
+        return _value_record_to_dict(self, __class__)
 
     @classmethod
     def from_dict(cls, value):

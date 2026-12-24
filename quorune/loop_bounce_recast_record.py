@@ -3,13 +3,15 @@
 from dataclasses import replace
 from typing import Any, Mapping
 
-from .loop_bounce_recast import public_bounce_recast, verify_bounce_recast
+from .loop_bounce_recast import public_bounce_recast, recast_historic_stats, verify_bounce_recast
 from .loop_bounce_recast_closure import certify_bounce_recast
 from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
 from .loop_shortcut import _BounceCycle, _CYCLE_JOURNAL_FIELDS
 from .rules.evidence import _capability_validation_snapshot
+from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
 from .shortcut_priority import observed_stack_targets
+from .stack_resolution_authority_model import permanent_entry_counter
 
 
 def _project_recasts(session, before, seat, outcome, extra, holds) -> bool:
@@ -23,11 +25,17 @@ def _project_recasts(session, before, seat, outcome, extra, holds) -> bool:
     facts = state.turn_history.events[len(before.turn_history.events):]
     ledger = state.spell_resolution_name_ledger
     cast_history = ledger.cast_history
+    entry_step = permanent_entry_counter(1, state.permanent_entry_identity_version)
+    cycle_step = permanent_entry_counter(2, state.permanent_entry_identity_version)
     for index in range(extra):
-        alt_cast = f"{alternate.object_id}@{alternate_counter + 2 * index + 1}"
-        src_start = f"{source.object_id}@{source_counter + 2 * index}"
-        src_next = f"{source.object_id}@{source_counter + 2 * index + 2}"
-        incarnations = (alt_cast, src_start, src_start, alt_cast, src_next, alt_cast, alt_cast, src_next)
+        alt_base = alternate_counter + cycle_step * index
+        src_base = source_counter + cycle_step * index
+        alt_cast = f"{alternate.object_id}@{alt_base + 1}"
+        alt_entered = f"{alternate.object_id}@{alt_base + entry_step}"
+        src_start = f"{source.object_id}@{src_base}"
+        src_cast = f"{source.object_id}@{src_base + 2}"
+        src_next = f"{source.object_id}@{src_base + cycle_step}"
+        incarnations = (alt_cast, src_start, src_start, alt_entered, src_cast, alt_entered, alt_entered, src_next)
         state.turn_history.events.extend(
             replace(fact, object_incarnation=ref) for fact, ref in zip(facts, incarnations, strict=True)
         )
@@ -35,13 +43,39 @@ def _project_recasts(session, before, seat, outcome, extra, holds) -> bool:
         cast_history = cast_history.note_cast(caster=seat, names=(source.printed_name,))
     state.spell_resolution_name_ledger = replace(ledger, cast_history=cast_history)
     state.timestamp_sequence += 6 * extra
-    source.zone_change_counter += 2 * extra
-    alternate.zone_change_counter += 2 * extra
+    source.zone_change_counter += cycle_step * extra
+    alternate.zone_change_counter += cycle_step * extra
     source.zone_timestamp = source.acquired_control_timestamp = state.timestamp_sequence
     alternate.zone_timestamp = state.timestamp_sequence - 1
     alternate.acquired_control_timestamp = state.timestamp_sequence - 3
+    if CAST_COST_PROVENANCE_FIELD in source.annotations:
+        prov = dict(source.annotations[CAST_COST_PROVENANCE_FIELD])
+        binding = dict(prov["binding"])
+        last_src_base = source_counter + cycle_step * (extra - 1)
+        binding["origin_logical_object_id"] = f"{source.object_id}@{last_src_base + 2}"
+        binding["destination_logical_object_id"] = source.logical_object_id
+        prov["binding"] = binding
+        stack_ref = prov.get("stack_ref")
+        if isinstance(stack_ref, str) and stack_ref.startswith("S") and stack_ref[1:].isdigit():
+            prov["stack_ref"] = f"S{int(stack_ref[1:]) + 4 * extra}"
+        source.annotations = {**source.annotations, CAST_COST_PROVENANCE_FIELD: prov}
     for color, amount in outcome.gain:
         state.players[seat].mana_pool[color] += amount * extra
+    player_stats = state.players[seat].stats
+    player_stats.update(recast_historic_stats(state, seat, extra))
+    if isinstance(player_stats.get("mana_provenance_v1"), list):
+        gains = dict(outcome.gain)
+        extra_lots = [
+            {
+                "bundle": dict(gains),
+                "snow": False,
+                "restriction": None,
+                "source_ref": source.ref,
+                "producer_identity": [source.object_id, f"{source.object_id}@{source_counter + cycle_step * index}"],
+            }
+            for index in range(extra)
+        ]
+        player_stats["mana_provenance_v1"] = [*player_stats["mana_provenance_v1"], *extra_lots]
     return interval.reopen(
         engine, seat, extra, holds, summary=f"Repeated the approved returns and recasts {extra} times.",
         details={"repeats": extra, "gain_per_repeat": dict(outcome.gain), "objects": [source.ref, alternate.ref]},

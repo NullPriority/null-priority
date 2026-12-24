@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -14,6 +15,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class BackupCompilerTests(unittest.TestCase):
@@ -49,7 +51,7 @@ class BackupCompilerTests(unittest.TestCase):
         self.assertTrue(backup_node_capabilities(effects=(counter,value),target_schema=schema,mechanic_ids=('backup',)))
         for bad in (None,'counter',[],{**counter,'amount':True},{**counter,'source':'B'}):
             self.assertFalse(backup_node_capabilities(effects=(bad,value),target_schema=schema,mechanic_ids=('backup',)))
-        registry_data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));row=next(r for r in registry_data['capabilities'] if r['id']=='counter.producer.fixed_effect');row['status']='blocked';row['blockers']=['omitted-counter-owner']
+        registry_data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');row=next(r for r in registry_data['capabilities'] if r['id']=='counter.producer.fixed_effect');row['status']='blocked';row['blockers']=['omitted-counter-owner']
         registry=CapabilityRegistry(registry_data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Backup 1\nFlying'),keywords=('Backup','Flying')),capability_registry=registry).status)
 
@@ -66,10 +68,8 @@ class BackupRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'backup.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/backup-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Backup',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Backup')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

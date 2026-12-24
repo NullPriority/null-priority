@@ -1,8 +1,8 @@
 """Matched token arrivals, ordinary source counters and exact pending replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -15,11 +15,7 @@ from quorune.rules.aggregated_arrival_counters import (
     matched_arrival_identities,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -28,24 +24,18 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class ControlledTokenArrivalCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db = Path(cls.temporary.name) / "matched-token-arrival.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "aggregated-zone-event-triggers.json",
-            FIXTURES / "impending-cards.json",
-            FIXTURES / "additional-token-definition-cards.json",
-            FIXTURES / "source-block-defender-cards.json",
-            FIXTURES / "controlled-token-arrival-cards.json",
-        ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Matched token entries", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='matched-token-arrival.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'aggregated-zone-event-triggers.json',
+            'impending-cards.json',
+            'additional-token-definition-cards.json',
+            'source-block-defender-cards.json',
+            'controlled-token-arrival-cards.json',
+        ),
+        deck_name='Matched token entries',
+    )
 
     def original(self, game):
         champion = self.add(game.engine, ORIGINAL)
@@ -163,9 +153,7 @@ class ControlledTokenArrivalCounterTests(InheritedNativeFixture, unittest.TestCa
         source = self.original(game)
         original = self.add(game.engine, "Grizzly Bears", zone="hand")
         copier = self.add(game.engine, "Double Major", zone="hand")
-        self.assert_closed(game, copier)
-        self.prepare(game, mana={"C": 1, "G": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, copier, mana={"C": 1, "G": 2, "U": 1})
         self.cast_for(game, "A", original, reserve={"G": 1, "U": 1})
         original_spell = game.state.stack[-1]
         self.cast_for(game, "A", copier, [original_spell.ref])
@@ -190,9 +178,7 @@ class ControlledTokenArrivalCounterTests(InheritedNativeFixture, unittest.TestCa
         inspector = self.add(game.engine, "Thraben Inspector", zone="hand")
         alarm = self.add(game.engine, "Raise the Alarm", zone="hand")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"W": 3, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, blink, mana={"W": 3, "C": 1})
         self.cast(game, "A", inspector)
         self.assertIsNone(self.resolve(game))
         (clue,) = (card for card in game.state.cards.values()

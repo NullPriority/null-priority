@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-15-gilraen-dunedain-protector",
+      "card_name": "Gilraen, Dúnedain Protector",
+      "face_name": "Gilraen, Dúnedain Protector",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}, {T}: Exile another target creature you control. You may return that card to the battlefield under its owner's control. If you don't, at the beginning of the next end step, return that card to the battlefield under its owner's control with a vigilance counter and a lifelink counter on it."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "creature"
+            ],
+            "controller_relation": "you",
+            "source_exclusion": true,
+            "count": 1
+          },
+          "template_id": "p2-b3-15-gilraen-blink-v1",
+          "effects": [
+            {
+              "op": "p2_b3_15_gilraen_blink",
+              "p2_b3_15_version": 1,
+              "player": "$controller",
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-15",
+            "cr-122-1b",
+            "cr-400-7",
+            "cr-602-2",
+            "cr-603-7",
+            "cr-608-2c",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "activated.gilraen.exile_choose_now_or_end_step_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GilraenBlinkChoiceHandler and GilraenDelayedReturnChoiceHandler: exiles another target creature you control, offers optional immediate return under owner's control without counters, or schedules a once-only beginning-of-next-end-step delayed trigger that returns the exiled card under owner's control with a vigilance counter and a lifelink counter (tokens cease to exist and do not return)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-15-hithlain-rope",
+      "card_name": "Hithlain Rope",
+      "face_name": "Hithlain Rope",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "This artifact can't be sacrificed."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-15-hithlain-rope-cant-sacrifice-v1",
+          "effects": [
+            {
+              "op": "p2_b3_15_hithlain_rope_cant_sacrifice",
+              "p2_b3_15_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b3-15",
+            "cr-101-2",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "static.hithlain_rope.cant_be_sacrificed"
+          ],
+          "lowerable": true,
+          "reason": "Stage B static sacrifice prohibition enforced via sacrifice_prohibition_model.sacrifice_is_prohibited delegating to p2_b3_15_runtime.is_static_sacrifice_prohibited."
+        },
+        {
+          "match": {
+            "exact_material": "{1}, {T}: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle. The player to your right gains control of this artifact."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-15-hithlain-rope-ramp-v1",
+          "effects": [
+            {
+              "op": "p2_b3_15_hithlain_rope_search_basic_land",
+              "p2_b3_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-15",
+            "cr-205-4c",
+            "cr-602-2",
+            "cr-701-19",
+            "cr-701-20",
+            "cr-800-4a"
+          ],
+          "capability_deps": [
+            "activated.hithlain_rope.search_basic_land_pass_right"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HithlainRopeSearchLandChoiceHandler: searches controller's library for an optional basic land card, puts it onto the battlefield tapped, shuffles, and gives control of Hithlain Rope to the active player to controller's right (player_to_right)."
+        },
+        {
+          "match": {
+            "exact_material": "{2}, {T}: Draw a card. The player to your right gains control of this artifact."
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b3-15-hithlain-rope-draw-v1",
+          "effects": [
+            {
+              "op": "p2_b3_15_hithlain_rope_draw",
+              "p2_b3_15_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-15",
+            "cr-121-1",
+            "cr-602-2",
+            "cr-800-4a"
+          ],
+          "capability_deps": [
+            "activated.hithlain_rope.draw_pass_right"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HithlainRopeDrawChoiceHandler: controller draws a card and gives control of Hithlain Rope to the active player to controller's right (player_to_right)."
+        }
+      ]
+    }
+  ]
+}

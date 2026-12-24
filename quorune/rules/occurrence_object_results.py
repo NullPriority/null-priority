@@ -123,7 +123,10 @@ def counter_then_phase_out_capabilities(effects, target_schema, *, cost_schema=N
 
 def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if len(effects) == 2:
-        return counter_then_phase_out_capabilities(effects, target_schema, cost_schema=cost_schema)
+        from .battlefield_phase_hold import activated_battlefield_phase_hold_capabilities
+
+        return (counter_then_phase_out_capabilities(effects, target_schema, cost_schema=cost_schema)
+                or activated_battlefield_phase_hold_capabilities(effects, target_schema, cost_schema=cost_schema))
     if len(effects) != 1:
         return ()
     effect = effects[0]
@@ -241,6 +244,13 @@ def phase_out_runtime_dependencies(program):
 
     if required := next_personal_turn_protection_runtime_dependencies(program):
         return required
+    if len(program.effects) == 2:
+        from ..phasing_model import ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT
+
+        if program.effects[1].get("subject") == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT:
+            from .battlefield_phase_hold import activated_battlefield_phase_hold_runtime_dependencies
+
+            return activated_battlefield_phase_hold_runtime_dependencies(program)
     if COUNTER_THEN_PHASE_OUT_CAPABILITY in getattr(program, "capability_dependencies", ()) or (
         len(program.effects) == 2 and PHASE_OUT_OPERATION in nested_effect_operations(program.effects)
     ):
@@ -360,6 +370,15 @@ def _controlled_combat_dealer_blink_dependencies(program):
         if effect.get("op") == "linked_exile_return" and effect.get("cards") == "$event.permanent_object"
     ]
     if not linked:
+        return ()
+    if (program.event == "creature.enter" and program.target_schema is None
+            and len(program.effects) == 2
+            and program.effects[0].get("op") == "linked_exile_return"
+            and program.effects[0].get("phase") == "exile"
+            and program.effects[0].get("cards") == "$event.permanent_object"
+            and program.effects[1].get("op") == "linked_exile_return"
+            and program.effects[1].get("phase") == "return"
+            and program.effects[0].get("spec", {}).get("timing") == "source_departure"):
         return ()
     effects = program.effects
     if (
@@ -522,7 +541,7 @@ def occurrence_object_runtime_dependencies(program):
             if not required:
                 raise ValueError('Attack controller information requires a closed life instruction')
             return required
-        if program.event == 'creature.blocks':
+        if program.event in {'creature.blocks', 'creature.becomes_blocked_by'}:
             from .event_player_result_shapes import blocking_controller_runtime_dependencies
             required = blocking_controller_runtime_dependencies(program)
             if not required:
@@ -559,19 +578,46 @@ def occurrence_object_runtime_dependencies(program):
 
     if requirement := attack_block_requirement_runtime_dependencies(program):
         return requirement
+    if (program.event == "creature.enter" and program.target_schema is None
+            and len(program.effects) == 2
+            and program.effects[0].get("op") == "linked_exile_return"
+            and program.effects[0].get("phase") == "exile"
+            and program.effects[0].get("cards") == "$event.permanent_object"
+            and program.effects[1].get("op") == "linked_exile_return"
+            and program.effects[1].get("phase") == "return"
+            and program.effects[0].get("spec", {}).get("timing") == "source_departure"):
+        from .linked_exile_return_shapes import linked_exile_return_node_capabilities
+        from ..linked_exile_return_model import CONDITIONAL_EXILE_CAPABILITY, LINKED_EXILE_RETURN_CAPABILITY
+        required = linked_exile_return_node_capabilities(
+            effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+        )
+        if not required:
+            raise ValueError("Entrant conditional exile requires its closed linked source-departure pair")
+        return (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, "resolution.event_object.fixed_result")
     if not contains(program.effects):return ()
     return _attack_and_tap_occurrence_dependencies(program)
 
 
 def _attack_and_tap_occurrence_dependencies(program):
     from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
+    from ..triggered_mana_model import land_mana_tap_return_runtime_dependencies
 
     if restraint := mana_tapped_land_untap_runtime_dependencies(program):
         return restraint
-    if program.event=='creature.attacks':
-        from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
-        if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
-            return referenced_damage_runtime_dependencies(program)
+    if returned := land_mana_tap_return_runtime_dependencies(program):
+        return returned
+    if program.event in {'creature.attacks', 'creature.becomes_blocked'}:
+        if program.event == 'creature.attacks':
+            from .attached_attack_power_unblockable import attached_attack_power_runtime_dependencies
+            if attached := attached_attack_power_runtime_dependencies(program):
+                return attached
+            from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
+            if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
+                return referenced_damage_runtime_dependencies(program)
+        if (program.event == 'creature.becomes_blocked'
+                and (len(program.effects) != 1
+                     or program.effects[0].get('op') != 'apply_source_characteristics_until_end_of_turn')):
+            raise ValueError('Blocked occurrence requires one closed stat characteristic result')
         from .attack_event_results import attack_event_characteristic_capabilities
         required=attack_event_characteristic_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
         if not required:raise ValueError('Attack occurrence characteristics require one closed untargeted result')
@@ -676,11 +722,20 @@ def occurrence_object_node_capabilities(*,effects,target_schema,mechanic_ids):
         'target':{'kind':'occurrence_controller_information','schema_version':1}}
     if effect==expected and 'cr-122-counters' in mechanics and type(effect.get('amount')) is int and type(effect['target'].get('schema_version')) is int:
         return ('resolution.event_object.fixed_result','counter.producer.fixed_player_effect','resolution.target_controller_information')
+    from ..triggered_mana_model import land_mana_tap_return_effect
+    if (effect == land_mana_tap_return_effect()
+            and {'return-to-owner-hand', 'trigger-event-normalized-public-action'}.issubset(mechanics)):
+        return ('permanent.return.owner_hand', 'resolution.event_object.fixed_result', 'trigger.event.normalized_public_action')
     return ()
 
 
 def block_counterpart_zone_capabilities(*,effects,target_schema,mechanic_ids):
-    if target_schema is not None or len(effects)!=1:return ()
+    if target_schema is not None:return ()
+    if (len(effects)==2 and 'destroy' in mechanic_ids
+            and tuple(effects)==({'op':'destroy','card':'$source.zone_object'},
+                                {'op':'destroy','card':'$event.block_counterpart'})):
+        return ('permanent.destroy.effect','trigger.event.block_pair_counterpart')
+    if len(effects)!=1:return ()
     effect=effects[0]
     if effect=={'op':'bounce','card':'$event.block_counterpart'} and 'return-to-owner-hand'in mechanic_ids:
         return ('permanent.return.owner_hand','trigger.event.block_pair_counterpart')

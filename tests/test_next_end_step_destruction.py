@@ -1,4 +1,6 @@
 """Native evidence for the one-shot all-permanents result at the next end step."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -168,8 +170,7 @@ class NextEndStepDestructionTests(InheritedNativeFixture, unittest.TestCase):
         forest = self.add(game.engine, "Forest", seat="C")
         for index in range(3):
             self.add(game.engine, "Swamp", seat="B", ref=f"late-death-response-mana-{index}")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         turn = game.state.turn_sequence
         self.until(game, lambda current: current.state.step == "end_step")
         identity = self._death(game, bearer, murder)
@@ -211,7 +212,7 @@ class NextEndStepDestructionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         doc = deepcopy(raw)

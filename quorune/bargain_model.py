@@ -1,7 +1,7 @@
 """A printed Bargain instance and its typed sacrifice declaration."""
 from collections.abc import Mapping
 from dataclasses import dataclass
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .declared_cast_cost_model import DeclaredCastCostChoice, DeclaredCastCostFacts, DeclaredCastCostKind
 from .sacrifice_union_model import SacrificePredicateUnion, controlled_permanent_predicate
@@ -22,11 +22,7 @@ class FixedBargainSpec:
             raise ValueError('Bargain declaration version is unsupported')
 
     def to_dict(self):
-        if type(self) is FixedBargainSpec:
-            native = _generated_wire("wire_fixed_bargain_spec", self)
-            if native is not None:
-                return native
-        return {'schema_version': self.schema_version, 'instance_id': self.instance_id}
+        return _native_codecs.wire_fixed_bargain_spec(self)
 
     @classmethod
     def from_dict(cls, value):

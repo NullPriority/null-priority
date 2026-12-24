@@ -1,4 +1,7 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR 109.2/603.2/603.6/603.10 qualified zone-event contract.
 
@@ -35,6 +38,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from scripts.work_selection_cohort_measurements import _bound_effect_program_measurement
+from native_database_fixture import native_database_teardown
 
 
 def query_record(text: str) -> CardRecord:
@@ -140,7 +144,7 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
     def test_qualified_zone_dependencies_and_parser_mutation_fail_closed(self):
         text = "Whenever another legendary creature you control enters, you gain 1 life."
         self.assertEqual("exact", self.compile(text).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in ("trigger.event.qualified_zone_change", "trigger.event.normalized_zone_change", "trigger.placement.apnap"):
             mutated = deepcopy(raw)
             row = next(r for r in mutated["capabilities"] if r["id"] == dependency)
@@ -200,28 +204,21 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
         self.assertEqual("exact", compiled.status)
         outer = next(n for f in compiled.faces for n in f.nodes if n.event == "permanent.enter")
         self.assertIn("trigger.event.qualified_zone_change", outer.capability_dependencies)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == "trigger.event.qualified_zone_change")
         row.update(status="blocked", blockers=["constructed missing subscription owner"])
         self.assertNotEqual("exact", self.compile(text, registry=CapabilityRegistry(raw)).status)
 
 
 class QualifiedZoneEventRuntimeTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "qualified-zone.sqlite3"
-        build_fixture_database([bound_witnesses.FIXTURE, ROOT / "tests/fixtures/qualified-zone-event-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Generic Query Deck", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 99)
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='qualified-zone.sqlite3',
+        sources=('bound-effect-program-cards.json', 'qualified-zone-event-cards.json'),
+        deck_name='Generic Query Deck',
+        land_count=99,
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
     add = bound_witnesses.BoundEffectProgramRuntimeTests.add
@@ -262,8 +259,7 @@ class QualifiedZoneEventRuntimeTests(unittest.TestCase):
         action = self.ready(session, wing, {"W":1})
         self.checkpoint(session)
         self.assertTrue(engine.semantic_program_is_current_trusted(engine.semantics.programs_for_oracle(observer.oracle_id)[0]))
-        result = session.act("pilot:A", {"action_id":action["id"], "pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"], "pay":"auto"})
         self.resolve(session)
         self.assertEqual("battlefield", wing.zone)
         self.assertEqual(41, engine.state.players["A"].life)
@@ -304,8 +300,7 @@ class QualifiedZoneEventRuntimeTests(unittest.TestCase):
         next_wing = self.add(engine, "Generic Query Wing", zone="hand", ref="restored-wing")
         action = self.ready(session, next_wing, {"W":1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id":action["id"], "pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"], "pay":"auto"})
         self.resolve(session)
         self.assertEqual(42, engine.state.players["A"].life)
         self.replay(session)
@@ -369,14 +364,12 @@ class QualifiedZoneEventRuntimeTests(unittest.TestCase):
         wipe = self.add(engine, "Generic Query Wipe", zone="hand")
         action = self.ready(session, wipe, {"W":1})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id":action["id"], "pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"], "pay":"auto"})
         # Resolve the wipe but retain the ordinary APNAP triggers for inspection.
         for _ in range(12):
             if not any(item.kind == "spell" for item in engine.state.stack):
                 break
-            result = session.act(session.pending_principals()[0], {"action_id":"pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id":"pass"})
         self.assertEqual(["A", "C"], [item.controller for item in engine.state.stack])
         self.assertEqual([sources[seat].object_id for seat in "AC"], [item.source_object_id for item in engine.state.stack])
         self.assertTrue(all(item.context["event"] == "creature.dies" for item in engine.state.stack))

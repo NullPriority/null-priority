@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 109.5/611.3/614.12a: retained choices and live conditions compose."""
 
@@ -9,9 +11,7 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_designation_templates import chosen_characteristics_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -23,6 +23,7 @@ import test_ascend_city_blessing as ascend_actions
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'continuous.characteristics.conditional_chosen_designation'
@@ -73,7 +74,7 @@ class ConditionalChosenCharacteristicCompilerTests(unittest.TestCase):
                                                                capability_profile='commander_review').status)
 
     def test_conditional_designation_dependencies_and_descriptors_fail_closed(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'continuous.characteristics.chosen_designation',
                            'continuous.characteristics.fixed_public_state', 'player.designation.citys_blessing'):
             changed = deepcopy(raw)
@@ -121,16 +122,9 @@ class ConditionalChosenCharacteristicRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/ascend-city-blessing-cards.json',
             ROOT / 'tests/fixtures/conditional-chosen-characteristic-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional chosen witness', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional chosen witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_type(self, session, kind):
         self.resolve(session)
@@ -157,9 +151,7 @@ class ConditionalChosenCharacteristicRuntimeTests(unittest.TestCase):
         foreign = self.add(engine, 'Llanowar Elves', seat='B', ref='chosen-foreign-elf')
         late = self.add(engine, 'Llanowar Elves', zone='hand', ref='chosen-late-tenth')
         private = self.add(engine, 'Generic Bound Growth', seat='C', zone='hand', ref='chosen-private')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'W': 1, 'G': 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 1, 'G': 3})
         self.cast(session, 'A', source)
         self.resolve(session)
         self.assertEqual('replacement.order', session.state.pending_decision.kind)

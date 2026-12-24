@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ..library_battlefield_model import (
+    BUDGETED_NONLAND_ENTRY_VERSION,
     LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
     PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
     PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
@@ -67,6 +68,7 @@ from .model import (
     SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _EFFECT_FIELDS = {
@@ -246,21 +248,22 @@ def _prepare_revealed_top_creature_or_graveyard(effect, context):
         raise SemanticChoiceError(str(exc)) from exc
     top = _current_library_top(context.query, actor)
     if top is None:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("The library is empty."))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="The library is empty.")
     reveal = RevealLibraryCardsIntent(
         actor, actor, actor, (top.ref,), context.stack_label, public=True,
         announce_public_top=True, retain_public_top_visibility=True,
     )
     if "creature" in top.types:
         take = _public_top_destination_intent(actor, top, reason=context.stack_label, stack_ref=context.stack_ref, take=True)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(reveal, take),
-            auto_continue=AutoContinue("Put the revealed creature card into your hand."))
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Put the revealed card into your graveyard or leave it on top?",
-            choice=ScalarChoice("choice", legal_values=("graveyard", "keep")),
-            public_context=FrozenMap({"stack": context.stack_ref, "card": {"id": top.ref, "name": top.printed_name}}),
-        ),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=(reveal, take),
+            reason="Put the revealed creature card into your hand.",
+        )
+    return requested_preparation(
+        prompt="Put the revealed card into your graveyard or leave it on top?",
+        choice=ScalarChoice("choice", legal_values=("graveyard", "keep")),
+        public_context=FrozenMap({"stack": context.stack_ref, "card": {"id": top.ref, "name": top.printed_name}}),
         continuation_effect=FrozenMap({**effect, "_original_top": _identity(top).to_dict(), "_reason": context.stack_label}),
         preparation_intents=(reveal,),
     )
@@ -282,9 +285,11 @@ def _complete_revealed_top_creature_or_graveyard(continuation, response, query):
         raise SemanticChoiceError("The optional graveyard destination requires the originally revealed noncreature")
     if choice == "keep":
         return SemanticChoiceCompletion()
-    return SemanticChoiceCompletion(intents=(_public_top_destination_intent(
-        actor, top, reason=reason, stack_ref=continuation.stack_ref, take=False,
-    ),))
+    return intent_completion(
+        intent=_public_top_destination_intent(
+            actor, top, reason=reason, stack_ref=continuation.stack_ref, take=False,
+        ),
+    )
 
 
 def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
@@ -294,16 +299,19 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
     if actor != context.stack_controller:
         raise SemanticChoiceError("The public top procedure belongs to the resolving controller")
     try:
+        is_gain = False
         if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
             life_result = {"op": validate_revealed_top_hand_opponent_life(effect, player=actor)}
         else:
             if repeat_offer is None:
-                validate_revealed_top_hand_life(effect, player=actor)
-            life_result = {"op": "lose_life", "player": actor}
+                is_gain = validate_revealed_top_hand_life(effect, player=actor)
+            life_result = {"op": "life", "player": actor} if is_gain else {"op": "lose_life", "player": actor}
         top = _current_library_top(context.query, actor)
         if top is None:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue("There is no top card to reveal or move"))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="There is no top card to reveal or move",
+            )
         amount = public_mana_value({"mana_value": top.mana_value})
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
@@ -311,18 +319,20 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
         looked=(_identity(top),), selected_refs=(top.ref,), remainder_refs=(),
         remainder_destination="graveyard", remainder_order="chosen",
     )
-    effects = (FrozenMap({**life_result, "amount": amount}),) if amount else ()
+    amount_key = "delta" if is_gain else "amount"
+    effects = (FrozenMap({**life_result, amount_key: amount}),) if amount else ()
     following = (*effects, FrozenMap(repeat_offer)) if repeat_offer is not None else effects
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        preparation_intents=(
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=(
             RevealLibraryCardsIntent(actor, actor, actor, (top.ref,), context.stack_label, public=True),
             LibrarySelectionIntent(
                 actor=actor, player=actor, arrangement=arrangement, reason=context.stack_label,
                 source_stack_ref=context.stack_ref, looked_are_public=True, selected_are_public=True,
             ),
         ),
-        auto_continue=AutoContinue("Apply the revealed mana value after the hand movement", prepend_effects=following),
+        reason="Apply the revealed mana value after the hand movement",
+        prepend_effects=following,
     )
 
 
@@ -371,8 +381,11 @@ def _private_top_after_entry(effect, context):
                                 or current.logical_object_id == identity.logical_object_id):
         raise SemanticChoiceError("The committed land entry has an invalid incarnation")
     fallback = (FrozenMap(raw["otherwise_token"]),) if current is None else ()
-    return SemanticChoicePreparation(None, FrozenMap(effect),
-        auto_continue=AutoContinue(reason="The land entry outcome is known", prepend_effects=fallback))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="The land entry outcome is known",
+        prepend_effects=fallback,
+    )
 
 
 def _prepare_private_library_top(effect, context):
@@ -385,8 +398,11 @@ def _prepare_private_library_top(effect, context):
     choices = _top_choice_options(effect, actor, row)
     if row is None:
         fallback = (FrozenMap(effect["otherwise_token"]),) if effect.get("schema_version") == PRIVATE_TOP_LAND_OR_GOBLIN_VERSION else ()
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue(reason="The library is empty", prepend_effects=fallback))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The library is empty",
+            prepend_effects=fallback,
+        )
     continuation = FrozenMap({
         **dict(effect), "_choice_actor": actor, "_stack_label": context.stack_label,
         "_looked_objects": [_identity(row).to_dict()],
@@ -525,7 +541,7 @@ def _prepare_permanent_window(effect, context):
     rows, looked, entries, hands = _permanent_window(effect, actor, context.query, context.stack_ref)
     refs = tuple(row.ref for row in rows)
     if not refs:
-        return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue("No cards remain"))
+        return automatic_preparation(continuation_effect=FrozenMap(effect), reason="No cards remain")
     saved = dict(effect, _stack=context.stack_ref, _window=[row.to_dict() for row in looked])
     intents = ()
     if "_remaining" not in effect:
@@ -609,16 +625,19 @@ def _prepare_library_window(effect, context):
             )
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        return SemanticChoicePreparation(
-            None, FrozenMap(effect), preparation_intents=intents,
-            auto_continue=AutoContinue("Finish the defending player's library reveal."),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=intents,
+            reason="Finish the defending player's library reveal.",
         )
     from .damage_library_cast_order import DAMAGE_SELECTED, prepare_damage_library_cast_commit
 
     if uses_damage_library_cast_selection(effect):
         if effect["player"] not in context.query.active_seats:
-            return SemanticChoicePreparation(None, FrozenMap(effect),
-                auto_continue=AutoContinue(reason="The original damaged player left the game."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason="The original damaged player left the game.",
+            )
         if DAMAGE_SELECTED in effect:
             return prepare_damage_library_cast_commit(effect, context)
     from ..rules.private_look_land_or_hand import PRIVATE_LOOK_LAND_OR_HAND_VERSION
@@ -658,6 +677,12 @@ def _library_selection_prompt(effect, choice, public_context, effective_maximum)
                      else "The rest go to the bottom of your library in a random order.")
         return SemanticChoiceRequest(
             prompt=f"Choose up to {effective_maximum} looked-at card(s) to put into your hand. {remainder}",
+            choice=choice, public_context=public_context,
+        )
+    if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION:
+        budget = effect["total_mana_value_max"]
+        return SemanticChoiceRequest(
+            prompt=f"Put any number of nonland permanent cards with total mana value {budget} or less onto the battlefield. The rest go to the bottom in a random order.",
             choice=choice, public_context=public_context,
         )
     if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
@@ -715,6 +740,8 @@ class FixedLibrarySelectionChoiceHandler:
     continuation_fields: tuple[str, ...] = (
         'schema_version','selected_destination',
         'entry_tapped','mana_value_limit',
+        'attacking_entry','indestructible_eot',
+        '_winota_recipients','_stack_ref',
         "otherwise_token",
         "_entry_attempt",
         "look_count",
@@ -732,6 +759,7 @@ class FixedLibrarySelectionChoiceHandler:
         "_effective_maximum",
         "_effective_minimum",
         "_eligible_groups",
+        "_looked_mana_values",
         "_looked_objects",
         "_stack_label",
     )
@@ -873,6 +901,7 @@ class FixedLibrarySelectionChoiceHandler:
             PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
             REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
             PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
+            BUDGETED_NONLAND_ENTRY_VERSION,
         ):
             from ..library_battlefield_model import validate_library_battlefield_effect,fixed_selection_without_entry_fields
             try:validate_library_battlefield_effect(effect)
@@ -940,6 +969,10 @@ class FixedLibrarySelectionChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        from ..rules.winota_attack_trigger import WINOTA_VERSION, prepare_winota_selection
+
+        if effect.get("schema_version") == WINOTA_VERSION:
+            return prepare_winota_selection(effect, context)
         prepared = _prepare_library_window(effect, context)
         if prepared is not None:
             return prepared
@@ -973,9 +1006,15 @@ class FixedLibrarySelectionChoiceHandler:
         if creature_and_land_entry and effective_maximum == 2 and any(not group for group in eligible):
             effective_maximum = 1
 
+        budget_extra = (
+            {"_looked_mana_values": {row.ref: int(row.mana_value) for row in rows}}
+            if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION
+            else {}
+        )
         continuation = FrozenMap(
             {
                 **dict(effect),
+                **budget_extra,
                 "_choice_actor": context.actor,
                 "_effective_minimum": effective_minimum,
                 "_effective_maximum": effective_maximum,
@@ -998,9 +1037,9 @@ class FixedLibrarySelectionChoiceHandler:
         ) if refs else ()
 
         if TREASURE_FIELD in effect and not refs:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation,
-                auto_continue=AutoContinue(reason="No library cards can be revealed or moved."),
+            return automatic_preparation(
+                continuation_effect=continuation,
+                reason="No library cards can be revealed or moved.",
             )
         sole_partition = len(refs) == 1 and (
             uses_private_hand_bottom_exile(effect)
@@ -1014,6 +1053,7 @@ class FixedLibrarySelectionChoiceHandler:
                 or uses_double_faced_library_predicate(effect)
                 or effect.get("schema_version") in {
                     LAND_COUNT_CREATURE_ENTRY_VERSION,
+                    BUDGETED_NONLAND_ENTRY_VERSION,
                     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
                     PRIVATE_CREATURE_ENTRY_COUNTER_VERSION,
                     CHOSEN_TYPE_LIBRARY_SELECTION_VERSION,
@@ -1029,13 +1069,10 @@ class FixedLibrarySelectionChoiceHandler:
             selected = legal_refs if policy == "all_matching" or sole_partition else ()
             remainder = tuple(ref for ref in refs if ref not in selected)
             arrangement = _arrangement(effect, identities, selected, remainder)
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    reason="the fixed library partition needs no decision"
-                ),
-                preparation_intents=(
+                reason="the fixed library partition needs no decision",
+                intents=(
                     *preparation_intents,
                     self._intent(
                         continuation,
@@ -1107,8 +1144,10 @@ class FixedLibrarySelectionChoiceHandler:
                         if uses_private_opponent_top_two_play(effect) else
                         "Choose one card to exile face down. The rest go to the bottom in a random order."),
                 choice=ObjectChoice(
-                    field_name="cards", legal_refs=legal_refs, zones=("library",),
-                    minimum=1, maximum=1, visibility="actor_private",
+                    field_name="cards",
+                    legal_refs=legal_refs,
+                    zones=("library",),
+                    visibility="actor_private",
                 ),
                 public_context=public_context,
             )
@@ -1129,9 +1168,15 @@ class FixedLibrarySelectionChoiceHandler:
         if TREASURE_FIELD in effect:
             return SemanticChoiceRequest(
                 prompt="Choose any revealed legendary cards to put into your hand.",
-                choice=ObjectChoice(field_name="cards", legal_refs=tuple(legal_refs), zones=("library",),
-                                    minimum=0, maximum=effective_maximum, optional=True,
-                                    visibility="public", owner_relation="actor"),
+                choice=ObjectChoice(
+                    field_name="cards",
+                    legal_refs=tuple(legal_refs),
+                    zones=("library",),
+                    minimum=0,
+                    maximum=effective_maximum,
+                    optional=True,
+                    owner_relation="actor",
+                ),
                 public_context=public_context,
             )
         if effect["remainder_order"] == "chosen":
@@ -1240,6 +1285,10 @@ class FixedLibrarySelectionChoiceHandler:
             return complete_repeat_top_hand_life(continuation, response, query)
         if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
             return complete_private_land_hand(continuation, response, query)
+        from ..rules.winota_attack_trigger import WINOTA_VERSION, complete_winota_selection
+
+        if effect.get("schema_version") == WINOTA_VERSION:
+            return complete_winota_selection(continuation, response, query)
         if effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
             raise SemanticChoiceError("Random creature entry accepts no player selection")
         if TREASURE_ORDER in effect:
@@ -1274,8 +1323,8 @@ class FixedLibrarySelectionChoiceHandler:
             set(response) - {"action", "choice_schema", "cards"} or not isinstance(raw_cards, (list, tuple))
         ):
             raise SemanticChoiceError("Submit only the optional creature and land cards")
-        if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION and not isinstance(raw_cards, (list, tuple)):
-            raise SemanticChoiceError("Submit the optional creature only. The remaining order is random.")
+        if effect.get("schema_version") in (LAND_COUNT_CREATURE_ENTRY_VERSION, BUDGETED_NONLAND_ENTRY_VERSION) and not isinstance(raw_cards, (list, tuple)):
+            raise SemanticChoiceError("Submit the selected cards only. The remaining order is random.")
         if uses_double_faced_library_predicate(effect) and (
             not isinstance(raw_cards, (tuple, list))
             or looked_refs != query.library_refs(effect["player"], top_first=True)[:effect["look_count"]]
@@ -1374,6 +1423,16 @@ class FixedLibrarySelectionChoiceHandler:
             raise SemanticChoiceError(
                 "Selected cards do not satisfy the issued characteristics"
             )
+        if effect.get("schema_version") == BUDGETED_NONLAND_ENTRY_VERSION:
+            budget = effect.get("total_mana_value_max")
+            mana_values = effect.get("_looked_mana_values")
+            if (type(budget) is not int or not isinstance(mana_values, Mapping)
+                    or any(ref not in mana_values or type(mana_values[ref]) is not int for ref in selected)):
+                raise SemanticChoiceError("Budgeted nonland entry lost its authoritative mana-value snapshot")
+            if sum(mana_values[ref] for ref in selected) > budget:
+                raise SemanticChoiceError(
+                    f"Selected cards exceed the total mana value budget of {budget}"
+                )
         try:
             arrangement = _arrangement(effect, looked, selected, remainder)
         except ValueError as exc:
@@ -1383,8 +1442,8 @@ class FixedLibrarySelectionChoiceHandler:
         if TREASURE_FIELD in effect:
             return SemanticChoiceCompletion(repeat_effect=FrozenMap({**effect, TREASURE_SELECTED: arrangement.selected_refs}))
         if represents_window(effect):
-            return SemanticChoiceCompletion(
-                intents=(self._intent(effect, arrangement, stack_ref=continuation.stack_ref),),
+            return intent_completion(
+                intent=self._intent(effect, arrangement, stack_ref=continuation.stack_ref),
                 prepend_effects=exile_offer(looked, selected, actor=effect["_choice_actor"]),
             )
         intent = self._intent(effect, arrangement, stack_ref=continuation.stack_ref)
@@ -1392,7 +1451,7 @@ class FixedLibrarySelectionChoiceHandler:
             from .library_play_partition import private_hand_bottom_exile_intents
 
             return SemanticChoiceCompletion(intents=private_hand_bottom_exile_intents(intent))
-        return SemanticChoiceCompletion(intents=(intent,))
+        return intent_completion(intent=intent)
 
 
 FIXED_LIBRARY_SELECTION_CHOICE_HANDLERS = (

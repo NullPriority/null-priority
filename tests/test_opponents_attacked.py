@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -42,9 +43,7 @@ class BattlefrontTests(RecipientResultFixture, unittest.TestCase):
         second = self.add(game.engine, "Declaration Probe", ref="TWO")
         bench = self.add(game.engine, "Declaration Probe", ref="BENCH")
         foreign = self.add(game.engine, "Declaration Probe", ref="OTHER", seat="D")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         if rollback:
             self.until(game, lambda s: s.state.pending_decision is not None
                        and s.state.pending_decision.kind == "combat.attackers")
@@ -80,9 +79,7 @@ class BattlefrontTests(RecipientResultFixture, unittest.TestCase):
         game = self.session(562314)
         source = self.add(game.engine, "The Beacon of Kahless")
         attackers = [self.add(game.engine, "Declaration Probe", ref=r) for r in ("ONE", "TWO", "THREE")]
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, list(zip(attackers, "BBC")))
         self.priority(game, "A")
         command = {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"}
@@ -90,8 +87,7 @@ class BattlefrontTests(RecipientResultFixture, unittest.TestCase):
         for choice in ({"U": 1, "G": 1}, {"C": 2}, {"G": 3}):
             self.assertFalse(game.act("pilot:A", dict(command, mana_output=choice)).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", dict(command, mana_output={"U": 2}))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", dict(command, mana_output={"U": 2}))
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(2, game.state.players["A"].mana_pool["U"])
         self.replay(game, load=True)
@@ -123,9 +119,7 @@ class BattlefrontTests(RecipientResultFixture, unittest.TestCase):
                 source = self.add(game.engine, name)
                 a, b = [self.add(game.engine, "Declaration Probe", ref=r) for r in ("ONE", "TWO")]
                 other = self.add(game.engine, "Declaration Probe", ref="OTHER", seat="C")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B"), (a, "B"), (b, "C")])
                 before = authoritative_state_hash(game.state)
                 for refs in ([source.ref, a.ref, b.ref], [a.ref, a.ref],
@@ -149,15 +143,12 @@ class BattlefrontTests(RecipientResultFixture, unittest.TestCase):
         game = self.session(562317)
         source = self.add(game.engine, "Martok, Hero of the Empire")
         a, b = [self.add(game.engine, "Declaration Probe", ref=r) for r in ("ONE", "TWO")]
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(a, "B"), (b, "B")])
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [a.ref, b.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [source.ref]})
         self.settle(game)
         self.assertEqual([1, 0, 0], [game.state.cards[c.object_id].counters.get("+1/+1", 0)
                                      for c in (source, a, b)])

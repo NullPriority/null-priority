@@ -7,9 +7,9 @@ from ..rules.optional_whole_hand_redraw import (
     ACCEPT, DECLINE, DEPENDENCIES, OPERATION, redraw_followups, redraw_player_order, redraw_stage,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,19 +34,19 @@ class OptionalWholeHandRedrawHandler:
             raise SemanticChoiceError(str(exc)) from exc
         continuation = FrozenMap(effect)
         if "player" not in effect:
-            return SemanticChoicePreparation(request=None, continuation_effect=continuation,
-                auto_continue=AutoContinue("Begin the players' optional hand redraw choices",
-                    redraw_followups(effect, order=order, answers=answers, count=count)))
+            return automatic_preparation(
+                continuation_effect=continuation,
+                reason="Begin the players' optional hand redraw choices",
+                prepend_effects=redraw_followups(effect, order=order, answers=answers, count=count),
+            )
         if effect["player"] != context.actor:
             raise SemanticChoiceError("The current player chooses whether to redraw their hand")
         previous = tuple({"player": seat, "choice": answer} for seat, answer in zip(order, answers))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Discard your hand and draw {count} cards?" if count else "Discard your hand?",
-                choice=ScalarChoice(field_name="choice", legal_values=(ACCEPT, DECLINE)),
-                public_context=FrozenMap({"operation": OPERATION, "stack": context.stack_ref,
-                                          "previous_choices": previous}),
-            ),
+        return requested_preparation(
+            prompt=f"Discard your hand and draw {count} cards?" if count else "Discard your hand?",
+            choice=ScalarChoice(field_name="choice", legal_values=(ACCEPT, DECLINE)),
+            public_context=FrozenMap({"operation": OPERATION, "stack": context.stack_ref,
+                                      "previous_choices": previous}),
             continuation_effect=continuation,
         )
 

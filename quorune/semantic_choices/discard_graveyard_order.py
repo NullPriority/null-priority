@@ -12,9 +12,9 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import intent_completion, requested_preparation
 
 
 def prepare_discard_graveyard_order(host, continuation, intent, required, *, index, count):
@@ -49,14 +49,12 @@ def prepare_discard_graveyard_order(host, continuation, intent, required, *, ind
 
 
 def _order_offer(saved, group, objects, *, stack_ref):
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Order the cards entering your graveyard from bottom to top.",
-            choice=OrderingChoice("cards", group.refs, visibility="actor_private",
-                                  schema_extras=FrozenMap({"order": "bottom_to_top"})),
-            public_context=FrozenMap({"operation": saved["op"], "stack": stack_ref,
-                                      "objects": objects}),
-        ),
+    return requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=OrderingChoice("cards", group.refs, visibility="actor_private",
+                              schema_extras=FrozenMap({"order": "bottom_to_top"})),
+        public_context=FrozenMap({"operation": saved["op"], "stack": stack_ref,
+                                  "objects": objects}),
         continuation_effect=saved,
     )
 
@@ -135,4 +133,4 @@ def complete_discard_graveyard_order(continuation, response, query):
         )
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoiceCompletion(intents=(intent,))
+    return intent_completion(intent=intent)

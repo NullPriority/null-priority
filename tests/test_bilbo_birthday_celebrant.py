@@ -1,16 +1,12 @@
 """Native Bilbo life replacement and unrestricted battlefield search."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import (
     ANY_NUMBER_CREATURE_BATTLEFIELD_CAPABILITY,
     ANY_NUMBER_CREATURE_BATTLEFIELD_VERSION,
@@ -19,30 +15,22 @@ from quorune.library_search_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 
 
 BILBO = "Bilbo, Birthday Celebrant"
 
 
 class BilboBirthdayCelebrantTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "any-number-creatures.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/any-number-creature-library-search-cards.json",
-            ROOT / "tests/fixtures/source-counter-quantity-cards.json",
-            ROOT / "tests/fixtures/activation-restriction-material-cards.json",
-            ROOT / "tests/fixtures/literal-name-library-battlefield-search-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Bilbo search witness",
-            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
-            ["Isamaru, Hound of Konda"],
-        )
+    setUpClass = native_fixture.native_database_setup(
+        filename='any-number-creatures.sqlite3',
+        sources=(
+            'any-number-creature-library-search-cards.json',
+            'source-counter-quantity-cards.json',
+            'activation-restriction-material-cards.json',
+            'literal-name-library-battlefield-search-cards.json',
+        ),
+        deck_name='Bilbo search witness',
+    )
 
     def ir(self, record):
         return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
@@ -78,8 +66,7 @@ class BilboBirthdayCelebrantTests(InheritedNativeFixture, TestCase):
         game = self.session(13231101)
         self.add_bilbo(game)
         blessing = self.add(game.engine, "Chaplain's Blessing", zone="hand")
-        self.prepare(game, mana={"W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1})
         self.cast_for(game, "A", blessing)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(46, game.state.players["A"].life)

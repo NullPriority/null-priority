@@ -1,4 +1,6 @@
 """Time travel choices are independent, with a single simultaneous commit."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -66,8 +68,7 @@ class TimeTravelTests(unittest.TestCase):
         record_cast_suspension(game.engine, suspended)
         for card in (own, other, suspended):
             card.counters["time"] = 1
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.cast(game, "A", spell)
         self.resolve(game)
         return game, own, other, suspended
@@ -77,10 +78,9 @@ class TimeTravelTests(unittest.TestCase):
         hidden = game.state.players["D"].zones["library"][-1]
         self.assertNotIn('"' + game.state.cards[hidden].ref + '"', json.dumps(game.packet("pilot:A", full=True)))
         before = len(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:A", {"action_id": "choose", "decisions": {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "decisions": {
             own.ref: "add", suspended.ref: "remove",
         }})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual([2, 1, 0], [game.state.cards[c.object_id].counters.get("time", 0)
                                      for c in (own, other, suspended)])
         self.assertEqual(before + 1, len(game.state.players["A"].zones["hand"]))
@@ -101,8 +101,7 @@ class TimeTravelTests(unittest.TestCase):
         self.reject(game, "choose", "B", decisions=decisions)
         self.reject(game, "choose", decisions={**decisions, other.ref: "add"})
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "decisions": decisions})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "decisions": decisions})
         self.assertEqual(2, game.state.cards[suspended.object_id].counters["time"])
         self.assertNotIn("time", game.state.cards[own.object_id].counters)
         self.replay(game, load=True)
@@ -111,10 +110,9 @@ class TimeTravelTests(unittest.TestCase):
         game, own, _, suspended = self._start("All of History, All at Once")
         self.until(game, lambda g: g.state.pending_decision is not None
                    and g.state.pending_decision.kind.startswith("semantic."))
-        result = game.act("pilot:A", {"action_id": "choose", "decisions": {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "decisions": {
             own.ref: "keep", suspended.ref: "keep",
         }})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual([1, 1], [game.state.cards[c.object_id].counters["time"] for c in (own, suspended)])
         self.replay(game, load=True)
 
@@ -144,9 +142,7 @@ class TimeTravelTests(unittest.TestCase):
         own = self.add(game.engine, "Grizzly Bears", zone="hand", ref="wedding-own")
         other = self.add(game.engine, "Grizzly Bears", zone="hand", seat="B", ref="wedding-other")
         land = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="wedding-land")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"W": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"W": 1, "C": 2})
         self.reject(game, "cast:" + spell.ref, targets=["A"], pay="auto")
         self.cast(game, "A", spell, ["B"])
         before = [len(game.state.players[s].zones["hand"]) for s in "AB"]
@@ -180,9 +176,7 @@ class TimeTravelTests(unittest.TestCase):
         unrelated = self.add(game.engine, "Generic Bound Plains", seat="D", ref="other-land")
         target.counters["time"] = 1
         peer.counters["time"] = 1
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 2, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "R": 2})
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row["id"] for row in rows if row.get("card") == spell.ref and row.get("face") == face)
         self.reject(game, action, targets=[unrelated.ref], pay="auto")
@@ -230,7 +224,7 @@ class TimeTravelTests(unittest.TestCase):
         self._time_withdraw(CAPABILITY, (SPELL, "All of History, All at Once"))
 
     def _time_withdraw(self, capability, names):
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["withdrawn time travel"], dependency_fail_closed_status="not_run",
         )

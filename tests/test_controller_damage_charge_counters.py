@@ -1,5 +1,6 @@
 """The damage recipient may charge the original artifact and spend the counters."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -105,8 +106,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
 
     def assert_rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def spell(self, game, seat, card, targets=(), *, reserve=None):
@@ -116,8 +116,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
     def choose_counters(self, game, seat, choice):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", [seat]), (pending.kind, pending.actors))
-        result = game.act("pilot:" + seat, {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "choice": choice})
 
     def counters(self, game, source):
         return game.state.cards[source.object_id].counters.get("charge", 0)
@@ -217,10 +216,9 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         self.choose_counters(game, "A", "put")
         self.assertEqual(remaining, self.counters(game, source))
         before = authoritative_state_hash(game.state)
-        rejected = game.engine.try_submit(
+        rejected = scenario.rejected_action_without_message(self, game.engine.try_submit,
             token=old.token, principal="pilot:A", action="choose", payload={"choice": "put"},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
         self.replay(game, load=True)
@@ -262,8 +260,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         before_hand = len(game.state.players["B"].zones["hand"])
         private_draw = game.state.players["B"].zones["library"][-1]
         before_mana = sum(game.state.players["B"].mana_pool.values())
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("B", game.state.stack[-1].controller)
         current = game.state.cards[source.object_id]
         self.assertEqual({"charge": self.large_damage - 1, "quest": self.price}, current.counters)
@@ -298,10 +295,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         targets = [source.ref]
         if self.blink_other_name is not None:
             targets.append(self.add(game.engine, self.blink_other_name).ref)
-        self.assert_closed(game, source)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"C": 2, "R": 1, "U": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, blink, mana={"C": 2, "R": 1, "U": 1, "W": 1})
         self.spell(game, "A", shot, ["A"])
         self.assertEqual(1, self.trigger_count(game, source))
         identity = source.logical_object_id
@@ -319,8 +313,7 @@ class ControllerDamageChargeCounterTests(InheritedNativeFixture, unittest.TestCa
         source = self.add(game.engine, self.source_name)
         shot = self.add(game.engine, self.small_name, seat="B", zone="hand")
         game.state.players["A"].life = self.small_damage
-        self.prepare(game, actor="B", active="B", mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"R": 1})
         self.spell(game, "B", shot, ["A"])
         self.assertFalse(game.state.players["A"].in_game)
         self.assertEqual(0, self.trigger_count(game, source))

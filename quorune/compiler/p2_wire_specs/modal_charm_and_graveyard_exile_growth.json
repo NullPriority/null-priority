@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "modal-charm-mardu-charm",
+      "card_name": "Mardu Charm",
+      "face_name": "Mardu Charm",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —\n• Mardu Charm deals 4 damage to target creature.\n• Create two 1/1 white Warrior creature tokens. They gain first strike until end of turn.\n• Target opponent reveals their hand. You choose a noncreature, nonland card from it. That player discards that card."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "mardu-charm-modal-damage-warriors-discard-v1",
+          "effects": [
+            {
+              "op": "mardu_charm_choose_one",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "modal-choose-one",
+            "targeted-creature-damage",
+            "create-warrior-tokens",
+            "grant-first-strike-eot",
+            "targeted-hand-reveal",
+            "choose-noncreature-nonland-discard",
+            "cr-111-1-tokens",
+            "cr-115-1a",
+            "cr-120-3-damage",
+            "cr-514-2-cleanup-eot",
+            "cr-608-2b-illegal-targets",
+            "cr-613-1f-ability-grant",
+            "cr-700-2-modal",
+            "cr-701-7-create",
+            "cr-701-9-discard",
+            "cr-701-20-reveal",
+            "cr-702-7-first-strike"
+          ],
+          "capability_deps": [
+            "spell.modal_charm_damage_warrior_tokens_or_discard_noncreature_nonland"
+          ],
+          "lowerable": true,
+          "reason": "Wired via MarduCharmChoiceHandler: modal instant choosing 4 damage to target creature, two 1/1 white Warrior tokens gaining first strike until end of turn, or target opponent revealing their hand and discarding a chosen noncreature, nonland card."
+        }
+      ]
+    },
+    {
+      "handler_id": "graveyard-exile-growth-rakshasa-vizier",
+      "card_name": "Rakshasa Vizier",
+      "face_name": "Rakshasa Vizier",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more cards are put into exile from your graveyard, put that many +1/+1 counters on this creature."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "card_put_into_exile_from_graveyard",
+          "template_id": "rakshasa-vizier-graveyard-exile-growth-v1",
+          "effects": [
+            {
+              "op": "rakshasa_vizier_graveyard_exile_growth",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "batched-trigger",
+            "graveyard-to-exile",
+            "delve-single-action",
+            "replacement-exclusion",
+            "plus-one-plus-one-counters",
+            "cr-122-1a-plus-one-counters",
+            "cr-406-2-exile",
+            "cr-603-2-triggered-abilities",
+            "cr-603-2c-batch-trigger",
+            "cr-614-1a-replacement",
+            "cr-701-13-exile",
+            "cr-702-66-delve"
+          ],
+          "capability_deps": [
+            "trigger.graveyard_to_exile_batch_plus_one_counters"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RakshasaVizierChoiceHandler: batched trigger putting that many +1/+1 counters on Rakshasa Vizier once per exile action from its controller's graveyard (including delve), excluding replacement effects that exile instead of putting cards into a graveyard."
+        }
+      ]
+    }
+  ]
+}

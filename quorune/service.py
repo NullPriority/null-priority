@@ -5,7 +5,6 @@ import hashlib
 import json
 import re
 import threading
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, Iterator, Mapping, Protocol
 
@@ -44,7 +43,7 @@ class CommandEnvelope:
 
     @classmethod
     def from_mapping(cls, value: Mapping[str, Any]) -> "CommandEnvelope":
-        if _quorune_rules_native is not None and type(value) is dict:
+        if type(value) is dict:
             fields = _quorune_rules_native.validated_command_fields(value)
             if fields is not None:
                 return cls(*fields[:-1], choices=copy.deepcopy(fields[-1]))
@@ -145,7 +144,7 @@ class CommandReceipt:
     replayed: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        if _quorune_rules_native is not None and type(self) is CommandReceipt:
+        if type(self) is CommandReceipt:
             wire = _quorune_rules_native.wire_command_receipt(self)
             if wire is not None:
                 return wire
@@ -356,6 +355,12 @@ class GameService:
 
             if is_plain_tap_offer(action) and set(choices) == {GROUP_REFS}:
                 allowed.add(GROUP_REFS)
+        if decision_kind == "exile.pile_choice":
+            from .choice_forms import pile_option_map
+
+            key = choices.get("pile_id")
+            if not isinstance(key, str) or key not in pile_option_map(context):
+                return "Choose an offered exile pile"
         unknown = sorted(str(key) for key in set(choices) - allowed)
         if unknown:
             return "Choices contain field(s) not delegated by this action: " + ", ".join(unknown)
@@ -570,6 +575,10 @@ class GameService:
             ) if commit_idempotency else receipt
 
         choices = copy.deepcopy(dict(envelope.choices))
+        if decision_kind == "exile.pile_choice":
+            from .choice_forms import pile_option_map
+
+            choices["pile_id"] = pile_option_map(context)[choices["pile_id"]]
         schema = selected.get("choice_schema")
         if (decision_kind == "semantic.choice" and context.get("operation") == FIXED_TOP_EXILE_OFFER_OPERATION
                 and isinstance(schema, Mapping) and schema.get("cast_options_when") == {"field": "choice", "value": "cast"}
@@ -577,11 +586,7 @@ class GameService:
             # The projected form delegates flat payment and target fields. The
             # fixed-top spell continuation takes those fields in a cast object.
             choices = {"choice": choices.pop("choice"), "cast": choices}
-        program_reads = (
-            pinned_engine_program_reads(self.session.engine)
-            if _quorune_rules_native is not None else nullcontext()
-        )
-        with program_reads:
+        with pinned_engine_program_reads(self.session.engine):
             result = measure_game_work(
                 "Apply rules action", self.session.act, principal,
                 {

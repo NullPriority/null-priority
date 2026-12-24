@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -83,8 +85,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         return card, {p.event: p for p in semantics.programs_for_oracle(card.oracle_id)}
 
     def _mutational_choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "objects": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": list(refs)})
 
     def _mutational_keywords(self, game, card):
         live = game.state.cards[card.object_id]
@@ -107,8 +108,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         game.state.players["B"].poison = 2
         for card in (source, late_growth, donate, blink, hexmage):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "U": 8, "G": 8, "W": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "U": 8, "G": 8, "W": 8})
         self.cast(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
@@ -165,8 +165,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         artifact.counters["charge"] = 1
         for card in (source, animate, pain, first):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 9, "U": 8, "G": 8, "R": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 9, "U": 8, "G": 8, "R": 8})
         self.cast(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
@@ -279,8 +278,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Unexpected turn decision {pending.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Actual turn did not end")
 
     def test_actual_flaring_pain_flashback_keeps_finite_shields_and_expires(self):
@@ -293,8 +291,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         self._lands(game, "B", ("Plains", "Plains"))
         for card in (source, earlier, later, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 3})
 
         self.cast(game, "B", first, ["B"])
         self.assertIsNone(self.resolve(game))
@@ -323,8 +320,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(2, len(effects))
         game = self.replay(game, load=True)
         response = {"action_id": "choose", "replacement": effects[0]["id"]}
-        accepted = game.act("pilot:B", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((38, [2, 4]), (game.state.players["B"].life, self._shields(game, "B")))
         self._next_turn(game)
@@ -342,8 +338,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         self._lands(game, "B", ("Plains", "Plains", "Plains"))
         for card in (source, body, shield, own, other):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1, "W": 1})
 
         self.cast(game, "B", shield, ["B"])
         self.assertIsNone(self.resolve(game))
@@ -380,8 +375,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         self._lands(game, "B", ("Plains",))
         for card in (source, body, boon):
             self.assert_closed(game, card)
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast(game, "B", boon, [body.ref])
         self.resolve(game)
         choice = game.state.pending_decision
@@ -389,8 +383,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         refs = choice.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]["legal_refs"]
         self.assertEqual(1, len(refs))
         response = {"action_id": "choose", "cards": {"top": refs, "bottom": []}}
-        result = game.act("pilot:B", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertEqual(1, game.state.cards[body.object_id].counters["shield"])
         return game, source, body
 
@@ -420,8 +413,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         self._lands(game, "C", ("Island",))
         for card in (source, body, escape):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 1})
         self.cast(game, "A", source, [body.ref])
         self.cast(game, "C", escape, [body.ref])
         self.resolve_top(game)
@@ -435,9 +427,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
     def test_actual_late_damage_failure_reverts_both_prior_permissions(self):
         game = self.session(76812005)
         source = self.add(game.engine, "Skullcrack", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 1, "R": 1})
         self.cast(game, "A", source, ["B"])
 
         def fail_after_permissions(*args, **kwargs):
@@ -475,7 +465,7 @@ class TurnDamagePreventionProhibitionTests(InheritedNativeFixture, unittest.Test
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (UNPREVENTABLE_CAPABILITY, LIFE_GAIN_PROHIBITION_CAPABILITY):

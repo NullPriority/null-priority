@@ -1,39 +1,31 @@
 """Original paid Navigator activation, blessing, and extra-turn replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation_zone_change_costs import activation_zone_change_cost_reference
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Timestream Navigator"
 
 
 class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "navigator.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "timestream-navigator-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Navigator witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='navigator.sqlite3',
+        sources=('bound-effect-program-cards.json', 'timestream-navigator-cards.json'),
+        deck_name='Navigator witness',
+    )
 
     def test_navigator_exact_cost_shape_and_authority_fail_closed(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -46,7 +38,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
         for new in ("top of its owner's library", "bottom of your library"):
             changed = replace(card, oracle_text=card.oracle_text.replace("bottom of its owner's library", new))
             self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SOURCE_LIBRARY_BOTTOM_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold exact source-placement authority"])
         registry = CapabilityRegistry(raw)
@@ -73,9 +65,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
         for index in range(8):
             self.add(engine, "Generic Bound Plains", ref=f"blessing-land-{index}").tapped = True
         tenth = self.add(engine, "Generic Bound Body", zone="hand", ref="tenth-permanent")
-        self.assert_closed(session, source)
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana=mana)
         return session, source, tenth
 
     def _offer(self, session, source):
@@ -106,8 +96,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        activated = session.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         moved = session.state.cards[source.object_id]
         self.assertEqual("library", moved.zone)
         self.assertNotEqual(original_object, moved.logical_object_id)
@@ -131,8 +120,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
             principal = session.pending_principals()[0]
             context = session.packet(principal, full=True)["decision"]["ctx"]
             cards = [card["id"] for card in context["hand"][:context["count"]]]
-            discarded = session.act(principal, {"a": "discard", "cards": cards})
-            self.assertTrue(discarded.ok, discarded.summary)
+            discarded = scenario.accepted_action(self, session.act, principal, {"a": "discard", "cards": cards})
             self.until(session, lambda game: game.state.active_player == "B")
         self.assertFalse(session.state.current_turn.extra)
         self.assertNotIn(session.state.current_turn.turn_id, {original_turn, turn.turn_id})
@@ -156,20 +144,14 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "halo-fountain.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "halo-fountain-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Halo Fountain costs", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename="halo-fountain.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "halo-fountain-cards.json",
+        ),
+        deck_name="Halo Fountain costs",
+    )
 
     def prepare_payment(self, seed, *, count, white, mana_creature=True):
         game = self.session(seed)
@@ -196,8 +178,7 @@ class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase
 
     def reject_payment(self, game, command, actor="A"):
         original = authoritative_state_hash(game.state)
-        response = game.act(f"pilot:{actor}", command)
-        self.assertFalse(response.ok, response.summary)
+        response = scenario.rejected_action(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(original, authoritative_state_hash(game.state))
 
     def test_fountain_one_untap_pays_through_stun_then_creates_the_stock_citizen(self):
@@ -210,8 +191,7 @@ class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase
         cmd = {"action_id": offer["id"], "cost_cards": [body.ref], "pay": "auto"}
         self.reject_payment(game, cmd, actor="B")
         self.reject_payment(game, {**cmd, "cost_cards": [foreign.ref]})
-        outcome = game.act("pilot:A", cmd)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.assertTrue(game.state.cards[fountain.object_id].tapped)
         self.assertTrue(game.state.cards[body.object_id].tapped)
         self.assertEqual(1, game.state.cards[body.object_id].counters["stun"])
@@ -238,8 +218,7 @@ class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase
                "payment": {"W": 2}, "mana": [{"source": pilgrim.ref, "bundle": {"W": 1}}]}
         self.reject_payment(game, {**cmd, "cost_objects": [body.ref, body.ref]})
         self.reject_payment(game, {**cmd, "mana": []})
-        outcome = game.act("pilot:A", cmd)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.assertFalse(game.state.cards[body.object_id].tapped)
         self.assertFalse(game.state.cards[pilgrim.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["W"])
@@ -265,8 +244,7 @@ class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase
         cmd = {"action_id": offer["id"], "cost_objects": refs, "pay": "auto"}
         self.reject_payment(game, {**cmd, "cost_objects": refs[:-1]})
         self.reject_payment(game, {**cmd, "cost_objects": [refs[0]] * 15})
-        accepted = game.act("pilot:A", cmd)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", cmd)
         self.assertFalse(game.state.game_over)
         self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in bodies))
         game = self.replay(game, load=True)

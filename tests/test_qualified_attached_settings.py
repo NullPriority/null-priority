@@ -1,4 +1,5 @@
 """Receiver qualification stays live across crew, type layers and attachments."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import tempfile
@@ -9,13 +10,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as recipients
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.continuous_effect_model import ContinuousEffectRelation, ContinuousObjectIdentity, Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
 from quorune.compiler.qualified_attached_settings import (
     attached_characteristics_handler, qualified_attached_characteristics_handler,
@@ -25,6 +23,7 @@ from quorune.semantic_runtime.qualified_attached_settings import (
     HANDLER, CAPABILITY, CREATURE_QUERY, VEHICLE_QUERY, QualifiedAttachedCharacteristicsHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 VEHICLE_TEXT = "As long as enchanted permanent is a Vehicle, it's a creature in addition to its other types."
 STAT_TEXT = 'As long as enchanted permanent is a creature, it gets -3/-0 and loses flying.'
@@ -127,15 +126,9 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         path = Path(cls.temp.name)/'qualified-attachment.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-attached-setting-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Qualified attachment settings', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Qualified attachment settings')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def creature(self, session, card):
         return 'creature' in session.engine._type_parts(
@@ -154,8 +147,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
                     and any(c['k']=='crew' for c in r.get('cost_summary',{}).get('choose_cost',[]))]
         command = {'action_id': offered['id'], 'cost_cards': [crewman.ref], 'pay': 'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         total_power = session.state.stack[-1].context['crew']['total_power']
         self.assertIsNone(self.resolve(session))
         return total_power
@@ -201,8 +193,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         crewman = self.add(session.engine,'Memnite')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman):self.assert_closed(session,card)
-        self.prepare(session,active='B',mana={'C':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, active='B', mana={'C':1,'U':1})
         self.cast(session,'A',aura,[vehicle.ref])
         self.assertIsNone(self.resolve(session))
         self.assertFalse(self.creature(session,vehicle))
@@ -224,13 +215,11 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         crewman = self.add(session.engine,'Memnite')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':3,'U':2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':3,'U':2})
         offered = self.action(session,'A',aura)
         command = {'action_id':offered['id'],'targets':[vehicle.ref],'x':3,'pay':'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         session = self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3,session.state.cards[vehicle.object_id].counters.get('+1/+1',0))
@@ -249,8 +238,7 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         for i in range(3):self.add(session.engine,'Memnite',seat='B',ref='opposing-memnite-'+str(i))
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (aura,vehicle,crewman,donate):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':8,'W':1,'U':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':8,'W':1,'U':1})
         self.cast_for(session,'A',aura,[vehicle.ref],reserve={'U':1})
         self.assertIsNone(self.resolve(session))
         self.assertFalse(self.creature(session,vehicle))
@@ -268,14 +256,12 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         vehicle = self.add(session.engine,'Renegade Freighter')
         private = self.add(session.engine,'Counterspell',seat='C',zone='hand')
         for card in (source,vehicle):self.assert_closed(session,card)
-        self.prepare(session,mana={'C':2,'W':1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C':2,'W':1})
         rows = session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
         offered, = [r for r in rows if r['id'].startswith('activate:'+source.ref+':')]
         command = {'action_id':offered['id'],'targets':[],'pay':'auto'}
         self.reject(session,'B',command)
-        result = session.act('pilot:A',command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',command)
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.assertIsNone(self.resolve(session))
         pilots = [c for c in session.state.cards.values() if c.zone=='battlefield' and c.controller=='A'

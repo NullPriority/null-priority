@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.92 — Living Weapon",
+  "family": "CR 702.92 \u2014 Living Weapon",
   "cases": [
     {
       "rule_id": "702.92",
@@ -11,26 +11,59 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_living_weapon_and_for_mirrodin_lower_distinct_fixed_tokens"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionCompilerTests.test_living_weapon_and_for_mirrodin_lower_distinct_fixed_tokens"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; trigger.keyword.living_weapon owns the ordinary printed ability."]
+      "notes": [
+        "Keyword heading; trigger.keyword.living_weapon owns the ordinary printed ability."
+      ]
     },
     {
       "rule_id": "702.92a",
       "rule_text_sha256": "59ac441752fda5a2209401c6f5d706374cad61260bff154b2f087071c5cb2a96",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.fixed_attachment_keyword_nodes.fixed_attachment_keyword_node", "quorune.token_creation.create_tokens", "quorune.effect_runtime.zones_and_attachments._apply_create_attached_token", "quorune.attachments.attach_objects"],
-      "executable_test_ids": ["tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_living_weapon_creates_germ_and_attaches_before_state_actions", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_token_replacement_attaches_exactly_one_created_token", "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_four_player_token_attachment_triggers_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["copied, granted, removed, text-changed, and noncanonical Living Weapon variants remain unsupported"],
-      "notes": ["The trigger creates a fixed black Phyrexian Germ and attaches the current Equipment to one otherwise interchangeable created Germ before the next state check."]
+      "implementation_components": [
+        "quorune.compiler.fixed_attachment_keyword_nodes.fixed_attachment_keyword_node",
+        "quorune.token_creation.create_tokens",
+        "quorune.effect_runtime.zones_and_attachments._apply_create_attached_token",
+        "quorune.attachments.attach_objects"
+      ],
+      "executable_test_ids": [
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_living_weapon_creates_germ_and_attaches_before_state_actions",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_token_replacement_attaches_exactly_one_created_token",
+        "tests.test_fixed_attachment_actions.FixedAttachmentActionRuntimeTests.test_four_player_token_attachment_triggers_replay",
+        "tests.test_rules_b14w10_702_singles.RulesB14w10LivingWeaponAndMirrodinTests.test_b14w10_living_weapon_70292a_positive_and_departed_source"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B14-w10: CR 702.92a Living weapon trigger creates a 0/0 black Phyrexian Germ token and attaches the entering Equipment before the next state-based action check, handles token-creation doubling and 4-player replay, and creates an unattached Germ (which dies to SBA) if the Equipment leaves before resolution.",
+        "Actionable leftover outside core CR 702.92a: copied, granted, removed, text-changed, and noncanonical Living Weapon variants remain fail-closed."
+      ]
     }
   ]
 }

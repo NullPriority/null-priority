@@ -100,7 +100,7 @@ def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, mo
     state = probe.state
     moving = state.cards[moving.object_id]
     feeder = state.cards[feeder.object_id]
-    paid = replace(moving, counters={})
+    paid = replace(moving, counters={}, keyword_counter_timestamps={})
     paid_state = copy(state)
     paid_state.cards = {**state.cards, moving.object_id: paid}
     grave_host, _ = _graveyard_view(probe, paid)
@@ -116,7 +116,13 @@ def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, mo
     checkpoints = [state, paid_state, grave_host.state, last]
     for amount in range(1, getattr(plan, "queued_activations", 1)):
         intermediate = copy(state)
-        intermediate.cards = {**state.cards, moving.object_id: replace(moving, counters={"+1/+1": amount})}
+        intermediate.cards = {
+            **state.cards,
+            moving.object_id: replace(
+                moving, counters={"+1/+1": amount},
+                keyword_counter_timestamps={k: v for k, v in moving.keyword_counter_timestamps.items() if k == "+1/+1" and amount > 0},
+            ),
+        }
         checkpoints.append(intermediate)
     for checkpoint in checkpoints:
         _require_native_stability(probe, checkpoint)

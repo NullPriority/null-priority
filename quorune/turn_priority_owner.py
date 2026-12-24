@@ -7,7 +7,7 @@ import hashlib
 from contextlib import contextmanager
 from contextvars import ContextVar
 from operator import index
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from .unattachment_triggers import pending_unattachment_snapshots
 from .errors import GameRuleError, StateInvariantError
@@ -20,7 +20,7 @@ from .mana_undo import (
     clear_mana_undo_stack,
     undo_mana_activation,
 )
-from .model import DecisionGroup, GameState, YieldPolicy
+from .model import Capability, DecisionGroup, GameState, YieldPolicy
 from .native_rules import native as _native
 from .permissions import current_turn_controller
 from .semantic_runtime.action_permissions import land_play_permission_options
@@ -31,6 +31,8 @@ from .trigger_processing import start_delayed_trigger_batch
 from .shared_type_doors import shared_type_doors_enabled
 from .turn_priority_model import (
     PriorityGrantPlan,
+    PriorityRotation,
+    priority_members,
     PriorityPassPlan,
     PriorityWindowHolds,
     TurnPriorityHost,
@@ -176,33 +178,61 @@ class TurnPriorityDecisionOwner:
         resolved = seat
         if resolved not in active:
             anchor = resolved or self.state.active_player or active[0]
-            resolved = self.host._next_active_after(anchor)
+            resolved = self._live_recipient(anchor) if resolved is not None else self.host._next_active_after(anchor)
         return PriorityGrantPlan(
             seat=resolved,
             priority_epoch=self.state.priority_epoch + 1,
             cleanup_frame=cleanup_frame,
         )
 
+    @staticmethod
+    def _require_quiet_window(state):
+        from .turn_step_owner import pending_ending_for
+        if getattr(state, "pending_trigger_batches", None) or any(
+                getattr(item, "context", {}).get("trigger_target_selection_pending", False) is not False
+                for item in getattr(state, "stack", ())):
+            raise StateInvariantError("Priority precedes waiting trigger placement")
+        if getattr(state, "annotations", None) and pending_ending_for(state) is not None:
+            raise StateInvariantError("Priority precedes pending turn ending")
+
+    def _live_recipient(self, anchor):
+        from .rules.team_combat import TeamCombat
+        if anchor in self.host.active_seats:
+            return anchor
+        if anchor in self.state.players:
+            for member in TeamCombat.turn_members(self.state, anchor):
+                if member in self.host.active_seats:
+                    return member
+        return self.host._next_active_after(anchor)
+
     def commit_priority_grant(self, plan: PriorityGrantPlan) -> None:
         if plan.seat not in self.host.active_seats:
             raise StateInvariantError("Priority grant seat is no longer active")
         if plan.priority_epoch != self.state.priority_epoch + 1:
             raise StateInvariantError("Priority grant plan is stale")
+        if self.state.game_over or self.state.pending_decision is not None:
+            raise StateInvariantError("Priority grant interrupted")
+        self._require_quiet_window(self.state)
+        cleanup_frame = self.host._active_cleanup_frame() if plan.cleanup_frame else None
+        if plan.cleanup_frame and cleanup_frame is None:
+            raise StateInvariantError("Cleanup priority frame disappeared")
         self.state.priority_player = plan.seat
         self.state.priority_passes = []
         self.state.priority_epoch = plan.priority_epoch
-        if plan.cleanup_frame:
-            cleanup_frame = self.host._active_cleanup_frame()
-            if cleanup_frame is None:
-                raise StateInvariantError("Cleanup priority frame disappeared")
+        if cleanup_frame is not None:
             cleanup_frame["priority_granted"] = True
 
     def grant_priority(self, seat: str | None) -> None:
-        if not self.host._stabilize():
+        if not self.host._stabilize() and self.state.pending_decision is None and not self.state.game_over:
             self.grant_stabilized_priority(seat)
 
     def grant_stabilized_priority(self, seat: str | None) -> None:
         """Grant after the caller completes the SBA loop without intervening mutation."""
+        from .turn_step_owner import pending_ending_for
+        if pending_ending_for(self.state) is not None:
+            self.state.post_resolution_priority_seat = None
+            self.host._enter_step()
+            return
         self.state.post_resolution_priority_seat = None
         if not self.host.active_seats:
             return
@@ -228,6 +258,12 @@ class TurnPriorityDecisionOwner:
                     after="grant_priority",
                 )
                 return
+        while ((table := getattr(self.state, "planar_table", None)) is not None
+                and not self.state.pending_trigger_batches
+                and self.state.pending_decision is None and not self.state.game_over
+                and table.stabilize_phenomena(self.host)):
+            if self.state.game_over or self.state.pending_decision is not None or self.host._stabilize():
+                return
         plan = self.prepare_priority_grant(
             seat,
             cleanup_frame=cleanup_frame is not None,
@@ -245,9 +281,18 @@ class TurnPriorityDecisionOwner:
         ):
             self.state.post_resolution_priority_seat = self.state.active_player
 
+    def granted_special_permissions(self, seat):
+        from .rules.action_catalog import discover_granted_specials
+        return discover_granted_specials(self.host, seat)
+
     def issue_priority(
         self, seat: str, hints: Mapping[str, Any] | None = None
     ) -> DecisionGroup:
+        self._require_quiet_window(self.state)
+        members = priority_members(self.state, seat)
+        if (not members or not set(members).issubset(self.host.active_seats)
+                or len(members) > 1 and seat != self.state.priority_player):
+            raise GameRuleError("Priority group changed")
         hints = dict(hints or self.host._priority_action_hints(seat))
         payload = {
             "stack": [
@@ -261,10 +306,21 @@ class TurnPriorityDecisionOwner:
             "legal": hints,
             "yield_modes": ["none", *_YIELD_MODES],
         }
+        offers = {seat: payload}
+        for partner in members[1:]:
+            # Mirror the dispatch binding for scalar catalog readers. Never
+            # advance an epoch or retain the inspected pilot on failure.
+            holder = self.state.priority_player
+            try:
+                self.state.priority_player = partner
+                offers[partner] = {**payload, "legal": self.host._priority_action_hints(partner)}
+            finally:
+                self.state.priority_player = holder
+        from .permissions import CATALOG_PRIORITY_ACTIONS
         return self.host.permissions.issue(
             kind="priority",
             role="pilot",
-            actors=[seat],
+            actors=members,
             allowed_actions=[
                 "pass",
                 "play_land",
@@ -273,17 +329,94 @@ class TurnPriorityDecisionOwner:
                 "turn_face_up",
                 "suspend",
                 "stage_cast_lifecycle", "companion_to_hand",
+                *(action for action in CATALOG_PRIORITY_ACTIONS
+                  if any(row.get("action") == action for offer in offers.values()
+                         for row in offer["legal"].get("actions", ()))),
                 *(("unlock_room",) if shared_type_doors_enabled(self.state) else ()),
                 "undo_mana",
                 "concede",
             ],
-            payload_by_actor={seat: payload},
+            payload_by_actor=offers,
         )
 
+    @staticmethod
+    def _team_window(state):
+        # The same holder can receive priority on either side's turn.
+        active = getattr(state, "active_player", None)
+        return [state.turn_sequence, active, getattr(state, "phase", None), getattr(state, "step", None),
+                list(priority_members(state, active)),
+                list(getattr(state, "priority_passes", ())),
+                [item.ref for item in getattr(state, "stack", ())], getattr(state, "phase_index", None)]
+
+    @staticmethod
+    def current_priority_members(state, decision: DecisionGroup) -> tuple[str, ...]:
+        TurnPriorityDecisionOwner._require_quiet_window(state)
+        members = priority_members(state, state.priority_player)
+        if (decision.kind != "priority" or not members or tuple(decision.actors) != members
+                or state.game_over or not set(decision.responses).issubset(members)):
+            raise GameRuleError("Priority window changed")
+        if len(members) > 1:
+            from .turn_counter_coordination import MainActionPlan
+            from .permissions import CapabilityManager
+            # CapabilityManager allocates this serial once per prompt, even
+            # when the phase, stack, previous passes and team recur unchanged.
+            serial = state.ref_counters.get("decision")
+            if type(serial) is not int or serial < 1 or decision.decision_id != f"D{serial}":
+                raise GameRuleError("Shared priority grant changed")
+            if not MainActionPlan._same_cursor(
+                    decision.continuation.get("team_window"), TurnPriorityDecisionOwner._team_window(state)):
+                raise GameRuleError("Shared turn changed")
+            for actor, answer in decision.responses.items():
+                if (not isinstance(answer, Mapping) or type(answer.get("action")) is not str
+                        or any(key in answer and answer[key] != actor for key in ("actor", "payer"))):
+                    raise GameRuleError("Invalid team response")
+                if answer["action"] not in CapabilityManager.team_actions(decision, actor):
+                    raise GameRuleError("Team action was not offered to this pilot")
+                if answer["action"] == "pass":
+                    TurnPriorityDecisionOwner.validate_team_pass(state, decision, actor, answer)
+        return members
+
     def complete_priority(self, decision: DecisionGroup) -> None:
-        seat = decision.actors[0]
+        # Payment continuations have their own request authority. Only direct
+        # actions (including grouped mana, land and special actions) come here.
+        members = self.current_priority_members(self.state, decision)
+        if not set(members).issubset(self.host.active_seats):
+            raise GameRuleError("Priority window changed")
+        actions = [actor for actor, answer in decision.responses.items() if answer.get("action") != "pass"]
+        if len(actions) > 1 or not actions and len(decision.responses) != len(members):
+            raise GameRuleError("Incomplete or conflicting priority responses")
+        seat = actions[0] if actions else members[0]
+        if len(members) > 1 and not actions:
+            plan = self.prepare_priority_pass(seat)
+            for actor in members:
+                clear_mana_undo_stack(self.state.players[actor].stats)
+                self.set_yield(actor, decision.responses[actor].get("yield"))
+            self._commit_current_pass(plan, False)
+            return
+        # Bind actor-specific payment and undo continuations after authorization.
         response = dict(decision.responses[seat])
-        action = response.pop("action")
+        action = response.pop("action", None)
+        if action is None:
+            raise GameRuleError("Missing priority action")
+        if len(members) > 1:
+            holder = self.state.priority_player
+            self.state.priority_player = seat
+            try:
+                return self._perform_priority_action(decision, seat, response, action)
+            except Exception:
+                self.state.priority_player = holder
+                raise
+        return self._perform_priority_action(decision, seat, response, action)
+
+    def _perform_priority_action(self, decision, seat, response, action):
+        if action in {"pass", "concede", "undo_mana"}:
+            return self._dispatch_priority_action(decision, seat, response, action)
+        from .semantic_runtime.action_permissions import hold_library_tops
+
+        with hold_library_tops(self.state):
+            self._dispatch_priority_action(decision, seat, response, action)
+
+    def _dispatch_priority_action(self, decision, seat, response, action):
         if action == "pass":
             self._validate_pass_intent(decision, seat, response)
             clear_mana_undo_stack(self.state.players[seat].stats)
@@ -296,6 +429,12 @@ class TurnPriorityDecisionOwner:
                 response=response,
                 entry_action_id=decision.decision_id,
             )
+        elif action == "roll_planar":
+            from .planar import PlanarTable
+            PlanarTable.commit_special(self.host, seat, response)
+        elif action == "granted_special":
+            from .rules.action_catalog import commit_granted_special
+            commit_granted_special(self.host, seat=seat, response=response)
         elif action == "cast" and response.get("prepare_splice") is True:
             from .selection.splice_cast import begin_splice_cast
             begin_splice_cast(self.host, seat, response)
@@ -327,6 +466,100 @@ class TurnPriorityDecisionOwner:
         else:
             raise GameRuleError(f"Unsupported priority action {action}")
 
+    def concede_out_of_turn(
+        self, grant: Capability, response: Mapping[str, Any], *, finish_cleanup: Callable[[], None],
+    ) -> None:
+        """Resolve a session-authorized departure without answering another pilot's prompt."""
+        decision = self.state.pending_decision
+        seat = grant.actor
+        if (decision is None or not decision.actors or seat is None
+                or (decision.kind != "priority" and len(decision.actors) != 1)
+                or grant.consumed or grant.allowed_actions != ["concede_self"]
+                or grant.role != "pilot" or grant.principal != self.host.permissions.pilot_principal(seat)
+                or grant.decision_id != decision.decision_id
+                or grant.created_revision + 1 != self.state.revision
+                or response.get("decision_id") != decision.decision_id):
+            raise GameRuleError("Concession window changed")
+        if decision.kind == "priority":
+            self.current_priority_members(self.state, decision)
+            if (self.state.post_resolution_priority_version != 1
+                    or seat not in self.host.active_seats
+                    or (seat in decision.actors and decision.responses.get(seat, {}).get("action") != "pass")
+                    or self.state.priority_player != decision.actors[0]):
+                raise GameRuleError("Priority window changed")
+        grant.consumed = True
+        actor = decision.actors[0]
+        if decision.kind == "priority":
+            # Rebuild offers and delegated authority after removal of controlled objects.
+            self.host.permissions.invalidate_current()
+            commit_confirmed_concession(self.host, seat, response)
+            if not self.state.game_over and self.state.pending_decision is None:
+                remaining = next((pilot for pilot in decision.actors if pilot in self.host.active_seats), None)
+                recipient = remaining or self._live_recipient(actor)
+                self.state.post_resolution_priority_seat = recipient
+                self.grant_priority(recipient)
+        elif decision.kind == "choice.apnap":
+            from .selection.apnap import APNAP_OPERATION_ID
+
+            selection = decision.continuation.get("selection", {})
+            payload = selection.get("payload", {})
+            state = payload.get("choice_state", {})
+            effect = state.get("effect", {})
+            item = next((obj for obj in self.state.stack if obj.ref == selection.get("stack_ref")), None)
+            if (selection.get("operation_id") != APNAP_OPERATION_ID or item is None
+                    or item.controller == seat or effect.get("zone") != "hand"
+                    or effect.get("then") != "discard" or seat in state.get("player_order", ())
+                    or seat == actor or effect.get("actor") == seat):
+                raise GameRuleError("Concession would change the pending discard")
+            self.host.permissions.invalidate_current()
+            commit_confirmed_concession(self.host, seat, response)
+            if self.state.game_over:
+                return
+            if (self.state.pending_decision is not None or item not in self.state.stack
+                    or actor not in self.host.active_seats or item.controller not in self.host.active_seats):
+                raise GameRuleError("Discard interrupted during concession")
+            if "discard_obligations" in effect:
+                snapshot = self.host._discard_bindings(state)
+            else:
+                self.host._validate_apnap_round(state)
+                options = self.host._choice_options(actor, effect, resume=state["resume"])
+                snapshot = self.host._apnap_private_snapshot(state, actor, options)
+            if snapshot != payload.get("private_incarnations"):
+                raise GameRuleError("Discard changed during concession")
+            self.state.pending_decision = decision
+            self.host.permissions.reissue_pending()
+        elif decision.kind == "cleanup.discard":
+            from .maximum_hand_size import effective_maximum_hand_size
+
+            hand = tuple(self.state.players[actor].zones["hand"])
+            self.host.permissions.invalidate_current()
+            commit_confirmed_concession(self.host, seat, response)
+            if self.state.game_over:
+                return
+            if self.state.pending_decision is not None:
+                raise GameRuleError("Cleanup interrupted by another decision")
+            if actor not in self.host.active_seats:
+                finish_cleanup()
+                return
+            maximum = effective_maximum_hand_size(self.host, actor)
+            excess = 0 if maximum is None else len(hand) - maximum
+            if tuple(self.state.players[actor].zones["hand"]) != hand:
+                raise GameRuleError("Cleanup hand changed during departure")
+            if excess <= 0:
+                finish_cleanup()
+                return
+            if decision.payload_by_actor[actor]["count"] != excess:
+                self.host.permissions.issue(
+                    kind=decision.kind, role=decision.role, actors=[actor],
+                    allowed_actions=decision.allowed_actions,
+                    payload_by_actor={actor: {**decision.payload_by_actor[actor], "count": excess}},
+                )
+                return
+            self.state.pending_decision = decision
+            self.host.permissions.reissue_pending()
+        else:
+            self.host._concede_in_pending_window(seat, response)
+
     def _concede_at_priority(self, seat: str, response: Mapping[str, Any]) -> None:
         commit_confirmed_concession(self.host, seat, response)
         if getattr(self.state, "priority_concession_stabilization_version", None) == 1:
@@ -337,13 +570,24 @@ class TurnPriorityDecisionOwner:
         elif self.state.pending_trigger_batches and not self.state.game_over and (
             getattr(self.state, "initiative", None) is not None or pending_unattachment_snapshots(self.state)
         ):
-            self.complete_special_action(self.host._next_active_after(seat))
+            self.complete_special_action(self._live_recipient(seat))
+
+    @staticmethod
+    def validate_team_pass(state: GameState, decision: DecisionGroup, seat: str, response: Mapping[str, Any]) -> None:
+        mode = response.get("yield")
+        if mode is not None and (type(mode) is not str or mode not in ("none", *_YIELD_MODES)):
+            raise GameRuleError("Unknown team yield mode")
+        TurnPriorityDecisionOwner._check_pass_scope(state, decision, seat, response)
 
     def _validate_pass_intent(self, decision: DecisionGroup, seat: str, response: Mapping[str, Any]) -> None:
+        self._check_pass_scope(self.state, decision, seat, response)
+
+    @staticmethod
+    def _check_pass_scope(state: GameState, decision: DecisionGroup, seat: str, response: Mapping[str, Any]) -> None:
         if "pass_turn_sequence" not in response and "ignored_activation_ids" not in response:
             return
         scope = response.get("pass_turn_sequence")
-        if type(scope) is not int or scope != self.state.turn_sequence:
+        if type(scope) is not int or scope != state.turn_sequence:
             raise GameRuleError("The current turn ended. Arm Pass turn again if needed.")
         ignored = response.get("ignored_activation_ids", [])
         if (
@@ -365,6 +609,9 @@ class TurnPriorityDecisionOwner:
 
         if seat not in self.host.active_seats:
             raise GameRuleError("Special-action seat is no longer active")
+        from .semantic_runtime.action_permissions import finish_special_action_visibility
+
+        finish_special_action_visibility(self.state)
         self.state.priority_player = None
         self.state.priority_passes = []
         if not self.host._stabilize():
@@ -377,13 +624,14 @@ class TurnPriorityDecisionOwner:
         still belongs to the same priority window.
         """
 
+        recipient = None
+        if not self.state.game_over and self.host.active_seats:
+            if getattr(self.state, "pending_decision", None) is not None:
+                raise StateInvariantError("Priority precedes pending decision")
+            self._require_quiet_window(self.state)
+            recipient = self._live_recipient(seat)
         self.state.priority_passes = []
-        if self.state.game_over or not self.host.active_seats:
-            self.state.priority_player = None
-        elif seat in self.host.active_seats:
-            self.state.priority_player = seat
-        else:
-            self.state.priority_player = self.host._next_active_after(seat)
+        self.state.priority_player = recipient
 
     def set_yield(self, seat: str, value: Any) -> None:
         mode = str(value or "none")
@@ -443,6 +691,7 @@ class TurnPriorityDecisionOwner:
         seat: str,
         hints: Mapping[str, Any] | None = None,
     ) -> str:
+        self._require_quiet_window(self.state)
         hints = dict(hints or self.host._priority_action_hints(seat))
         meaningful_actions = []
         ordinary_mana_ids = {
@@ -526,8 +775,9 @@ class TurnPriorityDecisionOwner:
             )
         ):
             return "phase"
-        if self.state.active_player == seat and (
-            policy.created_active_player != seat
+        active = seat in priority_members(self.state, self.state.active_player)
+        if active and (
+            policy.created_active_player != self.state.active_player
             or policy.created_turn_sequence != self.state.turn_sequence
             or policy.created_priority_epoch != self.state.priority_epoch
             or (
@@ -540,7 +790,7 @@ class TurnPriorityDecisionOwner:
             )
         ):
             return "phase"
-        if policy.mode == "until_my_turn" and self.state.active_player == seat:
+        if policy.mode == "until_my_turn" and active:
             return "phase"
         if policy.stack_signature != self.stack_signature():
             return "stack"
@@ -598,6 +848,7 @@ class TurnPriorityDecisionOwner:
     def signature_has_actions(
         self, seat: str, hints: Mapping[str, Any] | None = None
     ) -> bool:
+        self._require_quiet_window(self.state)
         hints = dict(hints or self.host._priority_action_hints(seat))
         return any(hints.get(key) for key in ("cast", "lands", "abilities")) or (
             self.state.config.priority_special_actions_version == 1
@@ -664,17 +915,38 @@ class TurnPriorityDecisionOwner:
     def prepare_priority_pass(self, seat: str) -> PriorityPassPlan:
         if self.state.priority_player != seat:
             raise GameRuleError(f"{seat} does not have priority")
+        rotation = self.host
+        config = getattr(self.state, "config", None)
+        if getattr(config, "giant_teams", None) or getattr(config, "archenemy_seat", None):
+            rotation = PriorityRotation.read(self.state, self.host.active_seats, seat)
+            previous = [priority_members(self.state, actor) for actor in self.state.priority_passes]
+            represented = [next((a for a in rotation.active_seats if a in group), None)
+                           for group in previous]
+            if None in represented or seat in represented or len(set(represented)) != len(previous):
+                raise StateInvariantError("Invalid team priority passes")
         return _native.prepare_priority_pass(
-            self.host, self.state, seat, StateInvariantError, PriorityPassPlan,
+            rotation, self.state, seat, StateInvariantError, PriorityPassPlan,
         )
 
     def commit_priority_pass(
         self, plan: PriorityPassPlan, *, automatic: bool = False
     ) -> None:
+        # A split prepare/commit can straddle a departure or stack change
+        # without changing the holder. Recompute through the same Rust planner.
+        if (self.state.priority_player != plan.seat or plan.seat not in self.host.active_seats
+                or self.prepare_priority_pass(plan.seat) != plan):
+            raise StateInvariantError("Priority pass plan is stale")
+        if len(priority_members(self.state, plan.seat)) > 1:
+            raise GameRuleError("Team priority requires every member to pass")
+        self._commit_current_pass(plan, automatic)
+
+    def _commit_current_pass(self, plan: PriorityPassPlan, automatic: bool) -> None:
         _native.commit_priority_pass(self.host, self.state, plan, automatic, StateInvariantError)
 
     def pass_priority(self, seat: str, *, automatic: bool = False) -> None:
-        self.commit_priority_pass(
+        if len(priority_members(self.state, seat)) > 1:
+            raise GameRuleError("Team priority requires every member to pass")
+        self._commit_current_pass(
             self.prepare_priority_pass(seat),
             automatic=automatic,
         )
@@ -769,6 +1041,11 @@ class TurnPriorityDecisionOwner:
                 return
             if not self.state.started:
                 return
+            if getattr(self.state, "annotations", None):
+                from .turn_step_owner import pending_ending_for
+                if pending_ending_for(self.state) is not None:
+                    self.host._enter_step()
+                    continue
             if self.state.post_resolution_priority_seat is not None:
                 self.grant_priority(self.state.post_resolution_priority_seat)
                 continue
@@ -780,10 +1057,14 @@ class TurnPriorityDecisionOwner:
                 continue
             if self.state.priority_player is not None:
                 if resume_from is not None:
-                    self.state.priority_player = self.host._next_active_after(resume_from)
+                    self.state.priority_player = self._live_recipient(resume_from)
                     self.state.priority_concession_resume_from = None
                 seat = self.state.priority_player
                 stack_depth = len(self.state.stack)
+                # No individual yield, shortcut or empty catalog can waive another pilot's input.
+                if len(priority_members(self.state, seat)) > 1:
+                    self.issue_priority(seat)
+                    return
                 if self._shortcut_priority_window(seat):
                     if self.state.pending_decision is None:
                         pass_depth = stack_depth
@@ -864,8 +1145,14 @@ class TurnPriorityDecisionOwner:
 
 def commit_confirmed_concession(host, seat, response):
     """Commit the seat's confirmed departure through the game owner."""
-    clear_mana_undo_stack(host.state.players[seat].stats)
     if response.get("confirm_concede") is not True:
         raise GameRuleError("Concession requires explicit confirmation")
+    if host.state.game_over or seat not in host.active_seats:
+        raise GameRuleError("Only a current participant may concede")
+    from .state_based_execution import OutcomeRoster
+    roster = OutcomeRoster.current(host)
+    departing = roster.resolve(losses=(seat,)).losses
+    for player in departing:
+        clear_mana_undo_stack(host.state.players[player].stats)
     host.state.priority_passes = []
-    host._eliminate_players([seat], reason="conceded")
+    host._eliminate_players(list(departing), reason="conceded")

@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-57-mogg-assassin",
+      "card_name": "Mogg Assassin",
+      "face_name": "Mogg Assassin",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{T}: You choose target creature an opponent controls, and that opponent chooses target creature. Flip a coin. If you win the flip, destroy the creature you chose. If you lose the flip, destroy the creature your opponent chose."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "cost": {
+            "tap": true
+          },
+          "template_id": "p2-b3-57-mogg-assassin-v1",
+          "effects": [
+            {
+              "op": "p2_b3_57_mogg_assassin",
+              "p2_b3_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-57",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-701-7",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "activated.mogg_assassin.coin_flip_destroy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MoggAssassinChoiceHandler and MoggAssassinIntent: controller chooses target creature an opponent controls, that opponent chooses target creature, controller flips a coin, and the chosen creature corresponding to the flip outcome is destroyed (CR 608.2b / CR 705.1).",
+          "event": "activate"
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-57-planar-chaos",
+      "card_name": "Planar Chaos",
+      "face_name": "Planar Chaos",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, flip a coin. If you lose the flip, sacrifice this enchantment."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "template_id": "p2-b3-57-planar-chaos-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_57_planar_chaos_upkeep",
+              "p2_b3_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-57",
+            "cr-603-2",
+            "cr-701-17",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "trigger.planar_chaos.upkeep_coin_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PlanarChaosUpkeepChoiceHandler and PlanarChaosUpkeepIntent: at the beginning of controller's upkeep, controller flips a coin and sacrifices Planar Chaos if they lose the flip."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever a player casts a spell, that player flips a coin. If they lose the flip, counter that spell."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b3-57-planar-chaos-cast-v1",
+          "effects": [
+            {
+              "op": "p2_b3_57_planar_chaos_cast",
+              "p2_b3_57_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-57",
+            "cr-603-2",
+            "cr-701-5",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "trigger.planar_chaos.cast_coin_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PlanarChaosCastChoiceHandler and PlanarChaosCastIntent: whenever any player casts a spell, that player flips a coin and the spell is countered if they lose the flip."
+        }
+      ]
+    }
+  ]
+}

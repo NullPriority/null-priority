@@ -6,23 +6,43 @@ from . import regex_working_set as re
 from dataclasses import replace
 
 from ..attack_batch_model import QUALIFIED_ATTACK_BATCH_VARIANT
-from ..hand_entry_queries import decode_hand_entry_queries
+from ..hand_entry_queries import attacking_creature_count_hand_query, decode_hand_entry_queries
 from ..rules.attacking_card_entry import (
     ATTACKING_HAND_ENTRY_VERSION, ATTACKING_HAND_RETURN_VERSION, DelayedAttackingHandReturn,
     SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC,
     SOURCE_GRAVEYARD_IDENTITY,
     attacking_entry_choice,
 )
-from .hand_entry_templates import fixed_private_hand_entry_effect_template
+from .hand_entry_templates import FIXED_PRIVATE_HAND_ENTRY_MECHANIC, fixed_private_hand_entry_effect_template
 from .optional_payment_templates import fixed_optional_mana_payment_template
 from .reanimation_templates import fixed_target_reanimation_effect_template
 
 
 _ATTACKING = re.compile(r"(?P<move>(?:You may put|Return|Put) .+? the battlefield) tapped and attacking\.?", re.I)
+_ATTACKING_COUNT_HAND_CREATURE = re.compile(
+    r"You may put a creature card with mana value X or less from your hand "
+    r"onto the battlefield tapped and attacking, where X is the number of attacking creatures you control\.?",
+    re.I,
+)
 
 
 def fixed_attacking_card_entry_template(text):
     material = text.strip()
+    if _ATTACKING_COUNT_HAND_CREATURE.fullmatch(" ".join(material.split())) is not None:
+        effect = {
+            "op": "put_card_from_hand",
+            "player": "$controller",
+            "query": attacking_creature_count_hand_query(),
+            "tapped": True,
+            "schema_version": ATTACKING_HAND_ENTRY_VERSION,
+            "attacking_entry": True,
+        }
+        return (
+            "fixed-private-hand-entry-attacking-creature-count-attacking-v3",
+            (effect,),
+            None,
+            (FIXED_PRIVATE_HAND_ENTRY_MECHANIC, "fixed-public-zone-move"),
+        )
     hand_return_prefix = None
     folded = material.casefold()
     if "tapped and attacking." in folded and folded.endswith("at the beginning of the next end step."):

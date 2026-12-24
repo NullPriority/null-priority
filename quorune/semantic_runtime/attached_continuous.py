@@ -18,6 +18,7 @@ from ..ability_fragments import (
 )
 from ..granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD, GrantedActivatedAbilitySpec
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+from ..rules.source_references import GrantedSourceReference, SourceReferenceError
 from .component_registry import exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .continuous_components import ContinuousEffectSourceContext
@@ -112,6 +113,108 @@ def _ability_fragment_values(
             raise SemanticNodeError(str(exc)) from exc
         result.append(dict(candidate))
     return tuple(result)
+
+
+GRANTED_SOURCE_REFERENCES_ANNOTATION = "granted_source_references"
+_GRANTED_SOURCE_REF_REQUIRED_FIELDS = frozenset({
+    "granting_source_object_id",
+    "printed_name",
+    "current_object_id",
+})
+_GRANTED_SOURCE_REF_ALLOWED_FIELDS = _GRANTED_SOURCE_REF_REQUIRED_FIELDS | frozenset({
+    "granted_to_object_id",
+    "schema_version",
+})
+
+
+def _coerce_granted_source_reference(
+    reference: GrantedSourceReference | Mapping[str, Any],
+) -> GrantedSourceReference:
+    if isinstance(reference, GrantedSourceReference):
+        return reference
+    if not isinstance(reference, Mapping):
+        raise SemanticNodeError(
+            "granted_source_references entry must be a mapping or GrantedSourceReference"
+        )
+    keys = set(reference)
+    if not _GRANTED_SOURCE_REF_REQUIRED_FIELDS <= keys or not keys <= _GRANTED_SOURCE_REF_ALLOWED_FIELDS:
+        raise SemanticNodeError(
+            "granted_source_references entry has missing or unknown fields"
+        )
+    try:
+        return GrantedSourceReference(
+            granting_source_object_id=reference["granting_source_object_id"],
+            printed_name=reference["printed_name"],
+            current_object_id=reference["current_object_id"],
+            granted_to_object_id=reference.get("granted_to_object_id"),
+            schema_version=reference.get("schema_version", 1),
+        )
+    except SourceReferenceError as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
+def rebind_granted_source_reference(
+    reference: GrantedSourceReference | Mapping[str, Any],
+    *,
+    new_object_id: str,
+    to_zone: str,
+    moved_by_granted_ability: bool,
+) -> GrantedSourceReference:
+    """CR 201.5a: rebind a granting-source reference only after a public-zone move by that ability."""
+    bound = _coerce_granted_source_reference(reference)
+    try:
+        return bound.rebind_after_public_zone_move(
+            new_object_id,
+            to_zone=to_zone,
+            moved_by_granted_ability=moved_by_granted_ability,
+        )
+    except SourceReferenceError as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
+def rebind_granted_source_references_for_card(
+    card: Any,
+    *,
+    ability_key: str,
+    old_source_object_id: str,
+    new_source_object_id: str,
+    to_zone: str,
+    moved_by_granted_ability: bool,
+) -> GrantedSourceReference | None:
+    """CR 201.5a: update a card's bound source reference if its granting source moves to a public zone."""
+    if type(ability_key) is not str or not ability_key.strip():
+        raise SemanticNodeError("ability_key must be a nonempty string")
+    if type(old_source_object_id) is not str or not old_source_object_id.strip():
+        raise SemanticNodeError("old_source_object_id must be a nonempty string")
+    raw_refs = card.annotations.get(GRANTED_SOURCE_REFERENCES_ANNOTATION)
+    if raw_refs is None:
+        return None
+    if not isinstance(raw_refs, Mapping):
+        raise SemanticNodeError("granted_source_references must be a mapping")
+    entry = raw_refs.get(ability_key)
+    if entry is None:
+        return None
+    bound = _coerce_granted_source_reference(entry)
+    # Strictly ignore same-name impostors and stale incarnations.
+    if not bound.matches_object(old_source_object_id):
+        return bound
+    rebound = rebind_granted_source_reference(
+        bound,
+        new_object_id=new_source_object_id,
+        to_zone=to_zone,
+        moved_by_granted_ability=moved_by_granted_ability,
+    )
+    if rebound != bound:
+        updated = dict(raw_refs)
+        updated[ability_key] = {
+            "granting_source_object_id": rebound.granting_source_object_id,
+            "printed_name": rebound.printed_name,
+            "current_object_id": rebound.current_object_id,
+            "granted_to_object_id": rebound.granted_to_object_id,
+            "schema_version": rebound.schema_version,
+        }
+        card.annotations[GRANTED_SOURCE_REFERENCES_ANNOTATION] = updated
+    return rebound
 
 
 def _bind_granting_attachment(fragments, context):
@@ -476,7 +579,9 @@ class AttachedFixedCharacteristicsHandler:
                 return ()
             node = replace(node, base_power=quantity, base_toughness=quantity, quantity=None)
         from ..protection_attachment_exceptions import bind_attached_protection_exceptions
-        node=bind_attached_protection_exceptions(node,context.source_logical_object_id)
+        node = bind_attached_protection_exceptions(
+            node, context.source_logical_object_id, context.attached_object.logical_object_id,
+        )
         node = replace(node, add_ability_fragments=_bind_granting_attachment(node.add_ability_fragments, context))
         common = {
             "source_id": context.source_object_id,
@@ -515,4 +620,7 @@ __all__ = [
     "ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID",
     "AttachedFixedCharacteristicsHandler",
     "AttachedFixedCharacteristicsNode",
+    "GRANTED_SOURCE_REFERENCES_ANNOTATION",
+    "rebind_granted_source_reference",
+    "rebind_granted_source_references_for_card",
 ]

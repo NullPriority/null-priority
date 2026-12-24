@@ -1,10 +1,13 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
 import tempfile
 import unittest
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.ability_fragments import ability_fragment_from_dict
 from quorune.compiler.continuous_templates import (
@@ -31,6 +34,7 @@ from quorune.semantic_runtime.continuous_components import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.trigger_participation import WardSpec
+from native_database_fixture import native_database_teardown
 
 
 def anthem_descriptor() -> dict:
@@ -100,9 +104,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -114,14 +116,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, name: str):
@@ -484,8 +479,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
         session.decisions.clear()
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         thopter = next(
             card
             for card in engine.state.cards.values()
@@ -493,11 +487,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
         )
         self.assertEqual(2, engine._numeric_stat(thopter.object_id, "power"))
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "continuous-anthem-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "continuous-anthem-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_continuous_component(self):
@@ -564,6 +554,26 @@ class SharedLayerRecipientTests(unittest.TestCase):
                 self.assertEqual(4 if qualifies else 2,result.characteristics["power"])
                 self.assertEqual(qualifies,"Menace" in result.characteristics["abilities"])
                 self.assertEqual(not qualifies,"Creature" in result.characteristics["card_types"])
+
+    def test_live_membership_after_ability_removal_and_control_return(self):
+        # 613.5-6. Membership is shared within one evaluation only.
+        strip = ContinuousEffect("strip", "other", Layer.ABILITY, "6", 3,
+            (ContinuousOperation("remove_all_abilities"),))
+        plan = (*self.effects(), strip)
+        def read(controller):
+            base = CharacteristicState("Subject", controller=controller,
+                card_types={"Creature"}, power=2, toughness=3)
+            return evaluate_continuous_effects(base, plan,
+                context={"owner":"B","object_id":"recipient","logical_object_id":"recipient:1"})
+
+        original = read("A")
+        self.assertEqual(original.applied_effects, ("start", "keywords", "strip", "stats"))
+        self.assertEqual(original.characteristics["abilities"], [])
+        self.assertEqual(original.characteristics["power"], 4)
+        returned = read("B")
+        self.assertEqual(returned.applied_effects, ("strip",))
+        self.assertEqual(returned.characteristics["power"], 2)
+        self.assertEqual(original, read("A"))
 
     def test_replay_codec_keeps_legacy_shapes_and_rejects_orphan_or_foreign_followers(self):
         from dataclasses import replace
@@ -679,6 +689,7 @@ class SharedLayerRecipientTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -795,8 +806,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         target = self.add(engine,"Shock",seat="B",zone="graveyard",ref="borrowed-spell")
         for card in (source, plunder, target):
             self.assert_closed(session,card)
-        self.prepare(session,mana={"C":1,"U":5,"B":1,"R":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":1,"U":5,"B":1,"R":1})
         self.cast_for(session,"A",source,reserve={"U":4})
         self.assertIsNone(self.resolve(session))
         self.priority(session,"A")
@@ -804,8 +814,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id":offer["id"],"targets":[target.ref],"pay":"auto"}
         if offer.get("cost_options"):
             command["cost_option"]=offer["cost_options"][0]["id"]
-        accepted = session.act("pilot:A",command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("semantic.choice",self.resolve(session).kind)
         choices = session.packet("pilot:A",full=True)["decision"]["ctx"]["cast_options"]
         command = {"action_id":"choose","choice":"cast",
@@ -814,8 +823,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertFalse(session.act("pilot:D",command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        choice = session.act("pilot:A",command)
-        self.assertTrue(choice.ok,choice.summary)
+        choice = scenario.accepted_action(self, session.act, "pilot:A",command)
         self.assertEqual("B",session.state.cards[target.object_id].owner)
         self.assertIsNone(self.resolve(session))
         created = [card for card in session.state.cards.values() if card.is_token and card.zone=="battlefield"]
@@ -831,8 +839,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         control = self.add(session.engine,"Mind Control",seat="B",zone="hand")
         self.assert_closed(session,source)
         prior = tuple(session.engine._numeric_stat(source.object_id, k) for k in ("power","toughness"))
-        self.prepare(session,actor="B",active="B",mana={"C":3,"U":2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C":3,"U":2})
         self.cast_for(session,"B",control,[source.ref])
         self.assertIsNone(self.resolve(session))
         current = session.state.cards[source.object_id]
@@ -857,15 +864,13 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(session,card)
         change_control(engine,forest.object_id,"A",reason="Set up the first borrowed land")
         change_control(engine,island.object_id,"A",reason="Set up the second borrowed land")
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.assert_modifier(session,forest,True)
         self.assert_modifier(session,island,False)
         self.assert_stats(session,forest,(3,3))
         offers=session.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
         offer=next(row for row in offers if row.get("card")==enabler.ref and row["action"]=="play_land")
-        accepted=session.act("pilot:A",{"action_id":offer["id"]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A",{"action_id":offer["id"]})
         for card in (forest,island):
             self.assert_modifier(session,card,True)
             self.assert_stats(session,card,(3,3))
@@ -882,8 +887,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.assert_closed(session,source)
         self.assert_closed(session,aura)
         change_control(session.engine,target.object_id,"A",reason="Set up an existing borrowed creature")
-        self.prepare(session,actor="B",active="B",mana={"C":2,"G":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"C":2,"G":1})
         self.assert_modifier(session,target,True)
         self.cast_for(session,"B",aura,[source.ref])
         self.assertIsNone(self.resolve(session))
@@ -904,8 +908,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         self.add(engine,"Don Andres, the Renegade")
         aura = self.add(engine,"Mind Control",zone="hand")
         target = self.add(engine,"Grizzly Bears",seat="B")
-        self.prepare(session,mana={"C":3,"U":2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C":3,"U":2})
         self.cast_for(session,"A",aura,[target.ref])
         original = control_effects._commit_control_change
         committed = []
@@ -966,7 +969,7 @@ class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
 
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         tests = set(discover_tests(ROOT).values())
         def rebuilt(value):

@@ -1,5 +1,6 @@
 """City of Death copies only a current, controlled non-Saga token."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from pathlib import Path
@@ -52,10 +53,7 @@ class CityOfDeathTests(InheritedNativeFixture, unittest.TestCase):
             characteristics={"type_line": "Token Artifact", "colors": [], "keywords": []})
         saga_template = self.add(game.engine, CITY, seat="C", ref="city-of-death-copy-template")
         saga, = game.engine.create_token("A", name="", copy_of=saga_template.ref)
-        self.assert_closed(game, city)
-        self.assert_closed(game, proliferate)
-        self.prepare(game, mana={"C": 6, "G": 3, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, city, proliferate, mana={"C": 6, "G": 3, "U": 3})
         self.settle(game)
         earlier_treasures = set(self._treasures(game, "A"))
         self.cast_for(game, "A", city, reserve={"U": 1})

@@ -1,37 +1,27 @@
+import scenario_protocol_fixture as scenario
 from contextlib import contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.phasing import phase_out_permanent
 from quorune.player_result_events import PLAYER_LOST_GAME_EVENT
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_priority_model import ELIMINATION_EVENT_VERSION_FIELD, read_elimination_event_version
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "priority-concession.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/priority-concession-stabilization-cards.json",
-            ROOT / "tests/fixtures/current-life-effect-amount-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Priority concession", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="priority-concession.sqlite3",
+        sources=(
+            "priority-concession-stabilization-cards.json",
+            "current-life-effect-amount-cards.json",
+        ),
+        deck_name="Priority concession",
+    )
 
     def board(self, seed, *, observer=False, legacy=False):
         game = self.session(seed)
@@ -49,15 +39,13 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         if legacy:
             game.state.priority_concession_stabilization_version = None
         game.state.players["C"].mana_pool["G"] = 1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertEqual(1, game.engine._numeric_stat(source.object_id, "toughness"))
         self.priority(game, "B")
         return game, source, artist
 
     def concede_at_priority(self, game):
-        result = game.act("pilot:B", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["B"].in_game)
 
     def test_actual_concession_stabilizes_the_zero_toughness_creature_before_priority(self):
@@ -79,8 +67,7 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         self.assertEqual("B", game.state.priority_concession_resume_from)
         game = self.replay(game, load=True)
         self.assertEqual("B", game.state.priority_concession_resume_from)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         self.assertEqual(1, self.trigger_count(game, artist))
         self.assertEqual(("priority", ["C"]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
         self.assertIsNone(game.state.priority_concession_resume_from)
@@ -93,8 +80,7 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         attacker = self.add(game.engine, "Grizzly Bears", ref="concession-attacker")
         attacker.acquired_control_turn_count = -1
         self.add(game.engine, "Grizzly Bears", seat="B", ref="concession-blocker")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: (
             current.state.step == "combat_damage" and current.pending_principals() == ["pilot:B"]
@@ -164,8 +150,7 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         shock = self.add(game.engine, "Shock", zone="hand", ref="loss-witness-shock")
         self.assert_closed(game, shock)
         game.state.players["B"].life = 2
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         return game, shock, borrowed, phased, hidden
 
     def test_committed_player_loss_publishes_only_phased_in_departures(self):

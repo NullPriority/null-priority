@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR603.7g and pinned rulings distinguish permission use from spell timing."""
 
@@ -18,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 import test_temporary_cast_restrictions as controls
 import test_fixed_copy_type_exceptions as copy_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ClassicFlashCastTests(unittest.TestCase):
@@ -43,11 +45,9 @@ class ClassicFlashCastTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/classic-flash-cards.json',ROOT/'tests/fixtures/additional-conditional-modifier-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/temporary-cast-restriction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Classic instant permissions',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Classic instant permissions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered_cast(self,session,source,payment,targets=(),**choices):
         self.priority(session,'A');matches=[r for r in self.offered(session,'A') if r['id']=='cast:'+source.ref]
@@ -143,6 +143,28 @@ class ClassicFlashCastTests(unittest.TestCase):
         self.assertEqual("graveyard", session.state.cards[creature.object_id].zone)
         self.assertFalse(session.state.delayed_triggers)
         self.replay(session, load=True)
+
+    def test_cleanup_follows_only_the_versioned_permanent_successor(self):
+        for version, delta in ((None, 0), (1, 1)):
+            with self.subTest(version=version):
+                session = self.session(751555 + delta)
+                source = self.add(session.engine, "Lightning Reflexes", zone="hand")
+                body = self.add(session.engine, "Grizzly Bears")
+                self.prepare(session, actor="B", active="B")
+                session.state.permanent_entry_identity_version = version
+                session.state.players["A"].mana_pool.update({"R": 1, "C": 1})
+                self.checkpoint(session)
+                self.offered_cast(session, source, {"R": 1, "C": 1}, [body.ref])
+                spell = session.state.cards[source.object_id]
+                expected = spell.zone_change_counter + delta
+                self.assertEqual(spell.logical_object_id, session.state.delayed_triggers[0].source_logical_object_id)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                permanent = session.state.cards[source.object_id]
+                self.assertEqual(("battlefield", expected), (permanent.zone, permanent.zone_change_counter))
+                self.next_cleanup_trigger(session, source)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
 
     def test_actual_lightning_reflexes_off_turn_grants_stats_then_sacrifices_at_next_cleanup(self):
         session=self.session(751500);source=self.add(session.engine,'Lightning Reflexes',zone='hand')
@@ -369,7 +391,7 @@ class ClassicFlashCastTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for withdrawn in (cap,'trigger.placement.apnap'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==withdrawn).update(status='blocked',blockers=['withdrawn intrinsic timing/cleanup dependency'])

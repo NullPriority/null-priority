@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Fixed Emerge reduces total generic cost after increases (CR 702.119)."""
 
@@ -25,6 +28,7 @@ from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_fixed_copy_type_exceptions as copies
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-emerge-cards.json'
@@ -37,7 +41,8 @@ class FixedEmergeModelTests(unittest.TestCase):
         vector['GENERIC'] = 99
         self.assertEqual(5, spec.requirements['GENERIC'])
         self.assertEqual(spec, FixedManaEmergeSpec.from_dict(spec.to_dict()))
-        for total, mana_value, expected in (('{6}{U}', 0, '{6}{U}'), ('{6}{U}', 5, '{1}{U}'),
+        for total, mana_value, expected in (('{5}{U}', 4, '{1}{U}'), ('{5}{U}', 8, '{U}'),
+                ('{6}{U}', 0, '{6}{U}'), ('{6}{U}', 5, '{1}{U}'),
                 ('{6}{U}', 15, '{U}'), ('{6}{U}{C}', 15, '{U}{C}'), ('{U}{U}', 15, '{U}{U}')):
             with self.subTest(total=total, mana_value=mana_value):
                 original = mana_cost_to_vector(total)[0]
@@ -81,13 +86,73 @@ class FixedEmergeCompilerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 FixedManaEmergeHandler().validate({**descriptor, **change})
 
+    def test_artifact_query_has_closed_version_and_requires_independent_admission(self):
+        from quorune.emerge_model import EMERGE_ARTIFACT_CAPABILITY
+        from quorune.semantic_runtime.emerge import FixedManaEmergeHandler
+
+        ordinary = self.compile().faces[0].nodes[0].handlers[0]['emerge']
+        self.assertEqual({'schema_version', 'instance_id', 'requirements'}, set(ordinary))
+        self.assertEqual(ordinary, FixedManaEmergeSpec.from_dict(ordinary).to_dict())
+        ir = self.compile('Emerge from artifact {5}{U}')
+        self.assertNotEqual('exact', ir.status)
+        node = ir.faces[0].nodes[0]
+        descriptor, = node.handlers
+        spec = FixedManaEmergeHandler().validate(descriptor)
+        self.assertIn(EMERGE_ARTIFACT_CAPABILITY, spec.capabilities)
+        self.assertIn(EMERGE_ARTIFACT_CAPABILITY, node.capability_dependencies)
+        self.assertFalse(node.exact)
+        self.assertEqual(('artifact',), spec.sacrifice_query.types_all)
+        self.assertEqual(spec, FixedManaEmergeSpec.from_dict(spec.to_dict()))
+        self.assertNotEqual(spec.fingerprint, FixedManaEmergeSpec.from_dict(ordinary).fingerprint)
+        for change in ({'quality': 'creature'}, {'quality': 'artifacts'}, {'quality': None},
+                {'schema_version': 1}, {'schema_version': True}, {'controller': 'B'}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                FixedManaEmergeSpec.from_dict({**spec.to_dict(), **change})
+        with self.assertRaises(ValueError):
+            FixedManaEmergeSpec.from_dict({**ordinary, 'schema_version': 2})
+
+    def test_emerge_runtime_dependencies_follow_payload_without_claimed_capabilities(self):
+        from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
+        from quorune.emerge_model import EMERGE_ARTIFACT_CAPABILITY
+        from quorune.semantics import SemanticProgram
+
+        for text, artifact in (('Emerge {5}{U}', False), ('Emerge from artifact {5}{U}', True)):
+            with self.subTest(text=text):
+                node = self.compile(text).faces[0].nodes[0]
+                program = SemanticProgram(key='fixture:emerge', label=text,
+                    event=node.event, active_zone=node.active_zone, handlers=deepcopy(list(node.handlers)),
+                    provenance={'template_id': node.template_id})
+                required, blockers = program_dynamic_runtime_requirements(program)
+                self.assertFalse([b for b in blockers if b.startswith('runtime_emerge:')])
+                self.assertIn(EMERGE_CAPABILITY, required)
+                self.assertEqual(artifact, EMERGE_ARTIFACT_CAPABILITY in required)
+                self.assertEqual([], program.capability_dependencies)
+                # Stored data is mutable. A missing, duplicated, or swapped
+                # component must never drop to the ordinary envelope minimum.
+                duplicate = deepcopy(program)
+                duplicate.handlers *= 2
+                missing = deepcopy(program)
+                missing.handlers.clear()
+                stripped = deepcopy(missing)
+                stripped.provenance.clear()
+                stripped.coverage.append('fixed_mana_emerge')
+                swapped = deepcopy(program)
+                swapped.provenance['template_id'] = 'fixed-mana-emerge-v1' if artifact else 'fixed-mana-emerge-v2'
+                wrong_zone = deepcopy(program)
+                wrong_zone.active_zone = 'battlefield'
+                malformed = deepcopy(program)
+                malformed.handlers[0]['emerge']['quality'] = 'land'
+                for corrupted in (duplicate, missing, stripped, swapped, wrong_zone, malformed):
+                    _, blocked = program_dynamic_runtime_requirements(corrupted)
+                    self.assertTrue(any(b.startswith('runtime_emerge:invalid:') for b in blocked), blocked)
+
     def test_emerge_unknown_costs_forms_siblings_and_withdrawn_owners_fail_closed(self):
         for text in ('Emerge {X}{U}', 'Emerge {W/U}', 'Emerge from artifacts {5}{U}',
                 'Emerge {5}{U}\nEmerge {4}{U}', 'Emerge {5}{U}\nRewrite history.'):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', self.compile(text).status)
         self.assertNotEqual('exact', self.compile(type_line='Land').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (EMERGE_CAPABILITY, 'casting.additional_cost.fixed_sacrifice'):
             value = deepcopy(raw)
             next(r for r in value['capabilities'] if r['id'] == capability).update(status='blocked', blockers=['owner omitted'])
@@ -111,16 +176,11 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'emerge.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Emerge witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
+            ROOT / 'tests/fixtures/conditional-flash-cards.json'], path)
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Emerge witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_emerge_uses_sacrificed_mana_value_after_cost_increases_and_casts_normally(self):
         for name, generic in (('Autochthon Wurm', 0), ('Glass Golem', 1)):
@@ -166,15 +226,43 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
                     self.assertNotIn(drawn.ref, json.dumps(session.packet('pilot:' + seat, full=True)))
                 self.replay(session)
 
+    def test_emerge_four_generic_credit_and_excess_never_replaces_blue(self):
+        from quorune.rules.casting.emerge_costs import emerge_base_options
+
+        for name, blue, expected in (('Colossal Rattlewurm', 1, '{1}{U}'),
+                ('Autochthon Wurm', 1, '{U}'), ('Autochthon Wurm', 0, None)):
+            with self.subTest(name=name, blue=blue):
+                session = self.session(70211911 + blue)
+                source = self.add(session.engine, 'Wretched Gryff', zone='hand')
+                victim = self.add(session.engine, name)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 1, 'U': blue})
+                base, = emerge_base_options(session.engine, 'A', source, commander_tax=0, enabled=True)
+                action = 'cast:' + source.ref
+                fields = {'cost_option': base['id'], 'sacrifice_cards': [victim.ref], 'pay': 'auto'}
+                if expected is None:
+                    self.reject(session, action, **fields)
+                    self.assertEqual('battlefield', session.state.cards[victim.object_id].zone)
+                    self.assertEqual('hand', session.state.cards[source.object_id].zone)
+                    continue
+                actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+                offer = next(row for row in actions if row['id'] == action)
+                option = next(row for row in offer['cost_options'] if row['id'] == base['id'])
+                self.assertEqual(mana_cost_to_vector(expected)[0], option['requirements'])
+                result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action, **fields})
+                self.assertEqual('graveyard', session.state.cards[victim.object_id].zone)
+                self.assertEqual('stack', session.state.cards[source.object_id].zone)
+                pool = session.state.players['A'].mana_pool
+                self.assertEqual(0, pool.get('U', 0))
+                self.assertEqual(int(expected == '{U}'), pool.get('C', 0))
+                self.replay(session, load=True)
+
     def test_actual_ordinary_cast_pays_printed_cost_and_keeps_the_creature(self):
         session = self.session(70211903)
         engine = session.engine
         source = self.add(engine, 'Wretched Gryff', zone='hand', ref='ordinary-emerge-card')
         creature = self.add(engine, 'Glass Golem', ref='ordinary-unsacrificed-creature')
         self.add(engine, 'Sphere of Resistance', ref='ordinary-emerge-increase')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 8})
         result = session.act('pilot:A', {'action_id': 'cast:' + source.ref, 'cost_option': 'normal', 'pay': 'auto'})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual('battlefield', session.state.cards[creature.object_id].zone)
@@ -229,10 +317,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         template = self.add(engine, 'Glass Golem', ref='copied-emerge-template')
         clone = self.add(engine, 'Clone', zone='hand', ref='copied-emerge-creature')
         self.add(engine, 'Sphere of Resistance', ref='copied-emerge-increase')
-        self.assert_closed(session, source)
-        self.assert_closed(session, clone)
-        self.prepare(session, mana={'C': 5, 'U': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, clone, mana={'C': 5, 'U': 2})
         self.cast(session, 'A', clone)
         session = self.choose_copy(session, template)
         current = session.state.cards[clone.object_id]
@@ -254,6 +339,212 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         self.assertEqual(7, session.engine._effective_card_data(session.state.cards[source.object_id])['mana_value'])
         self.replay(session, load=True)
 
+    def test_qualified_cost_cannot_reuse_a_real_ordinary_closure(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.card_programs.trust import build_program_trust_closure
+        from quorune.emerge_model import EMERGE_ARTIFACT_CAPABILITY, EMERGE_HANDLER
+
+        session = self.session(70211923)
+        engine = session.engine
+        spell = self.add(engine, 'Wretched Gryff', zone='hand')
+        ordinary, = (program for program in engine.semantics.runtime_handler_programs_for_oracle(
+            spell.oracle_id, active_zone='all', event='cast.cost')
+            if any(row.get('handler_id') == EMERGE_HANDLER for row in program.handlers))
+        settings = {'capability_registry': self.registry, 'profile': 'commander_review'}
+        self.assertTrue(engine.semantic_program_is_current_trusted(ordinary))
+        baseline = bind_semantic_program_runtime(ordinary, **settings)
+        self.assertTrue(baseline['strict'], baseline['blockers'])
+        forged = deepcopy(ordinary)
+        forged.handlers[0]['emerge'].update(schema_version=2, quality='artifact')
+        forged.provenance['template_id'] = 'fixed-mana-emerge-v2'
+        self.assertEqual(ordinary.capability_closure, forged.capability_closure)
+        blocker = 'capability:undeclared_runtime_dependency:' + EMERGE_ARTIFACT_CAPABILITY
+        rebound = bind_semantic_program_runtime(forged, **settings)
+        self.assertFalse(rebound['strict'])
+        self.assertIn(blocker, rebound['blockers'])
+        self.assertIn(EMERGE_ARTIFACT_CAPABILITY, rebound['required_registered_capabilities'])
+        self.assertNotIn(EMERGE_ARTIFACT_CAPABILITY, rebound['declared_capabilities'])
+        closure = build_program_trust_closure((forged,), (),
+            oracle_source_hash=ordinary.provenance['source_oracle_hash'],
+            rulings_source_hash=ordinary.provenance['source_rulings_hash'])
+        self.assertFalse(closure['strict_capability_ready'])
+        self.assertIn(f'ability:{ordinary.ability_id}:{blocker}', closure['blockers'])
+        self.assertEqual(baseline, bind_semantic_program_runtime(ordinary, **settings))
+
+    def test_artifact_component_preserves_quality_without_granting_a_cast(self):
+        from quorune.emerge_model import EmergeSelection
+        from quorune.rules.casting import emerge_costs as costs
+        from quorune.semantic_runtime.emerge import emerge_program_spec
+        from quorune.semantics import SemanticProgram
+
+        session = self.session(70211922)
+        engine = session.engine
+        source = self.add(engine, 'Crabomination', zone='hand', ref='private-qualified-emerge')
+        victim = self.add(engine, "Kefnet's Monument", ref='qualified-monument')
+        creature = self.add(engine, 'Generic Bound Body')
+        self.add(engine, 'Memnite', seat='B')
+        self.add(engine, 'Great Furnace', seat='C')
+        private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='private-other-hand')
+        record = self.db.lookup(source.printed_name)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review')
+        node = ir.faces[0].nodes[0]
+        self.assertFalse(node.exact)
+        program = SemanticProgram(key='test:artifact', label=record.name, oracle_id=record.oracle_id,
+            ability_id='test:artifact',
+            active_zone=node.active_zone, event=node.event, handlers=list(node.handlers),
+            provenance={'template_id': node.template_id})
+        spec = emerge_program_spec(program)
+        self.assertEqual('artifact', spec.quality)
+        self.assertFalse(program.capability_dependencies)
+        # Inspect the real, unpromoted component. A candidate quote cannot
+        # authorize itself, even if its cost and object identity are correct.
+        option, = costs._emerge_options_for_spec(engine, 'A', source, spec, commander_tax=0)
+        selected = option['emerge']
+        locked = EmergeSelection.from_dict(json.loads(json.dumps(selected)))
+        self.assertEqual(option['id'], locked.option_id)
+        self.assertEqual(spec, locked.spec)
+        self.assertEqual(selected, locked.to_dict())
+        for change in ({'mana_value': True}, {'zone_change_counter': -1}, {'ref': ''},
+                {'object_id': None}, {'quality': 'creature'}, {'spec': {}}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                EmergeSelection.from_dict({**selected, **change})
+        with self.assertRaisesRegex(ValueError, 'selection is malformed'):
+            costs.validate_emerge_after_mana_payment(engine, 'A', source, {**option, 'emerge': None})
+        self.assertEqual((victim.ref, 3), (selected['ref'], selected['mana_value']))
+        self.assertEqual(mana_cost_to_vector('{2}{B}{B}')[0],
+            spec.reduce_total(option['requirements'], selected['mana_value']))
+        taxed, = costs._emerge_options_for_spec(engine, 'A', source, spec, commander_tax=2)
+        self.assertEqual(mana_cost_to_vector('{4}{B}{B}')[0],
+            spec.reduce_total(taxed['requirements'], selected['mana_value']))
+        original = deepcopy(option)
+        with self.assertRaisesRegex(ValueError, 'declaration changed'):
+            costs.reduce_emerge_total(engine, 'A', source, option)
+        self.assertEqual(original, option)
+        self.assertEqual([], costs.emerge_base_options(engine, 'A', source, commander_tax=0, enabled=True))
+
+        scenario.prepare_checkpoint(self, session, mana={'B': 2, 'C': 2})
+        for attempt in range(2):
+            for seat in 'ABCD':
+                packet = json.dumps(session.packet('pilot:' + seat, full=True))
+                self.assertNotIn(option['id'], packet)
+                if seat != 'A':
+                    self.assertNotIn(source.ref, packet)
+                if seat != 'D':
+                    self.assertNotIn(private.ref, packet)
+            for candidate in (victim, creature):
+                self.reject(session, 'cast:' + source.ref, cost_option=option['id'],
+                    sacrifice_cards=[candidate.ref], pay='auto')
+                self.assertEqual('battlefield', session.state.cards[candidate.object_id].zone)
+            self.assertEqual('hand', session.state.cards[source.object_id].zone)
+            self.assertEqual(2, session.state.players['A'].mana_pool['C'])
+            if attempt == 0:
+                session = self.replay(session, load=True)
+        self.replay(session)
+
+    def test_artifact_quality_filters_candidates_and_rechecks_the_locked_incarnation(self):
+        from quorune.compiler.emerge_nodes import printed_emerge_spec
+        from quorune.rules.casting import emerge_costs as costs
+
+        session = self.session(70211921)
+        engine = session.engine
+        source = self.add(engine, 'Crabomination', zone='hand')
+        victim = self.add(engine, "Kefnet's Monument", ref='emerge-monument')
+        backup = self.add(engine, 'Great Furnace')
+        creature = self.add(engine, 'Generic Bound Body')
+        foreign = self.add(engine, 'Memnite', seat='C')
+        spec = printed_emerge_spec(self.db.lookup('Crabomination'))
+        self.assertEqual('artifact', spec.quality)
+        # The complete card and qualified capability are not admitted. Exercise
+        # the payment owner in isolation with the original printed declaration.
+        self.assertIsNone(costs.compiled_emerge_spec(engine, source))
+        with mock.patch.object(costs, 'compiled_emerge_spec', return_value=spec):
+            options = costs.emerge_base_options(engine, 'A', source, commander_tax=0, enabled=True)
+            by_ref = {row['emerge']['ref']: row for row in options}
+            self.assertEqual({victim.ref, backup.ref}, set(by_ref))
+            option = by_ref[victim.ref]
+            # A genuine incarnation with the wrong quality cannot be injected
+            # by changing all identity fields consistently.
+            forged = deepcopy(option)
+            forged['emerge'].update(object_id=creature.object_id, ref=creature.ref,
+                zone_change_counter=creature.zone_change_counter, mana_value=1)
+            with self.assertRaisesRegex(ValueError, 'no longer available'):
+                costs.validate_emerge_after_mana_payment(engine, 'A', source, forged)
+            stale = deepcopy(option)
+            stale['emerge']['mana_value'] += 1
+            with self.assertRaisesRegex(ValueError, 'mana value changed'):
+                costs.reduce_emerge_total(engine, 'A', source, stale)
+            self.assertEqual(option['requirements'], stale['requirements'])
+            costs.reduce_emerge_total(engine, 'A', source, option)
+            self.assertEqual(mana_cost_to_vector('{2}{B}{B}')[0], option['requirements'])
+            schema = {'sacrifice_cards': {'count': 1, 'legal_refs': list(by_ref)}}
+            restricted = {'sacrifice_cards': {'count': 1, 'legal_refs': [backup.ref]}}
+            self.assertFalse(costs.finalize_emerge_selection(engine, 'A', source, option,
+                {}, restricted, hint=True))
+            self.assertEqual([backup.ref], restricted['sacrifice_cards']['legal_refs'])
+            self.assertFalse(costs.finalize_emerge_selection(engine, 'A', source, option,
+                {'sacrifice_cards': [victim.ref], 'cost_cards': [backup.ref]}, schema, hint=False))
+            for wrong in (backup, creature, foreign):
+                self.assertFalse(costs.finalize_emerge_selection(engine, 'A', source, option,
+                    {'sacrifice_cards': [wrong.ref]}, schema, hint=False))
+            self.assertTrue(costs.finalize_emerge_selection(engine, 'A', source, option,
+                {'sacrifice_cards': [victim.ref]}, schema, hint=False))
+            self.assertEqual([victim.ref], schema['sacrifice_cards']['legal_refs'])
+            self.assertEqual('battlefield', victim.zone)
+            costs.validate_emerge_after_mana_payment(engine, 'A', source, option)
+            engine.move_card(victim.object_id, 'exile', reason='test departure')
+            engine.move_card(victim.object_id, 'battlefield', controller='A', reason='test return')
+            with self.assertRaisesRegex(ValueError, 'no longer available'):
+                costs.validate_emerge_after_mana_payment(engine, 'A', source, option)
+            self.assertEqual('battlefield', backup.zone)
+        self.assertIsNone(costs.compiled_emerge_spec(engine, source))
+
+    def test_locked_cantor_cannot_pay_twice_and_legal_retry_replays(self):
+        from quorune.rules.casting import emerge_costs as costs
+
+        session = self.session(70211931)
+        engine = session.engine
+        spell = self.add(engine, 'Wretched Gryff', zone='hand', ref='private-locked-gryff')
+        cantor = self.add(engine, 'Wild Cantor')
+        other = self.add(engine, 'Generic Bound Body')
+        private = self.add(engine, 'Generic Bound Growth', seat='D', zone='hand', ref='emerge-secret')
+        scenario.prepare_checkpoint(self, session, spell, cantor, mana={'C': 4})
+        action = 'cast:' + spell.ref
+        offered = next(row for row in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+            if row['id'] == action)
+        options = costs.emerge_base_options(engine, 'A', spell, commander_tax=0, enabled=True)
+        locked = {row['emerge']['ref']: row['id'] for row in options}
+        self.assertIn(locked[other.ref], [option['id'] for option in offered['cost_options']])
+        for viewer in 'BCD':
+            self.assertNotIn(spell.ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
+        observed = []
+        validate = costs.validate_emerge_after_mana_payment
+
+        def observe(host, seat, card, option):
+            observed.append((host.state.cards[cantor.object_id].zone, host.state.cards[other.object_id].zone))
+            return validate(host, seat, card, option)
+
+        with mock.patch.object(costs, 'validate_emerge_after_mana_payment', side_effect=observe):
+            self.reject(session, action, cost_option=locked[cantor.ref], sacrifice_cards=[cantor.ref], pay='auto')
+        self.assertIn(('graveyard', 'battlefield'), observed)
+        self.reject(session, action, cost_option=locked[cantor.ref], sacrifice_cards=[other.ref], pay='auto')
+        for card in (cantor, other):
+            self.assertEqual('battlefield', session.state.cards[card.object_id].zone)
+        self.assertEqual(4, session.state.players['A'].mana_pool['C'])
+        session = self.replay(session, load=True)
+        observed.clear()
+        with mock.patch.object(costs, 'validate_emerge_after_mana_payment', side_effect=observe):
+            result = session.act('pilot:A', {'action_id': action, 'cost_option': locked[other.ref],
+                'sacrifice_cards': [other.ref], 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIn(('graveyard', 'battlefield'), observed)
+        for card in (cantor, other):
+            self.assertEqual('graveyard', session.state.cards[card.object_id].zone)
+        self.assertEqual('stack', session.state.cards[spell.object_id].zone)
+        self.assertEqual(0, session.state.players['A'].mana_pool.get('C', 0))
+        for viewer in 'ABC':
+            self.assertNotIn(private.ref, json.dumps(session.packet('pilot:' + viewer, full=True)))
+        self.replay(session, load=True)
+
     def test_omitted_emerge_reduction_is_detected_without_changing_source_admission(self):
         from quorune.rules.casting import costs
         result = unittest.TestResult()
@@ -267,7 +558,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
     def test_original_emerge_cards_need_complete_result_bodies_and_normal_registration(self):
         expected = {'Vexing Scuttler', 'Abundant Maw', 'Elder Deep-Fiend', 'Mockery of Nature',
             'Decimator of the Provinces', 'Wretched Gryff', 'Lashweed Lurker', 'Drownyard Behemoth',
-            'It of the Horrid Swarm', 'Twisted Riddlekeeper'}
+            'It of the Horrid Swarm', 'Twisted Riddlekeeper', 'Adipose Offspring'}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
             if 'Emerge' not in raw['keywords']:
                 continue
@@ -337,24 +628,17 @@ PATRON = "Patron of the Kitsune"
 
 
 class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        directory = ROOT / "tests/fixtures"
-        database = Path(cls.temporary.name) / "offering.sqlite3"
-        build_fixture_database([
-            directory / name for name in (
-                "bound-effect-program-cards.json", "fixed-emerge-cards.json",
-                "temporary-target-interaction-cards.json", "life-gain-counted-result-cards.json",
-                "additional-conditional-modifier-cards.json",
-            )
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Offering", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='offering.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'fixed-emerge-cards.json',
+            'temporary-target-interaction-cards.json',
+            'life-gain-counted-result-cards.json',
+            'additional-conditional-modifier-cards.json',
+        ),
+        deck_name='Offering',
+    )
 
     def test_patron_exact_source_and_offering_mana_reduction_boundaries(self):
         from quorune.offering_model import (
@@ -406,8 +690,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_patron_off_turn_offering_locks_color_reduction_and_precedes_counter_response(self):
@@ -440,8 +723,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         for wrong in ([], [mixed.ref], [foreign.ref], [other.ref], [twin.ref, mixed.ref]):
             self.reject_offer(game, "A", {**command, "sacrifice_cards": wrong})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[twin.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[mixed.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
@@ -462,9 +744,7 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(70248002)
         source = self.add(game.engine, PATRON, zone="hand")
         fox = self.add(game.engine, "Golden-Tail Disciple")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"W": 2, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"W": 2, "C": 4})
         price, = [row for row in self.cast_options(game, "A", source) if row["id"] == "normal"]
         self.assertEqual(mana_cost_to_vector("{4}{W}{W}")[0], price["requirements"])
         response = game.act("pilot:A", {"action_id": "cast:" + source.ref, "cost_option": "normal", "pay": "auto"})

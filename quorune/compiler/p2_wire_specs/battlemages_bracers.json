@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "equipment-activation-copy-battlemages-bracers",
+      "card_name": "Battlemage's Bracers",
+      "face_name": "Battlemage's Bracers",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever an ability of equipped creature is activated, if it isn't a mana ability, you may pay {1}. If you do, copy that ability. You may choose new targets for the copy."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "ability.nonmana.activated",
+          "event_condition": {
+            "field": "equipped_creature_nonmana_activation",
+            "op": "truthy",
+            "value": true
+          },
+          "template_id": "battlemages-bracers-paid-equipped-activation-copy-v1",
+          "effects": [
+            {
+              "op": "battlemages_bracers_copy_equipped_activation",
+              "player": "$controller",
+              "cost_amount": 1
+            }
+          ],
+          "mechanics": [
+            "battlemages-bracers-paid-equipped-activation-copy",
+            "cr-113-8",
+            "cr-115-7d",
+            "cr-118-12",
+            "cr-301-5a",
+            "cr-602-2",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-605-1a",
+            "cr-608-2d",
+            "cr-702-6a",
+            "cr-702-10a",
+            "cr-707-10",
+            "cr-707-10a",
+            "cr-707-10c"
+          ],
+          "capability_deps": [
+            "equipment.battlemages_bracers.paid_copy_nonmana_activation",
+            "stack.copy.attached_nonmana_activation",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap",
+            "effect.choice.optional_fixed"
+          ],
+          "lowerable": true,
+          "reason": "Battlemage's Bracers requires trusted equipped nonmana activation copy, optional {1} payment, and optional retargeting capabilities (CR 301.5a, 602.2, 603.2, 605.1a, 608.2d, 707.10)."
+        }
+      ]
+    }
+  ]
+}

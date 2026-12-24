@@ -35,6 +35,15 @@ def departure_counter_copy_condition():
     ]}
 
 
+def other_death_counter_copy_condition():
+    return {"all": [
+        {"field": "card", "op": "ne", "value": "$source.ref"},
+        {"field": "types", "op": "contains_any", "value": ["creature"]},
+        {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+        {"field": DEPARTURE_HAS_COUNTERS, "op": "eq", "value": True},
+    ]}
+
+
 def departure_counter_copy_effect():
     return {"op": "place_counter_batch", "card": "$source", DEPARTURE_COUNTERS: "$context." + DEPARTURE_COUNTERS}
 
@@ -126,8 +135,10 @@ def departure_counter_copy_program_dependencies(program):
         if DEPARTURE_COUNTER_COPY_CAPABILITY in program.capability_dependencies:
             raise ValueError("Departure counter copy lost the original bound effect")
         return ()
-    if (effects != marked or program.event != "permanent.leave" or program.active_zone != "battlefield"
-            or program.handlers or thaw_value(program.event_condition) != departure_counter_copy_condition()):
+    if (effects != marked or program.active_zone != "battlefield" or program.handlers or not (
+        program.event == "permanent.leave" and thaw_value(program.event_condition) == departure_counter_copy_condition()
+        or program.event == "creature.dies" and thaw_value(program.event_condition) == other_death_counter_copy_condition()
+    )):
         raise ValueError("A departure counter copy requires the original controlled creature occurrence")
     required = departure_counter_copy_node_capabilities(
         effects=program.effects, target_schema=program.target_schema,
@@ -141,10 +152,10 @@ def departure_counter_copy_program_dependencies(program):
 def departure_counter_copy_context(host, event, context, occurrence):
     from .event_subscriptions import event_has_capability_subscriber
 
-    if event != "permanent.leave":
+    if event not in {"permanent.leave", "creature.dies"}:
         return context
     copy_counters = event_has_capability_subscriber(host, event, DEPARTURE_COUNTER_COPY_CAPABILITY)
-    count_plus = event_has_capability_subscriber(host, event, DEPARTURE_MUTAGEN_CAPABILITY)
+    count_plus = event == "permanent.leave" and event_has_capability_subscriber(host, event, DEPARTURE_MUTAGEN_CAPABILITY)
     if not copy_counters and not count_plus:
         return context
     snapshot = permanent_counter_snapshot(occurrence.previous_counters or {})

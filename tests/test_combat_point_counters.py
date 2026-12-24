@@ -1,25 +1,21 @@
 """Native point-counter mana and both combat directions of the original Stadium."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from attachment_damage_fixture import AttachmentDamageFixture
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_mana_results import FIXED_MANA_POINT_COUNTER_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_point_counters import (
     COMBAT_POINT_COUNTER_CAPABILITY, POINT_COUNTER_OBSERVATION, point_combat_condition,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,23 +26,16 @@ PROFILE = "commander_review"
 class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
     attack_for = AttachmentDamageFixture.attack_for
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "combat-point-counter.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "nonartifact-nonblack-mass-destruction-cards.json",
-            fixtures / "event-damage-source-cards.json",
-            fixtures / "all-kind-counter-cards.json",
-            fixtures / "combat-point-counter-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Stadium point counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="combat-point-counter.sqlite3",
+        sources=(
+            "nonartifact-nonblack-mass-destruction-cards.json",
+            "event-damage-source-cards.json",
+            "all-kind-counter-cards.json",
+            "combat-point-counter-cards.json",
+        ),
+        deck_name="Stadium point counters",
+    )
 
     def test_complete_original_requires_tapped_mana_and_two_exact_individual_damage_directions(self):
         card = self.db.lookup(STADIUM, fuzzy=False)
@@ -82,8 +71,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(modified, **args).status)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -115,8 +103,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
         healer.acquired_control_turn_count = -1
         for card in (stadium, healer):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         command = {"action_id": self.activation(game, "A", stadium), "mana_output": {"C": 1}}
         self.reject(game, "D", command)
@@ -166,9 +153,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
         stadium = self.add(game.engine, STADIUM)
         stadium.counters.update({"point": 11, "charge": 2})
         inbound = self.attacker(game, "stadium-foreign-attacker", seat="B")
-        self.assert_closed(game, stadium)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, stadium)
         self.until(game, lambda current: current.state.active_player == "B"
                    and current.state.pending_decision.kind == "combat.attackers")
         self.attack_for(game, "B", [(inbound, "A")])
@@ -193,8 +178,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
                     self.add(game.engine, "Plains", seat="B", ref=f"stadium-source-removal-mana-{index}")
                 for card in (stadium, removal):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(body, "B")])
                 self.until(game, lambda current: self.trigger_count(current, stadium) == 1)
                 self.cast_for(game, "B", removal, [stadium.ref])
@@ -217,9 +201,7 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
                 for index in range(2):
                     season = self.add(game.engine, "Doubling Season", ref=f"stadium-mana-doubler-{index}")
                     self.assert_closed(game, season)
-                self.assert_closed(game, stadium)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, stadium)
                 if automatic:
                     self.cast_for(game, "A", spell)
                 else:
@@ -251,20 +233,15 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "nest-mana-and-sacrificed-counters.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / "nest-mana-sacrificed-counter-cards.json",
-                                fixtures / "revel-treasure-upkeep-cards.json",
-                                fixtures / "ability-source-counter-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Nest and sacrificed counters", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="nest-mana-and-sacrificed-counters.sqlite3",
+        sources=(
+            "nest-mana-sacrificed-counter-cards.json",
+            "revel-treasure-upkeep-cards.json",
+            "ability-source-counter-cards.json",
+        ),
+        deck_name="Nest and sacrificed counters",
+    )
 
     def doll(self, game, *, ref="original-doll", ready=True):
         doll = self.add(game.engine, "Twitching Doll", ref=ref)
@@ -275,8 +252,7 @@ class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCas
 
     def start(self, game, *, mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
 
     def doll_actions(self, game, doll):
         decision = game.packet("pilot:A", full=True)["decision"]
@@ -288,8 +264,7 @@ class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCas
         return action["id"]
 
     def submit_doll(self, game, action, **fields):
-        result = game.act("pilot:A", {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, **fields})
 
     def stockpile_action(self, game, stockpile, *, sacrifice):
         ability, = (ability for ability in game.engine._activated_abilities(game.state.cards[stockpile.object_id])
@@ -492,8 +467,7 @@ class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(any(row["id"] == available for row in self.doll_actions(game, doll)))
         self.assertTrue(self.doll_action(game, doll, mana=True))
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", {"action_id": available, "pay": "auto"})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": available, "pay": "auto"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.replay(game, load=True)
 

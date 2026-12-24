@@ -1,34 +1,25 @@
 """An attacker finds the current library top of its original defender (CR 508.5, 608.2c, 701.20)."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.defender_land_reveal import CAPABILITY, native, program_dependencies, reveal_dependencies
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class DefenderLandRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "defending-reveal.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/defending-land-reveal-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Defending reveal", [DeckEntry(commander, 1, "commander"),
-                                                        DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="defending-reveal.sqlite3",
+        sources=("defending-land-reveal-cards.json",),
+        deck_name="Defending reveal",
+    )
 
     def begin(self, *, top="Island", walker=False, empty=False, bounce=False):
         game = self.session(883001)
@@ -52,8 +43,7 @@ class DefenderLandRevealTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, response)
         self.assert_closed(game, attacker)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, defended), (other, "C")])
         self.assertEqual(1, self.trigger_count(game, attacker))
         self.assertEqual("B", game.state.stack[-1].context["defending_player"])

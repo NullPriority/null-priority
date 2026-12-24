@@ -314,6 +314,22 @@ def bind_semantic_program_runtime(
     for descriptor in program.handlers:
         handler_id = str(descriptor.get("handler_id") or "")
         registered = component_handlers.get(handler_id)
+        if registered is None and capability_registry is not None:
+            from ..bestow import VARIABLE_BESTOW_CAPABILITY_ID, VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID and capability_registry.capability(VARIABLE_BESTOW_CAPABILITY_ID) is not None:
+                from ..semantic_runtime.bestow import bestow_registry_for_capabilities
+                registered = bestow_registry_for_capabilities(capability_registry).describe(handler_id)
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if (
+                registered is None
+                and handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER
+                and capability_registry.capability(CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY) is not None
+            ):
+                registered = CastActivateLifeProhibitionHandler().describe()
         if registered is None:
             # SemanticProgram construction already rejects this. Retain the
             # fail-closed blocker for callers binding untrusted objects.
@@ -330,8 +346,11 @@ def bind_semantic_program_runtime(
             from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
             from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+            from ..rules import paid_x_combination_mana
 
             ability = descriptor["ability"]
+            if ability.get("dynamic_mana_output") == paid_x_combination_mana.OUTPUT:
+                required.add(paid_x_combination_mana.CAPABILITY)
             try:
                 scoped = (variable_cycling_payment_program_dependencies(program)
                           or paid_graveyard_copy_program_dependencies(program))
@@ -454,25 +473,22 @@ def bind_card_program_runtime(
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
+    from ..rules.temporary_land_forms import validate_child as validate_land_form_child
+    from ..rules.p2_sa_04 import validate_entry_control_child
+
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
-        try:
-            from ..rules.temporary_land_forms import validate_child
-            validate_child(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_land_form_child:invalid:{exc}")
-        try:
-            validate_indestructible_damage_counter_child(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_indestructible_damage_counter_child:invalid:{exc}")
-        try:
-            validate_empower_jace_children(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_empower_jace_children:invalid:{exc}")
-        try:
-            validate_attached_flashback_trigger(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_attached_flashback_trigger:invalid:{exc}")
+        for validator, label in (
+            (validate_empower_jace_children, "empower_jace_children"),
+            (validate_attached_flashback_trigger, "attached_flashback_trigger"),
+            (validate_land_form_child, "land_form_child"),
+            (validate_entry_control_child, "entry_control_child"),
+            (validate_indestructible_damage_counter_child, "indestructible_damage_counter_child"),
+        ):
+            try:
+                validator(ability, abilities_by_key.get)
+            except (TypeError, ValueError, KeyError) as exc:
+                blockers.add(f"ability:{ability.ability_id}:runtime_{label}:invalid:{exc}")
         try:
             validate_grantor_redirect_grant_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:

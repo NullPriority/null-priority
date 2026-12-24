@@ -1,4 +1,6 @@
 """Native price, privacy, rollback, and replay for colored hand-exile credit."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,9 +11,7 @@ from unittest.mock import patch
 from common import ROOT
 import test_qualified_hexproof as native
 from test_controller_creature_keyword_absence import register_card
-from quorune.carddb import CardDatabase
 from quorune.compiler.colored_hand_credit_template import colored_hand_credit_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -20,6 +20,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 SPELL = "Coalglass Petition"
@@ -44,16 +45,9 @@ class ColoredHandCreditTests(unittest.TestCase):
         path = Path(cls.temp.name) / "colored-hand-credit.sqlite3"
         build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
                                 FIXTURES / "colored-hand-credit-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private colored credit", [
-            DeckEntry("Generic Bound Commander",1,"commander"), DeckEntry("Generic Bound Plains",30)
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Private colored credit")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def ready(self, seed, count, *, tax=False):
         session = self.session(seed)
@@ -64,8 +58,7 @@ class ColoredHandCreditTests(unittest.TestCase):
         target = self.add(session.engine,"Generic Bound Body",seat="B",ref="colored-credit-target")
         if tax:
             self.add(session.engine,TAX,ref="colored-credit-tax")
-        self.prepare(session, mana={"B":1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B":1})
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row["id"]=="cast:"+spell.ref)
         return session, spell, cards, foreign, white, target, action
@@ -86,8 +79,7 @@ class ColoredHandCreditTests(unittest.TestCase):
             seen = json.dumps(session.packet("pilot:"+seat,full=True))
             self.assertTrue(all(card.ref not in seen for card in cards))
         response = self.cast_response(action,body,x=1,objects=cards)
-        sent = session.act("pilot:A",response)
-        self.assertTrue(sent.ok,sent.summary)
+        sent = scenario.accepted_action(self, session.act, "pilot:A",response)
         self.assertEqual(session.state.stack[-1].x_value,1)
         self.assertEqual(session.state.cards[spell.object_id].zone,"stack")
         self.assertTrue(all(session.state.cards[obj.object_id].zone=="exile" for obj in cards))
@@ -126,7 +118,7 @@ class ColoredHandCreditTests(unittest.TestCase):
             self.assertIsNone(colored_hand_credit_template(invalid))
         binding, _ = register_card(self.db,self.registry,source.name)
         self.assertTrue(binding["strict_capability_ready"],binding["blockers"])
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for required in COLORED_HAND_CREDIT_DEPENDENCIES:

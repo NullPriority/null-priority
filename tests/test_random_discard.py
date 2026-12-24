@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR701.9b: random selection replaces the affected player's choice."""
 
@@ -10,8 +11,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.random_discard import RandomDiscardIntent, resolve_random_discard
@@ -21,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_witnesses
 from test_bound_effect_programs import record
 import test_resolution_public_conditions as combat_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RandomDiscardCompilerTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class RandomDiscardCompilerTests(unittest.TestCase):
                      'Target player discards two cards at random unless they pay 2 life.'):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=load_default_capability_registry()).status,text)
         from quorune.rules.capabilities import CapabilityRegistry
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('zone.discard.fixed_random','zone.discard.typed_cause','zone.change.destination_replacement'):
             changed={**data,'capabilities':[{**r,'status':'blocked','blockers':['test:blocked']} if r['id']==cap else r for r in data['capabilities']]}
             ir=compile_oracle_card(record('Target player discards two cards at random.','Sorcery'),capability_registry=CapabilityRegistry(changed))
@@ -82,12 +82,9 @@ class RandomDiscardActionTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'random-discard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/random-discard-cards.json',
             ROOT/'tests/fixtures/whole-hand-discard-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random discard witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random discard witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_announced_random_discard_uses_paid_x_for_one_batch_and_clamps_to_hand(self):
         cases = (("Mind Twist", 0), ("Mind Shatter", 5), ("Mind Twist", 9), ("Greel, Mind Raker", 3))

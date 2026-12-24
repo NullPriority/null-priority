@@ -14,6 +14,7 @@ from ..fixed_counter_movement_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.departure_counter_copy import (
     DEPARTURE_COUNTER_COPY_MECHANIC, departure_counter_copy_condition, departure_counter_copy_effect,
+    other_death_counter_copy_condition,
 )
 from ..rules.source_references import SourceReferenceSpec
 from . import regex_working_set as re
@@ -21,7 +22,8 @@ from ..rules.cumulative_object_upkeep import CONTROLLER_UPKEEP
 from ..rules.departure_counter_transfer import (
     DEPARTURE_COUNTER_EVENT, DEPARTURE_COUNTER_MECHANICS, DEPARTURE_COUNTER_TRANSFER_CAPABILITY,
     DEPARTURE_COUNTER_TRANSFER_COVERAGE, departure_counter_condition, departure_counter_effect,
-    departure_counter_target_schema,
+    departure_counter_target_schema, departure_transfer_kinds, DEPARTURE_PREFIX as _DEPARTURE_PREFIX,
+    source_departure_counter_condition, source_departure_counter_target_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
@@ -32,13 +34,20 @@ from ..rules.fixed_counter_movement import (
 )
 
 
-_DEPARTURE_BODY = "put those counters on target permanent you control."
-_DEPARTURE_PREFIX = "whenever a permanent you control leaves the battlefield, if it had counters on it, "
 _DEPARTURE_TEMPLATE = "fixed-controlled-departure-counter-transfer-v1"
 _DEPARTURE_COUNTER_LINE = re.compile(
     r"Whenever a creature you control leaves the battlefield, if it had counters on it, "
     r"(?P<body>put those counters on (?P<source>.+)\.)", re.I,
 )
+_OTHER_DEATH_COUNTER_LINE = re.compile(
+    r"Whenever another creature you control dies, if it had counters on it, "
+    r"(?P<body>put (?:its|those) counters on (?P<source>this creature|.+)\.)", re.I,
+)
+_SOURCE_LEAVE_COUNTER_TRANSFER_LINE = re.compile(
+    r"When (?P<source>this creature|this permanent|.+?) leaves the battlefield, "
+    r"(?P<body>put its counters on target creature you control\.)", re.I,
+)
+_SOURCE_LEAVE_TRANSFER = "source_departure_counter_transfer"
 _ALL_SOURCE_MOVEMENT_LINE = re.compile(
     r"At the beginning of combat on your turn, if (?P<condition>.+) has counters on it, "
     r"(?P<body>you may move all counters from (?P<source>.+) onto target creature\.)", re.I,
@@ -73,6 +82,24 @@ def source_counter_trigger_binding(text, *, card_name, binding_type, event_type)
             public_condition=departure_counter_copy_condition(),
             public_mechanic="trigger-event-normalized-zone-change",
             public_template_id="fixed-counter-controlled-departure-counter-copy-v1",
+        )
+    if (match := _OTHER_DEATH_COUNTER_LINE.fullmatch(text)) and (
+        match["source"].casefold() == "this creature" or reference.matches(match["source"])
+    ):
+        return binding_type(
+            event=event_type("creature.dies"), variant=_DEPARTURE_LKI, body=match["body"],
+            public_condition=other_death_counter_copy_condition(),
+            public_mechanic="trigger-event-normalized-zone-change",
+            public_template_id="fixed-counter-other-death-counter-copy-v1",
+        )
+    if (match := _SOURCE_LEAVE_COUNTER_TRANSFER_LINE.fullmatch(text)) and (
+        match["source"].casefold() in {"this creature", "this permanent"} or reference.matches(match["source"])
+    ):
+        return binding_type(
+            event=event_type(DEPARTURE_COUNTER_EVENT), variant=_SOURCE_LEAVE_TRANSFER, body=match["body"],
+            public_condition=source_departure_counter_condition(),
+            public_mechanic="trigger-event-normalized-zone-change",
+            public_template_id="fixed-source-departure-counter-transfer-v1",
         )
     match = _ALL_SOURCE_MOVEMENT_LINE.fullmatch(text)
     if match is not None and reference.matches(match["source"]) and reference.matches(match["condition"]):
@@ -141,7 +168,7 @@ def _compiled(form):
 
 def departure_counter_transfer_binding(material_line):
     prefix_length = len(_DEPARTURE_PREFIX)
-    if material_line.casefold() != _DEPARTURE_PREFIX + _DEPARTURE_BODY:
+    if departure_transfer_kinds(material_line) is None:
         return None
     return FixedPublicEventBindingSpec(
         event=DEPARTURE_COUNTER_EVENT, variant=DEPARTURE_COUNTER_TRANSFER_COVERAGE,
@@ -151,13 +178,39 @@ def departure_counter_transfer_binding(material_line):
     )
 
 
+def source_departure_counter_transfer_binding(material_line, *, card_name):
+    match = _SOURCE_LEAVE_COUNTER_TRANSFER_LINE.fullmatch(material_line)
+    if match is None:
+        return None
+    source = match["source"]
+    if source.casefold() not in {"this creature", "this permanent"} and not (
+        card_name and SourceReferenceSpec(card_name).matches(source)
+    ):
+        return None
+    return FixedPublicEventBindingSpec(
+        event=DEPARTURE_COUNTER_EVENT, variant=_SOURCE_LEAVE_TRANSFER,
+        body=match["body"], template_id="fixed-source-departure-counter-transfer-v1",
+        mechanic="trigger-event-normalized-zone-change", condition=source_departure_counter_condition(),
+        capabilities=(DEPARTURE_COUNTER_TRANSFER_CAPABILITY,),
+    )
+
+
 def fixed_counter_movement_trigger_result(binding, body):
+    if binding.variant == _SOURCE_LEAVE_TRANSFER:
+        if (binding.event.value != DEPARTURE_COUNTER_EVENT or binding.active_zone != "battlefield"
+                or body != binding.body
+                or body.casefold() != "put its counters on target creature you control."
+                or FrozenMap(binding.event_condition or {}) != FrozenMap(source_departure_counter_condition())):
+            return None
+        return ("fixed-source-departure-counter-transfer-v1", (departure_counter_effect(),),
+                source_departure_counter_target_schema(), DEPARTURE_COUNTER_MECHANICS)
     if binding.variant == DEPARTURE_COUNTER_TRANSFER_COVERAGE:
         if (binding.event.value != DEPARTURE_COUNTER_EVENT or binding.active_zone != "battlefield"
-                or body.casefold() != _DEPARTURE_BODY
+                or body != binding.body
+                or (kinds := departure_transfer_kinds(_DEPARTURE_PREFIX + body)) is None
                 or FrozenMap(binding.event_condition or {}) != FrozenMap(departure_counter_condition())):
             return None
-        return (_DEPARTURE_TEMPLATE, (departure_counter_effect(),), departure_counter_target_schema(),
+        return (_DEPARTURE_TEMPLATE, (departure_counter_effect(kinds or None),), departure_counter_target_schema(),
                 DEPARTURE_COUNTER_MECHANICS)
     if result := source_counter_trigger_result(binding, body):
         return result

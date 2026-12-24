@@ -27,6 +27,15 @@ class PoolManaUnit:
     retention: str | None = None
     treasure: bool = False
 
+    def __post_init__(self) -> None:
+        if (type(self.color) is not str or len(self.color) != 1 or self.color not in _COLORS
+                or type(self.snow) is not bool or type(self.treasure) is not bool
+                or self.retention not in (None, "end_of_combat", "end_of_turn")
+                or self.restriction is not None and (
+                    type(self.restriction) is not str or not self.restriction
+                    or self.restriction.strip() != self.restriction)):
+            raise ManaPoolPaymentError("Invalid payment unit traits")
+
     @property
     def key(self) -> str:
         traits = (self.color, self.snow, self.restriction, self.retention)
@@ -44,7 +53,9 @@ class PoolManaUnit:
             traits.append("From Treasure")
         if self.restriction:
             from ..mana_spend_rules import (
-                CREATURE_ENTRY_COUNTER_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana,
+                CREATURE_ENTRY_COUNTER_MANA_RESTRICTION,
+                BarracksGnomeTriggerMana,
+                CommanderEntryCounterMana, CommanderScryMana,
                 CommanderSpendScryMana,
                 DragonLifeGainMana, decode_source_bound_cast_mana,
             )
@@ -58,6 +69,8 @@ class PoolManaUnit:
                 traits.append("Additional counters on your commander")
             elif isinstance(rider, DragonLifeGainMana):
                 traits.append("Gain 2 life on Dragon creature cast")
+            elif isinstance(rider, BarracksGnomeTriggerMana):
+                traits.append("Gnome Soldier token on artifact or creature cast")
             elif self.restriction == CREATURE_ENTRY_COUNTER_MANA_RESTRICTION:
                 traits.append("Additional counter on a creature cast with this mana")
             else:
@@ -109,11 +122,11 @@ class ManaPoolAllocation:
 
 
 def mana_pool_units(player: Any) -> dict[PoolManaUnit, int]:
-    from ..mana_provenance import mana_provenance_lots
+    from ..mana_provenance import mana_origin_lots
 
     ordinary = normalize_mana_bundle(player.mana_pool)
     units: dict[PoolManaUnit, int] = {}
-    for lot in mana_provenance_lots(player):
+    for lot in mana_origin_lots(player):
         for color, amount in lot.bundle:
             unit = unit_for_lot(color, lot)
             units[unit] = units.get(unit, 0) + amount
@@ -122,7 +135,10 @@ def mana_pool_units(player: Any) -> dict[PoolManaUnit, int]:
         raise ManaPoolPaymentError("Mana provenance exceeds the authoritative pool")
     for color in _COLORS:
         if ordinary[color]:
-            units[PoolManaUnit(color)] = ordinary[color]
+            # Source identity stays in the private journal. Units with
+            # identical payment traits share the same stable choice key.
+            unit = PoolManaUnit(color)
+            units[unit] = units.get(unit, 0) + ordinary[color]
     return units
 
 

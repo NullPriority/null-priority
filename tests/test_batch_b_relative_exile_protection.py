@@ -1,4 +1,5 @@
 """Original relative-power and exiled-color entry witnesses for the pending family."""
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,12 +9,10 @@ from dataclasses import replace
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import protection_specs
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -42,10 +41,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "greater-power-protection.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Last battlefield colors", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Last battlefield colors")
 
     @staticmethod
     def _protection(game, card):
@@ -59,9 +55,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
         too_small = self.add(game.engine, "Small Granite Guard", seat="C")
         own_big = self.add(game.engine, "Crimson Azure Giant", ref="OWN-BIG")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         before = authoritative_state_hash(game.state)
@@ -81,9 +75,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         game = self.session(904168)
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])
@@ -118,10 +110,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         change = self.add(game.engine, "Verdant Change", zone="hand")
         target = self.add(game.engine, "Crimson Azure Giant", seat="B")
-        self.assert_closed(game, source)
-        self.assert_closed(game, change)
-        self.prepare(game, mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, change, mana={"C": 3})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])
@@ -136,9 +125,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         game = self.session(907168)
         source = self.add(game.engine, "Tidewatch Oathkeeper", zone="hand")
         target = self.add(game.engine, "Colorless Colossus", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2})
         self.cast(game, "A", source)
         self.until(game, lambda session: session.state.pending_decision.kind == "semantic.target")
         self.target(game, "A", [target.ref])

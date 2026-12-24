@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-31-rose-tyler",
+      "card_name": "Rose Tyler",
+      "face_name": "Rose Tyler",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Bad Wolf \u2014 Whenever Rose Tyler attacks, put a time counter on it for each suspended card you own and each other permanent you control with a time counter on it."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-31-rose-tyler-bad-wolf-v1",
+          "effects": [
+            {
+              "op": "p2_b2_31_rose_tyler_bad_wolf",
+              "p2_b2_31_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-31",
+            "cr-508-1m-attacks-trigger",
+            "cr-603-handling-triggered-abilities",
+            "cr-702-62-suspend",
+            "cr-122-1-counters"
+          ],
+          "capability_deps": [
+            "trigger.attack.rose_tyler_bad_wolf_time_counters",
+            "trigger.event.normalized_self_attack",
+            "trigger.placement.apnap",
+            "counter.placement.quantity_replacement"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RoseTylerBadWolfHandler and execute_rose_tyler_bad_wolf_intent counting suspended cards owned in exile (CR 702.62b) plus other controlled battlefield permanents with time counters at resolution (CR 608.2h), placed via place_counters."
+        }
+      ]
+    }
+  ]
+}

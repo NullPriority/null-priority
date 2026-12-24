@@ -142,7 +142,13 @@ def is_closed_turn_spell_source_color_protection_program(program):
     return bool(required) and set(required).issubset(program.capability_dependencies)
 
 
-def temporary_player_rule_node_capabilities(**shape):
+_TEMP_PLAYER_RULE_RESOLVERS = None
+
+
+def _load_temp_player_rule_resolvers():
+    global _TEMP_PLAYER_RULE_RESOLVERS
+    if _TEMP_PLAYER_RULE_RESOLVERS is not None:
+        return _TEMP_PLAYER_RULE_RESOLVERS
     from .cast_cascade_grants import cast_cascade_node_capabilities
     from .next_cast_counter_protection import next_cast_protection_node_capabilities
     from .temporary_cast_restrictions import temporary_cast_node_capabilities
@@ -151,22 +157,45 @@ def temporary_player_rule_node_capabilities(**shape):
     from .event_spell_copy import next_cast_copy_node_capabilities, same_turn_cast_keyword_node_capabilities
     from .temporary_cast_timing import temporary_cast_timing_node_capabilities
     from .land_play_permissions import turn_land_plays_node_capabilities
+    from .library_top_turn_life_play import library_top_life_play_turn_node_capabilities
     from .all_player_turn_rules import all_player_turn_rule_node_capabilities
     from .turn_creature_target_prohibition import turn_creature_target_prohibition_node_capabilities
 
-    return (next_spell_payment_node_capabilities(**shape) or cast_cascade_node_capabilities(**shape)
-            or next_cast_protection_node_capabilities(**shape) or temporary_cast_node_capabilities(**shape)
-            or temporary_draw_redirect_node_capabilities(**shape) or next_draw_replacement_node_capabilities(**shape)
-            or next_cast_copy_node_capabilities(**shape) or same_turn_cast_keyword_node_capabilities(**shape)
-            or temporary_cast_timing_node_capabilities(**shape)
-            or turn_land_plays_node_capabilities(**shape) or turn_color_spell_protection_node_capabilities(**shape)
-            or turn_spell_source_color_protection_node_capabilities(**shape)
-            or turn_creature_target_prohibition_node_capabilities(**shape)
-            or all_player_turn_rule_node_capabilities(**shape))
+    _TEMP_PLAYER_RULE_RESOLVERS = (
+        cast_cascade_node_capabilities,
+        next_cast_protection_node_capabilities,
+        temporary_cast_node_capabilities,
+        temporary_draw_redirect_node_capabilities,
+        next_draw_replacement_node_capabilities,
+        next_cast_copy_node_capabilities,
+        same_turn_cast_keyword_node_capabilities,
+        temporary_cast_timing_node_capabilities,
+        turn_land_plays_node_capabilities,
+        turn_color_spell_protection_node_capabilities,
+        library_top_life_play_turn_node_capabilities,
+        turn_spell_source_color_protection_node_capabilities,
+        turn_creature_target_prohibition_node_capabilities,
+        all_player_turn_rule_node_capabilities,
+    )
+    return _TEMP_PLAYER_RULE_RESOLVERS
+
+
+def temporary_player_rule_node_capabilities(**shape):
+    result = next_spell_payment_node_capabilities(**shape)
+    if result:
+        return result
+    resolvers = _TEMP_PLAYER_RULE_RESOLVERS if _TEMP_PLAYER_RULE_RESOLVERS is not None else _load_temp_player_rule_resolvers()
+    for resolver in resolvers:
+        result = resolver(**shape)
+        if result:
+            return result
+    return result
 
 
 def temporary_player_rule_covered_mechanics(supplied):
-    from .all_player_turn_rules import ALL_PLAYER_TURN_RULE_CAPABILITIES, ALL_PLAYER_TURN_RULE_MECHANIC
+    from .all_player_turn_rules import (
+        ALL_PLAYER_TURN_RULE_CAPABILITIES, ALL_PLAYER_TURN_RULE_MECHANIC, CONTROLLER_TURN_HEXPROOF_CAPABILITY,
+    )
     from ..all_player_turn_rule_model import TURN_LAND_MANA_TRIGGER_CAPABILITY
     from ..draw_redirect_model import DRAW_REDIRECT_CAPABILITY, DRAW_REDIRECT_MECHANIC
     from ..next_draw_replacement_model import NEXT_DRAW_REPLACEMENT_CAPABILITY, NEXT_DRAW_REPLACEMENT_MECHANIC
@@ -178,9 +207,13 @@ def temporary_player_rule_covered_mechanics(supplied):
     )
     from .temporary_cast_timing import TEMPORARY_CAST_TIMING_CAPABILITY, TEMPORARY_CAST_TIMING_MECHANIC
     from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_MECHANIC
+    from .library_top_turn_life_play import (
+        LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES, LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC,
+    )
 
     return {mechanic for capability, mechanic in ((NEXT_SPELL_PAYMENT_CAPABILITY, NEXT_SPELL_PAYMENT_MECHANIC),
         *((capability, ALL_PLAYER_TURN_RULE_MECHANIC) for capability in ALL_PLAYER_TURN_RULE_CAPABILITIES.values()),
+        (CONTROLLER_TURN_HEXPROOF_CAPABILITY, ALL_PLAYER_TURN_RULE_MECHANIC),
         (TURN_LAND_MANA_TRIGGER_CAPABILITY, ALL_PLAYER_TURN_RULE_MECHANIC),
         (CAST_CASCADE_CAPABILITY, CAST_CASCADE_MECHANIC),
         (NEXT_CAST_PROTECTION_CAPABILITY, NEXT_CAST_PROTECTION_MECHANIC),
@@ -192,7 +225,8 @@ def temporary_player_rule_covered_mechanics(supplied):
         (TURN_LAND_PLAY_ALLOWANCE_CAPABILITY, TURN_LAND_PLAY_ALLOWANCE_MECHANIC),
         (TURN_COLOR_SPELL_PROTECTION_CAPABILITY, TURN_COLOR_SPELL_PROTECTION_MECHANIC),
         (TURN_SPELL_SOURCE_COLOR_PROTECTION_CAPABILITY, TURN_SPELL_SOURCE_COLOR_PROTECTION_MECHANIC),
-        (TURN_CREATURE_TARGET_PROHIBITION_CAPABILITY, TURN_CREATURE_TARGET_PROHIBITION_MECHANIC)) if capability in supplied}
+        (TURN_CREATURE_TARGET_PROHIBITION_CAPABILITY, TURN_CREATURE_TARGET_PROHIBITION_MECHANIC)) if capability in supplied} | (
+        {LIBRARY_TOP_LIFE_PLAY_TURN_MECHANIC} if set(LIBRARY_TOP_LIFE_PLAY_TURN_CAPABILITIES) <= set(supplied) else set())
 
 
 def expire_temporary_cast_ability_grants(stats):
@@ -201,6 +235,8 @@ def expire_temporary_cast_ability_grants(stats):
     from .temporary_cast_timing import expire_temporary_cast_timing
 
     from .land_play_permissions import expire_turn_land_play_allowance
+    from .library_top_turn_life_play import LIBRARY_TOP_LIFE_PLAY_TURN_STAT
+    stats.pop(LIBRARY_TOP_LIFE_PLAY_TURN_STAT, None)
     from ..temporary_graveyard_escape import TEMPORARY_ESCAPE_STATS_FIELD
     from .target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 
@@ -227,6 +263,8 @@ def expire_temporary_cast_ability_grants(stats):
     expire_turn_land_play_allowance(stats)
     expire_next_spell_payments(stats)
     expire_cast_cascade_grants(stats)
+    from ..semantic_runtime.static_control_01_runtime import expire_bigger_on_the_inside_cascade_grants
+    expire_bigger_on_the_inside_cascade_grants(stats)
     expire_next_cast_protection(stats)
     stats.pop(TURN_SPELL_SOURCE_COLOR_PROTECTION_WINDOW, None)
     stats.pop(TURN_CREATURE_TARGET_PROHIBITION_WINDOW, None)

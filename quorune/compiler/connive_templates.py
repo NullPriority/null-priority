@@ -21,6 +21,33 @@ def fixed_connive_effect_template(text: str, *, source_name: str, source_is_perm
         card='$target.0';player='$target.current_controller.0'
         schema={'zones':['battlefield'],'categories':['permanent'],'types_any':['creature'],'count':1}
         if subject.casefold().endswith('you control'):schema['controller_relation']='you'
+    elif subject.casefold().startswith('target '):
+        from ..creature_subtypes import canonical_creature_subtype
+        from .direct_target import direct_permanent_target_spec
+
+        spec_target = direct_permanent_target_spec(subject)
+        if (
+            spec_target is None
+            or len(spec_target.subtypes_any) != 1
+            or canonical_creature_subtype(spec_target.subtypes_any[0]) is None
+            or spec_target.controller_relation not in {'any', 'you'}
+            or spec_target.types_any or spec_target.types_all or spec_target.types_none
+            or spec_target.subtypes_none or spec_target.supertypes_any or spec_target.supertypes_none
+            or spec_target.keywords_all or spec_target.keywords_none
+            or spec_target.colors_any or spec_target.colors_none or spec_target.colorless is not None
+            or spec_target.color_count_min is not None or spec_target.color_count_equal is not None
+            or spec_target.mana_value_min is not None or spec_target.mana_value_max is not None
+            or spec_target.mana_value_equal is not None or spec_target.numeric_characteristic is not None
+            or spec_target.state_predicate is not None or spec_target.source_exclusion
+            or spec_target.token is not None or spec_target.commander is not None
+            or spec_target.combat_state is not None or spec_target.damage_history is not None
+            or spec_target.controller_seat is not None or spec_target.controller_controls_island
+            or spec_target.power_at_most_controlled_islands or spec_target.characteristic_forms_any
+            or spec_target.has_activated_tap_cost
+        ):
+            return None
+        card='$target.0';player='$target.current_controller.0'
+        schema=spec_target.to_target_schema()
     else:return None
     try:spec=FixedConniveSpec(fixed_number(match['count']) if match['count'] else 1)
     except ValueError:return None

@@ -1,4 +1,7 @@
 """Native proofs for optional draws and player-bound next-turn attack restrictions."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -10,42 +13,32 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.next_turn_attack_restriction_model import (
     ATTACK_RESTRICTION_CAPABILITY, ATTACK_RESTRICTION_OPERATION, ResolvedNextTurnAttackRestriction,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
 class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-draw-attack-restriction.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "cast-participant-optional-opponent-draw-cards.json",
-            fixtures / "redirected-draw-cards.json",
-            fixtures / "optional-draw-attack-restriction-cards.json",
-            fixtures / "counter-replacement-cards.json",
-            fixtures / "announced-destruction-controller-tokens-cards.json",
-            fixtures / "target-player-sequence-cards.json",
-            fixtures / "event-spell-copy-cards.json",
-            fixtures / "fixed-distributed-token-cards.json",
-            fixtures / "draw-step-exempt-multiplier-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional draw attack restriction", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='optional-draw-attack-restriction.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'cast-participant-optional-opponent-draw-cards.json',
+            'redirected-draw-cards.json',
+            'optional-draw-attack-restriction-cards.json',
+            'counter-replacement-cards.json',
+            'announced-destruction-controller-tokens-cards.json',
+            'target-player-sequence-cards.json',
+            'event-spell-copy-cards.json',
+            'fixed-distributed-token-cards.json',
+            'draw-step-exempt-multiplier-cards.json',
+        ),
+        deck_name='Optional draw attack restriction',
+    )
 
     def _tempt_game(self, seed, *, replacements=False):
         game = self.session(seed)
@@ -53,9 +46,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         if replacements:
             for name in ("Teferi's Ageless Insight", "Anointed Procession"):
                 self.assert_closed(game, self.add(game.engine, name, seat="B"))
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "W": 1})
         libraries = self.libraries(game)
         self.cast(game, "A", source)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -69,8 +60,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
         packet = game.packet(f"pilot:{actor}", full=True)["decision"]
         self.assertEqual([{"player": seat, "choice": choice} for seat, choice in previous], packet["ctx"]["previous_choices"])
-        result = game.act(f"pilot:{actor}", {"action_id": "choose", "choice": answer})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", {"action_id": "choose", "choice": answer})
 
     def test_tempt_public_order_simultaneous_rewards_and_exact_repetitions_replay(self):
         game, libraries = self._tempt_game(2000001, replacements=True)
@@ -83,8 +73,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
             self.assertNotIn(json.dumps(initial_card.ref), json.dumps(game.packet(principal, full=True)))
         before = authoritative_state_hash(game.state)
         for actor, body in (("C", {"choice": "draw"}), ("B", {"choice": "draw", "cast_participant": "B"})):
-            rejected = game.act(f"pilot:{actor}", {"action_id": "choose", **body})
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, game.act, f"pilot:{actor}", {"action_id": "choose", **body})
             if actor == "B":
                 self.assertIn("cannot change its participant or instruction", rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
@@ -160,8 +149,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
             packet["ctx"]["previous_choices"],
         )
         self.assertIsNone(game.packet("spectator", full=True)["decision"])
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", "choice": answer})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", "choice": answer})
 
     @staticmethod
     def libraries(game):
@@ -220,9 +208,8 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
                 self.assertNotIn(card.ref, json.dumps(game.packet(principal, full=True)))
         if reload:
             game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                       "cards": {"top": [card.ref for card in cards], "bottom": []}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(["pilot:B"], game.pending_principals())
         return game
 
@@ -230,8 +217,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", {"action_id": "choose", "choice": choice}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": choice})
 
     def test_palantir_uses_the_post_replacement_influence_count_and_public_milled_mana_values(self):
         game, source = self._palantir(61012401)
@@ -241,8 +227,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         third = self.add(game.engine, "Grizzly Bears", zone="library", ref="palantir-unmilled")
         second = self.add(game.engine, "Darksteel Myr", zone="library", ref="palantir-mana-three")
         top = self.add(game.engine, "Doubling Season", zone="library", ref="palantir-mana-five")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         initial = game.state.players["B"].life
         self._palantir_target(game)
         game = self._palantir_scry(game, (top, second), reload=True)
@@ -283,11 +268,9 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in rows if row["id"].startswith(f"activate:{bastion.ref}:")
                    and "proliferate" in row["label"].casefold())
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [source.ref]})
         self.assertEqual(2, game.state.cards[source.object_id].counters["influence"])
         self.cast(game, "B", removal, [source.ref])
         self.resolve_top(game)
@@ -312,8 +295,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
                     leyline = self.add(game.engine, "Leyline of Sanctity", seat="B", zone="hand")
                     for i in range(4):
                         self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"palantir-b-leyline-land-{i}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 initial = game.state.players["B"].life
                 self._palantir_target(game)
                 if illegal:
@@ -335,8 +317,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
     def test_palantir_only_announced_opponent_departing_skips_the_whole_trigger(self):
         game, source = self._palantir(61012411)
         card = self.add(game.engine, "Grizzly Bears", zone="library", ref="palantir-target-departed")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self._palantir_target(game)
         game = self.replay(game, load=True)
         self.priority(game, "B")
@@ -373,8 +354,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         attacker_d = self.add(game.engine, "Generic Bound Body", seat="D", ref="doctor-d-attacker")
         walker, protected, other = self.prepare_defenders(game)
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="library", ref="doctor-private-draw")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.assertEqual([None] * 4, [effective_maximum_hand_size(game.engine, seat) for seat in "ABCD"])
         library_before = self.libraries(game)
         next_turns = {seat: game.state.players[seat].turns_begun + 1 for seat in "BD"}
@@ -436,8 +416,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         for object_id in tuple(game.state.players["B"].zones["library"]):
             game.engine.move_card(object_id, "outside", log=False, reason="Initial empty-library fixture")
         private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="library", ref="doctor-replacement-card")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.begin_end_step_draws(game, doctor)
         answered = []
         for seat, answer in (("A", "decline"), ("B", "draw"), ("C", "decline")):
@@ -458,8 +437,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         spell = self.add(game.engine, "Reach Through Mists", zone="hand")
         for source in (doctor, limit, spell):
             self.assert_closed(game, source)
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_for(game, "A", spell)
         self.resolve_top(game)
         self.begin_end_step_draws(game, doctor)
@@ -498,8 +476,7 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
     def test_arbiter_cannot_supply_the_reserved_offer_or_followup(self):
         game = self.session(61012104)
         unresolved = self.add(game.engine, "Generic Raw Resolution Witness", zone="hand")
-        self.prepare(game, mana={"U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1})
         self.cast_for(game, "A", unresolved)
         self.assertEqual("arbiter.resolve", self.resolve(game).kind)
 
@@ -535,13 +512,11 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual({}, self.restrictions(game))
 
         library = self.libraries(game)["A"]
-        result = game.act("arbiter", {"action_id": "resolve", "effects": [
+        result = scenario.accepted_action(self, game.act, "arbiter", {"action_id": "resolve", "effects": [
             {"op": "offer_draw", "player": "$controller", "count": 1, "private": True},
         ]})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", game.state.pending_decision.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "draw"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "draw"})
         self.assertEqual(library[:-1], self.libraries(game)["A"])
         self.assertEqual({}, self.restrictions(game))
         self.replay(game, load=True)
@@ -579,11 +554,7 @@ class ApnapCounterAttackTruceTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "counter-placement-event-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("APNAP counter payment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="APNAP counter payment")
 
     def begin_upkeep(self, game, source):
         from quorune.engine import TURN_STEPS
@@ -608,8 +579,7 @@ class ApnapCounterAttackTruceTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(prior, decision["ctx"]["prior_public_choices"])
         self.assertEqual(0, decision["ctx"]["minimum"])
         self.assertIsNone(game.packet("spectator", full=True)["decision"])
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", "cards": refs})
 
     def counter(self, game, card):
         return game.state.cards[card.object_id].counters.get("+1/+1", 0)
@@ -810,7 +780,7 @@ class ApnapCounterGoadTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(is_closed_counter_attack_truce_program(replace(
             program, capability_dependencies=deps, capability_closure=closure)))
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == GOAD_CHOICE).update(
             status="blocked", blockers=["withdrawn"], dependency_fail_closed_status="not_run")
         result = bind_semantic_program_runtime(program, capability_registry=CapabilityRegistry(raw),

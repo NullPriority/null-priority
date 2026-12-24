@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from ..object_query import ObjectQueryResult
+from ..permanent_designations import PermanentDesignationError, monstrosity_x
 from ..replacement.immutable import FrozenMap
 from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime import (
@@ -17,12 +18,12 @@ from ..semantic_runtime import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 _EFFECT_FIELDS = {"op", "action", "amount", "source"}
@@ -49,7 +50,7 @@ def _validated_effect(
         or action not in _ACTIONS
         or type(amount) is not int
         or amount < 0
-        or (amount == 0 and action != "monstrosity")
+        or (amount == 0 and action not in {"monstrosity", "adapt"})
         or (action in {"fading", "vanishing_upkeep", "vanishing_sacrifice"} and amount != 1)
         or type(source_ref) is not str
         or not source_ref
@@ -194,53 +195,38 @@ class FixedSelfCounterKeywordActionHandler:
             }
         )
         if not current:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation_effect,
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="the source is no longer the resolving permanent"
-                ),
+                reason="the source is no longer the resolving permanent",
             )
         assert source is not None
         if action in {"vanishing_upkeep", "vanishing_sacrifice"}:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation_effect,
-                preparation_intents=_vanishing_intents(context, source, sacrifice=action == "vanishing_sacrifice"),
-                auto_continue=AutoContinue(reason="resolved Vanishing lifecycle action"),
+            return automatic_preparation(
+                continuation_effect=continuation_effect,
+                intents=_vanishing_intents(context, source, sacrifice=action == "vanishing_sacrifice"),
+                reason="resolved Vanishing lifecycle action",
             )
         if action == "fading":
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation_effect,
-                preparation_intents=_fading_intents(context, source),
-                auto_continue=AutoContinue(reason="resolved Fading upkeep"),
+            return automatic_preparation(
+                continuation_effect=continuation_effect,
+                intents=_fading_intents(context, source),
+                reason="resolved Fading upkeep",
             )
         current_counter_amount = _counter_amount(source)
         if action == "adapt" and current_counter_amount:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation_effect,
-                preparation_intents=(),
-                auto_continue=AutoContinue(
-                    reason="the permanent already has a +1/+1 counter"
-                ),
+                reason="the permanent already has a +1/+1 counter",
             )
         if action == "monstrosity":
-            monstrous_value = source.monstrous_value
-            if monstrous_value is not None and (
-                type(monstrous_value) is not int or monstrous_value < 0
-            ):
-                raise SemanticChoiceError(
-                    "The source permanent's monstrous designation is malformed"
-                )
+            try:
+                monstrous_value = monstrosity_x(source)
+            except PermanentDesignationError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
             if monstrous_value is not None:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation_effect,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="the permanent is already monstrous"
-                    ),
+                    reason="the permanent is already monstrous",
                 )
         if action == "renown":
             if type(source.renowned) is not bool:
@@ -248,13 +234,9 @@ class FixedSelfCounterKeywordActionHandler:
                     "The source permanent's renowned designation is malformed"
                 )
             if source.renowned:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=continuation_effect,
-                    preparation_intents=(),
-                    auto_continue=AutoContinue(
-                        reason="the permanent is already renowned"
-                    ),
+                    reason="the permanent is already renowned",
                 )
 
         intents = []
@@ -288,13 +270,10 @@ class FixedSelfCounterKeywordActionHandler:
                     reason=context.stack_label,
                 )
             )
-        return SemanticChoicePreparation(
-            request=None,
+        return automatic_preparation(
             continuation_effect=continuation_effect,
-            preparation_intents=tuple(intents),
-            auto_continue=AutoContinue(
-                reason=f"resolved fixed {action} action"
-            ),
+            intents=tuple(intents),
+            reason=f"resolved fixed {action} action",
         )
 
     def complete(

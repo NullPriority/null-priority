@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.protection import ProtectionVerdict
 from quorune.record import (
@@ -18,6 +20,7 @@ from quorune.target_protection import (
     target_protection_verdict,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
 
 
 class TargetProtectionTests(unittest.TestCase):
@@ -130,9 +133,7 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -144,14 +145,7 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -236,7 +230,7 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -246,10 +240,9 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -259,14 +252,12 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         stack_ref = engine.state.stack[-1].ref
         for _ in range(12):
             if not any(item.ref == stack_ref for item in engine.state.stack):
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(principal, {"a": "pass"})
-            self.assertTrue(passed.ok, passed.summary)
+            passed = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
 
         self.assertEqual(
             "graveyard",
@@ -289,7 +280,7 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
         _, action = self.prepare_reb(session)
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
 
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -299,7 +290,6 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         engine.change_control(target.object_id, "B", reason="test control change")
         engine.permissions.invalidate_current()
         engine.state.priority_player = None

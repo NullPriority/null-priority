@@ -1,4 +1,6 @@
 """Native casting and target validation for mana value limited by announced X."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -25,6 +27,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 EXILE = "Vault Passage"
@@ -96,8 +99,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
 
     def reject_unchanged(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_commander_entry_counter_riders_share_the_original_foreign_target_and_replay(self):
@@ -120,8 +122,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.assertNotIn(decoy.ref, refs)
         command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
         self.reject_unchanged(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         final = game.state.cards[target.object_id]
@@ -179,8 +180,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": offer["id"], "targets": [target.ref], "pay": "auto", "x": x}
         for invalid in ({"x": True}, {"x": 3}, {"x": 0, "targets": [low.ref]}):
             self.reject_unchanged(game, "A", {**command, **invalid})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         source = game.state.cards[courier.object_id]
@@ -210,8 +210,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
             self.assertEqual(["A"], list(decision.actors))
             command = {"action_id": "choose", "choice": choice}
             self.reject_unchanged(game, "B", command)
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertIsNone(self.resolve(game))
             self.assertEqual(count, game.state.cards[courier.object_id].counters.get("ember", 0))
         self.replay(game, load=True)
@@ -227,8 +226,7 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         self.prepare(game, mana={})
         self.assert_closed(game, source)
         self.checkpoint(game)
-        command = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
-        self.assertTrue(command.ok, command.summary)
+        command = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{source.ref}"})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.assertNotIn(DESIGNATION_FIELD, game.state.cards[source.object_id].annotations)
         game = self.replay(game, load=True)
@@ -314,10 +312,11 @@ class AuthenticatedCounterActivationTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.commander_entry_counter_riders import CAPABILITY as COMMANDER_RIDERS
         from quorune.rules.resolved_land_name import CAPABILITY as LAND_NAME_CHOICE, GRANT_CAPABILITY
 
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / "quorune" / "rules" / "capability-registry.json"
         for name, capability in ((self.FOUNDRY, COMMANDER_RIDERS), (self.COURIER, ANNOUNCED_NAMED_COUNTER_CAPABILITY),
                                  (self.HAMLET, LAND_NAME_CHOICE), (self.HAMLET, GRANT_CAPABILITY)):
-            raw = json.loads(path.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(path)
             row, = (row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["scoped original witness withdrawal"])
             withdrawn = CapabilityRegistry(raw)
@@ -398,20 +397,12 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
                                 FIXTURES / "announced-graveyard-copy-cards.json",
                                 FIXTURES / "fixed-public-state-characteristics-cards.json",
                                 FIXTURES / "damage-linked-graveyard-outcome-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced target witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced target witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_offer(self, session, spell, mana):
-        self.prepare(session, mana=mana)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana=mana)
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         return next(row for row in actions if row["id"] == "cast:" + spell.ref)
 
@@ -442,8 +433,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", request).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", request)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", request)
         self.assertEqual(2, session.state.stack[-1].context["target_schema_override"]["mana_value"])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
@@ -467,8 +457,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         folded = session.state.cards[folded.object_id]
         original = folded.logical_object_id
         response = {"action_id": "cast:" + source.ref, "targets": [folded.ref], "x": 0, "pay": "auto"}
-        result = session.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", response)
         self.priority(session, "B")
         result = session.act("pilot:B", {"action_id": "turn-face-up:" + folded.ref, "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
@@ -527,8 +516,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
             self.assertFalse(session.commands)
 
-        accepted = session.act("pilot:A", {**command, "targets": chosen})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": chosen})
         item = session.state.stack[-1]
         self.assertEqual(chosen, item.targets)
         self.assertEqual(3, item.x_value)
@@ -621,7 +609,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         front, = [node for node in face.nodes if node.event == "resolve"]
         self.assertIn(DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY, front.capability_dependencies)
         self.assertEqual(front.text, face.oracle_text[front.span.start:front.span.end])
-        registry_value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in registry_value["capabilities"] if row["id"] == DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY).update(
             status="blocked", blockers=["Distinct-value authority withdrawn"]
         )
@@ -647,8 +635,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
                 session = self.session(601_322)
                 source = self.add(session.engine, "Agadeem's Awakening // Agadeem, the Undercrypt", zone="hand")
                 session.state.config.semantic_policy = "trusted_only"
-                self.prepare(session, mana={"B": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"B": 3})
                 life = session.state.players["A"].life
                 action_ids = {action["id"] for action in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
                 self.assertIn(f"cast:{source.ref}", action_ids)
@@ -718,11 +705,9 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         command = {"action_id": action["id"], "targets": [mid.ref], "x": 1,
                    "exile_cards": [resource.ref], "pay": "manual", "payment": {"W": 1}}
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, session.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**command, "x": 2})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "x": 2})
         item = session.state.stack[-1]
         self.assertEqual(2, item.x_value)
         self.assertEqual(2, item.context["target_schema_override"]["mana_value_max"])
@@ -807,8 +792,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         self.assertTrue(folded.face_down)
         self.assertEqual(0, session.engine._target_snapshot(folded.ref)["mana_value"])
         response = {"action_id": "cast:" + source.ref, "targets": [folded.ref], "x": 0, "pay": "auto"}
-        accepted = session.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", response)
         self.priority(session, "B")
         revealed = session.act("pilot:B", {"action_id": "turn-face-up:" + folded.ref, "pay": "auto"})
         self.assertTrue(revealed.ok, revealed.summary)
@@ -828,8 +812,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         zero = self.add(session.engine, "Surcharge Spark", seat="B", ref="splice-taxed")
         low = self.add(session.engine, "Llanowar Elves", seat="B", ref="splice-low")
         high = self.add(session.engine, "River Sentry", seat="C", ref="splice-high")
-        self.prepare(session, mana={"U": 2, "C": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 2, "C": 4})
         self.start_splice(session, source)
         self.add_splice(session, dream)
         action = self.splice_actions(session)["cast"]
@@ -860,7 +843,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         for record in cases:
             result = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertNotEqual("exact", result.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == ANNOUNCED_MANA_VALUE_TARGET_CAPABILITY)
         capability.update(status="blocked", blockers=["Announced target authority withdrawn."])
         registry = CapabilityRegistry(raw)
@@ -881,8 +864,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
 
     def unchanged_rejection(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_land_return_activation_binds_zero_and_overpaid_x_and_draws_only_once(self):
@@ -919,8 +901,7 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
         self.unchanged_rejection(game, "A", {**command, "x": 5})
         top = game.state.players["A"].zones["library"][-1]
         before_hand = set(game.state.players["A"].zones["hand"])
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIn(borrowed.object_id, game.state.players["B"].zones["hand"])
         activated, draw = game.state.stack
         self.assertEqual(0, activated.x_value)

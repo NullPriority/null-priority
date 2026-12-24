@@ -1,4 +1,6 @@
 """CR613: coupled removal/addition and distinct independently compiled quotes."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -20,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.composite_grants import COMPOSITE_GRANT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TOXIC='All lands have "{T}: Add one mana of any color" and lose all other abilities.'
@@ -220,7 +223,7 @@ class CompositeQuotedGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         from quorune.basic_type_addition_model import CREATURE_LAND_ADDITION_CAPABILITY
         for owner in (CAPABILITY,'continuous.characteristics.fixed_public_setting','mana.activated.fixed_output',CREATURE_LAND_ADDITION_CAPABILITY,'variant.monarch.designate'):
@@ -256,8 +259,7 @@ class CompositeQuotedGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Composite grants',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_toxicrene_replaces_intrinsic_mana_and_restores_it_after_departure(self):
         session=self.session(613616001)
@@ -325,8 +327,7 @@ class CompositeQuotedGrantNativeTests(unittest.TestCase):
         self.add(session.engine,'Island',seat='B',ref='type-layer-opponent-land')
         opponent=self.add(session.engine,'Llanowar Elves',seat='B')
         private=self.add(session.engine,'Twiddle',seat='D',zone='hand')
-        self.assert_closed(session,ashaya);self.assert_closed(session,toxic)
-        self.prepare(session);self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, ashaya, toxic)
         for card in (ashaya,body,toxic):
             data=session.engine._effective_card_data(session.state.cards[card.object_id])
             types,subtypes,_=session.engine._type_parts(data['type_line'])

@@ -1,33 +1,22 @@
 """Attack-trigger damage uses the declared creature's actual recipient."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "declared-attack-recipient-damage.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "declared-attack-recipient-damage-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Declared attack recipient damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="declared-attack-recipient-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "declared-attack-recipient-damage-cards.json",
+        ),
+        deck_name="Declared attack recipient damage",
+    )
 
     def test_each_attacker_uses_its_own_recipient_even_above_two_power(self):
         game = self.session(60367951)
@@ -38,9 +27,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         walker.counters["loyalty"] = 3
         for creature in (source, other):
             creature.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B"), (other, walker.ref)])
         self.assertEqual(2, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -59,9 +46,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
             equipment = self.add(game.engine, "Short Sword", ref="sword-" + bearer.ref)
             attach_objects(game.state.cards, equipment, bearer, source_timestamp=game.engine._next_zone_timestamp())
         first.acquired_control_turn_count = other.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(first, "B"), (other, "B")])
         self.until(game, lambda s: s.state.pending_decision.kind == "semantic.target")
         for wrong in (other, idle):
@@ -79,8 +64,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         second = self.add(game.engine, "Sol Ring", zone="hand")
         for observer in (machine, pet):
             self.assert_closed(game, observer)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast_for(game, "A", first)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(any(game.state.cards[obj.object_id].counters for obj in (machine, pet)))
@@ -99,9 +83,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         dragon = self.add(game.engine, "Dragon Hatchling", zone="hand")
         spell = self.add(game.engine, "Sol Ring", zone="hand")
         artifact_creature = self.add(game.engine, "Memnite", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "R": 1})
         power = game.engine._numeric_stat(source.object_id, "power")
         for card, increase in ((artifact_creature, 0), (dragon, 2), (spell, 4)):
             self.cast_for(game, "A", card)
@@ -116,8 +98,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         for card in (observer, phoenix):
             self.assert_closed(game, card)
         spell = self.add(game.engine, "Shardless Agent", zone="hand")
-        self.prepare(game, mana={"G": 1, "U": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"G": 1, "U": 1, "C": 1})
         self.cast_for(game, "A", spell)
         self.target(game, "A", [observer.ref])
         self.assertIsNone(self.resolve(game))
@@ -138,9 +119,7 @@ class DeclaredAttackRecipientDamageTests(InheritedNativeFixture, unittest.TestCa
         large.counters["+1/+1"] = 1
         for card in (departed, remains, large):
             card.acquired_control_turn_count = -1
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         life = {seat: game.state.players[seat].life for seat in "BCD"}
         self.attack(game, [(departed, "B"), (remains, walker.ref), (large, "D")])
         self.assertEqual(2, self.trigger_count(game, source))

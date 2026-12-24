@@ -1,4 +1,7 @@
 """Pinned CR119.3/608.2h: simultaneous life loss reads independent live counts."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
 from types import SimpleNamespace as Row
@@ -468,7 +471,7 @@ class PerPlayerQueryLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount','life.change.effect'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Public life quantity authority withdrawn'])
@@ -481,20 +484,15 @@ class PerPlayerQueryLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
 
 class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'end-step-opponent-life-loss.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
-            ROOT / 'tests/fixtures/life-gain-prohibition-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        name = 'Generic Bound Commander'
-        cls.deck = DeckDefinition('Current turn life loss', [
-            DeckEntry(name, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], [name])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='end-step-opponent-life-loss.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'per-player-query-life-cards.json',
+            'life-gain-prohibition-cards.json',
+        ),
+        deck_name='Current turn life loss',
+    )
 
     def save_witness(self, game, case, *, load=False):
         import os
@@ -538,8 +536,7 @@ class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCa
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act('pilot:' + seat, cmd).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act('pilot:A', cmd)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, 'pilot:A', cmd)
         self.assertEqual({card.object_id for card in sources}, {item.source_object_id for item in game.state.stack})
         self.assertEqual(len(sources), len(game.state.stack))
         for item in game.state.stack:
@@ -603,8 +600,7 @@ class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCa
         heal = self.add(game.engine, 'Revitalize', seat='B', zone='hand')
         self.assert_closed(game, archfiend)
         self.assertIn('flying', game.engine._combat_keywords(archfiend))
-        self.prepare(game, active='B', actor='B', mana={'R':1,'C':1,'W':1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active='B', actor='B', mana={'R':1,'C':1,'W':1})
         self.cast(game, 'B', bolt, ['B'])
         self.assertIsNone(self.resolve(game))
         before_draw = len(game.state.players['B'].zones['hand'])

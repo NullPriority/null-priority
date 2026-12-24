@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -123,8 +125,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         return game.act("pilot:" + seat, {"action_id": "choose", "cards": [land.ref]})
 
     def _accept(self, game, seat, land):
-        result = self._choose(game, seat, land)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose, game, seat, land)
 
     def test_actual_response_triggers_choose_for_their_casters_and_survive_source_departure(self):
         game = self.session(76156670)
@@ -140,8 +141,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Twincast", seat="D", zone="hand", ref="breach-private-copy")
         for card in (source, bounce, removal):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.cast(game, "B", bounce, [creature.ref])
         self.cast(game, "C", removal, [source.ref])
@@ -185,8 +185,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
                  for seat in "AB"}
         for card in (source, original_spell, twincast):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.cast(game, "A", original_spell, [original_target.ref])
         original = next(item for item in game.state.stack if item.card_object_id == original_spell.object_id)
         self.cast(game, "B", twincast, [original.ref])
@@ -253,7 +252,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (SPELL_CAST, FIXED_ENTRY_RETURN_CAPABILITY):

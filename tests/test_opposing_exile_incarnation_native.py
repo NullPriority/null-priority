@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -63,8 +64,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
         return {row["id"] for row in self.actions(game, seat)}
 
     def command(self, game, seat, response):
-        result = game.act("pilot:" + seat, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
         return result
 
     def tap(self, game, card, seat="A"):
@@ -100,8 +100,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("The next main phase was not reached")
 
     def test_printed_scopes_and_malformed_play_instruction(self):
@@ -165,8 +164,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
         for card in (dragon, jester, bounce, bear, colorless, swords):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.until(game, lambda s: s.state.step == "end_step" and self.trigger_count(s, dragon) == 1)
         self.assertEqual("A", game.state.stack[-1].controller)
@@ -260,8 +258,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         game.state.players["B"].mana_pool["W"] = 1
-        self.prepare(game, mana={"B": 2, "W": 1, "G": 2, "U": 1, "C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2, "W": 1, "G": 2, "U": 1, "C": 2})
 
         self.cast_for(game, "B", opponent_blink, [opponent_creature.ref])
         self.resolve_top(game)

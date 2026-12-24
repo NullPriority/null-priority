@@ -5,12 +5,14 @@ import unittest
 from pathlib import Path
 
 from common import load_assets, make_session
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.engine import GameRuleError
 from quorune.model import GameConfig
 from quorune.record import authoritative_state_hash
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class _CardLookup:
@@ -27,26 +29,17 @@ def _record(
     type_line: str,
     commander_legality: str,
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"test-{name.casefold().replace(' ', '-')}",
         name=name,
         mana_cost="",
         mana_value=0,
         type_line=type_line,
         oracle_text="",
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="1993-08-05",
         legalities={"commander": commander_legality},
-        faces=(),
-        raw={},
     )
 
 
@@ -55,9 +48,7 @@ class AnteRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_contract_traces_every_cr_407_rule(self):
         root = Path(__file__).resolve().parents[1]

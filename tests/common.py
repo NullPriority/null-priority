@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 
 from quorune import CardDatabase, CommanderSession, DeckLoader, GameConfig
+from quorune.carddb import CardRecord
 from quorune.counter_removal import (
     commit_counter_removal_effect,
     CounterRemoval,
@@ -20,6 +21,57 @@ from quorune.util import stable_json
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.environ.get("MTG_CARD_DB", ROOT / "data" / "scryfall-20260728-compact.sqlite3"))
+
+
+def resolve_pinned_card_db() -> Path:
+    """Resolve the pinned card database path from environment or default DB_PATH."""
+    return Path(
+        os.environ.get("QUORUNE_PINNED_CARD_DB")
+        or os.environ.get("MTG_CARD_DB")
+        or DB_PATH
+    )
+
+
+def minimal_card_record(
+    *,
+    oracle_id: str,
+    name: str,
+    mana_cost: str,
+    mana_value: float,
+    type_line: str,
+    oracle_text: str,
+    **fields,
+) -> CardRecord:
+    """Build a synthetic record with fresh metadata and explicit card semantics.
+
+    Callers retain their own identity, text, type and mana values. Extra fields
+    override only fixture defaults and are passed through without conversion.
+    """
+    defaults = {
+        "power": None,
+        "toughness": None,
+        "loyalty": None,
+        "defense": None,
+        "colors": (),
+        "color_identity": (),
+        "keywords": (),
+        "produced_mana": (),
+        "layout": "normal",
+        "released_at": "2026-01-01",
+        "legalities": {"commander": "legal"},
+        "faces": (),
+        "raw": {},
+    }
+    return CardRecord(
+        oracle_id=oracle_id,
+        name=name,
+        mana_cost=mana_cost,
+        mana_value=mana_value,
+        type_line=type_line,
+        oracle_text=oracle_text,
+        **(defaults | fields),
+    )
+
 
 # Include Node startup and TypeScript loading under the four-worker CI shards.
 NODE_CHOICE_VALIDATION_TIMEOUT_SECONDS = 60
@@ -132,14 +184,7 @@ def make_rules_fixture_session(db, mishra, zimone, *, seed: int, players: int, *
         db, mishra, zimone, players=players, seed=seed, auto_pass_empty=False, **session_options,
     )
     keep_all(session)
-    engine = session.engine
-    engine.permissions.invalidate_current()
-    engine.state.pending_decision = None
-    engine.state.priority_player = None
-    engine.state.priority_passes = []
-    session.commands.clear()
-    session.decisions.clear()
-    return session
+    return reset_rules_fixture_session(session)
 
 
 
@@ -177,6 +222,16 @@ def pass_fixture_stack(session):
         if not result.ok:
             raise AssertionError(result.summary)
 
+
+
+def assert_saved_fixture_replay(test_case, session, label: str):
+    """Save a temporary record, close its directory, and check verified replay."""
+    with tempfile.TemporaryDirectory() as temporary:
+        record_dir = Path(temporary) / label
+        session.save(record_dir)
+        replay = replay_record(record_dir, test_case.db, verify=True)
+    test_case.assertTrue(replay["ok"], replay)
+    return replay
 
 def assert_fixture_replays(test_case, session, db, label: str) -> None:
     expected_hash = authoritative_state_hash(session.state)
@@ -326,3 +381,57 @@ def change_permanent_counter(engine, card, name: str, delta: int) -> tuple[int, 
     if result.counter_name == "defense" and result.before and not result.after:
         engine._queue_siege_defeated_trigger(card)
     return result.before, result.after
+
+def registry_without_capability(capability_id: str, *additional_ids: str):
+    """Exercise a real omission even after a capability ships in the default registry."""
+    from quorune.rules.capabilities import (
+        DEFAULT_CAPABILITY_REGISTRY, CapabilityRegistry, read_capability_registry_document,
+    )
+
+    document = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+    rows = document["capabilities"]
+    for omitted in (capability_id, *additional_ids):
+        rows.remove(next(row for row in rows if row["id"] == omitted))
+    from quorune.rules.capabilities import load_default_capability_registry
+    registry = CapabilityRegistry(document)
+    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
+    return registry
+
+
+def reset_rules_fixture_session(session):
+    """Clear opening decisions and logs while retaining stack and trigger state."""
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.state.priority_passes = []
+    session.commands.clear()
+    session.decisions.clear()
+    return session
+
+
+def reset_rules_fixture_session_with_empty_stack(session):
+    """Clear opening decisions, stack, and logs while retaining pending triggers."""
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.state.priority_passes = []
+    engine.state.stack.clear()
+    session.commands.clear()
+    session.decisions.clear()
+    return session
+
+
+def reset_rules_fixture_session_with_empty_triggers(session):
+    """Clear opening decisions, pending triggers, stack, and logs in that order."""
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.state.priority_passes = []
+    engine.state.pending_trigger_batches.clear()
+    engine.state.stack.clear()
+    session.commands.clear()
+    session.decisions.clear()
+    return session

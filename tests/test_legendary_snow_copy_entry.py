@@ -1,4 +1,6 @@
 """Native evidence for legendary snow copy entries and their retained values."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,13 +11,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_copy_templates import _legendary_snow_copy_entry_spec
 from quorune.continuous_effect_model import ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent, create_resolution_continuous_effect_components, resolution_effect_source,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import EntryCopySpec, LEGENDARY_SNOW_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -25,6 +25,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.token_copy_recipes import TokenCopyRecipeSpec
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import finish_bound_native_database
 
 
 class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -55,12 +56,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "type-directed-copy-entry-cards.json",
             doubler,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Legendary snow copy entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Legendary snow copy entry")
 
     def _offer(self, game, source):
         self.assert_closed(game, source)
@@ -78,8 +74,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         return self.resolve(game)
 
     def _keep_legend(self, game, keep):
@@ -87,8 +82,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "card": keep.ref}
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def _assert_changeling_copy(self, game, card):
@@ -112,8 +106,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, original)
         mana = {kind: self.copy_mana.get(kind, 0) + self.echo_mana.get(kind, 0)
                 for kind in self.copy_mana.keys() | self.echo_mana.keys()}
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         options = self._offer(game, source)
         self.assertNotIn(opposed.ref, json.dumps(options))
         self.assertNotIn(hidden.ref, json.dumps(options))
@@ -221,7 +214,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
 
         self.assertEqual("exact", compile_card(record, self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == LEGENDARY_SNOW_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Legendary snow copy entry withdrawn."])
         withdrawn = CapabilityRegistry(raw)

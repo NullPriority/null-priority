@@ -1,5 +1,6 @@
 """Commander entry and attack use the declared physical designation and current control."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -54,9 +55,7 @@ class NornsChoirmasterTests(InheritedNativeFixture, unittest.TestCase):
         other, = (card for card in game.state.cards.values()
                   if card.owner == "B" and card.is_commander and card.printed_name == PARTNERS[0])
         game.engine.move_card(other.object_id, "battlefield", controller="B", log=False, semantic_events=False)
-        self.assert_closed(game, choir)
-        self.prepare(game, mana={"C": 4, "W": 1, "U": 1, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, choir, mana={"C": 4, "W": 1, "U": 1, "R": 1})
         self.cast_for(game, "A", own)
         self.resolve_top(game)
         first, = [row for row in game.state.stack if row.source_object_id == choir.object_id]
@@ -64,8 +63,7 @@ class NornsChoirmasterTests(InheritedNativeFixture, unittest.TestCase):
             first.context["event"], first.context["card"], first.context["controller"],
         ))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [marker.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [marker.ref]})
         self.assertEqual(2, game.state.cards[marker.object_id].counters["+1/+1"])
         self.cast_for(game, "A", steal, [other.ref])
         self.assertIsNone(self.resolve(game))
@@ -78,8 +76,7 @@ class NornsChoirmasterTests(InheritedNativeFixture, unittest.TestCase):
         ))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [marker.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [marker.ref]})
         self.assertEqual(3, game.state.cards[marker.object_id].counters["+1/+1"])
         self.replay(game, load=True)
 

@@ -40,6 +40,7 @@ export function projectedActivityEvents(view: ProjectedView): ActivityEvent[] {
     if (!isPublic && !["hand.look", "library.look", "card.discard"].includes(row.c)) return [];
     return [{ id: row.id, code: row.c, actor: typeof row.a === "string" ? row.a : null,
       summary: typeof row.s === "string" ? row.s : "", importance: 1, private: !isPublic,
+      result_v1: isPublic ? row.result_v1 : undefined,
       replaces: !isPublic && typeof row.replaces === "number" ? row.replaces : undefined,
       cards: isPublic && Array.isArray(row.cards) ? row.cards : undefined,
       detail: isPublic && typeof row.detail === "string" ? row.detail : undefined,

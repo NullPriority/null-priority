@@ -1,23 +1,19 @@
 """Actual target type and committed destruction decide one ordinary Treasure."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.artifact_destruction_treasure import (
     ARTIFACT_DESTRUCTION_TREASURE_CAPABILITY, ArtifactDestructionTreasure,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,31 +21,22 @@ PROFILE = "commander_review"
 
 
 class TargetArtifactDestructionTreasureTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-artifact-destruction-treasure.sqlite3"
-        fixture = ROOT / "tests/fixtures/target-artifact-destruction-treasure-cards.json"
-        build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Committed artifact Treasure", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="target-artifact-destruction-treasure.sqlite3",
+        sources=("target-artifact-destruction-treasure-cards.json",),
+        deck_name="Committed artifact Treasure",
+    )
 
     def ready(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"
         for card in cards:
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"C": 3, "R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 1})
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def treasure(self, game, expected):
@@ -111,8 +98,7 @@ class TargetArtifactDestructionTreasureTests(InheritedNativeFixture, unittest.Te
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "A", command)
         self.reject(game, "B", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

@@ -1,41 +1,32 @@
 """Optional controlled-token copy uses actual choices after normal token entry."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-controlled-token-copy.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/optional-controlled-token-copy-cards.json",
-            ROOT / "tests/fixtures/temporary-controlled-artifact-copy-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Optional controlled token copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="optional-controlled-token-copy.sqlite3",
+        sources=(
+            "optional-controlled-token-copy-cards.json",
+            "temporary-controlled-artifact-copy-cards.json",
+        ),
+        deck_name="Optional controlled token copy",
+    )
 
     def tokens(self, game, seat):
         return tuple(card for card in game.state.cards.values()
@@ -86,8 +77,7 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
             self.assertTrue(game.state.cards[phased_token.object_id].phased_out)
             self.cast_for(game, "A", tap, [treasure.ref])
             self.assertEqual("semantic.choice", self.resolve(game).kind)
-            selected = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-            self.assertTrue(selected.ok, selected.summary)
+            selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
             self.assertIsNone(self.resolve(game))
             self.assertTrue(game.state.cards[treasure.object_id].tapped)
 
@@ -135,8 +125,7 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
             self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "card": ref}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "card": myr.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": myr.ref})
         self.assertIsNone(self.resolve(game))
         changed = game.state.cards[treasure.object_id]
         self.assertEqual(original_identity, (changed.logical_object_id, changed.zone_timestamp, changed.tapped))
@@ -153,8 +142,7 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
 
     def test_actual_decline_keeps_the_created_myr_and_the_original_treasure(self):
         game, treasure, myr, _, _, _ = self.scene(61127269)
-        declined = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"treasure"}, self.subtypes(game, game.state.cards[treasure.object_id]))
         self.assertEqual({"phyrexian", "myr"}, self.subtypes(game, game.state.cards[myr.object_id]))
@@ -164,8 +152,7 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
         game, treasure, myr, _, _, legacy = self.scene(61127270, reviewed=True)
         schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal_actions"][0]["choice_schema"]
         self.assertFalse(schema.get("optional", False))
-        chosen = game.act("pilot:A", {"action_id": "choose", "card": myr.ref})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": myr.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"phyrexian", "myr"}, self.subtypes(game, game.state.cards[treasure.object_id]))
         reloaded = self.replay(game, load=True)
@@ -184,15 +171,13 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
                 self.add(game.engine, land_name, ref=f"copy-cleanup-{land_name.lower()}-{i}")
         for card in (chief, rich, temporary, model, tap):
             self.assert_closed(game, card)
-        self.prepare(game, actor="A", active="A", mana={"C": 8, "R": 2, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 8, "R": 2, "U": 3})
         self.cast_for(game, "A", rich)
         self.assertIsNone(self.resolve(game))
         treasure, = self.tokens(game, "A")
         self.cast_for(game, "A", tap, [treasure.ref])
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        tapped = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(tapped.ok, tapped.summary)
+        tapped = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[treasure.object_id].tapped)
         self.cast_for(game, "A", chief)
@@ -211,8 +196,7 @@ class OptionalControlledTokenCopyTests(InheritedNativeFixture, unittest.TestCase
         pending = self.resolve(game)
         self.assertEqual((pending.kind, pending.actors), ("semantic.choice", ["A"]))
         myr, = (token for token in self.tokens(game, "A") if "myr" in self.subtypes(game, token))
-        chosen = game.act("pilot:A", {"action_id": "choose", "card": myr.ref})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": myr.ref})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"phyrexian", "myr"}, self.subtypes(game, game.state.cards[treasure.object_id]))
         self.until(game, lambda item: item.state.active_player == "B" and item.state.step == "upkeep")

@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import re
+import statistics
 import sys
+from typing import Iterable, Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,9 +24,14 @@ from scripts.change_impact import (
     github_event_labels,
 )
 from scripts.test_shards import (
+    BALANCED_FUNCTIONAL_SHARD_PREFIX,
     GENERATED_VALIDATION_SHARD,
+    TestShardError,
+    _predicted_worker_loads,
     functional_shards,
     load_manifest,
+    load_observed_module_timings,
+    rebalance_primary_shards,
     suite_modules,
     validate_partition,
 )
@@ -32,11 +39,15 @@ from scripts.test_shards import (
 
 PUBLIC_JOB_CONCURRENCY_LIMIT = 20
 PUBLIC_JOB_RECOVERY_HEADROOM = 1
+GENERATION_PEAK_JOBS = 2
+# Browser groups that hold runners for ~70-90 min alongside Python shards.
+# Transient jobs (package ~3m, windows_package ~6m, browser smoke/soak ~3m)
+# must not permanently reserve python_max_parallel slots for a 2+ hour matrix.
+LONG_RUNNING_BROWSER_GROUPS = frozenset({"lifecycle", "rules"})
 EXPECTED_PR_JOB_IDS = frozenset(
     {
         "plan",
         "python",
-        "generated",
         "package",
         "windows_compatibility",
         "windows_package",
@@ -80,7 +91,265 @@ def python_matrix() -> dict:
     }
 
 
-def selected_test_plan(impact: ImpactPlan) -> dict[str, object]:
+def recommended_python_shard_count(
+    *,
+    browser_full: bool,
+    browser_required: bool = True,
+    windows_required: bool = True,
+    generation_peak: int = GENERATION_PEAK_JOBS,
+    public_limit: int = PUBLIC_JOB_CONCURRENCY_LIMIT,
+    recovery_headroom: int = PUBLIC_JOB_RECOVERY_HEADROOM,
+) -> int:
+    """Return the wave-1 Python shard count from sustained concurrent capacity.
+
+    Excludes short-lived jobs (package ~3m, windows_package ~6m, browser
+    smoke/soak ~3m) so balanced shards do not spill into a second ~90-135m wave
+    with idle runners.
+    """
+    sustained_browser_jobs = (
+        sum(
+            1
+            for row in browser_matrix(browser_full)["include"]
+            if row["group"] in LONG_RUNNING_BROWSER_GROUPS
+        )
+        if browser_required
+        else 0
+    )
+    sustained_windows_jobs = 1 if windows_required else 0
+    available = (
+        public_limit
+        - recovery_headroom
+        - generation_peak
+        - sustained_windows_jobs
+        - sustained_browser_jobs
+    )
+    if available <= 0:
+        raise ValueError("PR CI leaves no sustained runner capacity for Python shards")
+    return available
+
+
+def load_dynamic_module_timings(
+    timings_dir: Path | None,
+) -> tuple[dict[str, float], str]:
+    """Load observed Ubuntu pytest-xdist loadfile timings with safe fallback."""
+    if timings_dir is None or not timings_dir.is_dir():
+        return {}, "absent"
+    try:
+        timings = load_observed_module_timings(timings_dir)
+    except TestShardError as exc:
+        return {}, f"fallback:{exc}"
+    return timings, f"observed:{timings_dir.name}"
+
+
+def _impute_module_timings(
+    modules: Iterable[str],
+    observed_timings: Mapping[str, float],
+) -> tuple[dict[str, float], list[str]]:
+    if not observed_timings:
+        raise ValueError("observed_timings must be non-empty when imputing")
+    fallback_seconds = float(statistics.median(observed_timings.values()))
+    resolved: dict[str, float] = {}
+    imputed: list[str] = []
+    for module in sorted(set(modules)):
+        if module in observed_timings:
+            resolved[module] = float(observed_timings[module])
+        else:
+            resolved[module] = fallback_seconds
+            imputed.append(module)
+    return resolved, imputed
+
+
+def _pack_dynamic_shards(
+    modules: Iterable[str],
+    timings: Mapping[str, float],
+    target_shard_count: int,
+) -> tuple[list[tuple[str, tuple[str, ...], tuple[float, ...]]], dict[str, float]]:
+    ordered_modules = tuple(sorted(set(modules)))
+    if not ordered_modules:
+        return [], {}
+    k = max(1, min(int(target_shard_count), len(ordered_modules)))
+    shard_names = tuple(
+        f"{BALANCED_FUNCTIONAL_SHARD_PREFIX}{index:02d}"
+        for index in range(1, k + 1)
+    )
+    buckets: dict[str, list[str]] = {name: [] for name in shard_names}
+    for module in sorted(
+        ordered_modules, key=lambda item: (-timings[item], item)
+    ):
+        selected = min(
+            shard_names,
+            key=lambda name: (
+                max(_predicted_worker_loads((*buckets[name], module), timings)),
+                sum(timings[item] for item in buckets[name]),
+                len(buckets[name]),
+                name,
+            ),
+        )
+        buckets[selected].append(module)
+    predicted = {
+        name: _predicted_worker_loads(buckets[name], timings)
+        for name in shard_names
+        if buckets[name]
+    }
+    packed = [
+        (name, tuple(sorted(buckets[name])), predicted[name])
+        for name in sorted(
+            predicted,
+            key=lambda name: (
+                -max(predicted[name]),
+                -sum(predicted[name]),
+                name,
+            ),
+        )
+    ]
+    makespans = {name: max(loads) for name, _mods, loads in packed}
+    return packed, makespans
+
+
+def _static_python_matrix_rows(
+    manifest: Mapping,
+    selected: set[str],
+    *,
+    high_risk: bool,
+) -> list[dict[str, object]]:
+    primary = manifest["primary_shards"]
+    rows: list[dict[str, object]] = []
+    for shard in manifest["execution_order"]:
+        if shard == GENERATED_VALIDATION_SHARD:
+            continue
+        modules = [module for module in primary[shard] if module in selected]
+        if modules:
+            rows.append(
+                {
+                    "shard": shard,
+                    "suite": shard if high_risk else f"impact-{shard}",
+                    "modules": " ".join(modules),
+                    "backend": "pytest-xdist",
+                }
+            )
+    return rows
+
+
+def build_dynamic_python_matrix(
+    manifest: Mapping,
+    selected: set[str],
+    *,
+    high_risk: bool,
+    observed_timings: Mapping[str, float] | None = None,
+    timing_source: str = "absent",
+    target_shard_count: int | None = None,
+) -> tuple[list[dict[str, object]], dict[str, object]]:
+    """Build a dynamic LPT-balanced Python matrix reusing test_shards helpers.
+
+    Falls back deterministically to the manifest's primary shard order when
+    observed timings are absent.
+    """
+    primary = manifest["primary_shards"]
+    original_functional = tuple(
+        name
+        for name in manifest["execution_order"]
+        if name != GENERATED_VALIDATION_SHARD
+    )
+    all_functional = {
+        module for name in original_functional for module in primary[name]
+    }
+    selected_functional = sorted(selected & all_functional)
+    if not observed_timings or not selected_functional:
+        rows = _static_python_matrix_rows(manifest, selected, high_risk=high_risk)
+        return rows, {
+            "mode": "static-fallback",
+            "source": timing_source,
+            "shard_count": len(rows),
+            "module_count": len(selected_functional),
+            "observed_modules": 0,
+            "imputed_modules": len(selected_functional),
+        }
+
+    desired_shards = (
+        len(original_functional)
+        if target_shard_count is None
+        else max(1, min(int(target_shard_count), len(selected_functional)))
+    )
+    resolved_timings, imputed = _impute_module_timings(
+        selected_functional, observed_timings
+    )
+    is_full_selection = set(selected_functional) == all_functional
+
+    used_rebalance = False
+    packed: list[tuple[str, tuple[str, ...], tuple[float, ...]]]
+    makespans: dict[str, float]
+    if is_full_selection and desired_shards == len(original_functional):
+        try:
+            estimates = {
+                module: resolved_timings[module] for module in imputed
+            }
+            known_timings = {
+                module: resolved_timings[module]
+                for module in selected_functional
+                if module in observed_timings
+            }
+            balanced, _summary = rebalance_primary_shards(
+                manifest,
+                known_timings,
+                estimated_timings=estimates,
+            )
+            used_rebalance = True
+            packed = []
+            makespans = {}
+            for name in balanced["execution_order"]:
+                if name == GENERATED_VALIDATION_SHARD:
+                    continue
+                mods = tuple(balanced["primary_shards"][name])
+                loads = _predicted_worker_loads(mods, resolved_timings)
+                packed.append((name, mods, loads))
+                makespans[name] = max(loads)
+        except TestShardError:
+            packed, makespans = _pack_dynamic_shards(
+                selected_functional, resolved_timings, desired_shards
+            )
+    else:
+        packed, makespans = _pack_dynamic_shards(
+            selected_functional, resolved_timings, desired_shards
+        )
+
+    rows = [
+        {
+            "shard": name,
+            "suite": name if high_risk else f"impact-{name}",
+            "modules": " ".join(mods),
+            "backend": "pytest-xdist",
+        }
+        for name, mods, _loads in packed
+    ]
+    ms_values = list(makespans.values())
+    max_ms = max(ms_values)
+    min_ms = min(ms_values)
+    summary: dict[str, object] = {
+        "mode": (
+            "dynamic-rebalance"
+            if used_rebalance
+            else "dynamic-lpt"
+        ),
+        "source": timing_source,
+        "shard_count": len(rows),
+        "module_count": len(selected_functional),
+        "observed_modules": len(selected_functional) - len(imputed),
+        "imputed_modules": len(imputed),
+        "predicted_max_seconds": round(max_ms, 3),
+        "predicted_min_seconds": round(min_ms, 3),
+        "predicted_median_seconds": round(statistics.median(ms_values), 3),
+        "skew_ratio": round(max_ms / min_ms, 3) if min_ms > 0 else 0.0,
+    }
+    return rows, summary
+
+
+def selected_test_plan(
+    impact: ImpactPlan,
+    *,
+    observed_timings: Mapping[str, float] | None = None,
+    timing_source: str = "absent",
+    target_shard_count: int | None = None,
+) -> dict[str, object]:
     """Partition only selected modules without changing primary ownership."""
 
     manifest = load_manifest()
@@ -104,30 +373,25 @@ def selected_test_plan(impact: ImpactPlan) -> dict[str, object]:
         raise ValueError(
             "Impact plan selected unassigned test modules: " + ", ".join(unknown)
         )
-    functional = []
-    for shard in manifest["execution_order"]:
-        if shard == GENERATED_VALIDATION_SHARD:
-            continue
-        modules = [module for module in primary[shard] if module in selected]
-        if modules:
-            functional.append(
-                {
-                    "shard": shard,
-                    "suite": (
-                        shard
-                        if impact.risk_class == "high_risk_source"
-                        else f"impact-{shard}"
-                    ),
-                    "modules": " ".join(modules),
-                }
-            )
+    functional, dynamic_sharding = build_dynamic_python_matrix(
+        manifest,
+        selected,
+        high_risk=impact.risk_class == "high_risk_source",
+        observed_timings=observed_timings,
+        timing_source=timing_source,
+        target_shard_count=target_shard_count,
+    )
     generated_modules = tuple(
         module
         for module in primary[GENERATED_VALIDATION_SHARD]
         if module in selected
     )
+    # generated-validation reads artifact-delivered coverage/ and platform/
+    # outputs, so PR CI runs it inside artifact_verification's bundle job
+    # after assembly rather than in the parallel functional python matrix.
     return {
         "python_matrix": {"include": functional},
+        "dynamic_sharding": dynamic_sharding,
         "generated_test_modules": generated_modules,
         "selected_test_modules": tuple(sorted(selected)),
     }
@@ -210,32 +474,40 @@ def ci_concurrency_budget(
 ) -> dict[str, int]:
     workflow_job_ids()
     manifest = load_manifest()
-    browser_jobs = (
-        len(browser_matrix(browser_full)["include"])
+    browser_rows = (
+        browser_matrix(browser_full)["include"]
         if browser_required
-        else 0
+        else []
     )
-    # The reusable PR workflow waits for both package jobs and then
-    # occupies at most their two slots, even when one was skipped.
-    fixed_jobs = 1 + max(2, int(package_required) + int(windows_package_required))
+    browser_jobs = len(browser_rows)
+    sustained_browser_jobs = sum(
+        1 for row in browser_rows if row["group"] in LONG_RUNNING_BROWSER_GROUPS
+    )
+    # Artifact verification (generated-artifacts.yml) starts immediately after
+    # Plan with a peak of 2 concurrent jobs. Transient jobs (package ~2.6m,
+    # windows_package ~5.9m, browser smoke/soak ~3.4m) finish quickly and must
+    # not permanently cap python_max_parallel for a 2+ hour matrix job.
+    generation_peak = GENERATION_PEAK_JOBS
+    windows_jobs = 1 if windows_required else 0
+    transient_jobs = (
+        int(package_required)
+        + int(windows_package_required)
+        + (browser_jobs - sustained_browser_jobs)
+    )
+    sustained_non_python_jobs = (
+        generation_peak + windows_jobs + sustained_browser_jobs
+    )
     available_shard_jobs = (
         PUBLIC_JOB_CONCURRENCY_LIMIT
         - PUBLIC_JOB_RECOVERY_HEADROOM
-        - fixed_jobs
-        - browser_jobs
+        - sustained_non_python_jobs
     )
     if python_job_count is None:
         python_job_count = len(functional_shards(manifest))
-    windows_jobs = 1 if windows_required else 0
-    python_jobs = min(python_job_count, available_shard_jobs - windows_jobs)
+    python_jobs = min(python_job_count, available_shard_jobs)
     if python_jobs <= 0 and python_job_count:
         raise ValueError("PR CI leaves no runner capacity for Python shards")
-    peak = (
-        python_jobs
-        + windows_jobs
-        + browser_jobs
-        + fixed_jobs
-    )
+    peak = python_jobs + sustained_non_python_jobs
     headroom = PUBLIC_JOB_CONCURRENCY_LIMIT - peak
     if headroom < PUBLIC_JOB_RECOVERY_HEADROOM:
         raise ValueError(
@@ -249,7 +521,12 @@ def ci_concurrency_budget(
         "python_max_parallel": python_jobs,
         "windows_max_parallel": windows_jobs,
         "browser_max_parallel": browser_jobs,
-        "fixed_parallel_jobs": fixed_jobs,
+        "sustained_browser_jobs": sustained_browser_jobs,
+        "sustained_non_python_jobs": sustained_non_python_jobs,
+        "transient_jobs": transient_jobs,
+        "fixed_parallel_jobs": generation_peak + int(package_required) + int(windows_package_required),
+        "recommended_python_shards": available_shard_jobs,
+        "scheduled_python_shards": python_job_count,
         "peak_jobs": peak,
         "headroom": headroom,
     }
@@ -362,6 +639,10 @@ def _write_github_output(path: Path, plan: dict) -> None:
         ),
         "generated_test_modules": " ".join(plan["generated_test_modules"]),
         "python_max_parallel": str(budget["python_max_parallel"]),
+        "python_shard_count": str(python_jobs),
+        "python_sharding_mode": str(
+            plan.get("dynamic_sharding", {}).get("mode", "static-fallback")
+        ),
         "ci_peak_jobs": str(budget["peak_jobs"]),
         "ci_job_headroom": str(budget["headroom"]),
     }
@@ -385,6 +666,15 @@ def main() -> int:
         default="[]",
     )
     parser.add_argument("--recovery-plan-json", default="null")
+    parser.add_argument(
+        "--timings-dir",
+        help="Optional directory of successful Ubuntu pytest-xdist shard JSON results for dynamic sharding",
+    )
+    parser.add_argument(
+        "--python-shards",
+        default="auto",
+        help="Target dynamic functional shard count ('auto' picks sustained wave-1 runner capacity)",
+    )
     args = parser.parse_args()
     base = args.base or github_base(args.event)
     paths = changed_files(base, include_worktree=False)
@@ -414,7 +704,29 @@ def main() -> int:
     plan = plan_value.to_dict()
     plan["windows_nightly_reasons"] = plan.pop("windows_full_reasons")
     plan.pop("windows_full")
-    plan.update(selected_test_plan(plan_value))
+    timings_dir = Path(args.timings_dir) if args.timings_dir else None
+    observed_timings, timing_source = load_dynamic_module_timings(timings_dir)
+    risk = plan["risk_class"]
+    broad = risk not in {"governance_only", "recovery_source"}
+    if args.python_shards == "auto":
+        target_shard_count = recommended_python_shard_count(
+            browser_full=bool(plan["browser_full"]),
+            browser_required=broad
+            or (risk == "recovery_source" and bool(plan["browser_focus_patterns"])),
+            windows_required=broad,
+        )
+    else:
+        target_shard_count = int(args.python_shards)
+        if target_shard_count <= 0:
+            raise ValueError("--python-shards must be a positive integer or 'auto'")
+    plan.update(
+        selected_test_plan(
+            plan_value,
+            observed_timings=observed_timings or None,
+            timing_source=timing_source,
+            target_shard_count=target_shard_count,
+        )
+    )
     plan["ci_concurrency_budget"] = _planned_concurrency_budget(plan)
     output = args.github_output or os.environ.get("GITHUB_OUTPUT")
     if output:

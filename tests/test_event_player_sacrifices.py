@@ -1,11 +1,12 @@
 """CR701.21/603/608: occurrence chooser, source controller and owner differ."""
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -13,15 +14,13 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 DAMAGE_TEXT = 'Whenever this creature deals combat damage to a player, that player sacrifices a creature of their choice.'
@@ -36,7 +35,7 @@ class EventPlayerSacrificeCompilerTests(unittest.TestCase):
         record = replace(query_record(DAMAGE_TEXT), type_line='Creature — Human', keywords=())
         self.assertEqual('exact', compile_oracle_card(record,
             capability_registry=load_default_capability_registry()).status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         for capability in ('resolution.event_player.fixed_sacrifice', 'choice.affected_player.fixed_sacrifice',
@@ -104,22 +103,14 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
     replay = actions.JobSelectRuntimeTests.replay
     until = traversal.RingNativeActionTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'event-player-sacrifice.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-                                ROOT/'tests/fixtures/event-player-sacrifice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Event player choices', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='event-player-sacrifice.sqlite3',
+        sources=('bound-effect-program-cards.json', 'event-player-sacrifice-cards.json'),
+        deck_name='Event player choices',
+        land_count=24,
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self, name):
         card = self.db.lookup(name)
@@ -144,8 +135,7 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
             session.engine.move_card(starting_card, 'graveyard', reason='pre-action hand-size fixture')
         for index in range(4):
             self.add(session.engine, 'Generic Bound Plains', ref='event-choice-land-' + str(index))
-        self.prepare(session, mana={'U': 4, 'C': 20})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U': 4, 'C': 20})
         self.cast(session, 'A', aura, [attacker.ref])
         self.assertIsNone(self.resolve(session))
         self.until(session, lambda current: current.state.active_player == 'B'
@@ -174,8 +164,7 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
         for wrong in ('A', 'B', 'C'):
             self.assertFalse(session.act('pilot:' + wrong, command).ok)
             self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        result = session.act('pilot:D', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:D', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[chosen.object_id].zone)
         self.assertIn(chosen.object_id, session.state.players['C'].zones['graveyard'])
@@ -190,8 +179,7 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
         self.assertEqual(['D'], decision.actors)
         self.assertEqual('graveyard', session.state.cards[aura.object_id].zone)
         session = self.replay(session, load=True)
-        result = session.act('pilot:D', {'action_id': 'choose', 'cards': [chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:D', {'action_id': 'choose', 'cards': [chosen.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[chosen.object_id].zone)
         self.replay(session, load=True)
@@ -215,8 +203,7 @@ class EventPlayerSacrificeActionTests(unittest.TestCase):
         self.assertEqual('B', session.state.stack[-1].controller)
         self.assertEqual(attacker.object_id, session.state.stack[-1].source_object_id)
         session = self.replay(session, load=True)
-        result = session.act('pilot:D', {'action_id':'choose', 'cards':[chosen.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:D', {'action_id':'choose', 'cards':[chosen.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[chosen.object_id].zone)
         self.assertEqual(40, session.state.players['D'].life)

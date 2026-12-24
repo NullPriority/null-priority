@@ -1,19 +1,14 @@
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import protection_specs
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_resolution_characteristic_shapes import EACH_COLOR_PROTECTION_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Akroma's Will"
@@ -23,17 +18,11 @@ PROTECTION_KEYWORDS = {"lifelink", "indestructible"}
 
 
 class AkromaWillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "akroma-will.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/akroma-will-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Commander creature-set grants", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="akroma-will.sqlite3",
+        sources=("akroma-will-cards.json",),
+        deck_name="Commander creature-set grants",
+    )
 
     def keywords(self, game, card):
         return game.engine._combat_keywords(game.state.cards[card.object_id])

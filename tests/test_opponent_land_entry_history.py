@@ -1,24 +1,20 @@
 """Tunnel Ignus uses committed individual land arrivals in the same turn."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.land_entry_condition_model import (
     OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_EVENT, opponent_other_land_arrival_condition,
     other_land_arrival_damage_effect,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -26,16 +22,11 @@ ORIGINAL = "Tunnel Ignus"
 
 
 class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-land-entry-history.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-land-entry-history-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Count committed arrivals", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-land-entry-history.sqlite3",
+        sources=("opponent-land-entry-history-cards.json",),
+        deck_name="Count committed arrivals",
+    )
 
     def test_complete_original_owns_the_opponent_arrival_and_intervening_recheck(self):
         bound, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -65,8 +56,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, seat)
         rows = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row.get("action") == "play_land" and row.get("card") == card.ref)
-        result = game.act("pilot:" + seat, {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": offer["id"]})
         self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
 
     def test_actual_simultaneous_opponent_lands_each_trigger_and_survive_source_departure(self):
@@ -78,8 +68,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Mountain", seat="C")
         for card in (source, flicker, shock):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"C": 2, "U": 1})
         self.cast_for(game, "B", flicker, [card.ref for card in lands])
         self.resolve_top(game)
         self.until(game, lambda current: self.trigger_count(current, source) == 2)
@@ -105,8 +94,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Crop Rotation", seat="B", zone="hand")
         for card in (source, spell):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B", mana={"G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B", mana={"G": 1})
         self.play_land(game, "B", first)
         self.assertEqual(0, self.trigger_count(game, source))
         cast = self.action(game, "B", spell)
@@ -121,8 +109,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
         self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
@@ -137,10 +124,7 @@ class OpponentLandEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
         flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
         lands = [self.add(game.engine, name) for name in ("Forest", "Island")]
         first_for_b = self.add(game.engine, "Mountain", seat="B", zone="hand")
-        self.assert_closed(game, source)
-        self.assert_closed(game, flicker)
-        self.prepare(game, active="B", mana={"C": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, flicker, active="B", mana={"C": 2, "U": 1})
         self.cast_for(game, "A", flicker, [card.ref for card in lands])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, self.trigger_count(game, source))

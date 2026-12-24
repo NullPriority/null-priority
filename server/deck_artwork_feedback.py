@@ -13,6 +13,7 @@ from quorune.carddb import PrintedCardFace
 
 from .artwork_studio_direction import ArtworkDirection, studio_edit_direction
 from .artwork_studio_layers import revise_studio_layers
+from . import artwork_type_policy as typography
 from .deck_artwork import ArtworkDeck, ArtworkImage, ArtworkStore
 from .deck_artwork_media import (
     FULL_CARD_KIND, PRINT_TRIM_PROMPT, PortraitLayoutMismatch, PortraitReader, PortraitVerificationUnavailable,
@@ -110,6 +111,7 @@ class FeedbackRender:
         png = None
         draft = None
         failure = "generation_failed"
+        check = None
         text_check_warning = False
         try:
             authorize()
@@ -185,11 +187,13 @@ class FeedbackRender:
                     store.finish_generation(deck, candidate, attempt, None,
                                             failure="lettering_required", draft_png=result)
                     return
-                result = edit_full_card(image=source.png, prompt=prompt)
+                profile = typography.pinned(store, deck, candidate)
+                result, attached = typography.render(edit_full_card, profile, prompt, image=source.png)
                 draft = clean_artwork_png(result)
                 authorize()
                 failure = "text_check_failed"
                 draft = fit_generated_portrait(draft)
+                check = typography.proof(profile, draft, printed, name, attached=attached)
                 text_check_warning = manual_review or not portrait_text_matches(draft, printed, read_portrait, name)
                 png, draft = draft, None
             else:
@@ -213,4 +217,4 @@ class FeedbackRender:
         except Exception:
             png = None
         store.finish_generation(deck, candidate, attempt, png, failure=failure, draft_png=draft,
-                                text_check_warning=text_check_warning)
+                                text_check_warning=text_check_warning, typography_check=check)

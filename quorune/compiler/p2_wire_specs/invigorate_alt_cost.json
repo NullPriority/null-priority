@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "invigorate-alt-cost-and-pump",
+      "card_name": "Invigorate",
+      "face_name": "Invigorate",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If you control a Forest, rather than pay this spell's mana cost, you may have an opponent gain 3 life."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "invigorate-alt-cost-opponent-life-gain-v1",
+          "effects": [
+            {
+              "op": "invigorate_alt_cost",
+              "player": "$controller",
+              "life_gain": 3,
+              "required_land_subtype": "Forest"
+            }
+          ],
+          "mechanics": [
+            "invigorate-alt-cost",
+            "cr-118-9",
+            "cr-118-9c",
+            "cr-119-4",
+            "cr-202-3"
+          ],
+          "capability_deps": [
+            "cost.alternative.control_forest_opponent_gain_life"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via InvigorateAltCostOpponentChoiceHandler and InvigorateAltCostIntent: if controller controls a Forest, allows paying Invigorate's alternative cost by having an opponent gain 3 life (disallowed if that opponent can't gain life, allowed if life gain is replaced with nothing); mana value remains 3 (CR 118.9, 118.9c, 119.4, 202.3)."
+        },
+        {
+          "match": {
+            "exact_material": "Target creature gets +4/+4 until end of turn."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "invigorate-pump-plus4-plus4-eot-v1",
+          "effects": [
+            {
+              "op": "invigorate_pump_eot",
+              "card": "$target.0",
+              "power": 4,
+              "toughness": 4
+            }
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "count": 1,
+            "types_any": [
+              "creature"
+            ]
+          },
+          "mechanics": [
+            "invigorate-pump-eot",
+            "cr-115-1a",
+            "cr-608-2b",
+            "cr-611-2a",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.invigorate.target_creature_plus4_eot"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via InvigorateTargetCreatureChoiceHandler and InvigoratePumpIntent: target creature gets +4/+4 until end of turn with target legality revalidation on resolution (CR 115.1a, 608.2b, 611.2a, 613.4c)."
+        }
+      ]
+    }
+  ]
+}

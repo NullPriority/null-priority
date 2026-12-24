@@ -1,40 +1,30 @@
 """Native combat damage, graveyard targeting and committed exile evidence."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.targeted_graveyard_outcomes import (
     DAMAGE_GRAVEYARD_OUTCOME_CAPABILITY,
     DAMAGE_TARGET_BOUND_FIELD,
     bind_damage_graveyard_target_bound,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class DamageLinkedGraveyardOutcomeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "damage-linked-graveyard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/damage-linked-graveyard-outcome-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Damage-linked exile", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="damage-linked-graveyard.sqlite3",
+        sources=("damage-linked-graveyard-outcome-cards.json",),
+        deck_name="Damage-linked exile",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -87,9 +77,7 @@ class DamageLinkedGraveyardOutcomeTests(InheritedNativeFixture, unittest.TestCas
         if cremate is not None:
             self.add(game.engine, "Swamp", seat="C")
             self.assert_closed(game, cremate)
-        self.assert_closed(game, frog)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, frog)
         self.attack(game, [(frog, "B")])
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "semantic.target")

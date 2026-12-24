@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR115/608 source object and targeting restriction contracts."""
 
@@ -123,7 +125,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
         record=query_record("Creatures can't be the targets of spells.")
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (TARGET_RESTRICTION_CAPABILITY,'target.revalidate_resolution'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==capability).update(status='blocked',blockers=['withdrawn target authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -155,6 +157,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
 
 
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown
 
 
 ORIGINAL_NAMES=("Gaea's Revenge", 'Fiendslayer Paladin', "Shanna, Sisay's Legacy", 'Thrun, Breaker of Silence', 'Spellbane Centaur', 'Artifact Ward', 'Bartel Runeaxe', "Suq'Ata Firewalker", 'Karplusan Strider', 'Dense Foliage', 'Ground Seal', 'Spectral Shield', 'Canopy Cover', 'Shielding Plax')
@@ -182,8 +185,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Target restriction witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,session,actor='A'):
         packet=session.packet('pilot:'+actor,full=True)
@@ -230,8 +232,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
     def pass_to(self,session,actor):
         for _ in range(8):
             if 'pilot:'+actor in session.pending_principals():return
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Expected principal did not receive priority')
 
     def cast(self,session,card,targets,actor='A'):
@@ -246,8 +247,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         count=len(session.state.stack)
         for _ in range(16):
             if len(session.state.stack)<count:return
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Top stack object did not resolve')
 
     def test_native_thrun_rechecks_source_controller_instead_of_locked_ability_controller(self):
@@ -258,8 +258,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         e.state.players['B'].mana_pool.update({'R':2,'C':3});self.fund(s,{})
         ability=next(a for a in self.actions(s) if a['id'].startswith('activate:'+source.ref+':'))
         self.assertIn(target.ref,ability['target_schema']['legal_refs'])
-        accepted=s.act('pilot:A',{'action_id':ability['id'],'targets':[target.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':ability['id'],'targets':[target.ref]})
         self.cast(s,seize,[source.ref],actor='B');s=self.replay(s,load=True)
         self.resolve_top(s);self.assertEqual('B',s.state.cards[source.object_id].controller)
         self.assertEqual('A',s.state.stack[-1].controller)
@@ -275,8 +274,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         e.state.players['A'].mana_pool.update({'U':4,'C':3});self.fund(s,{},actor='B')
         ability=next(a for a in self.actions(s,'B') if a['id'].startswith('activate:'+source.ref+':'))
         self.assertIn(target.ref,ability['target_schema']['legal_refs'])
-        accepted=s.act('pilot:B',{'action_id':ability['id'],'targets':[target.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B',{'action_id':ability['id'],'targets':[target.ref]})
         self.cast(s,frog,[source.ref]);self.resolve_top(s)
         self.assertEqual(['U'],s.engine._effective_card_data(s.state.cards[source.object_id])['colors'])
         self.cast(s,bounce,[source.ref]);self.resolve_top(s)
@@ -296,8 +294,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         bounce=self.add(e,'Unsummon',zone='hand')
         e.state.players['A'].mana_pool.update({'R':2,'C':5,'U':4});self.fund(s,{},actor='B')
         ability=next(a for a in self.actions(s,'B') if a['id'].startswith('activate:'+source.ref+':'))
-        accepted=s.act('pilot:B',{'action_id':ability['id'],'targets':[target.ref]})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B',{'action_id':ability['id'],'targets':[target.ref]})
         self.cast(s,seize,[source.ref]);self.resolve_top(s)
         self.assertEqual('A',s.state.cards[source.object_id].controller)
         self.cast(s,frog,[source.ref]);self.resolve_top(s)
@@ -531,9 +528,8 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         altar=self.add(e,"Ashnod's Altar",seat='B');self.fund(s,{'C':1},actor='B')
         ability=next(a for a in self.actions(s,'B') if a['id'].startswith('activate:'+source.ref+':'))
         before=authoritative_state_hash(s.state)
-        result=s.act('pilot:B',{'action_id':ability['id'],'targets':[target.ref],
+        result = scenario.rejected_action(self, s.act, 'pilot:B',{'action_id':ability['id'],'targets':[target.ref],
             'pay':'manual','mana':[{'source':altar.ref,'ability':'ab1','cost_cards':[source.ref]}],'payment':{'C':1}})
-        self.assertFalse(result.ok,result.summary)
         self.assertIn('compiler-pinned mana mode',result.summary)
         self.assertEqual(before,authoritative_state_hash(s.state))
 

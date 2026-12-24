@@ -54,17 +54,14 @@ def other_subtype_entry_counter_node(*, node_id, line, material_line, span, capa
 
     gate = explicit_capabilities_gate(other_subtype_entry_counter_dependencies(),
         capability_registry=capability_registry, capability_profile=capability_profile)
-    blocked = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="The self-entry counter needs the controlled subtype union and current source",
-        blockers=gate.blockers),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="The self-entry counter needs the controlled subtype union and current source",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="permanent.enter.self", effects=(other_subtype_entry_counter_effect(),), lowerable=True, exact=not blocked,
         template_id=OTHER_SUBTYPE_ENTRY_COUNTER_TEMPLATE, residual_ids=blocked,
         mechanics=("cr-122-counters", "cr-603-handling-triggered-abilities", "trigger-event-normalized-zone-change"),
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), **gate.node_capabilities(),)
 
 
 FIXED_SELF_ENTRY_COUNTER_CAPABILITY = "counter.producer.fixed_self_entry"
@@ -219,6 +216,9 @@ def _dynamic_compiled(
     uses_exile = amount_spec.value_source is DynamicEntryCounterValueSource.MAX_EXILED_CARD_MANA_VALUE
     uses_cast_loyalty = amount_spec.value_source is DynamicEntryCounterValueSource.CONTROLLER_INSTANT_SORCERY_CASTS
     uses_cast_revival = amount_spec.value_source is DynamicEntryCounterValueSource.CAST_BY_ENTRY_CONTROLLER
+    uses_mana_spent_total = (
+        amount_spec.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL
+    )
     return (
         DYNAMIC_SELF_ENTRY_COUNTER_TEMPLATE,
         {
@@ -229,7 +229,8 @@ def _dynamic_compiled(
             "amount_spec": amount_spec.to_dict(),
             **({"requires_complete_card_program": True}
                if (amount_spec.mana_color is not None or uses_current_life or uses_public_maximum
-                   or uses_creature_values or uses_exile or uses_commander_history or uses_cast_revival) else {}),
+                   or uses_creature_values or uses_exile or uses_commander_history or uses_cast_revival
+                   or uses_mana_spent_total) else {}),
             "rule_id": (
                 "702.138c"
                 if amount_spec.value_source is DynamicEntryCounterValueSource.ESCAPED
@@ -249,6 +250,7 @@ def _dynamic_compiled(
               if uses_cast_loyalty else ()),
             *((CAST_REVIVAL_ENTRY_CAPABILITY,) if uses_cast_revival else ()),
             *((PAID_COLOR_ENTRY_CAPABILITY,MANA_SPENT_COUNTS_CAPABILITY) if amount_spec.mana_color is not None else ()),
+            *((MANA_SPENT_COUNTS_CAPABILITY,) if uses_mana_spent_total else ()),
             *((PAID_GREEN_PAIRS_ENTRY_CAPABILITY,)
               if amount_spec.calculation is DynamicEntryCounterCalculation.PAID_GREEN_PAIRS else ()),
             *(
@@ -534,6 +536,14 @@ def _dynamic_amount_body(
     *,
     source_name: str,
 ) -> tuple[str, DynamicEntryCounterAmountSpec] | None:
+    if re.fullmatch(
+        r"a number of \+1/\+1 counters on it equal to the amount of mana spent to cast it",
+        body, re.IGNORECASE,
+    ):
+        return "+1/+1", DynamicEntryCounterAmountSpec(
+            value_source=DynamicEntryCounterValueSource.MANA_SPENT_TOTAL,
+            calculation=DynamicEntryCounterCalculation.MULTIPLY,
+        )
     if re.fullmatch(
         r"a number of \+1/\+1 counters on it equal to the (?:greatest|highest) mana value among cards in exile",
         body, re.IGNORECASE,

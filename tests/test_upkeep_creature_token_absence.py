@@ -1,4 +1,6 @@
 """Pinned CR 603.4 contracts for live subtype creature token absence."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -123,8 +125,7 @@ class UpkeepCreatureTokenAbsenceNativeTests(InheritedNativeFixture, unittest.Tes
         ], ['Sliver Hivelord'])
 
     def resolved_rescuer(self, session, source):
-        self.prepare(session, mana={'C': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 2, 'G': 1})
         self.cast(session, 'A', source)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)
@@ -240,7 +241,7 @@ class UpkeepCreatureTokenAbsenceNativeTests(InheritedNativeFixture, unittest.Tes
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        initial = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        initial = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declaration = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         profile = 'commander_review'

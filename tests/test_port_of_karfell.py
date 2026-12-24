@@ -1,5 +1,7 @@
 """A sacrificed land mills before a mandatory current-graveyard creature choice."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -8,11 +10,8 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.scoped_committed_mill import scoped_committed_mill_node_capabilities
 from scripts.build_test_database import build_fixture_database
 
@@ -43,11 +42,7 @@ class PortOfKarfellTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "port.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PORT, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Port of Karfell', land='Generic Bound Plains')
 
     def test_port_mills_before_required_choice(self):
         for new in (False, True):
@@ -59,8 +54,7 @@ class PortOfKarfellTests(InheritedNativeFixture, unittest.TestCase):
             foreign = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", zone="graveyard", ref="foreign")
             self.assert_closed(game, source)
             source.tapped = False
-            self.prepare(game, mana={"C": 3, "U": 1, "B": 2})
-            self.checkpoint(game)
+            scenario.prepare_checkpoint(self, game, mana={"C": 3, "U": 1, "B": 2})
             before = len(game.state.players["A"].zones["library"])
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -79,8 +73,7 @@ class PortOfKarfellTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "card": ref}).ok)
                 self.assertEqual(digest, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            result = game.act("pilot:A", {"action_id": "choose", "card": chosen.ref})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": chosen.ref})
             live = game.state.cards[chosen.object_id]
             self.assertEqual(("battlefield", "A", True), (live.zone, live.controller, live.tapped))
             self.replay(game, load=True)

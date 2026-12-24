@@ -9,7 +9,9 @@ from ..replacement.immutable import thaw_value
 from ..replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
 from ..semantic_runtime.intents import LifeChangeIntent, MoveObjectsSimultaneouslyIntent
 from ..semantic_runtime.token_creation_intent import CreateTokenIntent
-from ..next_draw_replacement_model import PUBLIC_PERMANENT_RETURN_RESULT, ResolvedNextDrawReplacement
+from ..next_draw_replacement_model import (
+    EXILE_TOP_PLAY_THIS_TURN_RESULT, PUBLIC_PERMANENT_RETURN_RESULT, ResolvedNextDrawReplacement,
+)
 from ..rules.next_draw_replacement_shapes import require_scheduled_draw_result_ownership
 from ..zone_trigger_events import ZoneTransitionKind
 from .continuation import DrawResume
@@ -25,7 +27,8 @@ from .scheduled_permanent_return import (
 SCHEDULED_DRAW_RESUME = "scheduled_draw_result"
 SCHEDULED_DRAW_EVENT = "card.draw.replaced.scheduled_result"
 _RESULT_EVENT_KINDS = {"gain_life": "life.change", "create_token": "token.create",
-                       "discard_each_opponent": "zone.change", PUBLIC_PERMANENT_RETURN_RESULT: "zone.change"}
+                       "discard_each_opponent": "zone.change", PUBLIC_PERMANENT_RETURN_RESULT: "zone.change",
+                       EXILE_TOP_PLAY_THIS_TURN_RESULT: "zone.change"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +164,22 @@ def _execute_result(host, step, *, refs, selections) -> None:
             transition_kind=ZoneTransitionKind.DISCARD,
             discard_effect_origin=grant.discard_origin,
         ))
+    elif grant.result.kind == EXILE_TOP_PLAY_THIS_TURN_RESULT:
+        from ..impulse_access import ImpulseAccessRequest, commit_fixed_impulse_access, prepare_fixed_impulse_access
+        from ..impulse_access_model import ImpulseAccessDuration
+
+        request = ImpulseAccessRequest(
+            actor=actor,
+            player=actor,
+            count=1,
+            duration=ImpulseAccessDuration.END_OF_TURN,
+            reason=reason,
+        )
+        commit_fixed_impulse_access(
+            host,
+            prepare_fixed_impulse_access(host, request),
+            replacement_selections=selections,
+        )
 
 
 

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -100,8 +102,7 @@ class KickedSharedUntapAndModifierTests(InheritedNativeFixture, unittest.TestCas
                 self.assertFalse(bound["strict"], bound["blockers"])
 
     def prepare_cast(self, game, spell, target, *, kicked):
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
         self.assert_closed(game, spell)
         action = self.action(game, "A", spell)
         options = {item["id"]: item for item in action["cost_options"]}
@@ -127,8 +128,7 @@ class KickedSharedUntapAndModifierTests(InheritedNativeFixture, unittest.TestCas
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIs(game.state.stack[-1].context["kicked"], kicked)
                 self.assertEqual(0 if kicked else 2, sum(game.state.players["A"].mana_pool.values()))
                 game = self.replay(game, load=True)
@@ -161,8 +161,7 @@ class KickedSharedUntapAndModifierTests(InheritedNativeFixture, unittest.TestCas
         target = self.add(game.engine, "Grizzly Bears", seat="B")
         self.assertFalse(target.tapped)
         command = self.prepare_cast(game, spell, target, kicked=True)
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual((6, 6), tuple(game.engine._numeric_stat(target.object_id, stat)
             for stat in ("power", "toughness")))
@@ -180,8 +179,7 @@ class KickedSharedUntapAndModifierTests(InheritedNativeFixture, unittest.TestCas
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B")
         self.assert_closed(game, bounce)
-        paid = game.act("pilot:A", self.prepare_cast(game, spell, target, kicked=True))
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.prepare_cast(game, spell, target, kicked=True))
         self.cast(game, "B", bounce, [target.ref])
         self.resolve_top(game)
         with patch.object(tap_state, "set_permanent_tapped", wraps=tap_state.set_permanent_tapped) as untap:
@@ -205,7 +203,7 @@ class KickedSharedUntapAndModifierTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (UNTAP, KICKED_TARGET):

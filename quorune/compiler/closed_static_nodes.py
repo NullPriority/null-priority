@@ -113,6 +113,45 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             material_line=material_line, span=span, capability_registry=capability_registry,
             capability_profile=capability_profile, residuals=residuals):
         return discard_entry
+    from .combat_damage_counters_mill_nodes import combat_damage_counters_mill_node
+    if combat_mill := combat_damage_counters_mill_node(
+        source_name=face_name or record.name, node_id=node_id, line=line,
+        material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return combat_mill
+    from .noncast_creature_entry_exile_nodes import noncast_creature_entry_exile_node
+    if noncast_exile := noncast_creature_entry_exile_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return noncast_exile
+    from .replacement_shield_nodes import (
+        cosmic_intervention_spell_node,
+        eye_for_an_eye_spell_node,
+        mirror_strike_spell_node,
+    )
+    if cosmic := cosmic_intervention_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return cosmic
+    if eye_for_eye := eye_for_an_eye_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return eye_for_eye
+    if mirror_strike := mirror_strike_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return mirror_strike
+    from .effect_discard_library_top_nodes import effect_discard_library_top_node
+    if library_discard := effect_discard_library_top_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return library_discard
     from .self_graveyard_exile_nodes import self_graveyard_exile_node
     source_exile = self_graveyard_exile_node(source_name=face_name or record.name,
         node_id=node_id, line=line, material_line=material_line, span=span,
@@ -154,6 +193,17 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     )
     if redirection is not None:
         return redirection
+    if material_line.casefold().startswith("as an additional cost to cast this spell,"):
+        from .permanent_additional_cost_nodes import permanent_announced_x_price
+
+        price = permanent_announced_x_price(record)
+        if price is not None:
+            return permanent_additional_cost_node(
+                node_id=node_id, line=line, material_line=material_line, span=span,
+                card_types=card_types, capability_registry=capability_registry,
+                capability_profile=capability_profile, residuals=residuals,
+                announced_price=price,
+            )
     attached_combat = _attached_combat_template(material_line, card_types, subtypes)
     if attached_combat is not None:
         compiled, event, reason = attached_combat
@@ -172,11 +222,13 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
 
 
 def _static_mana_retention_node(material_line, node_id, line, span, capability_registry, capability_profile, residuals):
-    from ..rules.step_mana_retention import ALL_PLAYERS, COLORLESS_REPLACEMENT
+    from ..rules.step_mana_retention import ALL_PLAYERS, BLACK_REPLACEMENT, COLORLESS_REPLACEMENT, RED_REPLACEMENT
 
     retention = {
         "players don't lose unspent mana as steps and phases end.": ("all-players", ALL_PLAYERS),
         "if you would lose unspent mana, that mana becomes colorless instead.": ("colorless-replacement", COLORLESS_REPLACEMENT),
+        "if you would lose unspent mana, that mana becomes red instead.": ("red-replacement", RED_REPLACEMENT),
+        "if you would lose unspent mana, that mana becomes black instead.": ("black-replacement", BLACK_REPLACEMENT),
         "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
         "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
     }.get(material_line.casefold().replace("’", "'"))
@@ -273,24 +325,24 @@ def closed_static_or_replacement_node(
 ) -> OracleNode | None:
     """Give exact owners their full source before generic label fallback."""
     material = without_ability_word_label(material_line)
-    if material is None:return None
-    outcome = compile_match_outcome_component(material)
-    if outcome is not None and permanent_card_types.intersection(card_types):
-        return runtime_handler_node(
-            node_id=node_id, line=line, span=span,
-            compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
-            kind="static_ability", event="characteristics.evaluate",
-            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-            dependency_reason="Match outcome restrictions require their live source and outcome owner.",
-            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
-        )
+    if material is not None:
+        outcome = compile_match_outcome_component(material)
+        if outcome is not None and permanent_card_types.intersection(card_types):
+            return runtime_handler_node(
+                node_id=node_id, line=line, span=span,
+                compiled=(MATCH_OUTCOME_RESTRICTION_TEMPLATE, outcome.descriptor(), outcome.dependencies),
+                kind="static_ability", event="characteristics.evaluate",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Match outcome restrictions require their live source and outcome owner.",
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            )
     arguments=dict(node_id=node_id,line=line,span=span,source_name=source_name,
         card_types=card_types,permanent_card_types=permanent_card_types,
         source_is_class=source_is_class,capability_registry=capability_registry,
         capability_profile=capability_profile,residuals=residuals,announced_x_available=announced_x_available)
     original=_closed_static_body_node(material_line=material_line,**arguments)
     if original is not None:return original
-    if material==material_line:
+    if material is None or material==material_line:
         return None
     return _closed_static_body_node(material_line=material,**arguments)
 

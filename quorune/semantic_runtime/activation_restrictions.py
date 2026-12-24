@@ -12,7 +12,6 @@ from ..abilities import ActivatedAbility
 from ..attachments import attached_player_seat
 from ..carddb import CardDatabase
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..declaration_rule_effects import ResolvedActivationProhibition
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import ObjectQueryResult, object_matches_query
 from ..rules.capabilities import load_default_capability_registry
@@ -41,10 +40,33 @@ FIXED_PUBLIC_ACTIVATION_PROHIBITION_HANDLER_ID = (
 )
 
 
+def _restriction_name(source, program, candidate_name):
+    from ..rules.resolved_land_name import DESIGNATION_FIELD, MECHANIC, current_linked_land_names
+
+    if MECHANIC in program.coverage:
+        # Missing provenance on both sides is not a matching printed pair.
+        face = program.provenance.get("face_id")
+        if (type(face) is not str or not face.strip()
+                or type(program.oracle_id) is not str or not program.oracle_id.strip()):
+            return ""
+        candidate = _normalized_name(candidate_name, field="Candidate source name")
+        return next((name for name in current_linked_land_names(source, program)
+                     if _normalized_name(name, field="Chosen name") == candidate), "")
+    # The land-name writer also mirrors the result to chosen_name for display.
+    # A different reader cannot use that mirror as its own entry choice.
+    name = source.annotations.get("chosen_name") or ""
+    # The legacy scalar carries no separate producer while that fact exists.
+    if DESIGNATION_FIELD in source.annotations:
+        return ""
+    return name
+
+
 def _normalized_name(value: Any, *, field: str) -> str:
     if type(value) is not str:
         raise SemanticNodeError(f"{field} must be a string")
-    return " ".join(value.casefold().split())
+    from ..card_printing import normalized_printing_name
+
+    return normalized_printing_name(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +88,7 @@ class ActivationRestrictionContext:
     candidate_is_loyalty_ability: bool
     candidate_actor: str | None = None
     active_player: str | None = None
+    candidate_is_cycling: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -228,6 +251,7 @@ class FixedPublicActivationProhibitionHandler:
         relation = descriptor["subject_relation"]
         if relation not in {
             "query",
+            "cycling_players",
             "enchanted_object",
             "enchanted_player",
             "chosen_name",
@@ -245,6 +269,7 @@ class FixedPublicActivationProhibitionHandler:
             "nonmana",
             "loyalty",
             "nonmana_nonloyalty",
+            "cycling",
         }:
             raise SemanticNodeError("Activation-prohibition scope is unsupported")
         try:
@@ -255,6 +280,11 @@ class FixedPublicActivationProhibitionHandler:
             raise SemanticNodeError(
                 "Activation-prohibition untap participation must be boolean"
             )
+        if relation == "cycling_players" or ability_scope == "cycling":
+            if (relation != "cycling_players" or ability_scope != "cycling"
+                    or restriction is not None or controller_relation != "any"
+                    or predicate != ObjectQuerySpec()):
+                raise SemanticNodeError("Cycling prohibition requires all players and only cycling abilities")
         if descriptor["prevents_untap"] and relation != "enchanted_object":
             raise SemanticNodeError(
                 "Untap participation requires the enchanted object"
@@ -325,7 +355,8 @@ class FixedPublicActivationProhibitionHandler:
             return ()
         relation = node["relation"]
         applies = bool(
-            (relation == 'actor' and restriction is not None)
+            (relation == "cycling_players" and context.candidate_is_cycling is True)
+            or (relation == 'actor' and restriction is not None)
             or
             (
                 relation == "query"
@@ -411,21 +442,24 @@ class ActivationRestrictionHost(Protocol):
 
 def _resolved_activation_prohibitions(state, source, candidate_name) -> list[ActivationProhibition]:
     from ..continuous_effect_state import active_resolution_declaration_rule_effects
+    from ..maximum_hand_size import collect_game_rule_effects
 
-    if not getattr(state, "continuous_effects", None):
+    journal = getattr(state, "continuous_effects", None)
+    if not journal:
         return []
+    entries = collect_game_rule_effects(journal)
     restrictions = [
         ActivationProhibition(effect.source_id, str(candidate_name),
                               "resolution.declaration-rule.activation-prohibition.v4", "resolved_activation_prohibition")
-        for effect in active_resolution_declaration_rule_effects(state, source) if effect.forbid_activations
+        for effect in active_resolution_declaration_rule_effects(state, source, entries=entries) if effect.forbid_activations
     ]
     if source.zone == "battlefield" and not source.phased_out:
         identity = ContinuousObjectIdentity(source.object_id, source.logical_object_id)
         restrictions.extend(
-            ActivationProhibition(effect.source_id, str(candidate_name),
+            ActivationProhibition(entry.spec.source_id, str(candidate_name),
                                   "resolution.original-permanent.activation-prohibition.v1", "resolved_activation_prohibition")
-            for effect in state.continuous_effects
-            if isinstance(effect, ResolvedActivationProhibition) and effect.subject == identity
+            for entry in entries
+            if entry.kind == "activation_prohibition" and entry.spec.subject == identity
         )
     return restrictions
 
@@ -481,14 +515,14 @@ def current_activation_prohibitions(
                     and candidate_row is None
                 ):
                     candidate_row = host._public_object_query_result(source)
-                chosen_name = restriction_source.annotations.get("chosen_name") or ""
-                from ..rules.resolved_land_name import MECHANIC as LAND_NAME_SCOPE, current_linked_land_names
+                chosen_name = _restriction_name(restriction_source, program, candidate_name)
+                is_cycling = False
+                if descriptor.get("ability_scope") == "cycling":
+                    from ..rules.activation.ability_kinds import activation_matches_cost_scope
 
-                if handler_id == CHOSEN_NAME_NONMANA_PROHIBITION_HANDLER_ID and LAND_NAME_SCOPE in program.coverage:
-                    candidate = _normalized_name(candidate_name, field="Candidate source name")
-                    chosen_name = next((name for name in current_linked_land_names(restriction_source, program)
-                                        if _normalized_name(name, field="Chosen name") == candidate), "")
+                    is_cycling = activation_matches_cost_scope(host, source, ability, "cycling")
                 context = ActivationRestrictionContext(
+                    candidate_is_cycling=is_cycling,
                     restriction_source_ref=restriction_source.ref,
                     chosen_name=chosen_name,
                     candidate_source_name=candidate_name,

@@ -10,9 +10,9 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import CreateTokenIntent, PlaceCountersIntent
 from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, stack_targeting_source
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 _BOUND_FIELDS = ENDURE_FIELDS | {"player", "object_ref", "logical_object_id", "reason"}
@@ -96,22 +96,20 @@ class SourceEndureChoiceHandler:
         amount = _bound_amount(effect, context.actor, context.query)
         continuation = FrozenMap(effect)
         if amount == 0 or context.actor not in context.query.active_seats:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation,
-                auto_continue=AutoContinue(reason="Endure has no result for this controller and amount."),
+            return automatic_preparation(
+                continuation_effect=continuation,
+                reason="Endure has no result for this controller and amount.",
             )
         if not _can_pay(effect, amount, context.query):
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=continuation,
-                preparation_intents=(_spirit(effect, amount),),
-                auto_continue=AutoContinue(reason="The enduring permanent cannot receive the counters."),
+            return automatic_preparation(
+                continuation_effect=continuation,
+                intent=_spirit(effect, amount),
+                reason="The enduring permanent cannot receive the counters.",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Put {amount} +1/+1 counters on the enduring permanent or create a {amount}/{amount} Spirit Token.",
-                choice=ScalarChoice(field_name="choice", legal_values=("counters", "spirit")),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
-            ),
+        return requested_preparation(
+            prompt=f"Put {amount} +1/+1 counters on the enduring permanent or create a {amount}/{amount} Spirit Token.",
+            choice=ScalarChoice(field_name="choice", legal_values=("counters", "spirit")),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
             continuation_effect=continuation,
         )
 
@@ -135,9 +133,11 @@ class SourceEndureChoiceHandler:
         if set(response) - {"choice", "action", "action_id", "choice_schema"} or choice not in ("counters", "spirit"):
             raise SemanticChoiceError("Choose counters or spirit")
         if choice == "spirit":
-            return SemanticChoiceCompletion(intents=(_spirit(effect, amount),))
-        return SemanticChoiceCompletion(intents=(PlaceCountersIntent(
-            actor=actor, object_refs=(effect["object_ref"],), counter_name="+1/+1",
-            amount=amount, reason=effect["reason"], source_ref=effect["object_ref"],
-            effect_generated=False,
-        ),))
+            return intent_completion(intent=_spirit(effect, amount))
+        return intent_completion(
+            intent=PlaceCountersIntent(
+                actor=actor, object_refs=(effect["object_ref"],), counter_name="+1/+1",
+                amount=amount, reason=effect["reason"], source_ref=effect["object_ref"],
+                effect_generated=False,
+            ),
+        )

@@ -5,6 +5,7 @@ from ..recipient_control_model import RECIPIENT_CONTROL_CAPABILITY,CHOOSE_CONTRO
 from ..replacement.immutable import FrozenMap
 from .model import (AutoContinue,ScalarChoice,SemanticChoiceCompletion,SemanticChoiceError,
     SemanticChoicePreparation,SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 _FIELDS={'op','schema_version','player','card','opponent_only'}
 _LOCAL={'_legal_recipients','_subject_incarnation'}
@@ -41,11 +42,16 @@ class ControlRecipientChoiceHandler:
         subject=context.query.object(effect['card'],zones=('battlefield',)) if effect['card'] is not None else None
         local={**dict(effect),'_legal_recipients':list(legal),'_subject_incarnation':subject.logical_object_id if subject else None}
         if subject is None or not legal:
-            return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(local),
-                auto_continue=AutoContinue(reason='No original permanent or opponent remains'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose another player to gain control.' if effect['schema_version']==3 else 'Choose an opponent to gain control.',
+            return automatic_preparation(
+                continuation_effect=FrozenMap(local),
+                reason='No original permanent or opponent remains',
+            )
+        return requested_preparation(
+            prompt='Choose another player to gain control.' if effect['schema_version']==3 else 'Choose an opponent to gain control.',
             choice=ScalarChoice(field_name='recipient',legal_values=legal),
-            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation})),continuation_effect=FrozenMap(local))
+            public_context=FrozenMap({'stack':context.stack_ref,'operation':self.operation}),
+            continuation_effect=FrozenMap(local),
+        )
 
     def complete(self,continuation,response,query):
         effect=continuation.effect

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -176,8 +178,7 @@ class CreatureCounterAlternativePriceTests(InheritedNativeFixture, unittest.Test
         return item
 
     def _choose(self, game, seat, **fields):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def _counter_facts(self, game):
         return [(fact.actor, fact.target, fact.object_incarnation)
@@ -234,8 +235,7 @@ class CreatureCounterAlternativePriceTests(InheritedNativeFixture, unittest.Test
         for card in (ward, caster, trap, private):
             self.assert_closed(game, card)
         game.engine.change_control(ward.object_id, "B", reason="Initial opponent Ward controller")
-        self.prepare(game, mana={"C": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "U": 1})
         self._reject_zero_price(game, "A", trap)
         offered = self.action(game, "A", caster)
         mutate, = [row for row in offered["cost_options"] if row["id"].startswith("mutate")]
@@ -349,7 +349,7 @@ class CreatureCounterAlternativePriceTests(InheritedNativeFixture, unittest.Test
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY):

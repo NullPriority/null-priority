@@ -1,34 +1,23 @@
 """The committed combat hit reveals and partitions exactly that prefix."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatDamageSubtypeEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "combat-damage-subtype-entry.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "combat-damage-subtype-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Combat damage subtype entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="combat-damage-subtype-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-damage-subtype-entry-cards.json",
+        ),
+        deck_name="Combat damage subtype entry",
+    )
 
     def test_gishath_reveals_dealt_count_and_puts_any_subset_of_dinosaurs_onto_battlefield(self):
         game = self.session(60367880)
@@ -40,9 +29,7 @@ class CombatDamageSubtypeEntryTests(InheritedNativeFixture, unittest.TestCase):
         wrong_type = self.add(game.engine, "Grizzly Bears", zone="library")
         lands = [self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"reveal-land-{index}")
                  for index in range(3)]
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         prefix = {card.object_id for card in (first, second, declined, wrong_type, *lands)}
         self.assertEqual(prefix, set(game.state.players["A"].zones["library"][-7:]))
         before = game.state.players["B"].life

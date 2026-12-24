@@ -1,4 +1,7 @@
 """CR611.1/611.3: rules supplied by a giver are not granted receiver abilities."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -18,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.bound_static_declarations import current_bound_declaration_rules
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 HERALD="Creatures you control with +1/+1 counters on them can't be blocked."
 MIXED='All creatures have double strike and attack each combat if able.'
@@ -91,7 +95,7 @@ class BoundStaticDeclarationCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CAPABILITY,HERALD),('combat.declaration.typed_components',HERALD),
                 ('state_query.permanent.public_state_predicate',HERALD),
                 ('continuous.characteristics.fixed_public_state',CONDITIONAL),('player.designation.citys_blessing',CONDITIONAL),
@@ -119,22 +123,18 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
     until=native.EnchantedPlayerStaticNativeTests.until
     stats=native.EnchantedPlayerStaticNativeTests.stats
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'bound-rules.sqlite3'
-        build_fixture_database(
-            [
-                ROOT / "tests/fixtures/bound-effect-program-cards.json",
-                ROOT / "tests/fixtures/bound-static-declaration-cards.json",
-                ROOT / "tests/fixtures/whispersilk-cloak-cards.json",
-            ],
-            path,
-        )
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bound rules',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='bound-rules.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'bound-static-declaration-cards.json',
+            'whispersilk-cloak-cards.json',
+        ),
+        deck_name='Bound rules',
+        land='Generic Bound Plains',
+    )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,seed,*,counter=True):
         session=self.session(seed);giver=self.add(session.engine,'Herald of Secret Streams',seat='B');giver.acquired_control_turn_count=-1
@@ -177,8 +177,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [excluded.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(target.object_id, session.state.cards[source.object_id].attached_to)
 
@@ -197,8 +196,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
     def test_actual_whispersilk_cloak_reequip_moves_shroud_and_the_blocking_restriction(self):
         session, source, first, second, blocker = self.cloak_scene(336_611_249)
         friendly = self.add(session.engine, "Unsummon", zone="hand", ref="cloak-friendly-probe")
-        self.prepare(session, mana={"C": 7, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 7, "U": 1})
         self.cast_for(session, "A", source, reserve={"C": 4, "U": 1})
         self.assertIsNone(self.resolve(session))
         self.assert_cloak_targeting(session, "A", friendly, protected=None, exposed=first)
@@ -230,8 +228,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         self.add(session.engine, "Plains", seat="B", ref="cloak-removal-generic")
         self.add(session.engine, "Island", seat="B", ref="cloak-removal-island")
         self.add(session.engine, "Island", seat="B", ref="cloak-targeting-island")
-        self.prepare(session, mana={"C": 5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 5})
         self.cast_for(session, "A", source)
         self.assertIsNone(self.resolve(session))
         self.equip_cloak(session, source, first, blocker)

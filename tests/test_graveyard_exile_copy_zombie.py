@@ -1,22 +1,20 @@
 """Original Scarab God commands with explicit public graveyard copy facts."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_exile_token_model import GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -25,17 +23,12 @@ FIXTURE = ROOT / "tests/fixtures/graveyard-exile-copy-zombie-cards.json"
 
 
 class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "graveyard-exile-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard exile copy", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='graveyard-exile-copy.sqlite3',
+        sources=('bound-effect-program-cards.json', 'graveyard-exile-copy-zombie-cards.json'),
+        deck_name='Graveyard exile copy',
+        land='Generic Bound Plains',
+    )
 
     def world(self, seed):
         game = self.session(seed)
@@ -45,8 +38,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
         return game, source
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -104,8 +96,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
             self.add(game.engine, land, ref=f"scarab-upkeep-mana-{index}")
         for card in (target, foreign_zombie, invalid):
             self.assert_closed(game, card)
-        self.prepare(game, actor="D", active="D", mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="D", active="D", mana={})
         self.until_own_upkeep_trigger(game)
         upkeep, = game.state.stack
         self.assertEqual(source.object_id, upkeep.source_object_id)
@@ -225,7 +216,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(NAME)
         original = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, True, True], [node.exact for node in original.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY:
                 row.update(status="blocked", blockers=["withheld copied zombie authority"])

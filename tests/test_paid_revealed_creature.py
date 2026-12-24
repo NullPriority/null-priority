@@ -1,4 +1,5 @@
 """Trusted casting, public disclosure, source-bound results, and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -139,7 +140,7 @@ class PaidRevealedCreatureTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", ir.status)
 
     def test_withholding_only_paid_reveal_preserves_unrelated_stock_life_gain(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == PAID_REVEALED_CREATURE_CAPABILITY)
         row.update(status="blocked", blockers=["Paid reveal evidence withdrawn"])
         registry = CapabilityRegistry(raw)

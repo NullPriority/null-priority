@@ -16,6 +16,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.player_speed_model import player_speed
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES=('Bagel and Schmear','Hour of Victory','Icatian Moneychanger',"Inventors' Fair",'Krosan Avenger','Llanowar Loamspeaker','Nantuko Monastery')
@@ -47,11 +48,9 @@ class ActivationRestrictionMaterialTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-restriction-material.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activation-restriction-material-cards.json',
             ROOT/'tests/fixtures/public-named-quantity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Represented activation material',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Represented activation material')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,s,seat='A'):
         return s.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']

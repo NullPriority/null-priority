@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -22,6 +24,8 @@ from quorune.rules.discarded_card_exile import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 SOURCE_NAME = "Generic Discard Exile Fixture"
@@ -96,10 +100,12 @@ class DiscardedCardExileCompilerTests(unittest.TestCase):
                     DISCARD_EXILE_CAPABILITY in node.capability_dependencies
                     for node in ir.faces[0].nodes if node.exact
                 ))
-        base = DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
+        from copy import deepcopy
+        from quorune.rules.capabilities import read_capability_registry_document
+        base = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability in DISCARD_EXILE_DEPENDENCIES:
             with self.subTest(capability=capability):
-                registry_data = json.loads(base)
+                registry_data = deepcopy(base)
                 row = next(row for row in registry_data["capabilities"] if row["id"] == capability)
                 row["status"] = "blocked"
                 row["blockers"] = ["focused discard-exile dependency withdrawal"]
@@ -155,7 +161,7 @@ class DiscardedCardExileCompilerTests(unittest.TestCase):
                 self.assertEqual((), discarded_card_exile_node_capabilities(
                     effects=effects, target_schema=None, mechanics=(DISCARD_EXILE_MECHANIC,), cost_schema=None,
                 ))
-        data = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        data = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in data["capabilities"] if row["id"] == DISCARD_PLAY_CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn scoped discard play"])
         registry = CapabilityRegistry(data)
@@ -193,10 +199,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
             commanders=["Thrasios, Triton Hero"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         game = CommanderSession.create(
@@ -205,8 +208,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         )
         while game.state.pending_decision is not None and game.state.pending_decision.kind == "mulligan.declare":
             for principal in tuple(game.pending_principals()):
-                result = game.act(principal, {"action_id": "keep"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, principal, {"action_id": "keep"})
         engine = game.engine
         engine.permissions.invalidate_current()
         game.state.pending_decision = None
@@ -238,8 +240,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 return
             principals = game.pending_principals()
             self.assertTrue(principals)
-            result = game.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principals[0], {"action_id": "pass"})
         self.fail("Native discard witness did not reach its expected resolution")
 
     def activate_discard(self, game, paid):
@@ -256,11 +257,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
 
     def assert_replay(self, game):
         expected = authoritative_state_hash(game.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "discard-exile"
-            game.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, game, "discard-exile")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_occurring_discard_exiles_only_its_card_without_targeting_and_replays(self):
@@ -368,15 +365,13 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.pass_until(game, lambda: game.state.pending_decision.kind == "semantic.choice")
                 decision = {"action_id": "choose", "choice": "decline"}
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", decision).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", decision)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", decision)
                 self.assertEqual("graveyard", card.zone)
                 if madness_first:
                     old_trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
@@ -396,8 +391,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         ordered = game.act("pilot:A", {"action_id": "order", "triggers": [discard, madness]})
         self.assertTrue(ordered.ok, ordered.summary)
         self.pass_until(game, lambda: game.state.pending_decision.kind == "semantic.choice")
-        cast = game.act("pilot:A", {"action_id": "choose", "choice": "cast"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast"})
         old_trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
         self.assertIsNone(old_trigger.context[MADNESS_ARRIVAL])
         self.pass_until(game, lambda: not game.state.stack)
@@ -427,8 +421,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
 
     def apply_construct_choice(self, game):
         self.pass_until(game, lambda: self.construct_choice(game))
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "apply"})
 
     def test_actual_construct_plays_one_land_at_ordinary_timing_and_expires_after_replay(self):
         game, _source, outlet = self.construct_game(40070100)
@@ -455,8 +448,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
         self.assertNotIn(first_play, {r["id"] for r in game.engine._priority_action_hints("A")["actions"]})
         self.pass_until(game, lambda: not game.state.stack and game.pending_principals() == ["pilot:A"])
         self.assertIn(first_play, {r["id"] for r in game.engine._priority_action_hints("A")["actions"]})
-        played = game.act("pilot:A", {"action_id": first_play})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": first_play})
         self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
         self.assertEqual(0, game.state.players["A"].land_plays_remaining)
         self.pay_construct_discard(game, other, second)
@@ -487,8 +479,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                     "combat.blockers":{"action_id":"block","blocks":{}},
                     "semantic.choice":{"action_id":"choose","choice":"decline"},
                 }[decision.kind]
-            result = game.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, command)
         self.assertGreater(game.state.turn_sequence, turn)
         self.assertNotIn("temporary_play_permission", game.state.cards[second.object_id].annotations)
         self.assert_replay(game)
@@ -539,8 +530,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
                 construct, = [item.ref for item in items if item.event_facts.get(MADNESS_ARRIVAL, False) is None]
                 madness, = [item.ref for item in items if item.ref != construct]
                 refs = [construct, madness] if madness_first else [madness, construct]
-                result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": refs})
                 self.pass_until(game, lambda: self.construct_choice(game))
                 declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
                 self.assertTrue(declined.ok, declined.summary)

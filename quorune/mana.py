@@ -13,16 +13,17 @@ if TYPE_CHECKING:
 
 from .carddb import CardRecord
 from .intrinsic_basic_land_mana import BASIC_LAND_MANA
+from .printed_mana_cost_model import MANA_HUES, MANA_TYPES, PrintedSymbol
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import (
     mana_cost_to_vector,
+    pay_mana_from_pool,
     normalize_mana_bundle,
 )
 
 from .native_rules import native as _quorune_rules_native
 
-MANA_COLORS = ("W", "U", "B", "R", "G", "C")
-SYMBOL_RE = re.compile(r"\{([WUBRGC])\}")
+MANA_COLORS = MANA_TYPES
 ADD_CLAUSE_RE = re.compile(
     r"\{T\}(?P<costs>(?:\s*,\s*[^:\n]+)?)\s*:\s*Add\s+(?P<output>[^\.\n]+)",
     re.IGNORECASE,
@@ -95,6 +96,8 @@ class ManaMode:
     double_unspent: bool = False
     devotion_color: str | None = None
     land_mana_replacement_providers: tuple[str, ...] = ()
+    # Execution identity is private and does not change funding equivalence.
+    activation_ability_id: str | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.double_unspent) is not bool or self.double_unspent and (
@@ -139,16 +142,18 @@ class ManaMode:
         )
 
     def production_output(self, departed: frozenset[str] = frozenset()) -> dict[str, int]:
-        from math import prod
-
         factors = tuple(value for provider, value in self.tap_mana_multipliers if provider not in departed)
         active_replacements = sum(provider not in departed for provider in self.land_mana_replacement_providers)
         if active_replacements:
             from .mana_ability_runtime import land_mana_outputs
 
             return max(land_mana_outputs(self.bundle, factors, active_replacements), key=lambda output: sum(output.values()))
-        factor = prod(factors)
-        return {color: amount * factor for color, amount in self.bundle.items()} if factor != 1 else self.bundle
+        if not factors:
+            return self.bundle
+        from .mana_ability_runtime import scaled_production
+        from math import prod
+
+        return scaled_production(self.bundle, prod(factors))
 
     def funding_output(self, *, base_snow: bool = False, departed: frozenset[str] = frozenset(),
                        base_fundable: bool | None = None) -> tuple[dict[str, int], dict[str, int]]:
@@ -266,14 +271,66 @@ def extract_effective_mana_modes(
     )
 
 
-def _bundle_from_symbols(text: str) -> dict[str, int]:
-    bundle = normalize_mana_bundle(None)
-    for symbol in SYMBOL_RE.findall(text.upper()):
-        bundle[symbol] += 1
-    return bundle
+@dataclass(frozen=True, slots=True)
+class ProductionChoice:
+    """Distinct complete outputs, in printed arm order. Never payment options."""
+
+    outputs: tuple[tuple[int, ...], ...]
+
+    @classmethod
+    def parse(cls, text: str) -> ProductionChoice:
+        if type(text) is not str or not text.isascii():
+            raise ValueError("Expected printed production symbols")
+        alternatives = re.split(r"\s*,\s*(?:or\s+)?|\s+or\s+", text.strip(), flags=re.I)
+        if len(alternatives) > 1 and (
+            len(re.findall(r"\bor\b", text, re.I)) != 1
+            or not re.search(r"\bor\s+[^,]+$", text, re.I)
+        ):
+            raise ValueError("Ambiguous mana alternatives")
+        outputs = {}
+        for alternative in alternatives:
+            partial = {(0,) * len(MANA_TYPES): None}
+            for symbol in PrintedSymbol.parse_cost(alternative):
+                arms = symbol.production_arms()
+                expanded = {}
+                for prefix in partial:
+                    for color, amount in arms:
+                        counts = list(prefix)
+                        counts[MANA_TYPES.index(color)] += amount
+                        expanded[tuple(counts)] = None
+                partial = expanded
+            if outputs.keys() & partial.keys():
+                raise ValueError("Duplicate printed mana alternative")
+            outputs.update(partial)
+        return cls(tuple(outputs))
+
+    @classmethod
+    def from_modes(cls, modes: Iterable[ManaMode]) -> ProductionChoice:
+        # Descriptors, not oracle text, determine the authorized runtime set.
+        bundles = (cls.normalize(mode.bundle) for mode in modes)
+        return cls(tuple(dict.fromkeys(tuple(b[c] for c in MANA_TYPES) for b in bundles)))
+
+    @staticmethod
+    def normalize(requested: Mapping[str, int]) -> dict[str, int]:
+        if not isinstance(requested, Mapping) or any(
+            type(key) is not str or type(count) is not int or count < 0
+            for key, count in requested.items()
+        ) or len({key.upper() for key in requested}) != len(requested):
+            raise ValueError("Expected one integer count per mana type")
+        return normalize_mana_bundle(requested)
+
+    def select(self, requested: Mapping[str, int]) -> dict[str, int]:
+        bundle = self.normalize(requested)
+        if tuple(bundle[c] for c in MANA_TYPES) not in self.outputs:
+            raise ValueError("Choose exactly one complete mana output")
+        return bundle
+
+    def bundles(self) -> Iterable[dict[str, int]]:
+        for output in self.outputs:
+            yield dict(zip(MANA_TYPES, output, strict=True))
 
 
-def _any_color_modes(quantity: int = 1, allowed: Iterable[str] = ("W", "U", "B", "R", "G")) -> list[ManaMode]:
+def _any_color_modes(quantity: int = 1, allowed: Iterable[str] = MANA_HUES) -> list[ManaMode]:
     return [ManaMode({**normalize_mana_bundle(None), color: quantity}) for color in allowed]
 
 
@@ -283,7 +340,7 @@ def _has_unresolved_dynamic_output(oracle_text: str) -> bool:
 
 
 def _is_unrestricted_any_output(output_text: str) -> bool:
-    if _quorune_rules_native is not None and type(output_text) is str:
+    if type(output_text) is str:
         try:
             result = _quorune_rules_native.is_unrestricted_any_output(output_text)
         except UnicodeError:
@@ -309,9 +366,10 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
 
     modes: list[ManaMode] = []
     type_line = record.type_line.casefold()
+    invalid_output = False
     oracle = record.oracle_text or ""
     oracle_lower = oracle.casefold()
-    commander_colors = tuple(color for color in commander_identity if color in "WUBRG")
+    commander_colors = tuple(color for color in commander_identity if color in MANA_HUES)
 
     # Basic land types confer intrinsic mana abilities.
     for basic_type, color in BASIC_LAND_MANA.items():
@@ -342,6 +400,11 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
                 "among",
             )
         )
+        # The display extractor cannot pay target selection or resolve a stack.
+        # A targeted rider on the same ability disqualifies its whole output.
+        if re.search(r"\btargets?\b", ability_line, re.I):
+            invalid_output = True
+            continue
         requires_choice = any(
             marker in lower
             for marker in ("sacrifice", "remove a counter", "choose a color of a permanent")
@@ -415,7 +478,7 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
             )
             continue
         if _is_unrestricted_any_output(lower):
-            allowed = ("W", "U", "B", "R", "G", "C") if "any type" in lower else ("W", "U", "B", "R", "G")
+            allowed = MANA_TYPES if "any type" in lower else MANA_HUES
             modes.extend(
                 ManaMode(
                         mode.bundle,
@@ -428,38 +491,29 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
             )
             continue
 
-        symbols = _bundle_from_symbols(clause)
-        if sum(symbols.values()) > 0:
-            # "{U} or {R}" is separate one-mana modes rather than a bundle.
-            if " or " in lower and sum(symbols.values()) > 1:
-                for color, amount in symbols.items():
-                    if not amount:
-                        continue
-                    bundle = normalize_mana_bundle(None)
-                    bundle[color] = 1
-                    modes.append(
-                        ManaMode(
-                            bundle,
-                            conditional=conditional,
-                            restriction=ability_line,
-                            side_effects=side_effects,
-                            requires_choice=requires_choice,
-                        )
-                    )
-            else:
+        try:
+            choice = ProductionChoice.parse(clause)
+        except ValueError:
+            # Do not recover the valid-looking prefix of malformed output.
+            invalid_output |= "{" in clause or "}" in clause
+            continue
+        for bundle in choice.bundles():
+            if any(bundle.values()):
                 modes.append(
                     ManaMode(
-                        symbols,
+                        bundle,
                         conditional=conditional,
                         restriction=ability_line,
                         side_effects=side_effects,
                         requires_choice=requires_choice,
                     )
                 )
+            else:
+                invalid_output = True
 
     # Scryfall's produced_mana is a useful fallback, but not enough evidence to
     # claim a complex source is unconditional.
-    if not modes and record.produced_mana and not _has_unresolved_dynamic_output(oracle):
+    if not modes and not invalid_output and record.produced_mana and not _has_unresolved_dynamic_output(oracle):
         # produced_mana says what a card can make, not whether the activation is
         # currently legal or what nonmana costs/restrictions apply. A fallback
         # is therefore always conditional and is never silently auto-spent by
@@ -490,7 +544,14 @@ def extract_mana_modes(record: CardRecord, commander_identity: Iterable[str] = (
 
 
 def parsed_cost(cost: str, commander_tax: int = 0) -> dict[str, int]:
-    requirements, complex_symbols = mana_cost_to_vector(cost)
+    # Preflight also scans lands with an empty printed field. Never turn
+    # that absence into a payable price by attaching a tax.
+    if type(commander_tax) is not int or commander_tax < 0 or (commander_tax and not cost):
+        raise ManaPlanError("Invalid commander tax or missing printed cost")
+    try:
+        requirements, complex_symbols = mana_cost_to_vector(cost, printed=True)
+    except ValueError as exc:
+        raise ManaPlanError("Malformed printed mana cost") from exc
     if complex_symbols:
         raise ManaPlanError(f"Cost contains unsupported symbols: {complex_symbols}")
     requirements["GENERIC"] += commander_tax
@@ -537,7 +598,7 @@ def _snow_payment_option(
             )
             else None
         )
-    if (spending_policy is None and _quorune_rules_native is not None
+    if (spending_policy is None
             and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
         prepared = _quorune_rules_native.unrestricted_snow_payment(
             pool, snow_pool, fixed_need, reserve, generic_need, snow_required,
@@ -618,7 +679,7 @@ def _select_unit_payment_sources(
     reserve: Mapping[str, int],
     target_total: int,
 ) -> list[tuple[ManaSource, ManaMode]] | None:
-    if (_quorune_rules_native is not None and len(grouped) == len(colors)
+    if (len(grouped) == len(colors)
             and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS):
         prepared = _quorune_rules_native.select_unit_mana_sources(
             colors, starting_pool, fixed_need, reserve, target_total,
@@ -736,7 +797,7 @@ def _select_payment_sources(
         if unit_colors is not None:
             return _select_unit_payment_sources(grouped, unit_colors, starting_pool, fixed_need, reserve, target_total)
     simple = spending_policy is None and not snow_required
-    if _quorune_rules_native is not None and spending_policy is None:
+    if spending_policy is None:
         native = _native_mana_sources(
             grouped, starting_pool, starting_snow_pool, fixed_need,
             reserve, generic_need, snow_required, prefer_lower_life_cost,
@@ -853,6 +914,164 @@ def _planned_output_pools(steps, starting_pool, starting_snow_pool):
     return pool, snow_pool
 
 
+def valid_payment_requirements(requirements: Mapping[str, int], snow_required: int) -> bool:
+    """Validate sparse resolved prices before either native or Python funding."""
+    return (
+        isinstance(requirements, Mapping)
+        and type(snow_required) is int and snow_required >= 0
+        and all(type(key) is str and key in ("GENERIC", *MANA_COLORS)
+                and type(value) is int and value >= 0
+                for key, value in requirements.items())
+    )
+
+
+def _try_unified_rust_solver(
+    sources: tuple[ManaSource, ...],
+    *,
+    starting_pool: dict[str, int],
+    fixed_need: dict[str, int],
+    generic_need: int,
+    reserve: dict[str, int],
+    allow_conditional: bool,
+    funding: ManaPlanFunding | None,
+    followups: tuple = (),
+    color_scarcity: tuple[int, ...] | None = None,
+    prefer_lower_life_cost: bool = True,
+    max_life_loss: int | None = None,
+) -> tuple[list[tuple[ManaSource, ManaMode, dict[str, int]]], dict[str, int], dict[str, int]] | None:
+    solve = getattr(_quorune_rules_native, "solve_mana_plan", None)
+    if solve is None or getattr(_quorune_rules_native, "MANA_SOLVER_ABI", None) != 1:
+        return None
+    if any(src.snow or src.treasure for src in sources):
+        return None
+    entries: list[tuple[ManaSource, list[ManaMode]]] = []
+    packed_sources: list[dict[str, Any]] = []
+    class_map: dict[tuple, int] = {}
+    for src in sources:
+        modes: list[ManaMode] = []
+        for mode in src.modes:
+            if (
+                mode.requires_choice
+                or mode.intermediate_only
+                or mode.restriction
+                or mode.triggered_mana
+                or mode.tap_mana_multipliers
+                or mode.land_mana_replacement_providers
+                or mode.artifact_hand_mana is not None
+                or mode.double_unspent
+                or mode.devotion_color is not None
+                or not mode.base_fundable
+                or (not allow_conditional and mode.conditional)
+            ):
+                continue
+            if any(eff.get("op") not in {"damage_self", "pay_life"} for eff in mode.side_effects):
+                return None
+            if mode.price is not None and (
+                mode.price.spending_policy is not None
+                or mode.price.option.snow_payment
+                or mode.price.option.life_payment
+            ):
+                return None
+            modes.append(mode)
+        if not modes:
+            continue
+        source_color_count = len({c for m in modes for c in MANA_COLORS[:5] if m.bundle.get(c, 0) > 0})
+        packed_modes = []
+        mode_sig = []
+        for mode in modes:
+            gain = tuple(int(mode.bundle.get(c, 0)) for c in MANA_COLORS)
+            if mode.price is not None:
+                reqs = mode.price.option.requirements
+                price = (tuple(int(reqs.get(c, 0)) for c in MANA_COLORS), int(reqs.get("GENERIC", 0)))
+            else:
+                price = None
+            life_pay_only = (
+                funding.life_debit(mode)
+                if funding is not None
+                else sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") == "pay_life")
+            )
+            damage_loss = sum(int(eff.get("amount", 0)) for eff in mode.side_effects if eff.get("op") == "damage_self")
+            life_loss = (life_pay_only + damage_loss) if (prefer_lower_life_cost or max_life_loss is not None) else 0
+            has_colored = any(gain[i] > 0 for i in range(5))
+            if not has_colored and gain[5] > 0:
+                flex = 0
+            elif source_color_count <= 1:
+                flex = 2
+            else:
+                flex = 3 * source_color_count
+            if price is not None and not has_colored:
+                flex = min(flex, 1)
+            packed_modes.append({
+                "gain": gain,
+                "price": price,
+                "life_loss": life_loss,
+                "life_payment_only": life_pay_only,
+                "consumed": mode.consumes_source,
+                "conditional": mode.conditional,
+                "flexibility_cost": flex,
+            })
+            mode_sig.append((gain, price, life_loss, life_pay_only, mode.consumes_source, mode.conditional, flex))
+        class_key = tuple(mode_sig)
+        class_id = class_map.setdefault(class_key, len(class_map))
+        sid = len(entries)
+        entries.append((src, modes))
+        packed_sources.append({
+            "id": sid,
+            "ref_rank": sid,
+            "class_id": class_id,
+            "snow": False,
+            "treasure": False,
+            "consumed_matters": False,
+            "modes": packed_modes,
+        })
+    if not packed_sources:
+        surplus_total = 0
+        for c in MANA_COLORS:
+            rem = int(starting_pool.get(c, 0)) - int(fixed_need.get(c, 0)) - int(reserve.get(c, 0))
+            if rem < 0:
+                return None
+            surplus_total += rem
+        if surplus_total >= int(generic_need):
+            return ([], {c: int(starting_pool.get(c, 0)) for c in MANA_COLORS}, normalize_mana_bundle(None))
+        return None
+    if color_scarcity is None:
+        scarcity = [2, 2, 2, 2, 2, 0]
+        for fu in followups:
+            for opt in fu.get("options", ()):
+                fixed_opt = opt.get("fixed", (0, 0, 0, 0, 0, 0))
+                for i in range(5):
+                    if fixed_opt[i] > 0:
+                        scarcity[i] += 2
+        scarcity_tuple = tuple(scarcity)
+    else:
+        scarcity_tuple = tuple(int(v) for v in color_scarcity)
+    life_budget = funding.life_budget if funding is not None else None
+    result = solve(
+        tuple(int(starting_pool.get(c, 0)) for c in MANA_COLORS),
+        packed_sources,
+        {
+            "fixed": tuple(int(fixed_need.get(c, 0)) for c in MANA_COLORS),
+            "generic": int(generic_need),
+            "reserve": tuple(int(reserve.get(c, 0)) for c in MANA_COLORS),
+        },
+        followups=list(followups) if followups else None,
+        scarcity=scarcity_tuple,
+        life_budget=life_budget,
+        max_life_loss=max_life_loss,
+    )
+    if result.get("status") != "optimal":
+        return None
+    steps = []
+    for step in result["steps"]:
+        src, modes = entries[step["source_id"]]
+        mode = modes[step["mode_index"]]
+        pay_tuple = step["payment"]
+        payment_dict = {c: amt for c, amt in zip(MANA_COLORS, pay_tuple) if amt}
+        steps.append((src, mode, payment_dict))
+    final_pool = dict(zip(MANA_COLORS, result["final_pool"]))
+    return steps, final_pool, normalize_mana_bundle(None)
+
+
 def auto_plan_payment(
     requirements: dict[str, int],
     sources: Iterable[ManaSource],
@@ -865,6 +1084,11 @@ def auto_plan_payment(
     spending_policy: Any | None = None,
     funding: ManaPlanFunding | None = None,
     prefer_lower_life_cost: bool = False,
+    use_unified_solver: bool = False,
+    followups: tuple = (),
+    color_scarcity: tuple[int, ...] | None = None,
+    max_life_loss: int | None = None,
+    preferred_sources: Iterable[str] = (),
 ) -> ManaPlan:
     """Find a deterministic one-activation-per-source payment plan.
 
@@ -877,8 +1101,8 @@ def auto_plan_payment(
     reserve = normalize_mana_bundle(reserve)
     starting_pool = normalize_mana_bundle(starting_pool)
     starting_snow_pool = normalize_mana_bundle(starting_snow_pool)
-    if type(snow_required) is not int or snow_required < 0:
-        raise ManaPlanError("Snow-mana requirement must be nonnegative")
+    if not valid_payment_requirements(requirements, snow_required):
+        raise ManaPlanError("Mana requirements must be resolved nonnegative integers")
     if any(
         starting_snow_pool[color] > starting_pool[color]
         for color in MANA_COLORS
@@ -886,12 +1110,82 @@ def auto_plan_payment(
         raise ManaPlanError("Snow-mana provenance exceeds the starting pool")
     fixed_need = normalize_mana_bundle(None)
     for color in MANA_COLORS:
-        fixed_need[color] = int(requirements.get(color, 0))
-    generic_need = int(requirements.get("GENERIC", 0))
+        fixed_need[color] = requirements.get(color, 0)
+    generic_need = requirements.get("GENERIC", 0)
 
     # DFS chooses at most one mode per source.  Commander boards are small enough
     # for this bounded search; pruning keeps it practical.
     sources = tuple(sources)
+    pref_rank: dict[str, int] = {}
+    for idx, token in enumerate(preferred_sources):
+        if token not in pref_rank:
+            pref_rank[token] = idx
+    if pref_rank:
+        sources = tuple(
+            sorted(
+                sources,
+                key=lambda src: (
+                    0 if (src.ref in pref_rank or src.object_id in pref_rank) else 1,
+                    min(
+                        pref_rank.get(src.ref, len(pref_rank)),
+                        pref_rank.get(src.object_id, len(pref_rank)),
+                    ),
+                ),
+            )
+        )
+    if (use_unified_solver or followups) and spending_policy is None and snow_required == 0:
+        unified = _try_unified_rust_solver(
+            sources,
+            starting_pool=starting_pool,
+            fixed_need=fixed_need,
+            generic_need=generic_need,
+            reserve=reserve,
+            allow_conditional=allow_conditional,
+            funding=funding,
+            followups=followups,
+            color_scarcity=color_scarcity,
+            prefer_lower_life_cost=prefer_lower_life_cost,
+            max_life_loss=max_life_loss,
+        )
+        if unified is not None:
+            steps, pool, snow_pool = unified
+            activations = _mana_plan_steps(steps)
+            snow_payment = normalize_mana_bundle(None)
+            available = {c: pool[c] - reserve[c] for c in MANA_COLORS}
+            if any(n < 0 for n in available.values()):
+                raise ManaPlanError("Planner could not preserve requested mana reserve")
+            declared = dict(fixed_need)
+            surplus = {c: available[c] - declared[c] for c in MANA_COLORS}
+            # Spend colorless first, then least-scarce colored mana (preserving follow-ups like Extort).
+            eff_scarcity = color_scarcity
+            if eff_scarcity is None:
+                sc = [2, 2, 2, 2, 2, 0]
+                for fu in followups:
+                    for opt in fu.get("options", ()):
+                        fixed_opt = opt.get("fixed", (0, 0, 0, 0, 0, 0))
+                        for i in range(5):
+                            if fixed_opt[i] > 0:
+                                sc[i] += 2
+                eff_scarcity = tuple(sc)
+            for _ in range(generic_need):
+                candidates = [c for c in MANA_COLORS if surplus[c] > 0]
+                if not candidates:
+                    raise ManaPlanError("Planner could not preserve requested mana reserve")
+                color = min(
+                    candidates,
+                    key=lambda c: (
+                        0 if c == "C" else 1,
+                        eff_scarcity[MANA_COLORS.index(c)],
+                        -surplus[c],
+                        MANA_COLORS.index(c),
+                    ),
+                )
+                surplus[color] -= 1
+                declared[color] += 1
+            _, payment = pay_mana_from_pool(
+                available, requirements, payment=declared, spending_policy=None,
+            )
+            return ManaPlan(activations=activations, payment=payment, snow_payment=snow_payment)
     grouped: list[tuple[ManaSource, list[ManaMode]]] = []
     for source in sources:
         modes = [
@@ -904,8 +1198,14 @@ def auto_plan_payment(
             grouped.append((source, modes))
     providers = {provider for source in sources for mode in source.modes for output in mode.triggered_mana
                  for provider in (output.provider_id, output.modifier_id)}
-    grouped.sort(key=lambda pair: (pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
-        len(pair[1]), -max(sum(mode.funding_output()[0].values()) for mode in pair[1]), pair[0].ref))
+    grouped.sort(key=lambda pair: (
+        pair[0].object_id in providers and any(mode.consumes_source for mode in pair[1]),
+        0 if (pair[0].ref in pref_rank or pair[0].object_id in pref_rank) else 1,
+        min(pref_rank.get(pair[0].ref, len(pref_rank)), pref_rank.get(pair[0].object_id, len(pref_rank))),
+        len(pair[1]),
+        -max(sum(mode.funding_output()[0].values()) for mode in pair[1]),
+        pair[0].ref,
+    ))
 
     best = _select_payment_sources(
         grouped,
@@ -920,6 +1220,9 @@ def auto_plan_payment(
     )
     if (best is not None and funding is not None and funding.life_budget is not None
             and sum(funding.life_debit(mode) for _, mode in best) > funding.life_budget):
+        best = None
+    if (best is not None and max_life_loss is not None
+            and sum(mode.projected_controller_life_cost() for _, mode in best) > max_life_loss):
         best = None
     if best is None:
         if funding is None:
@@ -957,30 +1260,31 @@ def auto_plan_payment(
     )
     if snow_payment is None:
         raise ManaPlanError("Planner could not assign required snow mana")
-    for color in MANA_COLORS:
-        pool[color] -= snow_payment[color]
-    if spending_policy is not None:
-        payment=spending_policy.allocate(pool,requirements,reserve=reserve)
-        if payment is None:raise ManaPlanError('Planner could not allocate actual mana under spending permissions')
-        return ManaPlan(activations=activations,payment=payment,snow_payment=snow_payment)
-    payment = normalize_mana_bundle(None)
-    # Pay fixed symbols first.
-    for color in MANA_COLORS:
-        amount = fixed_need[color]
-        if pool[color] < amount:
-            raise ManaPlanError(f"Planner internal error: missing {color}")
-        pool[color] -= amount
-        payment[color] += amount
-    # Preserve requested reserves while paying generic.
-    for _ in range(generic_need):
-        candidates = [
-            color for color in MANA_COLORS if pool[color] > reserve[color]
-        ]
-        if not candidates:
-            raise ManaPlanError("Planner could not preserve requested mana reserve")
-        color = sorted(candidates, key=lambda c: (pool[c] - reserve[c], c), reverse=True)[0]
-        pool[color] -= 1
-        payment[color] += 1
+    # Reserve actual units before validating either allocation. A native
+    # search result is a proposed choice, never authority to overdraw.
+    if (sum(snow_payment.values()) != snow_required
+            or any(type(n) is not int or n < 0 or n > snow_pool[c] for c, n in snow_payment.items())):
+        raise ManaPlanError("Planner returned an invalid snow allocation")
+    available = {c: pool[c] - reserve[c] - snow_payment[c] for c in MANA_COLORS}
+    if any(n < 0 for n in available.values()):
+        raise ManaPlanError("Planner could not preserve requested mana reserve")
+    declared = None
+    if spending_policy is None:
+        # Preserve the historical surplus-first generic tie break for replay.
+        declared = dict(fixed_need)
+        surplus = {c: available[c] - declared[c] for c in MANA_COLORS}
+        for _ in range(generic_need):
+            color = max(MANA_COLORS, key=lambda c: (surplus[c], c))
+            if surplus[color] <= 0:
+                raise ManaPlanError("Planner could not preserve requested mana reserve")
+            surplus[color] -= 1
+            declared[color] += 1
+    try:
+        _, payment = pay_mana_from_pool(
+            available, requirements, payment=declared, spending_policy=spending_policy,
+        )
+    except ValueError as exc:
+        raise ManaPlanError("Planner could not validate the proposed payment") from exc
 
     return ManaPlan(
         activations=activations,

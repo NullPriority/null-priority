@@ -1,4 +1,6 @@
 """Native witnesses for linked public exile and current Food activations."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from hashlib import sha256
@@ -91,8 +93,7 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
             for object_id in player.zones["hand"][:-5]:
                 moves.move_card(object_id, "library")
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
         return game, source, sprite, elf, foreign, private, a_food, b_food, nonfood, theft, bounce, cremate
 
     def _begin(self, game, source):
@@ -124,8 +125,7 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def _activate(self, game, seat, food, grant, *, payment="auto"):
         action = self._offer(game, seat, food, grant)
-        result = game.act("pilot:" + seat, {"action_id": action["id"], "pay": payment})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action["id"], "pay": payment})
         return action
 
     def _record(self, game, label):
@@ -351,7 +351,7 @@ class LinkedExileActivationTests(InheritedNativeFixture, unittest.TestCase):
                                        capability_profile=profile, trust_level="trusted")
         bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
         self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair").update(
             status="blocked", blockers=["test withdrawal"],
         )
@@ -471,8 +471,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": offered["id"], "pay": "auto"}
         if target is not None:
             command["targets"] = [game.state.cards[target.object_id].ref]
-        result = game.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
         return game.state.stack[-1]
 
     def _board(self, seed, name, zone):
@@ -484,8 +483,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         unlinked = self.add(game.engine, SELF_LINK_DONOR, ref="unlinked-donor", seat="D", zone="exile")
         for chosen in (source, target, other):
             self.assert_closed(game, chosen)
-        self.prepare(game, mana={"C": 20, "U": 15})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 20, "U": 15})
         return game, source, target, other, unlinked
 
     def test_self_linked_compiler_seals_the_two_activations_and_without_authority_stays_partial(self):
@@ -496,7 +494,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.linked_exile_activations import self_linked_activation_scope
 
         original = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == LINKED_SELF_ACTIVATION_CAPABILITY:
                 row.update(status="blocked", blockers=["original self-link authority withdrawn"])
@@ -565,8 +563,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
         last = self.add(game.engine, SELF_LINK_DONOR, zone="graveyard", ref="unpaired-exile")
         for chosen in (source, paired_donor, last):
             self.assert_closed(game, chosen)
-        self.prepare(game, mana={"C": 10, "U": 10})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "U": 10})
         self._activate(game, source, paired_donor)
         self.assertIsNone(self.resolve(game))
         borrowed, = self._grants(game, source)
@@ -636,8 +633,7 @@ class LinkedSelfExileActivationTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, chosen)
         record_persistent_copy(copy, dict(game.engine._copyable_characteristics(template)), host=game.engine)
         game.state.players["B"].mana_pool["U"] = 2
-        self.prepare(game, mana={"C": 15, "U": 10})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 15, "U": 10})
         item = self._activate(game, copy, first)
         original, binding, old_pair = read_self_activation_receipt(item.context[LINKED_SELF_ACTIVATION_RECEIPT])
         self.assertEqual(copy.object_id, original.object_id)

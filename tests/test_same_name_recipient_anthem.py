@@ -1,42 +1,30 @@
 """Live public same-name anthems count matching tokens and exclude them as recipients."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.recipient_modifier_model import RECIPIENT_SHARED_NAME_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.shared_type_anthems import SHARED_NAME_ANTHEM_HANDLER
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class SameNameRecipientAnthemTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        db_path = Path(cls.temporary.name) / "same-name-recipient-anthem.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "actual-card-play-and-fixed-cleanup-limit-cards.json",
-            fixtures / "activation-paid-result-slot-cards.json",
-            fixtures / "activated-self-transform-cards.json",
-            fixtures / "same-name-recipient-anthem-cards.json",
-        ], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Live name copies and control", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="same-name-recipient-anthem.sqlite3",
+        sources=(
+            "actual-card-play-and-fixed-cleanup-limit-cards.json",
+            "activation-paid-result-slot-cards.json",
+            "activated-self-transform-cards.json",
+            "same-name-recipient-anthem-cards.json",
+        ),
+        deck_name="Live name copies and control",
+    )
 
     def test_exact_same_name_anthem_requires_nontokens_and_its_runtime_authority(self):
         report, semantics = register_card(self.db, self.registry, "Mirror Box")

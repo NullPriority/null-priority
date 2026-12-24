@@ -1,4 +1,6 @@
 """CR508.4: a specified opponent restricts each token's destination."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import FrozenInstanceError
 
@@ -422,10 +424,7 @@ class PerOpponentTokenNativeTests(PerOpponentTokenNativeFixture,unittest.TestCas
         replacement = self.add(s.engine, "Divine Visitation", zone="hand")
         bearer = self.add(s.engine, "Grizzly Bears")
         bearer.acquired_control_turn_count = -1
-        self.assert_closed(s, source)
-        self.assert_closed(s, replacement)
-        self.prepare(s, mana={"C": 3, "W": 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, replacement, mana={"C": 3, "W": 2})
         self.cast(s, "A", replacement)
         self.assertIsNone(self.resolve(s))
         self.attack(s, [(bearer, "B")])
@@ -447,7 +446,7 @@ class PerOpponentTokenNativeTests(PerOpponentTokenNativeFixture,unittest.TestCas
         from unittest.mock import patch
         from quorune.errors import GameRuleError
         from quorune.record import authoritative_state_hash
-        import quorune.semantic_choices.intent_host as owner
+        import quorune.semantic_choices.permanent_intent_host as owner
         s=self.session(508420140);source=self.add(s.engine,'Adeline, Resplendent Cathar',zone='hand')
         bear=self.add(s.engine,'Grizzly Bears');self.add(s.engine,'Fervor')
         for seat in ('B','C'):
@@ -664,7 +663,7 @@ class PerOpponentTokenRegistrationTests(PerOpponentTokenNativeFixture,unittest.T
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap in ('token.creation.fixed_per_opponent_attacking_definition','token.creation.fixed_attacking_definition'):
@@ -722,8 +721,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, private
 
     def prepare_main(self, game):
-        self.prepare(game, mana={"C": 10, "W": 5, "R": 2, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "W": 5, "R": 2, "U": 1})
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -737,8 +735,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
 
     def act_ok(self, game, actor, action):
-        result = game.act("pilot:" + actor, action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, action)
 
     def reject(self, game, actor, action):
         from quorune.projection import StateProjector
@@ -746,8 +743,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         views = {seat: StateProjector(self.db, game.state)._snapshot("pilot:" + seat) for seat in "ABCD"}
-        rejected = game.act("pilot:" + actor, action)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for seat, view in views.items():
             self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + seat))

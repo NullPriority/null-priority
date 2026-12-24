@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-12-berserkers-frenzy",
+      "card_name": "Berserker's Frenzy",
+      "face_name": "Berserker's Frenzy",
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Cast this spell only before combat or during combat before blockers are declared."
+          },
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "template_id": "p2-b4-12-berserkers-frenzy-restriction-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-12",
+            "cr-508-1",
+            "cr-509-1"
+          ],
+          "capability_deps": [
+            "spell.berserkers_frenzy.roll_2d20_block_control"
+          ],
+          "lowerable": true,
+          "reason": "Stage B casting timing restriction for Berserker's Frenzy: may only be cast before combat or during combat before blockers are declared."
+        },
+        {
+          "match": {
+            "startswith": "Roll two d20 and ignore the lower roll."
+          },
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "template_id": "p2-b4-12-berserkers-frenzy-v1",
+          "effects": [
+            {
+              "op": "p2_b4_12_berserkers_frenzy",
+              "p2_b4_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-12",
+            "cr-509-1b",
+            "cr-509-1c",
+            "cr-706-2",
+            "cr-706-6"
+          ],
+          "capability_deps": [
+            "spell.berserkers_frenzy.roll_2d20_block_control"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BerserkersFrenzyChoiceHandler and BerserkersFrenzyIntent: rolls two d20 ignoring the lower roll; on 1-14 controller chooses any number of creatures that block this turn if able; on 15-20 controller chooses which creatures block this turn and how those creatures block."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-12-chaos-channeler",
+      "card_name": "Chaos Channeler",
+      "face_name": "Chaos Channeler",
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Wild Magic Surge \u2014 Whenever this creature attacks, roll a d20."
+          },
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attack",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b4-12-chaos-channeler-attack-v1",
+          "effects": [
+            {
+              "op": "p2_b4_12_chaos_channeler_attack",
+              "p2_b4_12_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-12",
+            "cr-400-7",
+            "cr-508-1",
+            "cr-603-2",
+            "cr-706-2"
+          ],
+          "capability_deps": [
+            "trigger.chaos_channeler.attack_d20_impulse_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ChaosChannelerAttackChoiceHandler and ChaosChannelerAttackIntent: whenever Chaos Channeler attacks, rolls a d20 and exiles 1 (1-9), 2 (10-19), or 3 (20) top cards of the controller's library with impulse play permission this turn."
+        }
+      ]
+    }
+  ]
+}

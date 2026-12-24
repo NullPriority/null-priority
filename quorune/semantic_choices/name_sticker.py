@@ -6,6 +6,7 @@ from ..rules.name_stickers import CAPABILITY, NameSticker, NameStickerPlacementI
 from ..semantic_runtime.intents import AddManaIntent
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
                     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, requested_preparation
 
 _INITIAL = {"op", "schema_version", "player"}
 _POSITION = _INITIAL | {"sticker", "source", "payer"}
@@ -46,7 +47,7 @@ class NameStickerChoiceHandler:
             if context.actor != context.stack_controller:
                 raise SemanticChoiceError("Only the resolving controller may select a name sticker")
             if not facts.get("stickers") or facts["controller"] not in context.query.active_seats:
-                return SemanticChoicePreparation(None, saved, auto_continue=AutoContinue("No source name sticker is available"))
+                return automatic_preparation(continuation_effect=saved, reason="No source name sticker is available")
             options = tuple(facts["stickers"]) + ("decline",)
             prompt = "Choose one available name sticker, or decline."
             public = {"stickers": {key: NameSticker.parse(key).text for key in facts["stickers"]}}
@@ -57,10 +58,11 @@ class NameStickerChoiceHandler:
             options = tuple(str(i) for i in range(facts["positions"]))
             prompt = "Choose where to put the name sticker."
             public = {"sticker": NameSticker.parse(effect["sticker"]).text, "current_name": facts["name"]}
-        return SemanticChoicePreparation(
-            SemanticChoiceRequest(prompt, ScalarChoice("choice", options),
-                                  FrozenMap({"stack": context.stack_ref, "operation": OPERATION, **public})),
-            saved,
+        return requested_preparation(
+            prompt=prompt,
+            choice=ScalarChoice("choice", options),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OPERATION, **public}),
+            continuation_effect=saved,
         )
 
     def complete(self, continuation, response, query):

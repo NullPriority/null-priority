@@ -1,19 +1,13 @@
 """Native replay for the closed passive reciprocal damage loop."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_received_damage_watch as watched
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mandatory_loop_model import (
     LINKED_EXILE_LOOP_FAMILY, MandatoryLinkedLoopWatch, RECEIVED_DAMAGE_LOOP_FAMILY,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 _ARMOR = "Urza's Armor"
@@ -44,19 +38,15 @@ class ReceivedDamageLoopTests(InheritedNativeFixture, unittest.TestCase):
     _triggers = staticmethod(watched.ReceivedDamageWatchTests._triggers)
     _life = staticmethod(watched.ReceivedDamageWatchTests._life)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "received-damage-loop.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "received-damage-watch-cards.json", "received-damage-loop-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Mandatory reciprocal damage",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='received-damage-loop.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'received-damage-watch-cards.json',
+            'received-damage-loop-cards.json',
+        ),
+        deck_name='Mandatory reciprocal damage',
+    )
 
     def _scene(self, seed, *, opening="Spark Spray", protected="ABCD", response=None, life=40, old=False):
         game = self.session(seed)

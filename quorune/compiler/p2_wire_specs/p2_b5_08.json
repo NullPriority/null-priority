@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-08-im-a-doctor-not-a",
+      "card_name": "I'm a Doctor, Not a . . .",
+      "face_name": "I'm a Doctor, Not a . . .",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a +1/+1 counter on target creature you control. Untap it. Until end of turn, it gets +1/+1 and becomes a Doctor."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-08-im-a-doctor-not-a-v1",
+          "effects": [
+            {
+              "op": "p2_b5_08_im_a_doctor_not_a",
+              "p2_b5_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-08",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-205-1b",
+            "cr-400-7",
+            "cr-514-2",
+            "cr-608-2b",
+            "cr-611-2a",
+            "cr-613-1d",
+            "cr-613-4c",
+            "cr-701-20b"
+          ],
+          "capability_deps": [
+            "spell.im_a_doctor_not_a.counter_untap_pump_doctor"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ImADoctorNotAChoiceHandler and ImADoctorNotAIntent: targets a creature you control (respecting shroud/protection from green or instants), puts a +1/+1 counter on it, untaps it (idempotent if already untapped), gives it +1/+1 until end of turn (Layer 7c, CR 611.2a/613.4c), and makes it a Doctor until end of turn replacing all other creature types while preserving non-creature subtypes (Layer 4, CR 205.1b/613.1d), with cleanup expiry restoring only the temporary pump and creature subtypes while keeping the counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-08-laan-noonien-singh-security",
+      "card_name": "La'An Noonien-Singh, Security",
+      "face_name": "La'An Noonien-Singh, Security",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you attack while creatures you control have total power 8 or greater, target creature can't block this turn."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "p2-b5-08-laan-noonien-singh-security-v1",
+          "effects": [
+            {
+              "op": "p2_b5_08_laan_noonien_singh_security",
+              "p2_b5_08_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-08",
+            "cr-115-1",
+            "cr-400-7",
+            "cr-508-1m",
+            "cr-509-1b",
+            "cr-514-2",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-611-2a"
+          ],
+          "capability_deps": [
+            "trigger.attacks.laan_total_power_8_cant_block"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LaAnNoonienSinghChoiceHandler and LaAnNoonienSinghIntent: triggers when you attack while creatures you control have total effective power 8 or greater (including counters and temporary Layer 7c pumps; non-intervening 'while' condition checked at trigger time), targets any creature (respecting shroud/hexproof/protection from red or creatures), and installs a cant_block_this_turn restriction rider on PlayerState.stats and card annotations until cleanup (CR 514.2)."
+        }
+      ]
+    }
+  ]
+}

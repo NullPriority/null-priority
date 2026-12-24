@@ -1,5 +1,6 @@
 """CR 119.5 and 608.2 support both printed Loxodon Lifechanter results."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -104,8 +105,7 @@ class OptionalToughnessLifeAndCurrentLifeGrowthTests(InheritedNativeFixture, uni
         self.priority(game, "A")
         tapless, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                     if row["id"].startswith(f"activate:{source.ref}:")]
-        activated = game.act("pilot:A", {"action_id": tapless["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": tapless["id"], "pay": "auto"})
         self.cast_for(game, "B", bolt, ["A"])
         self.resolve_top(game)
         self.assertEqual(37, game.state.players["A"].life)
@@ -118,8 +118,7 @@ class OptionalToughnessLifeAndCurrentLifeGrowthTests(InheritedNativeFixture, uni
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(45, game.state.players["A"].life)
         self.assertEqual(41, game.engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(43, game.engine._numeric_stat(source.object_id, "toughness"))
@@ -145,8 +144,7 @@ class OptionalToughnessLifeAndCurrentLifeGrowthTests(InheritedNativeFixture, uni
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
         resumed = self.replay(game, load=True)
         for session, choice, expected in ((game, "decline", 40), (resumed, "apply", 2)):
-            result = session.act("pilot:A", {"action_id": "choose", "choice": choice})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choice})
             self.assertEqual(expected, session.state.players["A"].life)
             self.replay(session, load=True)
 

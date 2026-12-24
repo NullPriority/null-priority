@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -87,8 +88,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
 
     def reject(self, game, seat, action):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, action)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def paid_search(self, game, selected_name, mana, *, seed):
@@ -99,8 +99,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         for card in (chosen, hidden, own):
             card.known_to = []
             card.revealed_to = []
-        self.prepare(game, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana=mana)
         self.cast_for(game, "A", source, ["B"])
         self.assertEqual("semantic.search", self.resolve(game).kind)
         context = game.packet("pilot:A", full=True)["decision"]["ctx"]
@@ -118,8 +117,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         self.reject(game, "A", {**choose, "search_cards": [own.ref]})
         game = self.replay(game, load=True)
         with patch.object(game.engine, "shuffle_library", wraps=game.engine.shuffle_library) as shuffle:
-            result = game.act("pilot:A", choose)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", choose)
             self.assertIsNone(self.resolve(game))
             self.assertEqual(["B"], [call.args[0] for call in shuffle.call_args_list])
         retained = game.state.cards[chosen.object_id]
@@ -142,8 +140,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         self.assertEqual(1, game.state.players["A"].mana_pool["W"])
         # The legacy opposing-top-library route would accept a white mana here.
         self.reject(game, "A", {"action_id": "cast:" + card.ref, "targets": ["B"], "pay": "auto"})
-        play = game.act("pilot:A", {"action_id": "play-land:" + mountain.ref})
-        self.assertTrue(play.ok, play.summary)
+        play = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + mountain.ref})
         initial_life = game.state.players["B"].life
         self.cast_for(game, "A", card, ["B"])
         self.assertIsNone(self.resolve(game))
@@ -159,8 +156,7 @@ class PrivateTargetedLibraryPlayTests(InheritedNativeFixture, unittest.TestCase)
         game, object_id = self.paid_search(game, "Island", {"B": 2, "C": 1}, seed=102)
         card = game.state.cards[object_id]
         identity = card.logical_object_id
-        result = game.act("pilot:A", {"action_id": "play-land:" + card.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + card.ref})
         moved = game.state.cards[object_id]
         self.assertEqual(("B", "A", "battlefield"), (moved.owner, moved.controller, moved.zone))
         self.assertNotEqual(identity, moved.logical_object_id)

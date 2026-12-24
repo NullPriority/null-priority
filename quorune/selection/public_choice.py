@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 from typing import Any, Mapping, Sequence
 
+from ..entry_counter_model import EntryCounterError
+from ..entry_counters import BattleProtectorPlan, battle_protector_plan
 from ..errors import GameRuleError, StateInvariantError
 from ..commander_zones import (
     commit_commander_zone_choice_decline,
@@ -115,9 +117,9 @@ class PublicChoiceOwnerMixin:
             raise GameRuleError('Legend keep collection is already complete')
         remaining = [group for index, group in enumerate(plan.groups)
                      if group.controller == actor and index not in plan.selected_groups]
-        chosen = [{'player': group.controller, 'name': group.name, 'card': candidate.ref}
+        chosen = list({candidate.object_id: {'player': group.controller, 'name': group.name, 'card': candidate.ref}
                   for object_id in plan.kept for group in plan.groups for candidate in group.candidates
-                  if candidate.object_id == object_id]
+                  if candidate.object_id == object_id}.values())
         label = remaining[0].name if len(remaining) == 1 else 'Choose a permanent to keep for one legend conflict'
         if chosen:
             label += '. Earlier keeps: ' + '; '.join(row['player'] + ' — ' + row['name'] for row in chosen)
@@ -158,14 +160,15 @@ class PublicChoiceOwnerMixin:
             self._stabilize()
 
     def _finish_state_based_legend_choices(self, plan: LegendChoicePlan) -> None:
-        for object_id in plan.kept:
-            group = next(group for group in plan.groups if any(c.object_id == object_id for c in group.candidates))
-            kept = next(candidate for candidate in group.candidates if candidate.object_id == object_id)
-            moved = [candidate.ref for candidate in group.candidates if candidate.object_id != object_id]
+        for kept, losers in plan.outcomes:
+            group = next(group for group in plan.groups if kept in group.candidates)
+            moved = [candidate.ref for candidate in losers]
             self._log(group.controller, 'state.legend',
                 f'{group.controller} chose {kept.ref} to keep for the legend rule; {len(moved)} other permanent(s) moved.',
                 {'kept': kept.ref, 'moved': moved}, importance=2,
-                changed_objects=[candidate.object_id for candidate in group.candidates])
+                changed_objects=[candidate.object_id for candidate in group.candidates]
+                if len(group.candidates) == len(losers) + 1 and all(c in group.candidates for c in losers)
+                else [kept.object_id, *(candidate.object_id for candidate in losers)])
 
     def _discard_state_based_legend_choices(self) -> None:
         self.permissions.invalidate_current()
@@ -458,6 +461,49 @@ class PublicChoiceOwnerMixin:
             },
         )
 
+    def _battle_protector_plan(
+        self, battle: CardInstance, *, entry: bool
+    ) -> BattleProtectorPlan:
+        card_types, subtypes, _ = self._effective_type_parts(battle)
+        try:
+            return battle_protector_plan(
+                card_types=card_types,
+                subtypes=subtypes,
+                controller=battle.controller,
+                protector=battle.battle_protector,
+                state=self.state,
+                active_seats=self.active_seats,
+                entry=entry,
+                attacked=not entry and battle.ref in self.state.combat.attackers.values(),
+            )
+        except EntryCounterError as exc:
+            raise GameRuleError(str(exc)) from exc
+
+    def _require_battle_entry_spell(
+        self, battle: CardInstance, stack_ref: str | None,
+    ) -> StackItem:
+        """Bind the public choice to the unique resolving permanent spell."""
+        stack = self.state.stack
+        item = stack[-1] if stack else None
+        if (
+            item is None
+            or not stack_ref
+            or item.ref != stack_ref
+            or item.card_object_id != battle.object_id
+            or item.kind != ("spell_copy" if battle.is_spell_copy else "spell")
+            or item.default_destination != "battlefield"
+            or item.controller != battle.controller
+            or item.controller not in self.active_seats
+            or any(
+                lower.ref == stack_ref
+                or lower.stack_id == item.stack_id
+                or lower.card_object_id == battle.object_id
+                for lower in stack[:-1]
+            )
+        ):
+            raise GameRuleError("The Battle entry choice no longer matches that spell")
+        return item
+
     def _begin_battle_entry_protector_choice(
         self,
         item: StackItem,
@@ -472,29 +518,17 @@ class PublicChoiceOwnerMixin:
         battle = self.state.cards[item.card_object_id]
         if battle.zone != "stack":
             return False
-        card_types, subtypes, _ = self._type_parts(
-            str(self._effective_card_data(battle).get("type_line") or "")
-        )
-        if "battle" not in card_types:
+        plan = self._battle_protector_plan(battle, entry=True)
+        if plan.action == "skip":
             return False
-        if not subtypes:
+        if self._require_battle_entry_spell(battle, item.ref) != item:
+            raise GameRuleError("The Battle entry choice no longer matches that spell")
+        if plan.action == "automatic":
             battle.battle_protector = battle.controller
             return False
-        if "siege" not in subtypes:
-            raise GameRuleError(
-                "The protector predicate for Battle type(s) "
-                f"{sorted(subtypes)} is not compiled"
-            )
-        if (
-            battle.battle_protector in self.active_seats
-            and battle.battle_protector != battle.controller
-        ):
+        candidates = plan.candidates
+        if battle.battle_protector in candidates:
             return False
-        candidates = [
-            seat for seat in self.active_seats if seat != battle.controller
-        ]
-        if not candidates:
-            raise GameRuleError("No opponent is available to protect this Siege")
         self._issue_battle_protector_choice(
             kind="battle.enter_protector",
             operation_id=BATTLE_ENTRY_OPERATION_ID,
@@ -575,25 +609,15 @@ class PublicChoiceOwnerMixin:
                 "The Battle protector choice no longer matches that object"
             )
         if entry:
-            item = next(
-                (
-                    candidate
-                    for candidate in self.state.stack
-                    if candidate.ref == selection.stack_ref
-                ),
-                None,
-            )
-            if item is None or item.card_object_id != battle.object_id:
-                raise GameRuleError(
-                    "The Battle entry choice no longer matches that spell"
-                )
-        candidates = {
-            str(value) for value in payload.get("candidates") or []
-        }
-        current_candidates = {
-            value for value in self.active_seats if value != battle.controller
-        }
-        if candidates != current_candidates:
+            self._require_battle_entry_spell(battle, selection.stack_ref)
+        plan = self._battle_protector_plan(battle, entry=entry)
+        candidates = plan.candidates
+        if (
+            plan.action != "choose"
+            or battle.phased_out
+            or (entry and battle.battle_protector in candidates)
+            or tuple(payload.get("candidates") or ()) != candidates
+        ):
             raise GameRuleError("Battle protector candidates changed")
         protector = str(
             decision.responses[seat].get("protector")

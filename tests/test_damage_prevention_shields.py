@@ -38,6 +38,7 @@ from quorune.replacement_effects import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
+from common import assert_saved_fixture_replay
 
 
 class DamagePreventionShieldTests(DamageReplacementPipelineBase):
@@ -123,6 +124,7 @@ class DamagePreventionShieldTests(DamageReplacementPipelineBase):
         with self.assertRaisesRegex(DamageError, "shield counters changed"):
             commit_prepared_damage_batch(engine, prepared)
         self.assertEqual(before, authoritative_state_hash(engine.state))
+        target = engine.state.cards[target.object_id]
         target.counters["shield"] = 2
         commit_prepared_damage_batch(engine, prepared)
         self.assertEqual(1, target.counters["shield"])
@@ -1034,11 +1036,7 @@ class DamagePreventionShieldTests(DamageReplacementPipelineBase):
         self.assertEqual(38, engine.state.players["B"].life)
         expected = engine.state.to_dict()
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "prevention-allocation-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-allocation-replay")
         self.assertEqual(expected, engine.state.to_dict())
 
 

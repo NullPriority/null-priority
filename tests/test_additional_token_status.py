@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -6,9 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
@@ -36,11 +36,9 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'additional-status.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/additional-token-status-cards.json',ROOT/'tests/fixtures/token-article-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional token creation status',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Additional token creation status')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_normal_registered_tapped_creation_applies_to_added_map_and_replays(self):
         s=self.session(807000);observer=self.add(s.engine,'Generic Token Status Observer')
@@ -116,7 +114,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        cap='token.creation.additional_replacement';raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        cap='token.creation.additional_replacement';raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn status replacement'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
@@ -137,8 +135,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
                 private = self.add(s.engine, "Generic Bound Growth", seat="C", zone="hand")
                 self.assertTrue(self.binding(s, source)["strict_capability_ready"])
                 self.assertTrue(self.binding(s, spell)["strict_capability_ready"])
-                self.prepare(s, mana={"G": 1})
-                self.checkpoint(s)
+                scenario.prepare_checkpoint(self, s, mana={"G": 1})
                 self.cast(s, "A", spell)
                 self.assertEqual("replacement.order", self.resolve(s).kind)
                 s = self.replay(s, load=True)
@@ -158,8 +155,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
             s = self.session(807077 + (source_seat == "B"))
             self.add(s.engine, "Chatterfang, Squirrel General", seat=source_seat)
             spell = self.add(s.engine, "Generic Pair of Treasures", zone="hand")
-            self.prepare(s, mana={"G": 1})
-            self.checkpoint(s)
+            scenario.prepare_checkpoint(self, s, mana={"G": 1})
             self.cast(s, "A", spell)
             self.assertIsNone(self.resolve(s))
             tokens = [card for card in s.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -185,8 +181,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         target = self.add(s.engine, "Generic Subtype Sacrifice Target", seat="B", ref="stats-target")
         private = self.add(s.engine, "Generic Bound Growth", seat="C", zone="hand")
         self.assertTrue(self.binding(s, source)["strict_capability_ready"])
-        self.prepare(s, mana={"B": 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"B": 2})
 
         def offer():
             return next(row for row in self.actions(s) if row.get("source") == source.ref
@@ -222,8 +217,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         for _ in range(8):
             if s.pending_principals() == ["pilot:A"]:
                 break
-            accepted = s.act(s.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, s.act, s.pending_principals()[0], {"action_id": "pass"})
         else:
             self.fail("The activation controller did not regain priority")
         result = s.act("pilot:A", {"action_id": offer()["id"], "targets": [target.ref], "pay": "auto",
@@ -275,8 +269,7 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         target = self.add(s.engine, "Generic Subtype Sacrifice Target", seat="B")
         self.add(s.engine, "Generic Payment Destination Replacement", seat="B")
         self.add(s.engine, "Generic Payment Competing Replacement", seat="C")
-        self.prepare(s, mana={"B": 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={"B": 1})
         offer = next(row for row in self.actions(s) if row.get("source") == source.ref
                      and row["id"].startswith("activate:"))
         accepted = s.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref], "pay": "auto",
@@ -312,17 +305,11 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Grim Hireling"
     treasure = "Fixture Treasure Relic"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "announced-treasure-sacrifice.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/announced-treasure-sacrifice-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Announced Treasure sacrifice", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="announced-treasure-sacrifice.sqlite3",
+        sources=("announced-treasure-sacrifice-cards.json",),
+        deck_name="Announced Treasure sacrifice",
+    )
 
     def offers(self, game, source):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -337,8 +324,7 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        outcome = game.act("pilot:" + seat, command)
-        self.assertFalse(outcome.ok)
+        outcome = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def stats(self, game, creature):
@@ -360,8 +346,7 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Plains", seat="D", zone="hand", ref="hireling-private")
         self.assert_closed(game, source)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"B": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 2})
 
         offer, = self.offers(game, source)
         legal = offer["choice_schema"]["cost_objects"]["legal_refs"]
@@ -374,8 +359,7 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self.reject_unchanged(game, self.request(offer, wrong, 0, []))
         zero = self.request(offer, target, 0, [])
         self.reject_unchanged(game, zero, seat="B")
-        accepted = game.act("pilot:A", zero)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", zero)
         self.assertEqual(0, game.state.stack[-1].x_value)
         self.assertEqual(1, game.state.players["A"].mana_pool["B"])
         self.priority(game, "A")
@@ -423,9 +407,7 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
         bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Swamp")
         self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
         self.assertEqual(38, game.state.players["B"].life)
@@ -439,8 +421,7 @@ class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.priority(game, "A")
         offer, = self.offers(game, source)
-        paid = game.act("pilot:A", self.request(offer, target, 2, treasure))
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", self.request(offer, target, 2, treasure))
         self.assertEqual(2, game.state.stack[-1].x_value)
         self.assertTrue(all(card.object_id not in game.state.cards or game.state.cards[card.object_id].zone != "battlefield"
                             for card in treasure))

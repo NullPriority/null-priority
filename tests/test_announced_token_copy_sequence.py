@@ -1,5 +1,7 @@
 """Announced token copies and the ordered protection and life follow-ups."""
 
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,13 +12,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec, PublicQueryAmountSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules import closed_effect_program_shapes as ordered
 from scripts.build_test_database import build_fixture_database
 
@@ -50,11 +49,7 @@ class AnnouncedTokenCopySequenceTests(InheritedNativeFixture, unittest.TestCase)
             sources.append(support)
         database = folder / "announced-token-copy.sqlite3"
         build_fixture_database(sources, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced token copy with follow-ups", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, database, deck_name='Announced token copy with follow-ups')
 
     def scene(self, seed):
         game = self.session(seed)
@@ -90,8 +85,7 @@ class AnnouncedTokenCopySequenceTests(InheritedNativeFixture, unittest.TestCase)
 
     def reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state), len(game.commands)
-        response = game.act("pilot:" + seat, command)
-        self.assertFalse(response.ok, response.summary)
+        response = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def command(self, game, spell, x, refs):
@@ -101,8 +95,7 @@ class AnnouncedTokenCopySequenceTests(InheritedNativeFixture, unittest.TestCase)
 
     def cast_common(self, game, spell, x, target):
         command = self.command(game, spell, x, [target.ref])
-        response = game.act("pilot:A", command)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = next(item for item in game.state.stack if item.card_object_id == spell.object_id)
         self.assertEqual((x, [target.ref], "A"), (item.x_value, item.targets, item.controller))
 

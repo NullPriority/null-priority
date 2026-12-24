@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -7,12 +8,9 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.record import authoritative_state_hash
 from quorune.impulse_access_model import ImpulseAccessDuration
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 MADCAP_FIXTURE = ROOT / "tests" / "fixtures" / "madcap-jester-cards.json"
@@ -33,21 +31,9 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
             ],
             database,
         )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Madcap Jester witness",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, database, deck_name="Madcap Jester witness")
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def top(self, game, name: str, seat: str, ref: str):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=ref)
@@ -65,8 +51,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
         items = [item for batch in game.state.pending_trigger_batches for item in batch.items]
         self.assertEqual(expected_count, len(items))
         refs = [item.ref for item in items]
-        result = game.act("pilot:" + actor, {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "order", "triggers": refs})
         return refs
 
     def observe_actions(self, game, seat: str = "A"):
@@ -82,8 +67,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
     def tap_waste(self, game, source) -> None:
         _, actions = self.observe_actions(game)
         action, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"]})
 
     def resolve_item(self, game, item_ref: str) -> None:
         for _ in range(48):
@@ -91,8 +75,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
                 return
             principals = game.pending_principals()
             self.assertTrue(principals, "a pending trigger must have a priority principal")
-            result = game.act(principals[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principals[0], {"action_id": "pass"})
         self.fail("The selected stack item did not resolve")
 
     def until_personal_turn(self, game, after_sequence: int, seat: str) -> None:
@@ -109,8 +92,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail(f"The next personal turn for {seat} was not reached")
 
     def test_independent_attack_ability_exile_grants_only_for_its_single_library_batch(self):
@@ -134,8 +116,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
         ulamog = game.state.cards[ulamog.object_id]
         jester.acquired_control_turn_count = -1
         ulamog.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(ulamog, "B")])
         self.assertEqual(1, self.trigger_count(game, ulamog))
         self.assertEqual(0, self.trigger_count(game, jester), "Jester itself did not attack")
@@ -184,8 +165,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
         ulamog = game.state.cards[ulamog.object_id]
         jester.acquired_control_turn_count = -1
         ulamog.acquired_control_turn_count = -1
-        self.prepare(game, active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B")
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers")
         decision = game.packet("pilot:B", full=True)["decision"]
@@ -298,8 +278,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
         }
         if permission_options:
             command["cost_option"] = permission_options[0]["id"]
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[growth.object_id].zone)
@@ -311,8 +290,7 @@ class MadcapJesterNativeWitnessTests(InheritedNativeFixture, unittest.TestCase):
         forest = game.state.cards[forest.object_id]
         _, main_actions = self.observe_actions(game, "A")
         land_action = next(row for row in main_actions if row["id"] == "play-land:" + forest.ref)
-        result = game.act("pilot:A", {"action_id": land_action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_action["id"]})
         forest = game.state.cards[forest.object_id]
         self.assertEqual(("battlefield", "B", "A"), (forest.zone, forest.owner, forest.controller))
         self.assertIsNone(self.permission(game, forest))

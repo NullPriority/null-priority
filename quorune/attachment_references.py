@@ -6,10 +6,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Mapping, Sequence
 
-from quorune.native_rules import translated_wire as _generated_wire
+import _quorune_rules_native as _native_codecs
 
 from .attachments import attached_object_identity
-from .model import CardInstance
+from .model import CardInstance, PlayerState
 
 
 class AttachmentReferenceError(ValueError):
@@ -128,15 +128,7 @@ class AttachmentObjectIdentity:
         _identity(self.reference, field="Attachment public reference")
 
     def to_dict(self) -> dict[str, str]:
-        if type(self) is AttachmentObjectIdentity:
-            native = _generated_wire("wire_attachment_object_identity", self)
-            if native is not None:
-                return native
-        return {
-            "object_id": self.object_id,
-            "logical_object_id": self.logical_object_id,
-            "reference": self.reference,
-        }
+        return _native_codecs.wire_attachment_object_identity(self)
 
     @classmethod
     def from_dict(
@@ -289,6 +281,7 @@ def capture_source_attachment_snapshot(
     cards: Mapping[str, CardInstance],
     source: CardInstance,
     relation: AttachmentReferenceKind,
+    *, players: Mapping[str, PlayerState] | None = None,
 ) -> SourceAttachmentSnapshot:
     """Capture the authoritative live relation before costs or enqueueing."""
 
@@ -296,7 +289,7 @@ def capture_source_attachment_snapshot(
         raise AttachmentReferenceError(
             "Attachment snapshot source is not authoritative"
         )
-    identity = attached_object_identity(cards, source)
+    identity = attached_object_identity(cards, source, players=players)
     target = cards.get(identity.object_id) if identity is not None else None
     return SourceAttachmentSnapshot(
         relation=relation,
@@ -349,6 +342,7 @@ def resolve_source_attachment(
     *,
     source_object_id: str,
     source_logical_object_id: str,
+    players: Mapping[str, PlayerState] | None = None,
 ) -> CardInstance | None:
     """Resolve the live relation or its pinned LKI target without mutation."""
 
@@ -371,7 +365,7 @@ def resolve_source_attachment(
     ):
         if source.zone != "battlefield" or source.phased_out:
             return None
-        identity = attached_object_identity(cards, source)
+        identity = attached_object_identity(cards, source, players=players)
         return cards.get(identity.object_id) if identity is not None else None
     target_identity = snapshot.attached_object
     if target_identity is None:

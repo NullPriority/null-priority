@@ -11,6 +11,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_copy import copiable_oracle_id
 from ..replacement.immutable import FrozenMap
 from .die_roll_occurrence import plan_fixed_die_roll
+from .random_selection import log_numeric_result, public_roll_batch
 
 
 REPLACEMENT_CAPABILITY = "random.die.controller_extra_ignore_lowest"
@@ -90,27 +91,85 @@ class DieTieSelection:
     pointer: int
     samples: tuple[int, ...]
     retained_index: int
+    key: str | None = None
+    sides: int | None = None
 
     @classmethod
     def read(cls, raw):
-        if (not isinstance(raw, Mapping)
-                or set(raw) != {"schema_version", "stack", "seat", "pointer", "samples", "retained_index"}
-                or type(raw["schema_version"]) is not int or raw["schema_version"] != 1
+        extended = isinstance(raw, Mapping) and raw.get("schema_version") == 3
+        fields = {"schema_version", "stack", "seat", "pointer", "samples", "retained_index"}
+        if extended:
+            fields.update(("key", "sides"))
+        if (not isinstance(raw, Mapping) or set(raw) != fields
+                or type(raw["schema_version"]) is not int or raw["schema_version"] not in (1, 3)
+                or extended and (type(raw["key"]) is not str or not raw["key"]
+                                 or type(raw["sides"]) is not int or raw["sides"] < 1)
                 or type(raw["pointer"]) is not int or raw["pointer"] < 0
                 or type(raw["retained_index"]) is not int
                 or any(type(raw[key]) is not str or not raw[key] for key in ("stack", "seat"))
                 or not isinstance(raw["samples"], (tuple, list))
                 or any(type(value) is not int for value in raw["samples"])):
             raise ValueError("Retained die choice has an invalid identity")
-        return cls(raw["stack"], raw["seat"], raw["pointer"], tuple(raw["samples"]), raw["retained_index"])
+        return cls(raw["stack"], raw["seat"], raw["pointer"], tuple(raw["samples"]), raw["retained_index"],
+                   raw.get("key"), raw.get("sides"))
 
     def to_dict(self):
-        return {"schema_version": 1, "stack": self.stack, "seat": self.seat, "pointer": self.pointer,
-                "samples": list(self.samples), "retained_index": self.retained_index}
+        row = {"schema_version": 1, "stack": self.stack, "seat": self.seat, "pointer": self.pointer,
+               "samples": list(self.samples), "retained_index": self.retained_index}
+        if self.key is not None:
+            row.update(schema_version=3, key=self.key, sides=self.sides)
+        return row
+
+
+@dataclass(frozen=True, slots=True)
+class BoundaryChoice:
+    stack: str
+    seat: str
+    pointer: int
+    key: str
+    sides: int
+    count: int
+    samples: tuple[int, ...]
+    ignored: tuple[int, ...]
+
+    @classmethod
+    def read(cls, raw):
+        if (not isinstance(raw, Mapping) or set(raw) != {"schema_version", *cls.__annotations__}
+                or raw["schema_version"] != 2
+                or type(raw["schema_version"]) is not int
+                or any(type(raw[k]) is not str or not raw[k] for k in ("stack", "seat", "key"))
+                or any(type(raw[k]) is not int for k in ("pointer", "sides", "count"))
+                or any(not isinstance(raw[k], (tuple, list)) or not raw[k]
+                       or any(type(i) is not int for i in raw[k]) for k in ("samples", "ignored"))):
+            raise ValueError("Invalid multi-die boundary choice")
+        return cls(*(raw[k] for k in ("stack", "seat", "pointer", "key", "sides", "count")),
+                   tuple(raw["samples"]), tuple(raw["ignored"]))
+
+
+class BoundaryRequired(ValueError):
+    def __init__(self, occurrence, candidates, ignored, *, pointer=None):
+        self.pointer = pointer
+        super().__init__("Multi-die retention needs an explicit keep-set choice")
+        self.roll, self.candidates, self.ignored = occurrence, candidates, ignored
+
+    def offer(self, item, effect, pointer):
+        roll = self.roll
+        options, branches = [], {}
+        for i in self.candidates:
+            key = f"die:{i + 1}"
+            options.append({"id": key, "label": f"Ignore tied die {i + 1}"})
+            sealed = dict(schema_version=2, stack=item.ref, seat=roll.seat, pointer=pointer,
+                          key=roll.instruction_key, sides=roll.sides, count=len(roll.results),
+                          samples=list(roll.samples), ignored=[*self.ignored, i])
+            branches[key] = [{**effect, SELECTION_FIELD: sealed}]
+        return dict(op="choose_option", player=roll.seat, options=options,
+                    prompt=f"Dice rolled in order {roll.samples}. Choose a tied die to ignore.",
+                    then_by_choice=branches)
 
 
 class RetainedDieChoiceRequired(Exception):
-    def __init__(self, occurrence, indices):
+    def __init__(self, occurrence, indices, *, pointer=None):
+        self.pointer = pointer
         self.occurrence = occurrence
         self.indices = indices
 
@@ -122,7 +181,8 @@ def _choice_offer(item, effect, pointer, occurrence, indices):
         key = f"die:{index + 1}"
         ignored = ", ".join(str(other + 1) for other in range(len(occurrence.samples)) if other != index)
         option_data.append({"id": key, "label": f"Keep die {index + 1} and ignore dice {ignored}"})
-        sealed = DieTieSelection(item.ref, occurrence.seat, pointer, occurrence.samples, index)
+        sealed = DieTieSelection(item.ref, occurrence.seat, pointer, occurrence.samples, index,
+                                 occurrence.instruction_key, occurrence.sides)
         branches[key] = [{**effect, SELECTION_FIELD: sealed.to_dict()}]
     sample_text = ", ".join(str(value) for value in occurrence.samples)
     return {"op": "choose_option", "player": occurrence.seat,
@@ -139,7 +199,9 @@ def with_retained_die_choice(bind):
         selection = None
         if SELECTION_FIELD in raw_effect:
             try:
-                selection = DieTieSelection.read(raw_effect[SELECTION_FIELD])
+                raw = raw_effect[SELECTION_FIELD]
+                reader = BoundaryChoice if isinstance(raw, Mapping) and raw.get("schema_version") == 2 else DieTieSelection
+                selection = reader.read(raw)
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             if (selection.stack, selection.seat) != (item.ref, item.controller):
@@ -149,10 +211,13 @@ def with_retained_die_choice(bind):
         token = _SELECTION.set(selection)
         try:
             return bind(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except BoundaryRequired as exc:
+            return exc.offer(item, raw_effect, instruction_pointer if exc.pointer is None else exc.pointer)
         except RetainedDieChoiceRequired as exc:
-            if selection is not None:
+            if selection is not None and selection.key == exc.occurrence.instruction_key:
                 raise SemanticNodeError("The selected tied die could not be retained") from exc
-            return _choice_offer(item, raw_effect, instruction_pointer, exc.occurrence, exc.indices)
+            return _choice_offer(item, raw_effect, instruction_pointer if exc.pointer is None else exc.pointer,
+                                 exc.occurrence, exc.indices)
         finally:
             _SELECTION.reset(token)
     return wrapped
@@ -184,19 +249,64 @@ def _active_dice_sources(host, actor):
     return replacements, tuple(observers)
 
 
-def plan_replaced_game_die(host, item, *, sides, instruction_pointer):
-    if type(instruction_pointer) is not int or instruction_pointer < 0:
-        raise ValueError("A game die requires a nonnegative resolving instruction pointer")
+def roll_key(item, pointer, ordinal):
+    if type(pointer) is not int or pointer < 0:
+        raise ValueError("Expected a nonnegative roll pointer")
+    if type(ordinal) is not int or ordinal < 1:
+        raise ValueError("Expected a positive roll ordinal")
+    return f"{item.ref}|{pointer}" + (f"|roll:{ordinal}" if ordinal > 1 else "")
+
+
+def plan_replaced_game_die(host, item, *, sides, instruction_pointer, ordinal=1, count=1,
+                           sample_key=None, choice_binding=None):
     affected = item.controller
     selection = _SELECTION.get()
     extra, _observers = _active_dice_sources(host, affected)
+    if selection is not None and (count > 1 if type(count) is int else False) != isinstance(selection, BoundaryChoice):
+        raise ValueError("Wrong die choice mode")
+    key = roll_key(item, instruction_pointer, ordinal)
+    if sample_key is not None:
+        key = sample_key
+    choice_key = key
+    if choice_binding is not None:
+        import hashlib
+        choice_key += "|spec:" + hashlib.sha256(choice_binding.encode()).hexdigest()
+    if selection is not None:
+        # A v1 choice had no repeat identity. Never replay it on a later roll.
+        if ((selection.key is None and (ordinal != 1 or choice_binding is not None or sample_key is not None))
+                or selection.key is not None and (selection.key, selection.sides) != (choice_key, sides)
+                or isinstance(selection, BoundaryChoice) and selection.count != count):
+            raise ValueError("Changed die instruction for a retained choice")
     occurrence = plan_fixed_die_roll(
-        sides, seed=host.state.config.seed, instruction_key=f"{item.ref}|{instruction_pointer}",
-        seat=affected, extra_rolls=extra, ignore_lowest=extra,
+        sides, seed=host.state.config.seed, instruction_key=key,
+        seat=affected, rolls=count, extra_rolls=extra, ignore_lowest=extra,
     )
+    if count > 1:
+        # Only ties across the keep boundary need a choice. Never use
+        # sampler order to break such a tie on the roller's behalf.
+        cutoff = min(occurrence.results)
+        samples = occurrence.samples
+        lower = tuple(i for i, v in enumerate(samples) if v < cutoff)
+        tied = tuple(i for i, v in enumerate(samples) if v == cutoff)
+        needed = extra - len(lower)
+        chosen = ()
+        if selection is not None:
+            chosen = selection.ignored
+            if (selection != BoundaryChoice(item.ref, affected, instruction_pointer,
+                                            choice_key, sides, count, samples, chosen)
+                    or len(chosen) > needed or len(set(chosen)) != len(chosen)
+                    or not set(chosen).issubset(tied)):
+                raise ValueError("Stale or invalid multi-die selection")
+        if len(chosen) < needed:
+            raise BoundaryRequired(replace(occurrence, instruction_key=choice_key), tuple(i for i in tied if i not in chosen),
+                                   chosen, pointer=instruction_pointer)
+        ignored = tuple(sorted(lower + chosen))
+        return replace(occurrence, ignored_indices=ignored,
+                       results=tuple(v for i, v in enumerate(samples) if i not in ignored))
     ties = tuple(index for index, value in enumerate(occurrence.samples) if value == occurrence.single_result)
     if len(ties) > 1 and selection is None:
-        raise RetainedDieChoiceRequired(occurrence, ties)
+        raise RetainedDieChoiceRequired(replace(occurrence, instruction_key=choice_key), ties,
+                                        pointer=instruction_pointer)
     if selection is not None:
         if (len(ties) < 2 or selection.samples != occurrence.samples or selection.retained_index not in ties
                 or (selection.stack, selection.seat, selection.pointer) != (item.ref, affected, instruction_pointer)):
@@ -207,14 +317,33 @@ def plan_replaced_game_die(host, item, *, sides, instruction_pointer):
     return occurrence
 
 
-def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer):
+def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer, ordinal=1, report_modifier=False, publish_event=True, paid_shifts=()):
     affected = item.controller
-    if (occurrence.seat, occurrence.instruction_key) != (affected, f"{item.ref}|{instruction_pointer}"):
+    if (occurrence.seat, occurrence.instruction_key) != (affected, roll_key(item, instruction_pointer, ordinal)):
         raise ValueError("The retained die belongs to a different resolving instruction")
     sides = occurrence.sides
-    result = occurrence.single_result
-    host._log(affected, "die.roll", f"{affected} rolled {result} on a d{sides}.",
-              {"player": affected, "sides": sides, "result": result, "stack": item.ref}, importance=2)
+    from .die_roll_occurrence import publish_roll_event
+
+    if publish_event:
+        publish_roll_event(host, occurrence)
+    batch = public_roll_batch(host, occurrence)
+    retained = zip(occurrence.retained_natural_results, occurrence.results, strict=True)
+    for index, (natural, result) in enumerate(retained):
+        # A paid shift must be readable even for an otherwise numeric-only
+        # table roll. Only this retained die's steps belong in its receipt.
+        shifts = [delta for position, delta in paid_shifts if position == index]
+        if report_modifier or shifts:
+            # Keep identities and unretained samples out of the public receipt.
+            payment = {"life_paid": len(shifts), "delta": sum(shifts)}
+            modifier = result - natural
+            host._log(
+                affected, "die.roll", f"{affected} rolled {natural} on a d{sides} with a modifier of {modifier}.",
+                {"player": affected, "sides": sides, "natural_result": natural, "modifier": modifier,
+                 "result": result, "stack": item.ref, **({"batch_v1": batch} if batch else {}),
+                 **({"paid_adjustment_v1": payment} if shifts else {})}, importance=2,
+            )
+            continue
+        log_numeric_result(host, controller=affected, stack_ref=item.ref, sides=sides, result=result, batch=batch)
     _extra, observers = _active_dice_sources(host, affected)
     if observers:
         host._dispatch_semantic_event(RETAINED_EVENT, {

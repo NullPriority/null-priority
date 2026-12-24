@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.7a/608.2b-c/609.3/701.3: a bound target outlives attachment success."""
 
@@ -21,6 +23,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_temporary_keyword_removal as turn_controls
+from native_database_fixture import native_database_teardown
 
 
 class AttachmentFollowupCompilerTests(unittest.TestCase):
@@ -116,7 +119,7 @@ class AttachmentFollowupCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for dependency in ("attachment.action.fixed_source", "resolution.effect_program.bound_references",
                            "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == dependency).update(
                 status="blocked", blockers=["attachment composition authority withdrawn"])
             negative = CapabilityRegistry(raw)
@@ -164,22 +167,13 @@ class AttachmentFollowupRuntimeTests(unittest.TestCase):
     replay = witnesses.BoundEffectProgramRuntimeTests.replay
     advance = turn_controls.TemporaryKeywordRemovalRuntimeTests.advance
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "attachment-followup.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/attachment-followup-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attachment followup witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='attachment-followup.sqlite3',
+        sources=('bound-effect-program-cards.json', 'attachment-followup-cards.json'),
+        deck_name='Attachment followup witnesses',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self, session, card):
         record = self.db.by_oracle_id(card.oracle_id)

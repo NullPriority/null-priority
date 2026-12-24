@@ -11,14 +11,13 @@ from ..modular import (
 from ..replacement.immutable import FrozenMap
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _FIELDS = {
@@ -153,31 +152,26 @@ class ModularCounterTransferHandler:
         if amount == 0 or not _artifact_creature_target(
             context.query, card_ref
         ):
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=continuation,
-                auto_continue=AutoContinue(
-                    "the Modular transfer has no positive legal result"
-                ),
+                reason="the Modular transfer has no positive legal result",
             )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"Put {amount} +1/+1 counter"
-                    f"{'s' if amount != 1 else ''} on {card_ref}?"
-                ),
-                choice=ScalarChoice(
-                    field_name="choice",
-                    legal_values=("put", "decline"),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "target": card_ref,
-                        "amount": amount,
-                    }
-                ),
+        return requested_preparation(
+            prompt=(
+                f"Put {amount} +1/+1 counter"
+                f"{'s' if amount != 1 else ''} on {card_ref}?"
+            ),
+            choice=ScalarChoice(
+                field_name="choice",
+                legal_values=("put", "decline"),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "target": card_ref,
+                    "amount": amount,
+                }
             ),
             continuation_effect=continuation,
         )

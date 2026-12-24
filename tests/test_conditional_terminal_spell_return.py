@@ -1,22 +1,18 @@
 """Terminal return compares current facts after the original spell's first instruction."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_self_exile import CONDITIONAL_SPELL_RETURN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -27,16 +23,11 @@ PULSES = ("Pulse of the Fields", "Pulse of the Forge", "Pulse of the Grid", "Pul
 class ConditionalTerminalSpellReturnTests(InheritedNativeFixture, unittest.TestCase):
     playing = native_turns.NextPlayerUntapRestrictionTests.playing
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "conditional-terminal-spell-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/conditional-terminal-spell-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Conditional terminal spell return", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="conditional-terminal-spell-return.sqlite3",
+        sources=("conditional-terminal-spell-return-cards.json",),
+        deck_name="Conditional terminal spell return",
+    )
 
     def test_complete_four_pulse_originals_require_the_typed_post_instruction_return(self):
         for name in PULSES:
@@ -132,8 +123,7 @@ class ConditionalTerminalSpellReturnTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        discarded = game.act("pilot:A", command)
-        self.assertTrue(discarded.ok, discarded.summary)
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[discard_id].zone)
         self.assertEqual("hand", self.current(game, spell).zone)
@@ -148,8 +138,7 @@ class ConditionalTerminalSpellReturnTests(InheritedNativeFixture, unittest.TestC
                 for index in range(opponent_creatures):
                     creature = self.add(game.engine, "Grizzly Bears", seat="B", ref=f"comparison-creature-{index}")
                     self.assert_closed(game, creature)
-                self.prepare(game, actor="A", active="A", mana={"G": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"G": 3})
                 self.cast_for(game, "A", spell)
                 self.assertIsNone(self.resolve(game))
                 beasts = [card for card in game.state.cards.values()

@@ -67,6 +67,11 @@ and the accepted [ADRs](../docs/adr/index.md). A production module or function o
 the policy threshold is measured debt; growth requires the documented review
 path. The generated architecture audit is the measurement authority.
 
+When a size check fails, map the responsibilities of the entire module.
+Aim for two to four cohesive owners and preserve the public interface.
+Check imports and callers, then rerun the affected runtime tests and
+architecture checks. Avoid formatting changes that only reduce line counts.
+
 Before an ownership extraction, use `simctl architecture changed --base
 origin/main`, `simctl architecture show <subsystem>`, and `simctl architecture
 debt` to retrieve bounded current context. Use `writes`, `runtime-text`, and

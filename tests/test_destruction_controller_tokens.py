@@ -1,4 +1,6 @@
 """Actual destruction results create simultaneous tokens for the former controllers."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 from copy import deepcopy
@@ -170,8 +172,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{troll.ref}:")]
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[troll.object_id].regeneration_shields)
 
@@ -221,8 +222,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         creature = self.add(game.engine, "Grizzly Bears", seat="D")
         for card in (doubler, redirect, both, darksteel):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1})
 
         self.cast(game, "A", rampage)
         self.assertEqual([], game.state.stack[-1].targets)
@@ -253,7 +253,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

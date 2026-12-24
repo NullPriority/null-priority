@@ -1,4 +1,5 @@
 """Original ordered and independently optional attachment reassignment witnesses."""
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -37,10 +39,7 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "attachment-reassignment.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attachment moves", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Attachment moves")
 
     def test_distinct_destinations_optional_order_and_replay(self):
         game = self.session(903191)
@@ -55,8 +54,7 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
                            players=game.state.players)
         for card in (spell, aura, equipment):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1})
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         before = authoritative_state_hash(game.state)
@@ -67,13 +65,11 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "card": foreign.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "card": first.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": first.ref})
         self.assertEqual(foreign.object_id, game.state.cards[aura.object_id].attached_to)
         self.assertEqual(foreign.object_id, game.state.cards[equipment.object_id].attached_to)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "card": second.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": second.ref})
         self.assertEqual(first.object_id, game.state.cards[aura.object_id].attached_to)
         self.assertEqual(second.object_id, game.state.cards[equipment.object_id].attached_to)
         self.replay(game, load=True)
@@ -97,13 +93,10 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
         other = self.add(game.engine, "Workshop Guard", seat="B", ref="OTHER")
         attach_objects(game.state.cards, equipment, other, source_timestamp=equipment.zone_timestamp,
                        players=game.state.players)
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 1})
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose"})
         self.assertEqual(other.object_id, game.state.cards[equipment.object_id].attached_to)
         self.assertNotEqual(own.object_id, game.state.cards[equipment.object_id].attached_to)
         self.replay(game, load=True)

@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-48-make-an-example",
+      "card_name": "Make an Example",
+      "face_name": "Make an Example",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Each opponent separates the creatures they control into two piles. For each opponent, you choose one of their piles. Each opponent sacrifices the creatures in their chosen pile."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-48-make-an-example-v1",
+          "effects": [
+            {
+              "op": "p2_b3_48_make_an_example",
+              "p2_b3_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-48",
+            "cr-101-4",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.make_an_example.opponent_pile_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MakeAnExampleChoiceHandler and MakeAnExampleIntent: each opponent in APNAP order separates the creatures they control into two piles (piles can be empty), the controller chooses one pile per opponent, and each opponent sacrifices the creatures in their chosen pile."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-48-master-of-ceremonies",
+      "card_name": "Master of Ceremonies",
+      "face_name": "Master of Ceremonies",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, each opponent chooses money, friends, or secrets. For each player who chose money, you and that player each create a Treasure token. For each player who chose friends, you and that player each create a 1/1 green and white Citizen creature token. For each player who chose secrets, you and that player each draw a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b3-48-master-of-ceremonies-v1",
+          "effects": [
+            {
+              "op": "p2_b3_48_master_of_ceremonies",
+              "p2_b3_48_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-48",
+            "cr-101-4",
+            "cr-111-10a",
+            "cr-603-2"
+          ],
+          "capability_deps": [
+            "trigger.master_of_ceremonies.upkeep_opponent_choice"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MasterOfCeremoniesChoiceHandler and MasterOfCeremoniesIntent: at the beginning of your upkeep, each opponent in APNAP order chooses money, friends, or secrets; for each money choice you and that player create a Treasure token, for each friends choice a 1/1 green and white Citizen creature token, and for each secrets choice draw a card."
+        }
+      ]
+    }
+  ]
+}

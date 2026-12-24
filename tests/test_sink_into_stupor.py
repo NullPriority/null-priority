@@ -1,20 +1,16 @@
 """Native owner-hand movement for one opposing spell or nonland permanent."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_spell_or_permanent_return import CAPABILITY, FIELD, target_schema
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Sink into Stupor // Soporific Springs"
@@ -22,21 +18,14 @@ PROFILE = "commander_review"
 
 
 class OpponentSpellOrPermanentReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-spell-or-permanent-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-spell-or-permanent-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Owner hand target witness", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-spell-or-permanent-return.sqlite3",
+        sources=("opponent-spell-or-permanent-return-cards.json",),
+        deck_name="Owner hand target witness",
+    )
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)
@@ -177,8 +166,7 @@ class OpponentSpellOrPermanentReturnTests(InheritedNativeFixture, unittest.TestC
             with self.subTest(pay=pay):
                 game = self.session(11224031 + pay)
                 source = self.add(game.engine, SOURCE, zone="hand")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 before = game.state.players["A"].life
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 land, = (action for action in actions if action["action"] == "play_land" and action.get("card") == source.ref)

@@ -1,38 +1,27 @@
 """The granted combat damage ability keeps both draws when prevention is prohibited."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.compiler.activated_costs import parse_compiled_activation_line
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        target = Path(cls.temporary.name) / "combat-prevention-dual-draw.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "combat-prevention-dual-draw-cards.json",
-            fixtures / "captured-draw-keyword-grant-cards.json",
-        ], target)
-        cls.db = CardDatabase(target)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Combat damage and draw", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="combat-prevention-dual-draw.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "combat-prevention-dual-draw-cards.json",
+            "captured-draw-keyword-grant-cards.json",
+        ),
+        deck_name="Combat damage and draw",
+    )
 
     def test_activation_reader_retains_the_whole_printed_granted_replacement(self):
         record = self.db.lookup("Sokrates, Athenian Teacher", fuzzy=False)
@@ -148,7 +137,7 @@ class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.combat_prevention_draw import CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         item = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         item.update(status="blocked", blockers=["The granted combat draw owner is unavailable"])
         withheld = CapabilityRegistry(raw)

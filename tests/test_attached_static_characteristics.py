@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import copy
 from contextlib import nullcontext
 from dataclasses import replace
@@ -10,6 +12,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session, pass_current, load_fixture_decks
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     StaticComponentSpec,
@@ -74,6 +77,8 @@ from quorune.semantic_runtime import (
 from quorune.semantics import SemanticProgram
 from quorune.trigger_participation import WardSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,26 +92,16 @@ def attached_grant_record(
     *,
     type_line: str = "Enchantment — Aura",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:attached-grant",
         name="Attached Grant Fixture",
         mana_cost="{1}{U}",
         mana_value=2.0,
         type_line=type_line,
         oracle_text=oracle_text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
         colors=("U",),
         color_identity=("U",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
         released_at="2026-09-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -591,9 +586,7 @@ class AttachedContinuousCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, _, _ = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_compiler_lowers_fixed_attached_characteristic_families(self):
         fixtures = {
@@ -1065,9 +1058,7 @@ class AttachedStaticEngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1263,6 +1254,8 @@ class AttachedStaticEngineTests(unittest.TestCase):
         mishra = self.find(engine, "A", "Mishra, Eminent One")
         opponent = self.find(engine, "B", "Zimone and Dina")
         self.put_on_battlefield(engine, greaves, mishra, opponent)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -1639,6 +1632,8 @@ class AttachedStaticEngineTests(unittest.TestCase):
             ref="ASSURANCE-AURA",
             zone="hand",
         )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
@@ -1752,8 +1747,7 @@ class AttachedStaticEngineTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(target.object_id, greaves.attached_to)
         projected = session.projector._snapshot("pilot:B")
         rendered = json.dumps(projected, sort_keys=True)
@@ -1799,10 +1793,7 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -1959,11 +1950,10 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         engine.state.combat = CombatState()
         engine.state.priority_player = actor
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{actor}",
             {"a": "attack", "atk": {recipient.ref: defender}},
         )
-        self.assertTrue(result.ok, result.summary)
         return result
 
     def test_attached_granted_activated_ability_is_controlled_by_recipient_controller(self):
@@ -2525,11 +2515,10 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         life_before = engine.state.players["A"].life
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {recipient.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         self.assertEqual("priority", engine.state.pending_decision.kind)
         self.assertFalse(engine.state.pending_trigger_batches)
         triggered = [
@@ -2548,11 +2537,7 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         self.assertFalse(engine.state.stack)
         self.assertEqual(life_before + 4, engine.state.players["A"].life)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attached-grant-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attached-grant-trigger-replay")
 
     def test_equipped_granted_mill_uses_activation_and_zone_owners(self):
         session = self.session(6131013)
@@ -2627,11 +2612,10 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         engine.state.step = "declare_attackers"
         engine.state.combat = CombatState()
         engine._issue_attackers()
-        attacked = session.act(
+        attacked = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {recipient.ref: "B"}},
         )
-        self.assertTrue(attacked.ok, attacked.summary)
         self.assertTrue(
             any(
                 item.semantic_key
@@ -2642,18 +2626,17 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         )
         self.resolve_top(engine)
         self.assertEqual("choice.apnap", engine.state.pending_decision.kind)
-        discarded = session.act(
+        discarded = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "cards": [chosen.ref]},
         )
-        self.assertTrue(discarded.ok, discarded.summary)
         while (
             engine.state.pending_decision is not None
             and engine.state.pending_decision.kind == "replacement.order"
         ):
             decision = session.packet("pilot:A", full=True)["decision"]
             selected = decision["ctx"]["options"][0]["id"]
-            ordered = session.act(
+            ordered = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
@@ -2661,7 +2644,6 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
                     "plan": "ORDER_REPLACEMENTS",
                 },
             )
-            self.assertTrue(ordered.ok, ordered.summary)
         self.assertEqual("exile", chosen.zone)
         self.assertEqual(1, chosen.counters["void"])
         self.assertEqual(recipient.object_id, equipment.attached_to)
@@ -2746,13 +2728,7 @@ class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "brotherhood-regalia-cards.json",
             subset,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Brotherhood Regalia", [
-            DeckEntry(commander, 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Brotherhood Regalia', land='Generic Bound Plains')
 
     def test_regalia_static_series_keeps_only_the_closed_owners(self):
         from quorune.compiler.declaration_nodes import fixed_static_declaration_grant_handler
@@ -2780,8 +2756,7 @@ class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def equip_offers(self, game, equipment):
@@ -2796,10 +2771,9 @@ class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
                     yield ability.cost_text, offer
 
     def equip(self, game, offer, card, price):
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": [card.ref], "pay": "manual", "payment": {"C": price},
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
 
     def subtypes(self, game, card):
@@ -2920,11 +2894,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
         basics.write_text(json.dumps(base), encoding="utf-8")
         database = local / "attached-controller-life.sqlite3"
         build_fixture_database([basics, fixtures / "attached-controller-life-base-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped live controller life", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Equipped live controller life")
 
     @staticmethod
     def current(game, card):
@@ -2943,8 +2913,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
         before = game.state.players[actor].mana_pool["C"]
         response = {"action_id": offer["id"], "targets": [recipient.ref],
                     "pay": "manual", "payment": {"C": 5}}
-        result = game.act("pilot:" + actor, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, response)
         self.assertEqual(before - 5, game.state.players[actor].mana_pool["C"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(recipient.object_id, self.current(game, equipment).attached_to)
@@ -3022,8 +2991,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         game.state.players["A"].life = 10
         game.state.players["B"].life = 17
-        self.prepare(game, actor="B", active="B", mana={"C": 8, "U": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 8, "U": 2, "W": 1})
         self.assertEqual((12, 12), self.stats(game, bearer))
         self.cast_for(game, "B", theft, [equipment.ref])
         self.assertIsNone(self.resolve(game))
@@ -3087,8 +3055,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         game.state.players["A"].life = 8
         game.state.players["B"].life = 13
-        self.prepare(game, actor="B", active="B", mana={"C": 8})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 8})
         self.cast_for(game, "B", copy_spell)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
@@ -3097,8 +3064,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
         options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         copied, = [item["id"] for item in options if equipment.ref in item["id"] and not item["id"].startswith("decline:")]
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "choose", "replacement": copied})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "replacement": copied})
         self.assertIsNone(self.resolve(game))
         self.equip(game, "B", copy_spell, b)
         self.assertEqual((8, 8), self.stats(game, a))
@@ -3114,8 +3080,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
             self.assert_closed(game, card)
         game.state.players["A"].life = -2
         bear.counters["+1/+1"] = 3
-        self.prepare(game, mana={"C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5})
         self.equip(game, "A", equipment, bear)
         self.assertEqual((1, 1), self.stats(game, bear))
         self.assertTrue(game.state.players["A"].in_game)
@@ -3160,8 +3125,7 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, private
 
     def prepare_main(self, game):
-        self.prepare(game, mana={"C": 15, "U": 5, "W": 5, "G": 3, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 15, "U": 5, "W": 5, "G": 3, "R": 2})
 
     def current(self, game, card):
         return game.state.cards[card.object_id]
@@ -3173,8 +3137,7 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
 
     def act_ok(self, game, seat, action):
-        result = game.act("pilot:" + seat, action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, action)
 
     def reject(self, game, seat, command):
         from quorune.projection import StateProjector
@@ -3182,8 +3145,7 @@ class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         views = {actor: StateProjector(self.db, game.state)._snapshot("pilot:" + actor) for actor in "ABCD"}
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for actor, view in views.items():
             self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + actor))

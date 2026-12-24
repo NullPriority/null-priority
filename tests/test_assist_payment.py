@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -26,6 +28,7 @@ from quorune.rules.mana_pool_payment import PoolManaUnit
 from quorune.turn_history import current_turn_history_events
 from scripts.build_test_database import build_fixture_database
 import test_blight
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AssistRuntimeTests(unittest.TestCase):
@@ -48,23 +51,16 @@ class AssistRuntimeTests(unittest.TestCase):
             "fixed-self-cost-surface-cards.json", "state-based-destination-cards.json",
             "priced-mana-source-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Assist", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Assist", land_count=16)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast_offer(self, session, spell):
         context = session.packet("pilot:A", full=True)["decision"]["ctx"]
         return next(row for row in context["legal"]["actions"] if row.get("card") == spell.ref)
 
     def _act(self, session, seat, action_id, **fields):
-        result = session.act(f"pilot:{seat}", {"action_id": action_id, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": action_id, **fields})
 
     def _plan_mana(self, session, seat, card, color):
         context = session.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]
@@ -82,7 +78,7 @@ class AssistRuntimeTests(unittest.TestCase):
         return frame
 
     def test_printed_assist_requires_its_declared_payment_capability(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == ASSIST_CAPABILITY)
         cap.update(status="blocked", blockers=["test Assist withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -113,8 +109,7 @@ class AssistRuntimeTests(unittest.TestCase):
                 subjects=(PreventionSubjectAllocation("B", 1),), label=f"Prevent {label}",
             )
             commit_prevention_shield_creation(engine, plan_prevention_shield_creation(engine, request))
-        self.prepare(session, mana={"W": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1, "C": 1})
         life = session.state.players["B"].life
         action = self._cast_offer(session, spell)
         option, = action["cost_options"]
@@ -125,11 +120,9 @@ class AssistRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         for changed in ({}, {"assist_helper": "A"}, {"assist_helper": "C"},
                         {"assist_helper": "B", "_assist_frame": {}}):
-            denied = session.act("pilot:A", {**command, **changed})
-            self.assertFalse(denied.ok, denied.summary)
+            denied = scenario.rejected_action(self, session.act, "pilot:A", {**command, **changed})
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {**command, "assist_helper": "B"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {**command, "assist_helper": "B"})
         frame = self._frame(session, "helper_mana")
         self.assertEqual(("A", "B"), (frame.caster, frame.helper))
         self.assertEqual("Bring Down", session.packet("pilot:B", full=True)["decision"]["ctx"]["spell"])
@@ -167,10 +160,9 @@ class AssistRuntimeTests(unittest.TestCase):
             denied = session.act(f"pilot:{seat}", {"action_id": "assist:contribute", "assist_amount": amount})
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        denied = session.act("pilot:B", {
+        denied = scenario.rejected_action(self, session.act, "pilot:B", {
             "action_id": "assist:contribute", "assist_amount": 1, "assist_finish_mana": True,
         })
-        self.assertFalse(denied.ok, denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self._act(session, "B", "assist:contribute", assist_amount=1)
         self._frame(session, "caster_payment")
@@ -208,8 +200,7 @@ class AssistRuntimeTests(unittest.TestCase):
         source = self.add(session.engine, "Fetid Heath", seat="B", ref="assist-filter")
         for card in (spell, target, seed, source):
             self.assert_normal_admission(session, card)
-        self.prepare(session, mana={"W": 1, "C": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1, "C": 1})
         action = self._cast_offer(session, spell)
         self._act(session, "A", action["id"], targets=[target.ref], assist_helper="B", pay="auto")
         self._frame(session, "helper_mana")
@@ -222,9 +213,8 @@ class AssistRuntimeTests(unittest.TestCase):
         step = option["assist_step"]
         self.assertEqual({"W": 1}, step["input"]["payment"])
         before = authoritative_state_hash(session.state)
-        denied = session.act("pilot:B", {"action_id": "choose",
+        denied = scenario.rejected_action(self, session.act, "pilot:B", {"action_id": "choose",
             "assist_step": {**step, "input": {**step["input"], "payment": {"B": 1}}}})
-        self.assertFalse(denied.ok, denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self._act(session, "B", option["id"])
         frame = self._frame(session, "helper_mana")
@@ -306,8 +296,7 @@ class AssistRuntimeTests(unittest.TestCase):
         self.add(engine, "Dauthi Voidwalker", seat="D", ref="assist-void-d")
         self.assert_normal_admission(session, spell)
         self.assert_normal_admission(session, cantor)
-        self.prepare(session, mana={"W": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"W": 1, "C": 2})
         action = self._cast_offer(session, spell)
         self._act(session, "A", action["id"], targets=[target.ref], assist_helper="B")
         self._plan_mana(session, "B", cantor, "U")
@@ -344,8 +333,7 @@ class AssistRuntimeTests(unittest.TestCase):
         self.assert_normal_admission(session, counter)
         session.state.players["A"].mana_pool.update({"U": 1, "C": 2})
         session.state.players["C"].mana_pool["C"] = 1
-        self.prepare(session, actor="B", active="B", mana={"G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, actor="B", active="B", mana={"G": 1})
         actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         action = next(row for row in actions if row.get("card") == original.ref)
         self._act(session, "B", action["id"], targets=[body.ref])

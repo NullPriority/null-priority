@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "graveyard-exile-token-corpseweft",
+      "card_name": "Corpseweft",
+      "face_name": "Corpseweft",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{1}{B}, Exile one or more creature cards from your graveyard: Create a tapped X/X black Zombie Horror creature token, where X is twice the number of cards exiled this way."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "corpseweft-exile-gy-zombie-horror-v1",
+          "effects": [
+            {
+              "op": "corpseweft_exile_graveyard_zombie_horror",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "graveyard-exile-cost",
+            "token-creation",
+            "cr-111-tokens",
+            "cr-406-exile",
+            "cr-602-activating-activated-abilities"
+          ],
+          "capability_deps": [
+            "activated.exile_graveyard_creatures.create_tapped_double_x_zombie_horror"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CorpseweftChoiceHandler: pay {1}{B} and exile one or more creature cards from your graveyard as a cost, then create a single tapped X/X black Zombie Horror creature token where X is twice the number of cards exiled by this activation."
+        }
+      ]
+    },
+    {
+      "handler_id": "colorless-shield-lithomancers-focus",
+      "card_name": "Lithomancer's Focus",
+      "face_name": "Lithomancer's Focus",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 until end of turn. Prevent all damage that would be dealt to that creature this turn by colorless sources."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "lithomancers-focus-pump-colorless-shield-v1",
+          "effects": [
+            {
+              "op": "lithomancers_focus_pump_colorless_shield",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "power-toughness-modification",
+            "damage-prevention",
+            "colorless-filter",
+            "cr-615-prevention-effects"
+          ],
+          "capability_deps": [
+            "spell.target_creature.pump_plus_two_prevent_colorless_damage_eot"
+          ],
+          "lowerable": true,
+          "reason": "Wired via LithomancersFocusChoiceHandler: target creature gets +2/+2 until end of turn and prevents all damage dealt to it this turn by colorless sources, evaluated dynamically against the source's current colorlessness."
+        }
+      ]
+    }
+  ]
+}

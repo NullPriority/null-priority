@@ -39,7 +39,7 @@ belongs in the changelog or `docs/history/`.
 - [Local application operations](operations/local-app.md)
 - [Hosted deployment boundary](operations/hosted.md)
 - [Network protocol](reference/protocol.md)
-- [Generated protocol inventory](reference/protocol-inventory.md)
+- [Generated protocol inventory](development/ci-pipeline.md#generated-reports)
 - [Game Record contract](reference/game-record.md)
 - [Oracle IR reference](reference/oracle-ir.md)
 - [Local card database](../data/README.md)
@@ -79,6 +79,7 @@ belongs in the changelog or `docs/history/`.
 - [Mechanic capability extension](extension/mechanic-capability.md)
 - [Semantic node extension](extension/semantic-node.md)
 - [Runtime component extension](extension/runtime-component.md)
+- [Declarative P2 wire spec schema](../quorune/compiler/p2_wire_specs/SCHEMA.md)
 
 ## Optional clients
 
@@ -93,6 +94,8 @@ define rules authority or become a production runtime dependency.
 
 - [Testing strategy](testing/strategy.md)
 - [CI pipeline and local workflow](development/ci-pipeline.md)
+- [Audit duplication and behavior ownership](development/code-health.md)
+- [Card family consolidation skill](../.agents/skills/null-priority-card-family-consolidation/SKILL.md)
 - [Native rules build](../rust/rules-runtime/README.md)
 - [Batch Rust migration tools](../rust/migration/README.md)
 - [Interaction coverage](testing/interaction-coverage.md)
@@ -109,21 +112,21 @@ define rules authority or become a production runtime dependency.
 
 ## Generated current status
 
-- [Platform implementation status](PLATFORM_IMPLEMENTATION_STATUS.md)
-- [Architecture debt status](ARCHITECTURE_DEBT_STATUS.md)
-- [Compiler coverage status](COMPILER_COVERAGE_STATUS.md)
-- [Rules dependency queue](RULES_DEPENDENCY_QUEUE.md)
-- [Platform readiness](../coverage/platform-readiness.md)
-- [Card-unlock frontier](../coverage/card-unlock-frontier.md)
-- [Reusable rules-piece matrix](../coverage/reusable-piece-matrix.md)
-- [Reusable rules-piece delta](../coverage/reusable-piece-delta.md)
-- [Complex-card composition](../coverage/complex-card-composition.md)
+- [Platform implementation status](development/ci-pipeline.md#generated-reports)
+- [Architecture debt status](development/ci-pipeline.md#generated-reports)
+- [Compiler coverage status](development/ci-pipeline.md#generated-reports)
+- [Rules dependency queue](development/ci-pipeline.md#generated-reports)
+- [Platform readiness](development/ci-pipeline.md#generated-reports)
+- [Card-unlock frontier](development/ci-pipeline.md#generated-reports)
+- [Reusable rules-piece matrix](development/ci-pipeline.md#generated-reports)
+- [Reusable rules-piece delta](development/ci-pipeline.md#generated-reports)
+- [Complex-card composition](development/ci-pipeline.md#generated-reports)
 - [Mechanics coverage](../coverage/mechanics-coverage.md)
 - [Rules coverage](../coverage/rules-coverage.md)
 - [Rules conformance coverage](../coverage/rules-conformance.md)
 - [Rules delta](../coverage/rules-delta.md)
-- [CI escape report](../coverage/ci-escape-report.md)
-- [Compact CI card dependencies](../coverage/compact-ci-card-dependencies.md)
+- [CI escape report](development/ci-pipeline.md#generated-reports)
+- [Compact CI card dependencies](development/ci-pipeline.md#generated-reports)
 
 ## Decision and compatibility records
 

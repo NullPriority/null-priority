@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.191/603.4: actual paid mana, current size, independent instances."""
 
@@ -12,6 +14,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -73,7 +76,7 @@ class IncrementCompilerTests(unittest.TestCase):
             self.assertEqual('spell.cast',node.event);self.assertIn(CAPABILITY,node.capability_dependencies)
             self.assertIn('intervening_condition',node.runtime_coverage)
             self.assertIn('current_ability_fragment_required',node.runtime_coverage)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
 
@@ -92,18 +95,11 @@ class IncrementCompilerTests(unittest.TestCase):
 
 
 class PaidCastPowerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        database = Path(cls.temporary.name) / "cast-paid-power.sqlite3"
-        fixture = ROOT / "tests/fixtures/cast-mana-spent-power-threshold-cards.json"
-        build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Paid mana and source power", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="cast-paid-power.sqlite3",
+        sources=("cast-mana-spent-power-threshold-cards.json",),
+        deck_name="Paid mana and source power",
+    )
 
     def position(self, seed, *, zone="battlefield"):
         game = self.session(seed)
@@ -133,8 +129,7 @@ class PaidCastPowerNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         hidden = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
         game.state.players["A"].mana_pool["C"] = 5
-        self.prepare(game, actor="B", active="B", mana={"C": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B", mana={"C": 3})
         self.cast_for(game, "A", source)
         self.paid(game, source, 2)
         self.resolve_top(game)
@@ -182,8 +177,7 @@ class PaidCastPowerNativeTests(InheritedNativeFixture, unittest.TestCase):
                     growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
                     self.assert_closed(game, growth)
                     game.state.players["B"].mana_pool["G"] = 1
-                self.prepare(game, mana={"C": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3})
                 self.cast_for(game, "A", spell)
                 self.paid(game, spell, 3 if boundary == "cast" else 2)
                 if growth is None:
@@ -206,8 +200,7 @@ class PaidCastPowerNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (growth, blink):
             self.assert_closed(game, card)
         game.state.players["B"].mana_pool.update({"G": 1, "W": 1, "C": 1})
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
         self.cast_for(game, "A", spell)
         original = source.logical_object_id
         self.assertEqual(1, self.trigger(game, source).context[PAID_CAST_POWER_CONTEXT]["power"])
@@ -267,11 +260,9 @@ class IncrementRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'increment.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/increment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Increment witnesses',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Increment witnesses')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_professor_receives_one_counter_then_one_private_sibling_draw(self):
         session=self.session(730301);source=self.add(session.engine,'Pensive Professor')
@@ -436,8 +427,7 @@ class IncrementRuntimeTests(unittest.TestCase):
         self.assertEqual('trigger.order',session.state.pending_decision.kind)
         session=self.replay(session,load=True)
         refs=[item.ref for group in session.state.pending_trigger_batches[0].groups for item in group.items]
-        accepted=session.act('pilot:A',{'action_id':'order','triggers':refs})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'order','triggers':refs})
         self.assertEqual(2,sum(item.kind=='triggered_ability' for item in session.state.stack))
         pending=self.resolve(session)
         if pending is not None:
@@ -460,8 +450,7 @@ class IncrementRuntimeTests(unittest.TestCase):
             if session.state.priority_player=='A':break
             self.assertTrue(session.act(session.pending_principals()[0],{'action_id':'pass'}).ok)
         action=next(row for row in self.actions(session) if row['id'].startswith('activate:'+source.ref+':'))
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual(2,session.state.players['A'].mana_pool['G'])
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.private_replay(session,private)

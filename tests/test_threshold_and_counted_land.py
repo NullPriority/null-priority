@@ -1,5 +1,6 @@
 """CR 106.6 and 611.2. Observe the spell cost and freeze the resolving Gate count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from unittest.mock import patch
@@ -22,9 +23,7 @@ class ThresholdAndCountedLandTests(ActivatedOracleFixture, unittest.TestCase):
         self.add(game.engine, "Simic Guildgate")
         foreign = self.add(game.engine, "Azorius Guildgate", ref="foreign-gate", seat="C")
         hidden = self.add(game.engine, "Simic Guildgate", ref="hidden-gate", seat="D", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         for viewer in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
             self.assertNotIn(hidden.ref, str(game.packet(viewer, full=True)))
         ability, = [a for a in game.engine._activated_abilities(source) if a.sorcery_speed]
@@ -80,8 +79,7 @@ class ThresholdAndCountedLandTests(ActivatedOracleFixture, unittest.TestCase):
                     spell = self.add(game.engine, "Stonecoil Serpent" if use_x else "Colossal Dreadmaw", zone="hand")
                     self.assert_closed(game, source)
                     mana = {"C": int(helga)} if use_x else {"C": 3 + int(helga), "G": 1}
-                    self.prepare(game, mana=mana)
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana=mana)
                     ability, = [a for a in game.engine._activated_abilities(source) if a.mana_ability]
                     fields = {"mana_output": {"G": 1}} if helga else {}
                     self.play(game, f"activate:{source.ref}:{ability.ability_id}", **fields)

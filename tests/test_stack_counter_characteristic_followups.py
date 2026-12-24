@@ -1,36 +1,27 @@
 """Counter followups use current traits of the original legal stack spell."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.ring_state import current_ring_state
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_counter_followup import STACK_CHARACTERISTIC_FOLLOWUP_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class StackCounterCharacteristicFollowupTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "stack-counter-characteristic-followups.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/stack-counter-characteristic-followups-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original spell characteristics", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="stack-counter-characteristic-followups.sqlite3",
+        sources=("stack-counter-characteristic-followups-cards.json",),
+        deck_name="Original spell characteristics",
+    )
 
     def test_complete_originals_admit_only_the_fixed_target_and_trailing_result(self):
         for name, condition, altered in (
@@ -83,8 +74,7 @@ class StackCounterCharacteristicFollowupTests(InheritedNativeFixture, unittest.T
         response = {"action_id": "choose", "objects": [bearer.ref]}
         self.assertFalse(game.act("pilot:B", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", self.current(game, spell).zone)
         ring = current_ring_state(game.engine, "A")
@@ -171,8 +161,7 @@ class StackCounterCharacteristicFollowupTests(InheritedNativeFixture, unittest.T
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:B", response).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", response)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", response)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(list(reversed(top_ids)), game.state.players["A"].zones["library"][-2:])
                 else:

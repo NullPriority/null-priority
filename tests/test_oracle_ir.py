@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import contextlib
 from dataclasses import replace
 import io
@@ -13,13 +14,13 @@ from unittest import mock
 from pathlib import Path
 
 from common import DB_PATH, keep_all
+from common import minimal_card_record
 from quorune import (
     CardDatabase,
     CommanderSession,
     GameConfig,
 )
 from quorune.cli import main
-from quorune.carddb import CardRecord
 from quorune.card_programs.adapters import (
     compile_best_available_card_program,
 )
@@ -55,6 +56,7 @@ from quorune.semantics import (
     SemanticRegistry,
 )
 from quorune.util import normalize_card_name
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1402,8 +1404,7 @@ class OracleIRTests(unittest.TestCase):
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         for principal in ("pilot:A", "pilot:B"):
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertEqual(
             hand_before + 1,
@@ -1416,11 +1417,7 @@ class OracleIRTests(unittest.TestCase):
                 for event in engine.state.events
             ),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "generic-draw-prohibition"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "generic-draw-prohibition")
 
     def test_static_damage_replacement_wording_lowers_to_generic_handlers(self):
         capabilities = load_default_capability_registry()
@@ -1495,7 +1492,7 @@ class OracleIRTests(unittest.TestCase):
 
     def test_fixed_additive_damage_replacements_lower_with_typed_scope(self):
         records = (
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000009901",
                 name="Jaya, Venerated Firemage",
                 mana_cost="{4}{R}",
@@ -1507,21 +1504,12 @@ class OracleIRTests(unittest.TestCase):
                     "that permanent or player instead.\n"
                     "−2: Jaya deals 2 damage to any target."
                 ),
-                power=None,
-                toughness=None,
                 loyalty="5",
-                defense=None,
                 colors=("R",),
                 color_identity=("R",),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
                 released_at="2019-05-03",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
-            CardRecord(
+            minimal_card_record(
                 oracle_id="00000000-0000-4000-8000-000000009902",
                 name="Torbran, Thane of Red Fell",
                 mana_cost="{1}{R}{R}{R}",
@@ -1534,17 +1522,9 @@ class OracleIRTests(unittest.TestCase):
                 ),
                 power="2",
                 toughness="4",
-                loyalty=None,
-                defense=None,
                 colors=("R",),
                 color_identity=("R",),
-                keywords=(),
-                produced_mana=(),
-                layout="normal",
                 released_at="2019-10-04",
-                legalities={"commander": "legal"},
-                faces=(),
-                raw={},
             ),
         )
         registry = load_default_capability_registry()
@@ -2687,7 +2667,7 @@ class OracleIRTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action": "cast",
@@ -2696,7 +2676,6 @@ class OracleIRTests(unittest.TestCase):
                 "auto_pay": True,
             },
         )
-        self.assertTrue(result.ok, result.summary)
         for _ in range(12):
             if engine.state.players["A"].life == 44:
                 break
@@ -2705,19 +2684,14 @@ class OracleIRTests(unittest.TestCase):
             if not principals:
                 continue
             for principal in principals:
-                passed = session.act(principal, {"a": "pass"})
-                self.assertTrue(passed.ok, passed.summary)
+                passed = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
         self.assertEqual(44, engine.state.players["A"].life)
         self.assertFalse(
             engine.state.pending_decision
             and engine.state.pending_decision.kind == "arbiter.resolve"
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-life-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-life-trigger-replay")
 
     def test_self_dies_trigger_uses_last_known_controller(self):
         session = self._trigger_session()

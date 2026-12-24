@@ -1,4 +1,6 @@
 """Pinned CR 121.2c/701.24: whole hidden hand plus public graveyard reset."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace,asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,13 +18,12 @@ from quorune.rules.graveyard_recycling import (
 )
 import test_graveyard_recycling as old
 import test_public_condition_self_replacements as controls
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/hand-graveyard-library-reset-cards.json'
 CANDIDATES=('Timetwister','Time Reversal','Echo of Eons','Game Plan','Temporal Cascade')
@@ -116,7 +117,7 @@ class HandGraveyardResetCompilerTests(unittest.TestCase):
         for bad in (text.replace('hand and graveyard','hand, graveyard, and permanents'),text+' You exile the top ten cards of your library.'):
             self.assertNotEqual('exact',compile_oracle_card(self.record(bad),capability_registry=self.registry).status)
     def test_new_dependency_withdrawal_preserves_every_old_graveyard_scope(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Hand reset withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for text,exact in (('Each player shuffles their hand and graveyard into their library.',False),
@@ -142,10 +143,8 @@ class HandGraveyardResetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'hand-graveyard-reset.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Hand graveyard resets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Hand graveyard resets')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_originals_have_complete_normal_registration_and_material_neighbors_remain_unready(self):
         s=self.start(790000)
         for name in CANDIDATES:
@@ -243,7 +242,7 @@ class HandGraveyardResetRuntimeTests(unittest.TestCase):
     def test_new_capability_is_required_without_declared_coverage_and_old_wire_stays_independent(self):
         s=self.start(790040);source=self.add(s.engine,'Timetwister',zone='hand')
         program=next(p for p in s.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Hand recycling omitted'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):
@@ -408,16 +407,9 @@ class MidnightClockNativeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE,
             ROOT / "tests/fixtures/counter-replacement-cards.json", ROOT / "tests/fixtures/counter-prohibition-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Midnight Clock", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Midnight Clock")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def replay_clock(self, game, label):
         import os
@@ -442,8 +434,7 @@ class MidnightClockNativeTests(unittest.TestCase):
                    and "hour counter" in row["label"].casefold())
         command = {"action_id": action["id"], "pay": "auto"}
         self.reject(game, command, "B")
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def settle_activation(self, game, clock):
         from quorune.counter_transition_model import COUNTER_TRANSITION_EVENT
@@ -453,8 +444,7 @@ class MidnightClockNativeTests(unittest.TestCase):
                 break
             decision = game.state.pending_decision
             self.assertEqual("priority", decision.kind)
-            result = game.act("pilot:" + decision.actors[0], {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + decision.actors[0], {"action_id": "pass"})
         return [item for item in game.state.stack if item.context.get("event") == COUNTER_TRANSITION_EVENT
                 and item.source_object_id == clock.object_id]
 
@@ -564,7 +554,7 @@ class MidnightClockNativeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete ordered results"):
             counter_threshold_runtime_dependencies(corrupt, None)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COUNTER_TRANSITION_CAPABILITY).update(
             status="blocked", blockers=["Committed placement transition withdrawal"],
         )

@@ -1,4 +1,5 @@
 """Native witnesses for live face-down creature characteristics."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -150,7 +151,7 @@ class PublicFaceDownCreatureTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn("face_down", legacy.to_dict())
 
     def test_both_originals_require_the_face_status_dependency_and_do_not_expand_neighboring_queries(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Withhold the public face-status query"],
         )

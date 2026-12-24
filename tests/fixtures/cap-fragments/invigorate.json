@@ -1,0 +1,79 @@
+{
+  "wave": "card-invigorate",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-invigorate",
+  "branch": "card-invigorate",
+  "status": "ready-to-wire",
+  "scope": "Invigorate (CMD Mirror Mastery) wired via quorune/compiler/p2_wire_specs/invigorate_alt_cost.json auto-discovery",
+  "cards": [
+    {
+      "name": "Invigorate",
+      "oracle_id": "9264c198-76c7-4ac0-9334-37c691de1b54"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "cost.alternative.control_forest_opponent_gain_life",
+      "version": 1,
+      "status": "trusted",
+      "official_rules": [
+        "118.9",
+        "118.9c",
+        "119.4",
+        "119.7",
+        "202.3",
+        "601.2f"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.semantic_runtime.invigorate_alt_cost.InvigorateAltCostIntent",
+        "quorune.semantic_runtime.invigorate_alt_cost.controls_forest",
+        "quorune.semantic_runtime.invigorate_alt_cost.player_cant_gain_life",
+        "quorune.semantic_runtime.invigorate_alt_cost.player_life_gain_replaced",
+        "quorune.semantic_runtime.invigorate_alt_cost.legal_invigorate_alt_cost_opponents",
+        "quorune.semantic_runtime.invigorate_alt_cost.compute_invigorate_total_cost",
+        "quorune.semantic_runtime.invigorate_alt_cost.execute_invigorate_alt_cost_intent",
+        "quorune.semantic_choices.invigorate_alt_cost.InvigorateAltCostOpponentChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_invigorate.InvigorateRuntimeTests.test_alt_cost_requires_forest_and_legal_opponent",
+        "tests.test_invigorate.InvigorateRuntimeTests.test_alt_cost_blocks_cant_gain_life_but_allows_replacement",
+        "tests.test_invigorate.InvigorateRuntimeTests.test_total_cost_keeps_mana_value_three"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.invigorate.target_creature_plus4_eot",
+      "version": 1,
+      "status": "trusted",
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "611.2a",
+        "613.4c"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.semantic_runtime.invigorate_alt_cost.InvigoratePumpIntent",
+        "quorune.semantic_runtime.invigorate_alt_cost.legal_invigorate_creature_targets",
+        "quorune.semantic_runtime.invigorate_alt_cost.execute_invigorate_pump_intent",
+        "quorune.semantic_choices.invigorate_alt_cost.InvigorateTargetCreatureChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_invigorate.InvigorateRuntimeTests.test_pump_applies_plus4_eot_and_revalidates_target"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Invigorate auto-discovers via quorune/compiler/p2_wire_specs/invigorate_alt_cost.json with zero edits to central sharded registries, evidence, shards, module classifications, or test shards."
+}

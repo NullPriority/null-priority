@@ -147,3 +147,110 @@ with unresolved copy or attack-alone siblings remain rejected at whole-program
 admission. Random discard revalidates a departed player before sampling any
 surviving hand. Controller sacrifice can select a Hexproof permanent because
 that choice does not target it.
+
+## Browser interaction evidence
+
+Maintain [the UI registry](../../platform/ui-interactions.json) alongside the
+[registry schema](../../schemas/ui-interactions.schema.json). Run these commands
+from the repository root with the worktree environment.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/ui_interactions.py --check
+.\.venv\Scripts\python.exe scripts/ui_interactions.py
+.\.venv\Scripts\python.exe scripts/ui_interactions.py --json
+```
+
+Use `--probe-contracts` to reproduce reviewed request failures against synthetic
+snapshots. This runs preparation and serialization without commands or effects.
+Discovery traces local helpers, probes the production form adapter with
+representative schemas and context, and indexes reviewed native bindings.
+Response key reads include internal continuation fields. Use the issued form
+and the command witness to establish what crosses the wire.
+
+The registry names three source review files. Use
+[object families](../../platform/ui-object-families.json) for reference and ordering
+producers, [automatic families](../../platform/ui-automatic-families.json) for paths
+with no observed direct input and [scalar families](../../platform/ui-scalar-families.json)
+for the remaining scalar, native, cast and map variants. A reviewed request
+failure has its family in the main registry. The checker rejects duplicate
+group ownership, unknown registrations and missing reviews.
+
+The call audit reads the registered dispatcher and checks the bound signatures
+without invoking a handler. A failure identifies an incompatible ordinary call.
+A successful bind says nothing about legal play or support. The completion
+audit independently checks whether the typed continuation is used as a mapping.
+Review indirect reads, concessions, automatic continuations, helper branches
+and legacy effects separately. The JSON includes source locations, call
+shapes, route exceptions and a legend. These checks do not grant capabilities.
+
+The check validates references and prints the discovery totals. The default
+report orders families by priority and lists unmapped signatures. JSON adds
+registered handler owners, versions, continuation and privacy metadata,
+declared tests and capability dependencies. Missing handler metadata and
+dependencies absent from the capability shards require review. The isolated
+vote registry is listed separately from default dispatch.
+
+A family row describes a bounded slice. The listed decisions and controls are
+indexes, not a claim that every combination is reachable. Candidate controls
+remain separate. Discovery covers literal completion branches, form control
+literals, the registered semantic choices and the outcome schema. Dynamic
+producers and card-specific semantics need individual review. An indexed
+operation can still have unclassified variants.
+
+The persistent-state index joins public and principal-scoped projection fields
+to reviewed browser readers. It reports literal key access, unresolved dynamic
+updates and absent direct readers. A read can serve logic alone. Inspect the
+rendered surface separately before recording display or recovery evidence.
+A reviewed alternative records a separate lifecycle field, a sanitized label,
+a deliberate redaction or a transport owner. It leaves the direct-reader
+status unchanged. Check `needs_reader_review` for fields with neither path.
+
+The classification separates source candidates, observed automatic paths,
+request failures and unidentified producers. The unmapped list tracks curated
+family links independently. A source candidate can still be unreachable.
+`browser_server_verified` records headless UI actions through the normal game
+transport after test-only setup. `browser_verified` can use synthetic views.
+
+Add exact test names with their exercised scope. Keep declared tests separate
+from observed headless browser and server acceptance witnesses. Review evidence
+again when owners change. The source review identifies the checkout before
+local edits. Scenario boundaries are proposed adversarial checks, including
+design-only mechanics. Neither a fixture nor a handler certifies a playable card.
+
+### Checking changes from the integration branch
+
+Compare the currently registered handler names with each maintained family
+group after pulling. Preserve automatic paths and incompatible signatures
+as separate findings. A missing group requires source review. For a newly
+issued branch, use the same test scene to verify the response shape, public
+and private views, and post-reload state before marking a witness verified.
+
+### Adversarial scenarios
+
+`scripts/ui_scenario_status.py` relates the reviewed scenario slices to
+named tests and to optional browser run metadata. Inspect `scenario_status`
+in the JSON report. A test whose parameterized cases share a source line
+can show the decision family observed at that site, but the line alone
+cannot identify the case. Keep design-only operations separate from
+runnable cases. Re-evaluate compiler and service boundaries before
+crediting a vote or secret choice with a completed result.
+
+### Decision routes and accepted actions
+
+Run `python scripts/ui_interactions.py --check` from the repository root.
+The route inventory pairs issuer locations with the main completion router,
+engine overrides and supplement dispatch. Inspect unresolved expressions
+and unlinked kinds before classifying a new interaction. Site discovery
+uses Python syntax and cannot establish that a published profile issues it.
+
+For a deeper local review pass `--db` and repeat `--card` with exact names.
+Inspect direct, modal and nested operations separately from handler capability
+closure and whole-program trust. An explicit compiler failure remains a gap.
+Use `--browser-report` once per disjoint Playwright JSON run. Only first-pass
+successes from tagged live interaction tests with an accepted, matching
+issued action qualify. An operation in decision context may be an alias.
+A blank operation never identifies an automatic effect. Read control counts
+as offered top-level fields, including optional fields left unanswered.
+The v2 annotations also record the control types with submitted fields, including defaults and fields from active cost variants. The scoped Pass turn witness uses the same annotation format.
+The report omits command IDs, answers, credentials, logs and attachments.
+Keep raw test outputs private and discard them after review.

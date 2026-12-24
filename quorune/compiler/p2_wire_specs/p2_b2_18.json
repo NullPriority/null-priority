@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-18-the-girl-in-the-fireplace",
+      "card_name": "The Girl in the Fireplace",
+      "face_name": "The Girl in the Fireplace",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I — Create a 1/1 white Human Noble creature token with vanishing 3 and \"Prevent all damage that would be dealt to this token.\""
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-18-girl-chapter-1-human-noble-v1",
+          "effects": [
+            {
+              "op": "p2_b2_18_girl_chapter_1",
+              "p2_b2_18_version": 1,
+              "quantity": 1,
+              "name": "Human Noble Token",
+              "vanishing": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-111-tokens",
+            "cr-615-damage-prevention",
+            "cr-702-63-vanishing",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "trigger.saga.chapter_1_vanishing_prevent_damage_token",
+            "token.creation.fixed_definition",
+            "counter.producer.saga_lore",
+            "counter.lifecycle.vanishing",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GirlChapter1TokenHandler, vanishing 3 triggers/time counters, and permanent PreventionMode.ALL DamagePreventionShield; awaiting trust promotion of trigger.saga.chapter_1_vanishing_prevent_damage_token."
+        },
+        {
+          "match": {
+            "exact_material": "II — Create a 2/2 white Horse creature token with \"Doctors you control have horsemanship.\""
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.2",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-18-girl-chapter-2-horse-horsemanship-v1",
+          "effects": [
+            {
+              "op": "p2_b2_18_girl_chapter_2",
+              "p2_b2_18_version": 1,
+              "quantity": 1,
+              "name": "Horse Token"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-111-tokens",
+            "cr-613-layer-6",
+            "cr-702-31-horsemanship",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "trigger.saga.chapter_2_horse_doctors_horsemanship_token",
+            "token.creation.fixed_definition",
+            "continuous.ability.fixed_query_keyword_grant",
+            "counter.producer.saga_lore",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GirlChapter2TokenHandler and StaticComponentSpec(FixedQueryKeywordGrantHandler for Doctors -> Horsemanship); awaiting trust promotion of trigger.saga.chapter_2_horse_doctors_horsemanship_token."
+        },
+        {
+          "match": {
+            "exact_material": "III — Whenever a creature you control deals combat damage to a player this turn, time travel."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-18-girl-chapter-3-time-travel-v1",
+          "effects": [
+            {
+              "op": "p2_b2_18_girl_chapter_3",
+              "p2_b2_18_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-603-7-delayed-triggers",
+            "cr-701-56-time-travel",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "trigger.saga.chapter_3_delayed_combat_damage_time_travel",
+            "keyword_action.time_travel",
+            "counter.producer.time_travel",
+            "counter.producer.saga_lore",
+            "trigger.event.normalized_damage",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via GirlChapter3DelayHandler and DelayedTrigger dispatching native time_travel; awaiting trust promotion of trigger.saga.chapter_3_delayed_combat_damage_time_travel."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-18-the-master-formed-anew",
+      "card_name": "The Master, Formed Anew",
+      "face_name": "The Master, Formed Anew",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Body Thief — When you cast this spell, you may exile a creature you control and put a takeover counter on it."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "stack",
+          "event": "spell.cast",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "p2-b2-18-master-formed-anew-body-thief-v1",
+          "effects": [
+            {
+              "op": "p2_b2_18_master_formed_anew_body_thief",
+              "p2_b2_18_version": 1,
+              "optional": true,
+              "counter": "takeover"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-603-handling-triggered-abilities",
+            "cr-406-exile"
+          ],
+          "capability_deps": [
+            "trigger.cast.body_thief_exile_takeover_counter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MasterFormedAnewBodyThiefChoiceHandler and ZoneMoveIntent with takeover EffectEntryCounter; awaiting trust promotion of trigger.cast.body_thief_exile_takeover_counter."
+        },
+        {
+          "match": {
+            "exact_material": "You may have The Master enter as a copy of a creature card in exile with a takeover counter on it."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b2-18-master-formed-anew-entry-copy-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-614-1c-entry-replacement",
+            "cr-707-5-copy-entry"
+          ],
+          "capability_deps": [
+            "zone.entry.copy_exiled_creature_with_takeover_counter",
+            "zone.entry.fixed_copy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via append_master_formed_anew_entry_copy_effects into ReplacementClass.ENTERS_COPY; awaiting trust promotion of zone.entry.copy_exiled_creature_with_takeover_counter."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-18-the-master-gallifreys-end",
+      "card_name": "The Master, Gallifrey's End",
+      "face_name": "The Master, Gallifrey's End",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Make Them Pay — Whenever a nontoken artifact creature you control dies, you may exile it. If you do, choose an opponent with the most life among your opponents. That player faces a villainous choice — They lose 4 life, or you create a token that's a copy of that card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "event_condition": {
+            "all": [
+              {
+                "field": "previous_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "token",
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "artifact"
+                ]
+              },
+              {
+                "field": "types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              }
+            ]
+          },
+          "template_id": "p2-b2-18-master-gallifrey-make-them-pay-v1",
+          "effects": [
+            {
+              "op": "p2_b2_18_master_gallifrey_make_them_pay",
+              "p2_b2_18_version": 1,
+              "optional": true,
+              "life_loss": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b2-18",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-55-villainous-choice",
+            "cr-707-copying-objects"
+          ],
+          "capability_deps": [
+            "trigger.dies.make_them_pay_villainous_choice_copy",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MasterGallifreyExileChoiceHandler, MasterGallifreyOpponentSelectChoiceHandler, and MasterGallifreyVillainousChoiceHandler (requires_round_responder); awaiting trust promotion of trigger.dies.make_them_pay_villainous_choice_copy."
+        }
+      ]
+    }
+  ]
+}

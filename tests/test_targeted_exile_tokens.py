@@ -1,45 +1,32 @@
 """Native and shape witnesses for tokens earned by committed creature exile."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from collections import Counter
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 import json
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.descriptor_requirements import typed_result_amount_runtime_dependencies
-from quorune.carddb import CardDatabase
 from quorune.compiler import targeted_exile_token_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_quantity_followups import COMMITTED_TOKEN_CREATOR_COUNTS_FIELD
 from quorune.rules.targeted_exile_token_results import TARGET_EXILE_TOKEN_CAPABILITY, TargetedExileTokenFollowup
 from quorune.semantic_choices.simultaneous_movement import commit_simultaneous_movement
 from quorune.semantic_runtime.targeted_exile_token_intent import TargetedExileTokensIntent
-from scripts.build_test_database import build_fixture_database
 
 
 class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-exile-tokens.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/targeted-exile-token-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed targeted exile", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='target-exile-tokens.sqlite3',
+        sources=('bound-effect-program-cards.json', 'targeted-exile-token-cards.json'),
+        deck_name='Committed targeted exile',
+        land='Generic Bound Plains',
+    )
 
     def _lowered(self, name):
         card = self.db.lookup(name, fuzzy=False)
@@ -104,8 +91,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
         self.assertFalse(game.act("pilot:A", {**command, "targets": [stolen.ref] * 3}).ok)
         self.assertFalse(game.act("pilot:A", {**command, "x": 2}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.cast(game, "C", bounce, [stale.ref])
         game = self.replay(game, load=True)
@@ -123,9 +109,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
         empty = self.add(game.engine, "Hour of Need", zone="hand", ref="exile-empty-hour")
         creature = self.add(game.engine, "Grizzly Bears", seat="B", ref="exile-b-creature")
         other = self.add(game.engine, "Grizzly Bears", seat="C", ref="exile-c-creature")
-        self.assert_closed(game, spell)
-        self.prepare(game, mana={"C": 5, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, mana={"C": 5, "U": 3})
         self.cast(game, "A", empty)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([], [card for card in game.state.cards.values() if card.is_token])
@@ -211,9 +195,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
                 library = session.state.players["B"].zones["library"]
                 library.remove(private.object_id)
                 library.append(private.object_id)
-                self.assert_closed(session, frogs)
-                self.prepare(session, actor="A", active="B", mana={"C": 3, "W": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, frogs, actor="A", active="B", mana={"C": 3, "W": 1})
                 self.cast(session, "A", frogs)
                 decision = self.resolve(session)
                 self.assertEqual("semantic.target", decision.kind)
@@ -226,8 +208,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
                 self.assertFalse(session.act("pilot:C", request).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                chosen = session.act("pilot:A", request)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, session.act, "pilot:A", request)
                 if stale:
                     self.cast(session, "B", unsummon, [opposing.ref])
                     self.resolve_top(session)
@@ -252,9 +233,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
         frogs = self.add(session.engine, "King Solomon's Frogs")
         target = self.add(session.engine, "Hill Giant", seat="B")
         flicker = self.add(session.engine, "Flicker", zone="hand")
-        self.assert_closed(session, frogs)
-        self.prepare(session, mana={"C": 4, "W": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, frogs, mana={"C": 4, "W": 1})
         incarnation = frogs.logical_object_id
         self.cast(session, "A", flicker, [frogs.ref])
         self.assertIsNone(self.resolve(session))
@@ -263,8 +242,7 @@ class TargetedExileTokenTests(InheritedNativeFixture, TestCase):
         current = session.state.cards[frogs.object_id]
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(row for row in actions if row["id"].startswith(f"activate:{current.ref}:"))
-        accepted = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("A", session.state.monarch)
         self.assertEqual("exile", session.state.cards[frogs.object_id].zone)

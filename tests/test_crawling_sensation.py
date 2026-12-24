@@ -1,4 +1,5 @@
 """First land arrival is tracked by graveyard owner across source changes."""
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -26,8 +27,7 @@ class CrawlingSensationTests(InheritedNativeFixture, unittest.TestCase):
                   for i, s in enumerate("AABB")]
         for source in sources.values():
             self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         for spell, seat, count in zip(spells, "AABB", (1, 0, 1, 0), strict=True):
             self.cast_for(game, seat, spell)
             self.resolve_top(game)

@@ -7,18 +7,24 @@ from copy import deepcopy
 import difflib
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 from dataclasses import dataclass, field
+from enum import Enum
 from itertools import product
 from pathlib import Path
 from typing import Any, Mapping, Iterable, Iterator, Sequence
 
+from .card_printing import english_printing_aliases
 from .characteristic_read_frames import characteristic_card_row_cache
+from .external_entry_state_model import PERMANENT_CARD_TYPES
 from .native_rules import native as _native
+from .prototype_model import PrototypeSpec
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
 
 SCHEMA_VERSION = 2
+_PERMANENT_SPELL_TYPES = PERMANENT_CARD_TYPES - {"land"}
 
 
 def _image_prefix_bounds(oracle_id_or_prefix: str) -> tuple[tuple[str, str], ...]:
@@ -132,6 +138,70 @@ def _changed_oracle_text(earlier: str, current: str) -> list[dict[str, Any]]:
     return changes
 
 
+# Oracle choices and autocomplete must exclude the same non-card records.
+_NONCARD_LAYOUTS = ("token", "double_faced_token", "emblem", "art_series", "front_card")
+_NONCARD_LAYOUTS_JSON = stable_json(_NONCARD_LAYOUTS)
+# Alias precedence only. Supplementary cards remain available to name choices.
+_SUPPLEMENTARY_LAYOUTS = ("planar", "plane", "phenomenon", "scheme", "vanguard", "dungeon", "attraction", "contraption")
+_NONDECK_LAYOUTS_JSON = stable_json((*_NONCARD_LAYOUTS, *_SUPPLEMENTARY_LAYOUTS))
+
+
+def dungeon_card(card: CardRecord) -> bool:
+    from .characteristic_evaluation import type_parts
+
+    return (getattr(card, "layout", None) == "dungeon"
+            or any("dungeon" in type_parts(line.partition("—")[0])[0] for line in card.type_line.split("//"))
+            or any("dungeon" in type_parts((face.get("type_line") or "").partition("—")[0])[0] for face in card.faces))
+
+
+def supplementary_card(card: CardRecord, *, allow_dungeon: bool = False) -> bool:
+    """CR 108.2a. Use Oracle form data, including older exports with a generic layout."""
+    from .characteristic_evaluation import type_parts
+
+    layout = getattr(card, "layout", None)
+    if not allow_dungeon and dungeon_card(card):
+        return True
+    if layout in _SUPPLEMENTARY_LAYOUTS and layout != "dungeon":
+        return True
+    lines = card.type_line.split("//")
+    lines.extend(face.get("type_line") or "" for face in card.faces)
+    for line in lines:
+        if type_parts(line.partition("—")[0])[0].intersection({"plane", "phenomenon", "scheme", "vanguard"}):
+            return True
+        _, subtypes, _ = type_parts(line)
+        if subtypes.intersection({"attraction", "contraption"}):
+            return True
+    return False
+
+
+class PhysicalLayout(Enum):
+    """CR 712.1 and 713.1 classify printed construction, independent of orientation."""
+
+    NONMODAL = "transform"
+    MODAL = "modal_dfc"
+    MELD = "meld"
+    OTHER = "other"
+
+    @classmethod
+    def read(cls, layout: str) -> PhysicalLayout:
+        try:
+            return cls(layout)
+        except ValueError:
+            return cls.OTHER
+
+    @property
+    def double_faced(self) -> bool:
+        return self in (PhysicalLayout.NONMODAL, PhysicalLayout.MODAL)
+
+    @property
+    def full_or_partial_reverse(self) -> bool:
+        return self.double_faced or self is PhysicalLayout.MELD
+
+
+def library_uses_front(layout: str) -> bool:
+    return PhysicalLayout.read(layout).full_or_partial_reverse or layout in ("adventure", "flip", "prepare")
+
+
 @dataclass(frozen=True, slots=True)
 class CardRecord:
     oracle_id: str
@@ -155,7 +225,10 @@ class CardRecord:
     raw: dict[str, Any]
 
     def has_type(self, card_type: str) -> bool:
-        return card_type.casefold() in self.type_line.casefold()
+        # Printed membership only. Runtime changes belong to the layers.
+        from .characteristic_evaluation import type_parts
+
+        return card_type.casefold() in type_parts(self.type_line)[0]
 
     @property
     def is_land(self) -> bool:
@@ -175,10 +248,9 @@ class CardRecord:
 
     @property
     def is_permanent_spell(self) -> bool:
-        return any(
-            self.has_type(card_type)
-            for card_type in ("artifact", "battle", "creature", "enchantment", "planeswalker")
-        )
+        from .characteristic_evaluation import type_parts
+
+        return not _PERMANENT_SPELL_TYPES.isdisjoint(type_parts(self.type_line)[0])
 
     @property
     def has_haste(self) -> bool:
@@ -193,6 +265,8 @@ class CardRecord:
         count = len(self.faces) or 1
         if not 0 <= index < count:
             raise IndexError("Card face is unavailable.")
+        from .rules.face_characteristic_values import printed_face_colors
+
         shown = self.faces[index] if self.faces else self.compact()
         raw_faces = self.raw.get("card_faces") or []
         raw_face = raw_faces[index] if index < len(raw_faces) else {}
@@ -201,7 +275,7 @@ class CardRecord:
             "type_line": shown.get("type_line") or "",
             "mana_cost": shown.get("mana_cost") or "",
             "oracle_text": shown.get("oracle_text") or "",
-            "colors": list(shown.get("colors") or []),
+            "colors": printed_face_colors(shown) if self.faces else list(self.colors),
             "power": shown.get("power"),
             "toughness": shown.get("toughness"),
             "loyalty": shown.get("loyalty", raw_face.get("loyalty")),
@@ -235,8 +309,572 @@ class CardRecord:
         return result
 
 
+def _configured_oracle_pin(path: Path, explicit: str | None) -> str | None:
+    """Bind one local database to an independently supplied source, leaving fixtures alone."""
+    target = os.environ.get("QUORUNE_PINNED_CARD_DB")
+    digest = os.environ.get("QUORUNE_PINNED_ORACLE_SHA256")
+    if target is None and digest is None:
+        return explicit
+    if not target or not Path(target).is_absolute() or digest is None:
+        raise ValueError("Set QUORUNE_PINNED_CARD_DB (absolute) and QUORUNE_PINNED_ORACLE_SHA256 together")
+    configured = Path(target)
+    if configured.resolve() != path.resolve():
+        # Alternate hard links have different resolved paths but read the same database.
+        try:
+            if not configured.samefile(path):
+                return explicit
+        except FileNotFoundError:
+            return explicit
+    _require_source_pin(digest, digest if explicit is None else explicit)
+    return digest
+
+
+def _require_source_pin(actual: str, expected: str) -> None:
+    if (type(expected) is not str or len(expected) != 64
+            or any(c not in "0123456789abcdef" for c in expected)
+            or actual != expected):
+        raise ValueError("Missing, malformed or stale source digest")
+
+
+@dataclass(frozen=True, slots=True)
+class ExpansionSymbolReview:
+    """CR 206.2. Reviewed printing context, never inferred from an Oracle representative."""
+
+    color: str
+    before_exodus: bool
+    core_before_sixth: bool
+
+    def verify(self, record: CardRecord) -> None:
+        from .characteristic_evaluation import type_parts
+
+        raw = record.raw
+        if (type(self.before_exodus) is not bool or type(self.core_before_sixth) is not bool
+                or not all(type(raw.get(k)) is str and raw[k] and raw[k] == raw[k].strip()
+                           for k in ("set", "lang", "rarity", "type_line"))):
+            raise ValueError("Incomplete expansion symbol review")
+        edition = raw["set"].casefold()
+        lang = raw["lang"].casefold()
+        rarity = raw["rarity"].casefold()
+        if "released_at" in raw:
+            from datetime import date
+
+            released = raw["released_at"]
+            if type(released) is not str or date.fromisoformat(released).isoformat() != released:
+                raise ValueError("Malformed printing release date")
+            # The transition year requires the printing-specific review.
+            year = int(released[:4])
+            if year != 1998 and self.before_exodus != (year < 1998):
+                raise ValueError("Printing release contradicts expansion symbol era")
+        if self.before_exodus and edition in {"exo", "tsb", "6ed", "usg"}:
+            raise ValueError("Contradictory pre-Exodus review")
+        if self.core_before_sixth != (edition in {"lea", "leb", "2ed", "3ed", "4ed", "5ed"}):
+            raise ValueError("Contradictory core edition review")
+        # CR 206.3a-c identify these historical sets independently of
+        # whichever modern printing represents the Oracle card.
+        if edition in {"arn", "atq", "hml", "sth"} and not self.before_exodus:
+            raise ValueError("Contradictory modern symbol for early expansion")
+        types, _, supertypes = type_parts(raw["type_line"])
+        if self.core_before_sixth:
+            if not self.before_exodus:
+                raise ValueError("Invalid historical core edition")
+            allowed = ("black",) if edition == "5ed" and lang == "zhs" else ("absent",)
+        elif self.before_exodus:
+            allowed = ("black",)
+        elif edition == "tsb":
+            allowed = ("purple",)
+        elif "basic" in supertypes and "land" in types:
+            allowed = ("black", "white")
+        else:
+            allowed = {"mythic": ("red-orange",), "rare": ("gold",),
+                       "uncommon": ("silver",), "common": ("black", "white")}.get(rarity, ())
+        if self.color not in allowed:
+            raise ValueError("Expansion symbol disagrees with reviewed printing")
+
+
+@dataclass(frozen=True, slots=True)
+class PrintingReference:
+    """A citation for a particular printing, independent of the Oracle identity."""
+
+    printing_id: str
+    oracle_id: str
+    source_sha256: str
+    symbol: ExpansionSymbolReview | None = None
+
+    def verify(self, record: CardRecord, source: bytes) -> None:
+        if (not all(type(v) is str and v and v.strip() == v
+                    for v in (self.printing_id, self.oracle_id))
+                or self.oracle_id != record.oracle_id
+                or record.raw.get("id") != self.printing_id
+                or record.raw.get("oracle_id") != self.oracle_id):
+            raise ValueError("Printing citation does not match the catalog record")
+        if type(source) is not bytes or not source:
+            raise ValueError("Missing printing source")
+        _require_source_pin(hashlib.sha256(source).hexdigest(), self.source_sha256)
+        if self.symbol is not None:
+            # A matching digest alone does not bind the symbol inputs to this printing.
+            if type(self.symbol) is not ExpansionSymbolReview:
+                raise ValueError("Invalid expansion symbol review")
+            def unique_fields(pairs):
+                fields = dict(pairs)
+                if len(fields) != len(pairs):
+                    raise ValueError("Duplicate printing source field")
+                return fields
+
+            printing = json.loads(source, object_pairs_hook=unique_fields)
+            if type(printing) is not dict or any(
+                (key in printing) != (key in record.raw) or printing.get(key) != record.raw.get(key)
+                for key in ("id", "oracle_id", "set", "lang", "type_line", "rarity", "released_at")
+            ):
+                raise ValueError("Expansion symbol inputs disagree with cited printing")
+            self.symbol.verify(record)
+
+
+@dataclass(frozen=True, slots=True)
+class FrameDescription:
+    """External review data only. Never persist on a program or game object."""
+
+    reference: PrintingReference
+    kind: str
+    art: str = ""
+    type_position: str = ""
+    striated: bool = False
+    level_bars: int = 0
+    smaller_inset: str = ""
+    inset_keyword: str = ""
+    inset_face: str = ""
+    prototype: PrototypeSpec | None = None
+    printed_stats: tuple[str, str] | None = None
+    lower_text: tuple[str, ...] = ()
+
+    def verify(self, record: CardRecord, source: bytes, *,
+               compiled_prototype: PrototypeSpec | None = None) -> None:
+        from .characteristic_evaluation import type_parts
+        from .omen import omen_faces
+
+        self.reference.verify(record, source)
+        # A retained printing must describe this exact row, including inset
+        # ordering. Bare citations can still be used for geometry-only review.
+        raw = record.raw
+        for field_name in ("name", "layout", "type_line"):
+            if field_name in raw and raw[field_name] != getattr(record, field_name):
+                raise ValueError("Stale printing field: " + field_name)
+        if "card_faces" in raw or "oracle_text" in raw:
+            cost, text, faces = _combined_faces(raw)
+            if (tuple(faces) != record.faces or text != record.oracle_text
+                    or cost != record.mana_cost):
+                raise ValueError("Printing does not describe the reviewed faces")
+        if type(self.level_bars) is not int or type(self.striated) is not bool:
+            raise ValueError("Invalid Class geometry")
+        if self.kind in ("Class", "Case"):
+            types, subtypes, _ = type_parts(record.type_line)
+            if "enchantment" not in types or self.kind.casefold() not in subtypes:
+                raise ValueError("Frame does not match the enchantment subtype")
+            expected = FrameDescription(
+                self.reference, self.kind, art="vertical-left", type_position="bottom",
+                striated=self.kind == "Class", level_bars=2 if self.kind == "Class" else 0,
+            )
+        elif self.kind == "Saga":
+            from .read_ahead import saga_chapter_line, saga_chapter_numbers
+
+            types, subtypes, _ = type_parts(record.type_line)
+            lines = tuple(line.strip() for line in record.oracle_text.splitlines() if line.strip())
+            stats = (record.power, record.toughness)
+            if (record.faces or not {"creature", "enchantment"}.issubset(types)
+                    or "saga" not in subtypes or not saga_chapter_numbers(lines)
+                    or any(type(value) is not str or not value.strip()
+                           or raw.get(key, value) != value
+                           for key, value in zip(("power", "toughness"), stats))):
+                raise ValueError("Expected a creature Saga with printed stats and chapters")
+            # Review only the unambiguous single-face, chapter-then-abilities layout.
+            last = max(index for index, line in enumerate(lines) if saga_chapter_line(line))
+            lower = lines[last + 1:]
+            if not lower or any(line.startswith("(") for line in lower):
+                raise ValueError("Missing independent Saga text below the type line")
+            expected = FrameDescription(self.reference, self.kind,
+                                        printed_stats=stats, lower_text=lower)
+        elif self.kind == "Prototype":
+            if (type(compiled_prototype) is not PrototypeSpec
+                    or record.layout not in ("normal", "prototype") or record.faces
+                    or "Prototype" not in record.keywords):
+                raise ValueError("Expected compiled Prototype characteristics")
+            expected = FrameDescription(
+                self.reference, self.kind, smaller_inset="below-type",
+                inset_keyword="Prototype", prototype=compiled_prototype,
+            )
+        elif self.kind == "Omen":
+            pair = omen_faces(record)
+            if pair is None:
+                raise ValueError("Expected Omen alternative")
+            expected = FrameDescription(
+                self.reference, self.kind, smaller_inset="within-text",
+                inset_face=pair[1]["name"],
+            )
+        else:
+            raise ValueError("Unknown frame description")
+        if self != expected:
+            raise ValueError("Frame facts disagree with the referenced layout")
+
+
+# CR 206.3a-c, 2026-11-06. Reference lists concern current names,
+# independently of the set code or expansion symbol on a physical printing.
+CARD_SET_ARCHIVE = "https://magic.wizards.com/en/products/card-set-archive"
+
+
+class OriginalExpansion(Enum):
+    ARABIAN_NIGHTS = frozenset(normalize_card_name(name) for name in (
+        "Abu Ja’far",
+        "Aladdin",
+        "Aladdin’s Lamp",
+        "Aladdin’s Ring",
+        "Ali Baba",
+        "Ali from Cairo",
+        "Army of Allah",
+        "Bazaar of Baghdad",
+        "Bird Maiden",
+        "Bottle of Suleiman",
+        "Brass Man",
+        "Camel",
+        "City in a Bottle",
+        "City of Brass",
+        "Cuombajj Witches",
+        "Cyclone",
+        "Dancing Scimitar",
+        "Dandân",
+        "Desert",
+        "Desert Nomads",
+        "Desert Twister",
+        "Diamond Valley",
+        "Drop of Honey",
+        "Ebony Horse",
+        "Elephant Graveyard",
+        "El-Hajjâj",
+        "Erg Raiders",
+        "Erhnam Djinn",
+        "Eye for an Eye",
+        "Fishliver Oil",
+        "Flying Carpet",
+        "Flying Men",
+        "Ghazbán Ogre",
+        "Giant Tortoise",
+        "Guardian Beast",
+        "Hasran Ogress",
+        "Hurr Jackal",
+        "Ifh-Biff Efreet",
+        "Island Fish Jasconius",
+        "Island of Wak-Wak",
+        "Jandor’s Ring",
+        "Jandor’s Saddlebags",
+        "Jeweled Bird",
+        "Jihad",
+        "Junún Efreet",
+        "Juzám Djinn",
+        "Khabál Ghoul",
+        "King Suleiman",
+        "Kird Ape",
+        "Library of Alexandria",
+        "Magnetic Mountain",
+        "Merchant Ship",
+        "Metamorphosis",
+        "Mijae Djinn",
+        "Moorish Cavalry",
+        "Nafs Asp",
+        "Oasis",
+        "Old Man of the Sea",
+        "Oubliette",
+        "Piety",
+        "Pyramids",
+        "Repentant Blacksmith",
+        "Ring of Ma’rûf",
+        "Rukh Egg",
+        "Sandals of Abdallah",
+        "Sandstorm",
+        "Serendib Djinn",
+        "Serendib Efreet",
+        "Shahrazad",
+        "Sindbad",
+        "Singing Tree",
+        "Sorceress Queen",
+        "Stone-Throwing Devils",
+        "Unstable Mutation",
+        "War Elephant",
+        "Wyluli Wolf",
+        "Ydwen Efreet",
+    ))
+    ANTIQUITIES = frozenset(normalize_card_name(name) for name in (
+        "Amulet of Kroog",
+        "Argivian Archaeologist",
+        "Argivian Blacksmith",
+        "Argothian Pixies",
+        "Argothian Treefolk",
+        "Armageddon Clock",
+        "Artifact Blast",
+        "Artifact Possession",
+        "Artifact Ward",
+        "Ashnod’s Altar",
+        "Ashnod’s Battle Gear",
+        "Ashnod’s Transmogrant",
+        "Atog",
+        "Battering Ram",
+        "Bronze Tablet",
+        "Candelabra of Tawnos",
+        "Circle of Protection: Artifacts",
+        "Citanul Druid",
+        "Clay Statue",
+        "Clockwork Avian",
+        "Colossus of Sardia",
+        "Coral Helm",
+        "Crumble",
+        "Cursed Rack",
+        "Damping Field",
+        "Detonate",
+        "Drafna’s Restoration",
+        "Dragon Engine",
+        "Dwarven Weaponsmith",
+        "Energy Flux",
+        "Feldon’s Cane",
+        "Gaea’s Avenger",
+        "Gate to Phyrexia",
+        "Goblin Artisans",
+        "Golgothian Sylex",
+        "Grapeshot Catapult",
+        "Haunting Wind",
+        "Hurkyl’s Recall",
+        "Ivory Tower",
+        "Jalum Tome",
+        "Martyrs of Korlis",
+        "Mightstone",
+        "Millstone",
+        "Mishra’s Factory",
+        "Mishra’s War Machine",
+        "Mishra’s Workshop",
+        "Obelisk of Undoing",
+        "Onulet",
+        "Orcish Mechanics",
+        "Ornithopter",
+        "Phyrexian Gremlins",
+        "Power Artifact",
+        "Powerleech",
+        "Priest of Yawgmoth",
+        "Primal Clay",
+        "The Rack",
+        "Rakalite",
+        "Reconstruction",
+        "Reverse Polarity",
+        "Rocket Launcher",
+        "Sage of Lat-Nam",
+        "Shapeshifter",
+        "Shatterstorm",
+        "Staff of Zegon",
+        "Strip Mine",
+        "Su-Chi",
+        "Tablet of Epityr",
+        "Tawnos’s Coffin",
+        "Tawnos’s Wand",
+        "Tawnos’s Weaponry",
+        "Tetravus",
+        "Titania’s Song",
+        "Transmute Artifact",
+        "Triskelion",
+        "Urza’s Avenger",
+        "Urza’s Chalice",
+        "Urza’s Mine",
+        "Urza’s Miter",
+        "Urza’s Power Plant",
+        "Urza’s Tower",
+        "Wall of Spears",
+        "Weakstone",
+        "Xenic Poltergeist",
+        "Yawgmoth Demon",
+        "Yotian Soldier",
+    ))
+    HOMELANDS = frozenset(normalize_card_name(name) for name in (
+        "Abbey Gargoyles",
+        "Abbey Matron",
+        "Aether Storm",
+        "Aliban’s Tower",
+        "Ambush",
+        "Ambush Party",
+        "Anaba Ancestor",
+        "Anaba Bodyguard",
+        "Anaba Shaman",
+        "Anaba Spirit Crafter",
+        "An-Havva Constable",
+        "An-Havva Inn",
+        "An-Havva Township",
+        "An-Zerrin Ruins",
+        "Apocalypse Chime",
+        "Autumn Willow",
+        "Aysen Abbey",
+        "Aysen Bureaucrats",
+        "Aysen Crusader",
+        "Aysen Highway",
+        "Baki’s Curse",
+        "Baron Sengir",
+        "Beast Walkers",
+        "Black Carriage",
+        "Broken Visage",
+        "Carapace",
+        "Castle Sengir",
+        "Cemetery Gate",
+        "Chain Stasis",
+        "Chandler",
+        "Clockwork Gnomes",
+        "Clockwork Steed",
+        "Clockwork Swarm",
+        "Coral Reef",
+        "Dark Maze",
+        "Daughter of Autumn",
+        "Death Speakers",
+        "Didgeridoo",
+        "Drudge Spell",
+        "Dry Spell",
+        "Dwarven Pony",
+        "Dwarven Sea Clan",
+        "Dwarven Trader",
+        "Ebony Rhino",
+        "Eron the Relentless",
+        "Evaporate",
+        "Faerie Noble",
+        "Feast of the Unicorn",
+        "Feroz’s Ban",
+        "Folk of An-Havva",
+        "Forget",
+        "Funeral March",
+        "Ghost Hounds",
+        "Giant Albatross",
+        "Giant Oyster",
+        "Grandmother Sengir",
+        "Greater Werewolf",
+        "Hazduhr the Abbot",
+        "Headstone",
+        "Heart Wolf",
+        "Hungry Mist",
+        "Ihsan’s Shade",
+        "Irini Sengir",
+        "Ironclaw Curse",
+        "Jinx",
+        "Joven",
+        "Joven’s Ferrets",
+        "Joven’s Tools",
+        "Koskun Falls",
+        "Koskun Keep",
+        "Labyrinth Minotaur",
+        "Leaping Lizard",
+        "Leeches",
+        "Mammoth Harness",
+        "Marjhan",
+        "Memory Lapse",
+        "Merchant Scroll",
+        "Mesa Falcon",
+        "Mystic Decree",
+        "Narwhal",
+        "Orcish Mine",
+        "Primal Order",
+        "Prophecy",
+        "Rashka the Slayer",
+        "Reef Pirates",
+        "Renewal",
+        "Retribution",
+        "Reveka, Wizard Savant",
+        "Root Spider",
+        "Roots",
+        "Roterothopter",
+        "Rysorian Badger",
+        "Samite Alchemist",
+        "Sea Sprite",
+        "Sea Troll",
+        "Sengir Autocrat",
+        "Sengir Bats",
+        "Serra Aviary",
+        "Serra Bestiary",
+        "Serra Inquisitors",
+        "Serra Paladin",
+        "Serrated Arrows",
+        "Shrink",
+        "Soraya the Falconer",
+        "Spectral Bears",
+        "Timmerian Fiends",
+        "Torture",
+        "Trade Caravan",
+        "Truce",
+        "Veldrane of Sengir",
+        "Wall of Kelp",
+        "Willow Faerie",
+        "Willow Priestess",
+        "Winter Sky",
+        "Wizards’ School",
+    ))
+
+    def matches(self, current_names: tuple[str, ...]) -> bool:
+        from .carddb_characteristics import _rules_name_keys
+
+        return not self.value.isdisjoint(_rules_name_keys(current_names))
+
+
+def _original_expansions(card: CardRecord) -> list[str]:
+    from .carddb_characteristics import library_card_rules_names
+
+    names = library_card_rules_names(card)
+    return [expansion.name for expansion in OriginalExpansion if expansion.matches(names)]
+
+
+def _oracle_type_line(value: str) -> str:
+    """CR 308.3. Preserve subtype text and raw printing provenance."""
+    halves = []
+    for half in value.split(" // "):
+        types, separator, subtypes = half.partition(" — ")
+        halves.append(" ".join("Kindred" if token == "Tribal" else token
+                               for token in types.split(" ")) + separator + subtypes)
+    return " // ".join(halves)
+
+
+def split_rules_fields(faces, type_line: str, text: str) -> tuple[str, str]:
+    """Repair incomplete aggregate indexes without rewriting intact display formats."""
+    lines = tuple(dict.fromkeys(face["type_line"] for face in faces if face.get("type_line")))
+    if lines and all(face.get("type_line") for face in faces):
+        if not set(lines).issubset(part.strip() for part in type_line.split("//")):
+            type_line = " // ".join(lines)
+    elif not type_line:
+        type_line = " // ".join(lines)
+    abilities = [face["oracle_text"] for face in faces if face.get("oracle_text")]
+    offset = 0
+    for ability in abilities:
+        index = text.find(ability, offset)
+        if index < 0:
+            text = "\n".join(abilities)
+            break
+        offset = index + len(ability)
+    return type_line, text
+
+
+# Catalog-only printings. Casting still requires split_face_names (CR 709).
+_NONLEGAL_MULTISPLITS = {
+    "5db492f2-21c0-4eee-843a-509fa0d3a327": "Smelt // Herd // Saw",
+    "a865ed92-d1aa-416a-b8cd-d4cef11b0fef": "There // They're // Their",
+    "adfe1b07-dd82-4c39-a7a6-ded0b1c39761": "Who // What // When // Where // Why",
+}
+
+
+def _catalog_only_multisplit(card, faces) -> bool:
+    expected = _NONLEGAL_MULTISPLITS.get(str(card.get("oracle_id")))
+    legalities = card.get("legalities")
+    return bool(expected and card.get("name") == expected
+                and isinstance(legalities, dict) and "commander" in legalities
+                and all(status == "not_legal" for status in legalities.values())
+                and [face["name"] for face in faces] == expected.split(" // "))
+
+
 def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]]]:
     faces = card.get("card_faces") or []
+    if card.get("layout") == "split":
+        if (not isinstance(faces, list)
+                or any(not isinstance(face, dict)
+                       or not isinstance(face.get("name"), str)
+                       or not face["name"].strip() for face in faces)
+                or (len(faces) != 2 and not _catalog_only_multisplit(card, faces))):
+            raise ValueError("A split card requires two named faces")
+        if "card_back_id" in card and card["card_back_id"] != "0aeebaf5-8c7d-4636-9e82-8c27447861f7":
+            raise ValueError("A split card requires the normal Magic back")
     if not faces:
         return (
             str(card.get("mana_cost") or ""),
@@ -250,14 +888,26 @@ def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]
         face_compact = {
             "name": face.get("name"),
             "mana_cost": face.get("mana_cost") or "",
-            "type_line": face.get("type_line") or "",
+            "type_line": _oracle_type_line(face.get("type_line") or ""),
             "oracle_text": face.get("oracle_text") or "",
             "power": face.get("power"),
             "toughness": face.get("toughness"),
             "loyalty": face.get("loyalty"),
             "defense": face.get("defense"),
-            "colors": face.get("colors") or [],
         }
+        # Never borrow whole-card identity, keywords or frame information.
+        for field in ("colors", "color_indicator", "keywords"):
+            if field in face:
+                face_compact[field] = face[field]
+        # Legacy split exports (including Fuse) serialize unknown colors
+        # as []. Keep their cost fallback when importing those records.
+        if "colors_explicit" in face:
+            if type(face["colors_explicit"]) is not bool or (
+                    face["colors_explicit"] and face.get("colors") != []):
+                raise ValueError("Invalid explicit face colors")
+        if face.get("colors") == [] and (
+                card.get("layout") not in {"split", "prepare", "adventure"} or face.get("colors_explicit") is True):
+            face_compact["colors_explicit"] = True
         compact_faces.append(face_compact)
         mana_costs.append(str(face_compact["mana_cost"]))
         text = str(face_compact["oracle_text"])
@@ -269,8 +919,91 @@ def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]
 def _stored_card_raw(card: Mapping[str, Any], include_raw: bool) -> dict[str, Any]:
     if include_raw:
         return dict(card)
-    token_parts = [part for part in (card.get("all_parts") or ()) if part.get("component") == "token"]
-    return {"all_parts": token_parts} if token_parts else {}
+    meld = card.get("layout") == "meld"
+    parts = []
+    for part in card.get("all_parts") or ():
+        if part.get("component") == "token":
+            parts.append(part)
+        elif meld:
+            # Preserve identity and ambiguous matches for OracleNameIndex to validate.
+            parts.append({key: part[key] for key in ("id", "name", "component") if key in part})
+    stored = {"all_parts": parts} if parts else {}
+    if meld and "id" in card:
+        stored["id"] = card["id"]
+    # CR 712.2. The release date alone cannot distinguish legacy marks.
+    if card.get("layout") == "transform" and isinstance(card.get("set"), str) and card["set"]:
+        stored["set"] = card["set"]
+    return stored
+
+
+def _catalog_mana_value(card: Mapping[str, Any], *, has_faces: bool) -> float:
+    """Resolve one printed cost only when the catalog omits its total."""
+    from .rules.face_characteristic_values import printed_face_mana_value
+
+    if not has_faces or card.get("cmc") is not None:
+        return printed_face_mana_value(card)
+    if card.get("layout") == "split" and len(card.get("card_faces") or ()) == 2:
+        return sum(printed_face_mana_value(face) for face in card["card_faces"])
+    # Combined costs require layout-specific projection.
+    return 0.0
+
+
+def _oracle_projection_sha256(connection: sqlite3.Connection) -> str:
+    """Bind imported SQLite values to the build, including per-face Oracle text."""
+    digest = hashlib.sha256()
+    for row in connection.execute("SELECT * FROM cards ORDER BY oracle_id"):
+        # Use one encoder across native and Python readers. Newlines in text
+        # are escaped by JSON, so a row cannot absorb a neighboring row.
+        digest.update(json.dumps(tuple(row), separators=(",", ":"), allow_nan=False).encode("ascii"))
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _verify_frame_review(database, record, row, review):
+    source = stable_json(row).encode("utf8")
+    prototype = None
+    if review.kind == "Prototype":
+        from .oracle_ir import compile_oracle_card
+        from .prototype_model import PROTOTYPE_HANDLER
+        from .rules.capabilities import load_default_capability_registry
+
+        ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
+        specs = [PrototypeSpec.from_dict(handler["prototype"])
+                 for face in ir.faces for node in face.nodes for handler in node.handlers
+                 if handler.get("handler_id") == PROTOTYPE_HANDLER]
+        if len(specs) != 1:
+            raise ValueError("Expected one compiled Prototype inset")
+        prototype = specs[0]
+    review.verify(record, source, compiled_prototype=prototype)
+
+
+def _verify_frame_batch(database, cards, reviews):
+    """Bind external geometry to the canonical JSON bytes of one exact printing."""
+    from dataclasses import replace
+
+    pending = {}
+    for review in reviews:
+        if type(review) is not FrameDescription or type(review.reference) is not PrintingReference:
+            raise ValueError("Expected a reviewed printing")
+        key = review.reference.oracle_id
+        if pending.get(key) is not None:
+            raise ValueError("Duplicate frame review")
+        pending[key] = review
+    if not pending:
+        raise ValueError("Empty frame review batch")
+    seen = set()
+    for row in iter_jsonl(cards):
+        key = row.get("oracle_id")
+        review = pending.get(key)
+        if review is None:
+            continue
+        if key in seen:
+            raise ValueError("Ambiguous reviewed printing")
+        seen.add(key)
+        record = replace(database.by_oracle_id(key), raw=row)
+        _verify_frame_review(database, record, row, review)
+    if pending.keys() != seen:
+        raise ValueError("Missing reviewed printing")
 
 
 def build_card_database(
@@ -280,12 +1013,38 @@ def build_card_database(
     *,
     overwrite: bool = False,
     batch_size: int = 1000,
+    frame_reviews: Sequence[FrameDescription] | None = None,
     include_raw: bool = False,
+    expected_oracle_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Build a compact indexed SQLite database from Scryfall bulk JSONL files."""
     oracle_cards_path = Path(oracle_cards_path)
     rulings_path = Path(rulings_path)
     output_path = Path(output_path)
+    expected_oracle_sha256 = _configured_oracle_pin(output_path, expected_oracle_sha256)
+    oracle_digest = file_sha256(oracle_cards_path)
+    if expected_oracle_sha256 is not None:
+        _require_source_pin(oracle_digest, expected_oracle_sha256)
+    if frame_reviews is not None:
+        from tempfile import TemporaryDirectory
+
+        if output_path.exists() and not overwrite:
+            raise FileExistsError(f"Database already exists: {output_path}")
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=output_path.parent) as directory:
+            staged = Path(directory) / "review.sqlite"
+            result = build_card_database(
+                oracle_cards_path, rulings_path, staged, batch_size=batch_size,
+                include_raw=include_raw, expected_oracle_sha256=oracle_digest,
+            )
+            with CardDatabase(staged, expected_oracle_sha256=oracle_digest) as database:
+                _verify_frame_batch(database, oracle_cards_path, frame_reviews)
+            _require_source_pin(file_sha256(oracle_cards_path), oracle_digest)
+            if overwrite:
+                staged.replace(output_path)
+            else:
+                os.link(staged, output_path)
+            return dict(result, database=str(output_path))
     if output_path.exists():
         if not overwrite:
             raise FileExistsError(f"Database already exists: {output_path}")
@@ -367,7 +1126,6 @@ def build_card_database(
         [
             ("schema_version", str(SCHEMA_VERSION)),
             ("oracle_source", str(oracle_cards_path)),
-            ("oracle_source_sha256", file_sha256(oracle_cards_path)),
             ("rulings_source", str(rulings_path)),
             ("rulings_source_sha256", file_sha256(rulings_path)),
             ("include_raw", "1" if include_raw else "0"),
@@ -378,11 +1136,10 @@ def build_card_database(
     alias_rows: list[tuple[str, str, str, int]] = []
     image_rows: list[tuple[Any, ...]] = []
     card_count = 0
-    alias_count = 0
     image_count = 0
 
     def flush_cards() -> None:
-        nonlocal card_count, alias_count, image_count
+        nonlocal card_count, image_count
         if not card_rows:
             return
         connection.executemany(
@@ -399,8 +1156,11 @@ def build_card_database(
         )
         connection.executemany(
             """
-            INSERT OR IGNORE INTO aliases(normalized_alias, alias, oracle_id, priority)
+            INSERT INTO aliases(normalized_alias, alias, oracle_id, priority)
             VALUES (?, ?, ?, ?)
+            ON CONFLICT(normalized_alias, oracle_id) DO UPDATE SET
+                alias = excluded.alias, priority = excluded.priority
+            WHERE excluded.priority > aliases.priority
             """,
             alias_rows,
         )
@@ -414,7 +1174,6 @@ def build_card_database(
             image_rows,
         )
         card_count += len(card_rows)
-        alias_count += len(alias_rows)
         image_count += len(image_rows)
         card_rows.clear()
         alias_rows.clear()
@@ -426,23 +1185,47 @@ def build_card_database(
         if not oracle_id or not name:
             continue
         mana_cost, oracle_text, faces = _combined_faces(card)
-        type_line = str(card.get("type_line") or "")
-        if not type_line and faces:
+        colors = card.get("colors")
+        if colors is None and card.get("layout") == "split" and len(faces) == 2:
+            from .rules.face_characteristic_values import printed_face_colors
+
+            combined = {color for face in faces for color in printed_face_colors(face)}
+            colors = [color for color in "WUBRG" if color in combined]
+        elif not faces and (colors is None or card.get("color_indicator") is not None):
+            from .rules.face_characteristic_values import printed_face_colors
+
+            # A single face has no separate faces_json entry to resolve later.
+            colors = printed_face_colors(dict(card, colors_explicit=colors == []))
+        type_line = _oracle_type_line(str(card.get("type_line") or ""))
+        if card.get("layout") == "split":
+            type_line, oracle_text = split_rules_fields(faces, type_line, oracle_text)
+        elif not type_line and faces:
             type_line = " // ".join(str(face.get("type_line") or "") for face in faces)
+        if "Kindred" in type_line or any("Kindred" in face["type_line"] for face in faces):
+            from .cast_timing import unpaired_kindred
+            from .characteristic_evaluation import type_parts
+
+            # Validate CR 300.2 card types only so not_legal playtest Kindred Planes
+            # with unrecognized planar subtypes still index cleanly.
+            if any(unpaired_kindred(type_parts(line.split("\u2014", 1)[0].split(" - ", 1)[0])[0])
+                   for field in (type_line, *(face["type_line"] for face in faces))
+                   for line in field.split("//")):
+                connection.close()
+                raise ValueError(f"{name} requires another card type alongside Kindred")
         card_rows.append(
             (
                 oracle_id,
                 name,
                 normalize_card_name(name),
                 mana_cost,
-                float(card.get("cmc") or 0),
+                _catalog_mana_value(card, has_faces=bool(faces)),
                 type_line,
                 oracle_text,
                 card.get("power"),
                 card.get("toughness"),
                 card.get("loyalty"),
                 card.get("defense"),
-                stable_json(card.get("colors") or []),
+                stable_json(colors if colors is not None else []),
                 stable_json(card.get("color_identity") or []),
                 stable_json(card.get("keywords") or []),
                 stable_json(card.get("produced_mana") or []),
@@ -485,6 +1268,7 @@ def build_card_database(
             flush_cards()
             connection.commit()
     flush_cards()
+    alias_count = connection.execute("SELECT COUNT(*) FROM aliases").fetchone()[0]
     connection.commit()
 
     ruling_rows: list[tuple[str, str, str, str]] = []
@@ -516,9 +1300,15 @@ def build_card_database(
             ruling_rows,
         )
         ruling_count += len(ruling_rows)
+    # A partial import must never advertise a complete pinned source.
+    if expected_oracle_sha256 is not None and file_sha256(oracle_cards_path) != oracle_digest:
+        connection.close()
+        raise ValueError("Oracle source changed during import")
     connection.executemany(
         "INSERT INTO metadata(key, value) VALUES (?, ?)",
         [
+            ("oracle_source_sha256", oracle_digest),
+            ("oracle_projection_sha256", _oracle_projection_sha256(connection)),
             ("card_count", str(card_count)),
             ("ruling_count", str(ruling_count)),
             ("image_reference_count", str(image_count)),
@@ -652,7 +1442,7 @@ def _retain_catalog_rows(epoch: _CatalogReadEpoch) -> None:
 @contextmanager
 def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
     """Hold a read-only SQLite snapshot for one authoritative action."""
-    if type(database) is not CardDatabase or _native is None:
+    if type(database) is not CardDatabase:
         yield
         return
     connection = database.connection
@@ -683,7 +1473,8 @@ def pinned_catalog_reads(database: CardDatabase | None) -> Iterator[None]:
 
 
 class CardDatabase:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, expected_oracle_sha256: str | None = None):
+        self._expected_oracle_sha256 = _configured_oracle_pin(Path(path), expected_oracle_sha256)
         self.path = Path(path)
         if not self.path.exists():
             raise FileNotFoundError(self.path)
@@ -701,10 +1492,38 @@ class CardDatabase:
             # review work can run off the event loop without sharing cursors.
             connection = sqlite3.connect(self.path, check_same_thread=False)
             connection.row_factory = sqlite3.Row
+            try:
+                self._check_snapshot(connection)
+            except (sqlite3.Error, ValueError):
+                connection.close()
+                raise
             with self._connections_lock:
                 self._connections.append(connection)
             self._thread_local.connection = connection
+        else:
+            self._check_snapshot(connection)
         return connection
+
+    def _check_snapshot(self, connection: sqlite3.Connection) -> None:
+        if self._expected_oracle_sha256 is None:
+            return
+        # data_version observes other writers, total_changes our handle.
+        version = (connection, connection.total_changes,
+                   connection.execute("PRAGMA data_version").fetchone()[0])
+        if getattr(self._thread_local, "verified_version", None) == version:
+            return
+        metadata = dict(connection.execute(
+            "SELECT key, value FROM metadata WHERE key IN ('oracle_source_sha256', 'oracle_projection_sha256', 'card_count')"
+        ))
+        _require_source_pin(metadata.get("oracle_source_sha256", ""), self._expected_oracle_sha256)
+        count = connection.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+        if not count or metadata.get("card_count") != str(count):
+            raise ValueError("Incomplete pinned Oracle catalog")
+        # Source pin and cardinality alone miss in-place edits to rules text.
+        _require_source_pin(_oracle_projection_sha256(connection),
+                            metadata.get("oracle_projection_sha256", ""))
+        if not connection.in_transaction:
+            self._thread_local.verified_version = version
 
     def pinned_reads(self):
         """Provide the adapter-owned snapshot to a scoped catalog reader."""
@@ -836,7 +1655,7 @@ class CardDatabase:
         row = self._oracle_row(oracle_id)
         if not isinstance(row, _CatalogRead):
             return self._row_to_card(row)
-        if _native is None or type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
+        if type(self) is not CardDatabase or "_row_to_card" in self.__dict__:
             return self._row_to_card(row.row)
         fields = self._catalog_row_fields(row)
         if row.prepared_record is None and (prepare := getattr(_native, "prepare_catalog_record", None)) is not None:
@@ -852,7 +1671,7 @@ class CardDatabase:
 
     def _catalog_program_source(self, oracle_id: str) -> _CatalogProgramSource | None:
         """Read the source validation uses from an already owned catalog row."""
-        if (_native is None or type(self) is not CardDatabase or type(oracle_id) is not str
+        if (type(self) is not CardDatabase or type(oracle_id) is not str
                 or CardRecord is not _STOCK_CARD_RECORD):
             return None
         for name, reader, code in _STOCK_CATALOG_PROGRAM_READERS:
@@ -1035,6 +1854,8 @@ class CardDatabase:
         In-game name choices and older rules lookups use the existing alias
         order. The fuzzy flag enables suggestions on a miss.
         """
+        if nameable_only and "//" in name:
+            raise KeyError("Choose a single Oracle name")
         normalized = normalize_card_name(name)
         # The compact catalog omits printing flags for playtest variants. Among
         # equally strong card aliases, recognize formats collectively, including
@@ -1045,10 +1866,9 @@ class CardDatabase:
             FROM aliases a
             JOIN cards c ON c.oracle_id = a.oracle_id
             WHERE a.normalized_alias = :name
-              AND (:nameable_only = 0 OR c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series'))
+              AND (:nameable_only = 0 OR c.layout NOT IN (SELECT value FROM json_each(:noncards)))
             ORDER BY CASE WHEN :prefer_deck_cards THEN c.layout IN (
-                         'token', 'double_faced_token', 'emblem', 'art_series',
-                         'front_card', 'planar', 'scheme', 'vanguard'
+                         SELECT value FROM json_each(:nondeck)
                      ) END,
                      (c.layout = 'art_series') ASC,
                      a.priority DESC,
@@ -1057,15 +1877,29 @@ class CardDatabase:
                          WHERE value IN ('legal', 'banned', 'restricted')
                      ) END DESC,
                      c.released_at DESC,
-                     CASE WHEN :prefer_deck_cards THEN c.oracle_id END
+                     c.oracle_id
             LIMIT 1
             """,
             {
                 "name": normalized,
+                "noncards": _NONCARD_LAYOUTS_JSON,
+                "nondeck": _NONDECK_LAYOUTS_JSON,
                 "nameable_only": int(nameable_only),
                 "prefer_deck_cards": int(prefer_deck_cards and not nameable_only),
             },
         ).fetchone()
+        alternate = english_printing_aliases().get(normalized)
+        if alternate is not None:
+            oid, canonical, _ = alternate
+            if self.connection.execute(
+                "SELECT 1 FROM aliases WHERE normalized_alias = ? AND oracle_id != ? LIMIT 1",
+                (normalized, oid),
+            ).fetchone() is not None:
+                raise KeyError(f"Ambiguous English printing name: {name}")
+            card = self.by_oracle_id(oid)
+            if card.name != canonical or card.layout in _NONCARD_LAYOUTS:
+                raise KeyError(f"Stale English printing name: {name}")
+            return card
         if row is not None:
             return self._row_to_card(row)
         if not fuzzy:
@@ -1074,6 +1908,15 @@ class CardDatabase:
         if suggestions:
             raise KeyError(f"Card not found: {name}. Suggestions: {', '.join(suggestions)}")
         raise KeyError(f"Card not found: {name}")
+
+    def _printing_matches(self, needle: str):
+        for key, (_, _, spelling) in english_printing_aliases().items():
+            if needle in key:
+                try:
+                    card = self.lookup(spelling, fuzzy=False)
+                except KeyError:
+                    continue
+                yield key, spelling, card
 
     def suggest(self, name: str, *, limit: int = 8) -> list[str]:
         normalized = normalize_card_name(name)
@@ -1095,6 +1938,8 @@ class CardDatabase:
             ).fetchall()
             for row in extra:
                 candidates.setdefault(str(row["normalized_alias"]), str(row["alias"]))
+        for key, spelling, _ in self._printing_matches(normalized[:4]):
+            candidates.setdefault(key, spelling)
         matches = difflib.get_close_matches(normalized, candidates.keys(), n=limit, cutoff=0.45)
         return [candidates[match] for match in matches]
 
@@ -1114,15 +1959,22 @@ class CardDatabase:
                 WHERE instr(normalized_alias, ?) > 0
                 GROUP BY oracle_id
             )
-            SELECT c.*
+            SELECT c.*, m.relevance
             FROM matching m JOIN cards c ON c.oracle_id = m.oracle_id
-            WHERE c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series')
+            WHERE c.layout NOT IN (SELECT value FROM json_each(?))
             ORDER BY m.relevance, c.normalized_name, c.oracle_id
             LIMIT ?
             """,
-            (name, name, name, limit),
+            (name, name, name, _NONCARD_LAYOUTS_JSON, limit),
         ).fetchall()
-        return [self._row_to_card(row) for row in rows]
+        ranked = {row["oracle_id"]: (row["relevance"], self._row_to_card(row)) for row in rows}
+        for key, _, card in self._printing_matches(name):
+            score = 0 if key == name else 1 if key.startswith(name) else 2
+            if card.oracle_id not in ranked or score < ranked[card.oracle_id][0]:
+                ranked[card.oracle_id] = (score, card)
+        ordered = sorted(ranked.values(), key=lambda pair: (
+            pair[0], normalize_card_name(pair[1].name), pair[1].oracle_id))
+        return [card for _, card in ordered[:None if limit < 0 else limit]]
 
     def rulings(self, card_or_oracle_id: str | CardRecord) -> list[Ruling]:
         oracle_id = (
@@ -1240,6 +2092,7 @@ class CardDatabase:
             rulings = self.rulings(card) if include_rulings else []
             if max_rulings_per_card is not None:
                 rulings = rulings[-max_rulings_per_card:]
+            originals = _original_expansions(card)
             payload.append(
                 {
                     "name": card.name,
@@ -1254,6 +2107,8 @@ class CardDatabase:
                     "keywords": list(card.keywords),
                     "produced_mana": list(card.produced_mana),
                     "faces": list(card.faces),
+                    "original_expansions_206_3": originals,
+                    **({"card_set_archive_206_5": CARD_SET_ARCHIVE} if originals else {}),
                     "rulings": [
                         {
                             "published_at": ruling.published_at,
@@ -1284,6 +2139,11 @@ class CardDatabase:
             if stats:
                 section.append("; ".join(stats))
             section.append(body)
+            if item["original_expansions_206_3"]:
+                expansions = ", ".join(code.replace("_", " ").title()
+                                       for code in item["original_expansions_206_3"])
+                section.append(f"Original names under CR 206.3 in {expansions} "
+                               f"([Card Set Archive]({item['card_set_archive_206_5']}))")
             if item["rulings"]:
                 section.append("Rulings:")
                 for ruling in item["rulings"]:

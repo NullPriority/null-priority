@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 from dataclasses import dataclass, field
 import hashlib
@@ -75,14 +76,11 @@ class DrawCardsPreventionTrigger:
         return self.fixed_amount + self.per_prevented * prevented
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "kind": "draw_cards",
-            "schema_version": self.schema_version,
-            "player": self.player,
-            "per_prevented": self.per_prevented,
-            "fixed_amount": self.fixed_amount,
-            "private": self.private,
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            constants={'kind': 'draw_cards'},
+            order=('kind', 'schema_version', 'player', 'per_prevented', 'fixed_amount', 'private'),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,14 +337,11 @@ class PreventionTriggeredAbility:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "schema_version": self.schema_version,
-            "controller": self.controller,
-            "source": self.source.to_dict(),
-            "label": self.label,
-            "results": [value.to_dict() for value in self.results],
-            "target_schema": thaw_value(self.target_schema),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'source': 'record', 'results': 'record_list', 'target_schema': 'thaw'},
+            order=('schema_version', 'controller', 'source', 'label', 'results', 'target_schema'),
+        )
 
     @classmethod
     def from_dict(

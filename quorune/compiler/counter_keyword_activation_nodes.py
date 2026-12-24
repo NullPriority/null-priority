@@ -5,6 +5,7 @@ from typing import Any
 from ..counter_keyword_abilities import (
     FIXED_COUNTER_KEYWORD_MECHANICS,
     compile_fixed_counter_keyword_ability,
+    counter_keyword_zone,
     fixed_counter_keyword_handler_descriptor,
 )
 from ..rules.capabilities import CapabilityRegistry
@@ -56,12 +57,7 @@ def fixed_counter_keyword_activation_node(
             kind="activated_ability",
             text=line,
             span=span,
-            active_zone={
-                "level up": "battlefield",
-                "outlast": "battlefield",
-                "reinforce": "hand",
-                "scavenge": "graveyard",
-            }[mechanics[0]],
+            active_zone=counter_keyword_zone(mechanics[0]),
             event="activate",
             lowerable=False,
             exact=False,
@@ -83,33 +79,21 @@ def fixed_counter_keyword_activation_node(
         capability_profile=capability_profile,
     )
     residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason=(
-                    "fixed counter-keyword activation lacks a trusted "
-                    "capability closure"
-                ),
-                blockers=gate.blockers,
+        gate.blocked_residuals(
+            residuals,
+            text=line,
+            span=span,
+            reason=(
+                "fixed counter-keyword activation lacks a trusted "
+                "capability closure"
             ),
         )
-        if gate.blockers
-        else ()
     )
     ability = spec.to_activated_ability()
     target_schema = (
         dict(ability.target_schema) if ability.target_schema is not None else None
     )
-    effect = {
-        "op": "place_counters",
-        "card": "$target.0" if spec.targets_creature else "$source.zone_object",
-        "counter": spec.counter_name,
-        "amount": spec.amount,
-        "source": "$source",
-    }
+    effect = spec.counter_effect()
     mechanic_coverage = (
         *mechanics,
         "cr-122-counters",
@@ -131,16 +115,7 @@ def fixed_counter_keyword_activation_node(
         target_schema=target_schema,
         mechanics=mechanic_coverage,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **gate.node_capabilities(closure_is_not_none=True),
     )
 
 

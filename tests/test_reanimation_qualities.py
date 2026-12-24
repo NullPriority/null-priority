@@ -1,11 +1,10 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import test_reanimation_followup as linked
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.native_rules import native
@@ -27,31 +26,20 @@ class ReturnedCreatureTests(unittest.TestCase):
     assert_closed = linked.ReanimationFollowupNativeTests.assert_closed
     reject = linked.ReanimationFollowupNativeTests.reject
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "qualities.sqlite3"
-        linked.build_fixture_database([ROOT / "tests/fixtures" / name for name in (
-            "bound-effect-program-cards.json", "reanimation-followup-cards.json",
-            "precons-wave2-cards.json",
-        )], path)
-        cls.db = linked.CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = linked.load_default_capability_registry()
-        cls.deck = linked.DeckDefinition("Returned creature", [
-            linked.DeckEntry("Generic Bound Commander", 1, "commander"),
-            linked.DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='qualities.sqlite3',
+        sources=('bound-effect-program-cards.json', 'reanimation-followup-cards.json', 'precons-wave2-cards.json'),
+        deck_name='Returned creature',
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def setup_return(self, name, *, active="A"):
         game = self.session(81510 + SPELLS.index(name))
         spell = self.add(game.engine, name, zone="hand")
         target = self.add(game.engine, "Generic Bound Body", zone="graveyard", seat="B")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
-        self.assert_closed(game, spell)
-        self.prepare(game, actor="A", active=active, mana={"B": 3, "C": 4, "R": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, actor="A", active=active, mana={"B": 3, "C": 4, "R": 1, "W": 1})
         return game, spell, target, blink
 
     def test_raise_normal_action(self):

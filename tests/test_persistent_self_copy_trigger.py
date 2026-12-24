@@ -1,5 +1,3 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import json
@@ -7,28 +5,20 @@ import unittest
 
 from common import ROOT, advance_fixture_turn
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.replacement.face_status_copy import upkeep_refacing_condition
 from quorune.rules import persistent_self_copy_trigger as rules
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.effect_runtime import persistent_self_copy_trigger as runtime
-from scripts.build_test_database import build_fixture_database
 
 
 class PersistentSelfCopyTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "persistent-self-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/persistent-self-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Retained creature trigger", [DeckEntry(commander, 1, "commander"),
-                                                             DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="persistent-self-copy.sqlite3",
+        sources=("persistent-self-copy-cards.json",),
+        deck_name="Retained creature trigger",
+    )
 
     def board(self, seed):
         game = self.session(seed)

@@ -1,19 +1,15 @@
 """Selected mill counts use each player's live public graveyard and the original Exhaust."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.selected_graveyard_mill_count import SELECTED_GRAVEYARD_MILL_CAPABILITY, SelectedGraveyardMillCount
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -21,17 +17,11 @@ PROFILE = "commander_review"
 
 
 class SelectedGraveyardCountMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "selected-graveyard-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/selected-graveyard-count-mill-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Riverchurn Monument", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="selected-graveyard-mill.sqlite3",
+        sources=("selected-graveyard-count-mill-cards.json",),
+        deck_name="Riverchurn Monument",
+    )
 
     def start(self, seed):
         game = self.session(seed)
@@ -46,8 +36,7 @@ class SelectedGraveyardCountMillTests(InheritedNativeFixture, unittest.TestCase)
         for card in (source, crypt, key):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         return game, source, crypt, key
 
     def offered(self, game, source):

@@ -1,6 +1,7 @@
 """Pinned CR 303.4, 608.2b and 702.5: live fixed Enchant restrictions."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -9,12 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.aura import parse_enchant_line, TypedEnchantSpec
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedCharacteristicEnchantCompilerTests(unittest.TestCase):
@@ -82,15 +81,9 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'fixed-enchant.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-characteristic-enchant-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fixed Enchant', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed Enchant', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def fixture(self, name, seed):
         session = self.session(seed)
@@ -112,8 +105,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
                     bear = self.add(session.engine, 'Centaur Courser', seat='B')
                 initial_power = 2 if pending else 3
                 growth = self.add(session.engine, 'Giant Growth', zone='hand')
-                self.prepare(session, mana={'U':5,'G':4,'C':8})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'U':5,'G':4,'C':8})
                 self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
                 command = {'action_id':'cast:'+aura.ref, 'targets':[bear.ref], 'pay':'auto'}
                 before = authoritative_state_hash(session.state)
@@ -139,8 +131,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
             with self.subTest(name=name, pending=pending):
                 session, aura, bear, private = self.fixture(name, 71013010+pending)
                 jump = self.add(session.engine, 'Jump', zone='hand')
-                self.prepare(session, mana={'U':5,'W':4,'G':4,'C':8})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'U':5,'W':4,'G':4,'C':8})
                 self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
                 self.cast(session, 'A', aura, [bear.ref])
                 if not pending:
@@ -159,8 +150,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
         session, aura, bear, private = self.fixture('Threads of Disloyalty',71013020)
         courser = self.add(session.engine, 'Centaur Courser', seat='B')
         bounce = self.add(session.engine, 'Unsummon', zone='hand')
-        self.prepare(session, mana={'U':5,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':5,'C':8})
         self.assertTrue(self.binding(session, aura)['strict_capability_ready'])
         before = authoritative_state_hash(session.state)
         rejected = session.act('pilot:A',{'action_id':'cast:'+aura.ref,'targets':[courser.ref],'pay':'auto'})
@@ -194,8 +184,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
         entrant = self.add(session.engine, 'Generic Fixed Enchant Return', zone='hand')
         insect = self.add(session.engine, 'Deadly Insect', seat='B')
         private = self.add(session.engine, 'Generic Bound Growth', seat='C', zone='hand')
-        self.prepare(session, mana={'U':5,'G':4,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':5,'G':4,'C':8})
         for card in (aura, entrant, insect):
             self.assertTrue(self.binding(session, card)['strict_capability_ready'])
         before = authoritative_state_hash(session.state)
@@ -210,8 +199,7 @@ class FixedCharacteristicEnchantRuntimeTests(unittest.TestCase):
         command = {'action_id':'choose','aura_target':insect.ref}
         self.assertFalse(session.act('pilot:B',command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act('pilot:A',command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, 'pilot:A',command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield', session.state.cards[aura.object_id].zone)
         self.assertEqual(insect.object_id, session.state.cards[aura.object_id].attached_to)

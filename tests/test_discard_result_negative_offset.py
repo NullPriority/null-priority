@@ -1,4 +1,5 @@
 """Pinned CR107.1b/121.2c/701.9: each committed discard count minus one."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from types import SimpleNamespace
 import json,unittest
@@ -191,6 +192,8 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
     def test_actual_draw_limit_keeps_discard_counts_and_other_players_draws(self):
         s=self.session(715040);self.hands(s,{'A':3,'B':3,'C':1,'D':3})
         limiter=self.add(s.engine,'Narset, Parter of Veils',seat='B')
+        limiter.counters['loyalty']=5
+        limiter.annotations['loyalty_initialized']=True
         source=self.add(s.engine,'Dark Deal',zone='hand');self.assert_closed(s,source);self.assert_closed(s,limiter)
         self.prepare(s,mana={'C':2,'B':1});self.checkpoint(s);self.cast(s,'A',source)
         self.assertIsNone(self.resolve(s))
@@ -274,8 +277,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
                 incoming = {seat: [game.state.cards[oid]
                                    for oid in game.state.players[seat].zones["hand"] if oid != source.object_id]
                             for seat in "ABCD"}
-                self.prepare(game, mana={"C": 3, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"C": 3, "B": 1})
                 self.cast(game, "A", source)
                 self.assertEqual("choice.apnap", self.resolve(game).kind)
                 self.assertEqual(["pilot:B"], game.pending_principals())
@@ -317,9 +319,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         game = self.session(715117)
         self.hands(game, {"A": 1})
         source = self.add(game.engine, "Syphon Mind", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 3, "B": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 3, "B": 1})
         self.cast(game, "A", source)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([1, 0, 0, 0], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
@@ -333,9 +333,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.hands(game, {"B": 1, "C": 1})
         self.add(game.engine, "Lightning Bolt", seat="D", zone="hand")
         source = self.add(game.engine, "Scythe Specter")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.attack(game, [(source, "B")])
         self.assertEqual(0, self.trigger_count(game, source))
         self.until(game, lambda current: self.trigger_count(current, source) == 1)
@@ -349,8 +347,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.assertFalse(game.act("pilot:A", cmd).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
             self.assertTrue(all(game.state.cards[key].zone == "hand" for key in selected))
-            chosen = game.act("pilot:" + seat, cmd)
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, game.act, "pilot:" + seat, cmd)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(all(game.state.cards[key].zone == "graveyard" for key in selected))
         self.assertEqual([40, 33, 37, 40], [game.state.players[p].life for p in "ABCD"])
@@ -373,9 +370,7 @@ class ReducedDiscardResultNativeTests(InheritedNativeFixture,unittest.TestCase):
                 source = self.add(game.engine, "Night Patrol")
                 if redirect:
                     self.add(game.engine, "Rest in Peace", seat="D")
-                self.assert_closed(game, source)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source)
                 self.attack(game, [(source, "B")])
                 self.assertEqual(1, self.trigger_count(game, source))
                 result = self.resolve(game)

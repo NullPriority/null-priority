@@ -1,5 +1,6 @@
 """The enchanted-player declaration yields the two distinct Zombie recipients."""
 
+import native_database_fixture as native_fixture
 import json
 import unittest
 from pathlib import Path
@@ -9,11 +10,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_to_player
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.attack_batches import ATTACKING_OPPONENT_TOKEN_FIELD, attacking_opponent_token_effects
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -47,11 +45,7 @@ class CurseOfDisturbanceTests(InheritedNativeFixture, unittest.TestCase):
             files.append(path)
         db = folder / "curse-of-disturbance.sqlite3"
         build_fixture_database(files, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(CURSE, [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [COMMANDER])
+        native_fixture.finish_native_database(cls, db, deck_name='Curse of Disturbance', land='Generic Bound Plains')
 
     def test_disturbance_creates_one_per_current_eligible_attacking_seat(self):
         for mode in ("hostile_attack", "own_attack", "attacker_left"):

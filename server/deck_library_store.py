@@ -16,7 +16,7 @@ from .deck_discovery import (
     public_deck_definition, public_deck_details, public_deck_row,
 )
 from .deck_follows import (
-    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
+    SharedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
     followed_revision_row, public_deck_view, published_revision_rows, revision_counts,
 )
 from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
@@ -79,6 +79,45 @@ class DeckLibraryStore:
         def _save_library_deck(
             self, connection: sqlite3.Connection, guest_id: str, definition: DeckDefinition, **kwargs: Any,
         ) -> dict[str, Any]: ...
+
+    def _save_room_submission(
+        self, connection: sqlite3.Connection, guest_id: str, deck: DeckDefinition, *,
+        deck_id: str, fingerprint: str, now: str, preflight: dict[str, Any],
+        import_visibility: str | None, followed_source: SharedDeckSource | None,
+        saved_source_id: str | None, precon_source_id: str | None,
+    ) -> tuple[str | None, dict[str, Any]]:
+        """Freeze the submission and optionally save a separate editable copy in one transaction."""
+        if import_visibility in ("public", "private"):
+            draft = self._save_library_deck(
+                connection, guest_id, deck, fingerprint=fingerprint, previous_id=None,
+                public=import_visibility == "public",
+            )
+            saved_source_id = draft["id"]
+            preflight = {**preflight, "primer_source_deck_id": saved_source_id}
+        elif import_visibility == "session":
+            preflight = {**preflight, "session_only": True}
+        if followed_source is not None:
+            preflight = followed_source.bind_submission(connection, guest_id, preflight)
+        connection.execute(
+            """
+            INSERT INTO decks(
+                deck_id, owner_guest_id, name, deck_list_fingerprint,
+                definition_json, preflight_json, created_at, library_removed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                deck_id,
+                guest_id,
+                deck.name,
+                fingerprint,
+                json.dumps(deck.to_dict(), sort_keys=True),
+                json.dumps(preflight, sort_keys=True),
+                now,
+                now if (followed_source is not None or saved_source_id is not None
+                        or precon_source_id is not None or import_visibility == "session") else None,
+            ),
+        )
+        return saved_source_id, preflight
 
     def public_decks(
         self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
@@ -149,13 +188,20 @@ class DeckLibraryStore:
         with self._connection() as connection:
             return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id, liked=liked)]
 
-    def followed_deck_for_play(self, guest_id: str, lineage_id: str, *, liked: bool = False) -> FollowedDeckSource:
+    def public_deck_for_play(self, deck_id: str) -> SharedDeckSource:
+        with self._connection() as connection:
+            row = public_deck_row(connection, deck_id)
+        if row is None:
+            raise StoreNotFound("This deck is no longer public. Choose another deck.")
+        return SharedDeckSource(None, deck_id, public_deck_definition(row))
+
+    def followed_deck_for_play(self, guest_id: str, lineage_id: str, *, liked: bool = False) -> SharedDeckSource:
         with self._connection() as connection:
             rows = followed_deck_rows(connection, guest_id, lineage_id, liked=liked)
         if not rows or rows[0]["deck_id"] is None or rows[0]["creator"] is None:
             raise StoreNotFound("Followed deck is no longer public or in your library")
         row = rows[0]
-        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row), liked=liked)
+        return SharedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row), liked=liked)
 
     def followed_deck_revision(
         self, guest_id: str, lineage_id: str, revision_id: str,

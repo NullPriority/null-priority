@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -7,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import (
     TURN_CAST_GRANT_HANDLER,TURN_CAST_EXILE_HANDLER,TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_EXILE_CAPABILITY as EXILE,TURN_CAST_TAPPED_CAPABILITY as TAPPED,TurnCastGrantSpec,
@@ -19,6 +17,7 @@ from quorune.rules.cast_grant_riders import CAST_GRANT_RIDER_FIELD as FIELD,Cast
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Kess, Dissident Mage','Edgar, Master Machinist')
 
@@ -47,11 +46,9 @@ class TurnCastRiderTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'turn-riders.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/turn-cast-rider-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bound granted-cast followups',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Bound granted-cast followups')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def one_grant(self,s,spell):
         options=self.grants(s,spell);self.assertEqual(1,len(options),self.options(s,spell));return options[0]
@@ -86,8 +83,14 @@ class TurnCastRiderTests(unittest.TestCase):
             with self.assertRaises((ValueError,TypeError)):TurnCastGrantSpec.from_dict(changed)
         for bad in (line+' Draw a card.',line.replace('artifact spell','creature spell'),line.replace('enters tapped','enters untapped')):
             self.assertIsNone(turn_cast_grant_handler(bad))
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
+        raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=TURN_CAST_SERRA_CAPABILITY]
+        without_serra=CapabilityRegistry(raw);without_serra.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Maestros Ascendancy','Serra Paragon'):
-            ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
+            reg=without_serra if name=='Serra Paragon' else self.registry
+            ir=compile_oracle_card(self.db.lookup(name),capability_registry=reg,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)
         binding=CastGrantRiderBinding('graveyard_exile','spell:1','A','source:1')
         self.assertEqual(binding,CastGrantRiderBinding.from_dict(binding.to_dict()))
@@ -147,7 +150,16 @@ class TurnCastRiderTests(unittest.TestCase):
         private=self.add(s.engine,'Generic Bound Growth',seat='C',zone='hand')
         self.prepare(s,mana={'C':5,'U':2,'R':1});self.checkpoint(s)
         options=[o for o in self.grants(s,spell) if 'Buyback' in o.get('label','')];self.assertEqual(1,len(options),self.options(s,spell))
-        self.use(s,spell,options[0],{'C':4,'U':2},[target.ref]);self.assertIsNone(self.resolve(s))
+        self.use(s,spell,options[0],{'C':4,'U':2},[target.ref])
+        # CR 616.1e / 702.27a: Kess exile and paid Buyback both replace stack -> graveyard.
+        choice=self.resolve(s);self.assertIsNotNone(choice)
+        self.assertEqual(('replacement.order',['A']),(choice.kind,list(choice.actors)))
+        legal=choice.payload_by_actor['A']['legal_actions'][0]['choice_schema']['replacement']['legal_values']
+        logical_id=s.state.cards[spell.object_id].logical_object_id
+        buyback_id=f'rule:buyback:{logical_id}';exile_id=f'cast-grant:graveyard_exile:{logical_id}'
+        self.assertEqual({buyback_id,exile_id},set(legal))
+        chosen=s.act('pilot:A',{'action_id':'choose','replacement':buyback_id});self.assertTrue(chosen.ok,chosen.summary)
+        self.assertIsNone(self.resolve(s))
         current=s.state.cards[spell.object_id];self.assertEqual('hand',current.zone);self.assertNotIn(FIELD,current.annotations)
         normal=next(o for o in self.options(s,discard) if o['id']=='normal')
         self.use(s,discard,normal,{'C':1,'R':1},discard_cards=[current.ref]);s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))
@@ -240,7 +252,7 @@ class TurnCastRiderTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         from quorune import zone_object_state as owner
         for name,capability,method in ((NAMES[0],EXILE,'test_actual_kess_graveyard_cast_exiles_original_and_spends_its_quota'),

@@ -1,40 +1,28 @@
 """Opponent land entry uses the event controller and the original trigger source (CR 400.7, 603.2, 608.2c)."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_player_result_shapes import is_closed_fixed_event_player_result_program
-from scripts.build_test_database import build_fixture_database
 
 NAME = "Nightshade Harvester"
 PROFILE = "commander_review"
 
 
 class NightshadeHarvesterTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-land-entry.sqlite3"
-        fixture_dir = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixture_dir / "nightshade-harvester-cards.json",
-            fixture_dir / "bound-effect-program-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Opponent land entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="opponent-land-entry.sqlite3",
+        sources=(
+            "nightshade-harvester-cards.json",
+            "bound-effect-program-cards.json",
+        ),
+        deck_name="Opponent land entry",
+    )
 
     def test_full_clause_preserves_order_and_keeps_neighboring_shapes_closed(self):
         card = self.db.lookup(NAME, fuzzy=False)

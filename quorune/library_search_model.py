@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
+from .carddb import PhysicalLayout
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .committed_land_search_model import COMMITTED_LAND_SEARCH_VERSION
 from .object_predicate import ObjectQuerySpec, object_query_capabilities
@@ -219,8 +220,12 @@ def printed_mana_cost_artifact_search_candidate_matches(
     """
     if zone != "library":
         return False
-    if record.layout in {"modal_dfc", "transform"}:
+    if PhysicalLayout.read(record.layout).double_faced:
         if len(record.faces) != 2 or not isinstance(record.faces[0], Mapping):
+            return False
+        mana_cost = record.faces[0].get("mana_cost")
+    elif PhysicalLayout.read(record.layout) is PhysicalLayout.MELD and record.faces:
+        if not isinstance(record.faces[0], Mapping):
             return False
         mana_cost = record.faces[0].get("mana_cost")
     else:
@@ -1202,11 +1207,11 @@ def _counted_search_leaf_is_closed(
     if destination == "battlefield" and (not types or types - _PERMANENT_TYPES):
         return False
     if "names" in selector:
+        from .rules.fuse import single_rules_name
         names = selector["names"]
         if (
             not isinstance(names, (list, tuple)) or len(names) != 1
-            or type(names[0]) is not str or not names[0].strip()
-            or "\n" in names[0]
+            or not single_rules_name(names[0])
         ):
             return False
     if "mana_value" in selector:
@@ -1369,8 +1374,9 @@ class FixedCountedLibrarySearchTemplate:
         if (not self.different_names or self.count != 5 or not self.optional_count
                 or self.destination != "hand" or not self.reveal or self.enters_tapped):
             return False
+        from .rules.fuse import single_rules_name
         name = self.selector.get(DISTINCT_DRAGON_EXCLUDED_NAME_FIELD)
-        return (type(name) is str and bool(name) and name == name.strip() and "\n" not in name and "\r" not in name
+        return (single_rules_name(name)
                 and FrozenMap(self.selector) == FrozenMap(
                     {"subtypes_any": ["dragon"], DISTINCT_DRAGON_EXCLUDED_NAME_FIELD: name},
                 ))

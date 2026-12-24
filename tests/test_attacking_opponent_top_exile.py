@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -7,13 +8,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_exile import INCARNATION_PLAY_FIELD, current_opponent_library_exile_play_permission
 from quorune.opponent_library_exile_model import ATTACKING_OPPONENT_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
@@ -27,11 +26,7 @@ class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
             "event-player-modifier-cards", "battlefield-target-reduction-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attacking opponent top exile", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Attacking opponent top exile")
 
     def top(self, game, name, reference):
         top = self.add(game.engine, name, seat="A", zone="library", ref=reference)
@@ -58,8 +53,7 @@ class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Island", "Island", "Plains", "Plains")):
             self.add(game.engine, name, ref=f"rhetoric-mana-a-{index}")
         self.add(game.engine, "Island", seat="B", ref="rhetoric-mana-b")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, list(zip(attackers, ("B", walker.ref, walker.ref, "C"), strict=True)))
         self.assertEqual(1, self.trigger_count(game, source))
         for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
@@ -108,8 +102,7 @@ class AttackingOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
                         game.engine.move_card(oid, "graveyard", log=False, semantic_events=False)
                 else:
                     land = self.top(game, "Mountain", "rhetoric-mountain")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 defender = "D" if mode == "other" else walker.ref
                 self.attack(game, [(card, defender) for card in attackers])
                 self.assertEqual(int(mode != "other"), self.trigger_count(game, source))

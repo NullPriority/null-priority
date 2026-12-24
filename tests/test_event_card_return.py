@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -8,6 +10,7 @@ from unittest import mock
 
 from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import event_card_return_effect, event_card_return_intent
@@ -68,7 +71,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         registry = load_default_capability_registry()
         text = "When this creature dies, return it to the battlefield tapped under its owner's control with a +1/+1 counter on it."
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for dependency in ('zone.return.fixed_event_battlefield', 'counter.producer.effect_entry', 'zone.change.destination_replacement'):
             value = deepcopy(raw)
             row = next(c for c in value['capabilities'] if c['id'] == dependency)
@@ -87,7 +90,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         import json
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         record = payment_record("When this creature dies, return it to its owner's hand.")
         for id in ('zone.return.fixed_event_card', 'trigger.event.normalized_zone_change', 'zone.change.destination_replacement'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)
@@ -174,7 +177,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
             ("fixed-kicked-spell-condition-existing-owner-v1", "resolution.effect.fixed_cast_fact",
              replace(payment_record("Kicker {1}{U}\nDraw two cards. If this spell was kicked, you gain 3 life.", type_line="Sorcery"), keywords=("Kicker",))),
         )
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         registry = load_default_capability_registry()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "probe-binding.sqlite3"
@@ -225,7 +228,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         from scripts.work_selection_cohort_measurements import _measurement
         import json
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in ('trigger.source.fixed_maintenance', 'zone.return.fixed_event_card'):
             row = next(r for r in raw['capabilities'] if r['id'] == capability)
             row.update(status='blocked', blockers=['Independent batch baseline'])
@@ -279,9 +282,7 @@ class EventCardReturnActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Event return deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed, *, seats='ABCD'):
         config = GameConfig(seed=seed, auto_pass_empty_priority=False)
@@ -362,10 +363,9 @@ class EventCardReturnActionTests(unittest.TestCase):
                 self.assertTrue(passed.ok, passed.summary)
             offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
             action = next(row for row in offered if row['id'] == 'cast:' + spell.ref)
-            result = session.act('pilot:A', {
+            result = scenario.accepted_action(self, session.act, 'pilot:A', {
                 'action_id': action['id'], 'pay': 'auto', 'sacrifice_cards': [sacrificed.ref],
             })
-            self.assertTrue(result.ok, result.summary)
             trigger, = (item for item in session.state.stack if item.source_object_id == cauldron.object_id)
             self.assertEqual('A', trigger.controller)
             self.assertEqual('A', trigger.context['previous_controller'])
@@ -621,8 +621,7 @@ class EventCardReturnActionTests(unittest.TestCase):
         self.assertEqual(['pilot:A'], list(session.pending_principals()))
         player = session.state.players['A']
         before = sum(player.mana_pool.values())
-        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', 'pay': True})
         self.assertEqual(before - 4, sum(player.mana_pool.values()))
 
     def test_nim_paid_return_requires_attachment_authority_and_exact_compiler_result(self):
@@ -645,8 +644,9 @@ class EventCardReturnActionTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", missing_result.status)
 
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(path.read_bytes())
+        raw = read_capability_registry_document(path)
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for capability in ("zone.return.fixed_paid_death_equipment", "attachment.action.fixed_source"):
@@ -760,17 +760,11 @@ class EventCardReturnActionTests(unittest.TestCase):
 
 
 class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-sacrifice-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-sacrifice-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Opponent sacrifice return", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-sacrifice-return.sqlite3",
+        sources=("opponent-sacrifice-return-cards.json",),
+        deck_name="Opponent sacrifice return",
+    )
 
     def source(self, game):
         source = self.add(game.engine, "It That Betrays", ref="sacrifice-watcher")
@@ -780,8 +774,7 @@ class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
 
     def start(self, game, *, actor="A", active="A", mana=None):
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=actor, active=active, mana=mana)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=actor, active=active, mana=mana)
 
     def submit(self, game, seat, response, *, accepted=True):
         before = authoritative_state_hash(game.state)

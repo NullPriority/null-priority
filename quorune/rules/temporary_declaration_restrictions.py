@@ -212,12 +212,14 @@ def current_declaration_restrictions(
 ) -> tuple[CurrentDeclarationRestriction, ...]:
     """Compose live static restrictions with resolution-created rules."""
 
+    from ..maximum_hand_size import collect_game_rule_effects
+
     result: list[CurrentDeclarationRestriction] = []
     live_rules = any(
-        isinstance(effect, ResolutionDeclarationRuleEffect)
-        and isinstance(effect.restriction, DeclarationRestrictionTemplate)
-        and effect.live_query is not None
-        for effect in host.state.continuous_effects or ()
+        entry.kind == "resolution_declaration_rule"
+        and isinstance(entry.spec.restriction, DeclarationRestrictionTemplate)
+        and entry.spec.live_query is not None
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
     )
     for source in sorted(
         host.state.cards.values(), key=lambda value: value.ref
@@ -319,6 +321,8 @@ def source_controlled_block_node_capabilities(effects, target_schema):
 
 
 def source_controlled_block_program_dependencies(program):
+    if owners := controlled_goad_dependencies(program):
+        return owners
     owners = source_controlled_block_node_capabilities(program.effects, program.target_schema)
     if owners is None:
         return ()
@@ -334,7 +338,8 @@ def apply_source_controlled_block(host, item, effect, *, actor, reason):
     from ..declaration_rule_effects import ControlledDeclarationSource, SOURCE_CONTROLLED_BLOCK_FIELD
     from ..errors import GameRuleError
 
-    expected = dict(source_controlled_block_effects()[0])
+    paired = effect.get(SOURCE_CONTROLLED_BLOCK_FIELD) == 2
+    expected = dict(controlled_goad_effect() if paired else source_controlled_block_effects()[0])
     expected["card"] = effect.get("card")
     actual = {key: value for key, value in effect.items() if key != "_runtime_source"}
     if type(effect.get(SOURCE_CONTROLLED_BLOCK_FIELD)) is not int or actual != expected:
@@ -343,6 +348,7 @@ def apply_source_controlled_block(host, item, effect, *, actor, reason):
     program = host.semantics.get(item.semantic_key) if item is not None else None
     owners = source_controlled_block_program_dependencies(program) if program is not None else ()
     if (item is None or item.controller != actor or item.context.get("currently_resolving") is not True
+            or program is None or paired != (program.event == "permanent.enter.self")
             or not owners or not host.semantic_program_is_current_trusted(program)
             or not set(owners) <= set(program.capability_dependencies)
             or effect["card"] is not None and tuple(item.targets) != (effect["card"],)
@@ -359,6 +365,8 @@ def apply_source_controlled_block(host, item, effect, *, actor, reason):
     controlled = ControlledDeclarationSource(
         ContinuousObjectIdentity(card.object_id, card.logical_object_id), actor, source_continuity_snapshot(card),
     )
+    if paired:
+        return _commit_controlled_goad(host, source, controlled, card, target, actor)
     rule = create_resolution_declaration_rule_effect(
         host, source=source, targets=(target,), restriction=temporary_declaration_restriction("cant_block"),
         duration=ContinuousEffectDuration.UNTIL_SOURCE_CONTROL_CHANGES, controlled_source=controlled,
@@ -368,3 +376,78 @@ def apply_source_controlled_block(host, item, effect, *, actor, reason):
     host._log(actor, "combat.declaration_rule", "The targeted creature cannot block while control of the source lasts.",
               {"object": target.ref, "source": card.ref, "reason": reason}, changed_objects=[target.object_id])
     return target.ref
+
+
+PAIR_TEMPLATE = "entry-controlled-paired-goad-v1"
+ATTACK_TEMPLATE = "goaded-attack-batch-counter-v1"
+
+
+def controlled_goad_effect():
+    from ..declaration_rule_effects import SOURCE_CONTROLLED_BLOCK_FIELD
+    return {"op": "grant_declaration_restriction_until_end_of_turn", "card": "$target.0",
+            "restriction": "paired_goad", SOURCE_CONTROLLED_BLOCK_FIELD: 2}
+
+
+def goad_trigger_parts(attack):
+    from .event_damage_sources import goaded_attack_condition
+    from .p2_sa_06 import KANG_ATTACK_CAPABILITY, KANG_ATTACK_DEPS, KANG_ETB_CAPABILITY, KANG_ETB_DEPS
+    schema = {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+              "count": 1, "controller_relation": "you" if attack else "opponent"}
+    if attack:
+        counter = {"op": "place_counters", "card": "$target.0", "counter": "+1/+1", "amount": 1, "source": "$source"}
+        caps = (*KANG_ATTACK_DEPS, KANG_ATTACK_CAPABILITY, "counter.producer.fixed_effect",
+                "counter.producer.fixed_event_trigger", "target.revalidate_resolution")
+        return ATTACK_TEMPLATE, "creature.attacks", goaded_attack_condition(), schema, counter, caps
+    caps = (*KANG_ETB_DEPS, KANG_ETB_CAPABILITY, SOURCE_CONTROLLED_BLOCK_CAPABILITY,
+            "combat.declaration.typed_components", "target.revalidate_resolution")
+    return PAIR_TEMPLATE, "permanent.enter.self", None, schema, controlled_goad_effect(), caps
+
+
+def controlled_goad_dependencies(program):
+    from .p2_sa_06 import KANG_ATTACK_CAPABILITY, KANG_ETB_CAPABILITY
+    from ..declaration_rule_effects import SOURCE_CONTROLLED_BLOCK_FIELD
+    from ..replacement.immutable import thaw_value
+    template = program.provenance.get("template_id")
+    if (template not in (PAIR_TEMPLATE, ATTACK_TEMPLATE)
+            and not {KANG_ATTACK_CAPABILITY, KANG_ETB_CAPABILITY}.intersection(program.capability_dependencies)
+            and not any(row.get(SOURCE_CONTROLLED_BLOCK_FIELD) == 2 for row in program.effects)):
+        return ()
+    attack = template == ATTACK_TEMPLATE
+    expected, event, condition, schema, effect, caps = goad_trigger_parts(attack)
+    if (template != expected or program.event != event or program.active_zone != "battlefield"
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or thaw_value(program.target_schema) != schema or type(program.target_schema["count"]) is not int
+            or thaw_value(program.event_condition) != condition or thaw_value(program.effects) != [effect]
+            or type(program.effects[0]["amount" if attack else SOURCE_CONTROLLED_BLOCK_FIELD]) is not int
+            or ("one_or_more_event_batch" in program.coverage) != attack
+            or attack and program.event_condition["value"] is not True):
+        raise ValueError("Goad requires the complete controlled pair or one declared attack batch")
+    return caps
+
+
+def _commit_controlled_goad(host, source, controlled, card, target, actor):
+    from ..errors import GameRuleError
+    requirement = DeclarationRequirementTemplate("intrinsic-attack-each-combat-if-able-v1", "attack", "attack_each_combat")
+    affected = []
+    for creature in (card, target):
+        if host._goad_prohibition_source(creature) is not None:
+            continue
+        rule = create_resolution_declaration_rule_effect(
+            host, source=source, targets=(creature,), restriction=requirement,
+            duration=ContinuousEffectDuration.UNTIL_SOURCE_CONTROL_CHANGES, controlled_source=controlled,
+        )
+        if rule is None:
+            raise GameRuleError("Controlled goad needs the declaration journal")
+        affected.append(creature.ref)
+    host._log(actor, "combat.goad.controlled", "Goad lasts while the source remains under your control.",
+              {"objects": affected, "source": card.ref})
+    return affected
+
+
+def controlled_goaders(state, card):
+    if card.zone != "battlefield" or card.phased_out or not state.continuous_effects:
+        return ()
+    return tuple(sorted({rule.controlled_source.controller
+                         for rule in active_resolution_declaration_rule_effects(state, card)
+                         if rule.controlled_source is not None
+                         and isinstance(rule.restriction, DeclarationRequirementTemplate)}))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import json
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import minimal_card_record
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.destruction_templates import (
     targeted_destruction_effect_template,
@@ -23,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def record(
@@ -31,7 +34,7 @@ def record(
     suffix: int,
     type_line: str = "Instant",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=f"Fixed Direct Target {suffix}",
         mana_cost="{1}{B}",
@@ -40,17 +43,8 @@ def record(
         type_line=type_line,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -407,10 +401,7 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_current_effective_color_count_governs_offer_command_and_resolution(self):
         session = make_session(
@@ -482,6 +473,8 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
                 source_ref=None,
                 target_schema=schema,
             )
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         self.assertFalse(engine._revalidate_resolution_targets(item))
         self.assertNotIn(item, engine.state.stack)
         self.assertEqual("battlefield", target.zone)
@@ -656,12 +649,23 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
                 ],
             )
         )
+        effect_program = SemanticProgram(
+            key="fixture:characteristic-target-exile-effect",
+            label="Characteristic-target exile replacement",
+            oracle_id=source.oracle_id,
+            ability_id="trigger:front:characteristic-target-exile",
+            effects=template.effects,
+            target_schema=schema,
+            trust_level="provisional",
+        )
+        engine.semantics.put(effect_program)
         item = StackItem(
             stack_id="characteristic-target-exile-replacement",
             ref="S-characteristic-target-exile-replacement",
             kind="triggered_ability",
             controller="B",
             label="Characteristic-target exile replacement",
+            semantic_key=effect_program.key,
             targets=selected,
             visibility=list(engine.seats),
             context={
@@ -675,6 +679,8 @@ class FixedDirectTargetRuntimeTests(unittest.TestCase):
         )
         engine.state.stack.append(item)
 
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         with patch.object(
             type(engine),
             "semantic_program_is_current_trusted",
@@ -710,8 +716,7 @@ class NoncreatureSubtypeTargetRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/noncreature-subtype-targets.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Subtype target',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
     add=_Witnesses.add
@@ -819,14 +824,10 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Direct token targets", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                   DeckEntry("Generic Bound Plains", 20)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _choose(self, session, **fields):
-        result = session.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **fields})
 
     def _trigger_targets(self, session):
         self.assertEqual("semantic.target", self.resolve(session).kind)
@@ -844,8 +845,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         })
         victim = engine._resolve_object("B", opposing, zones={"battlefield"})
         private = session.state.cards[session.state.players["D"].zones["hand"][0]]
-        self.prepare(session, mana={"B": 1, "G": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1, "G": 1})
         self.pay_cast(session, source, payment={"B": 1, "G": 1})
         self.assertEqual({opposing, creature}, set(self._trigger_targets(session)))
         self.assertIsNone(session.packet("pilot:C", full=True)["decision"])
@@ -878,8 +878,7 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         opposing, = engine.create_token("C", name="Clue")
 
         self.assertTrue(self.binding(session, collector)["strict_capability_ready"])
-        self.prepare(session, mana={"B": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"B": 1})
         self.pay_cast(session, rites, payment={"B": 1}, sacrifice_cards=[collector.ref])
         self.assertEqual("graveyard", session.state.cards[collector.object_id].zone)
         self.assertEqual([ref], self._trigger_targets(session))
@@ -915,18 +914,16 @@ class DirectTokenTargetRuntimeTests(unittest.TestCase):
         target = engine._resolve_object("B", fresh, zones={"battlefield"})
         target.counters["charge"] = 1
         self.assertTrue(self.binding(session, source)["strict_capability_ready"])
-        self.prepare(session, mana={"C": 2, "U": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 2, "U": 1})
         action, = [row for row in self.actions(session) if row["id"].startswith(f"activate:{source.ref}:")]
         self.assertEqual([fresh], action["target_schema"]["legal_refs"])
         command = {"action_id": action["id"], "targets": [fresh], "pay": "manual", "payment": {"C": 1}}
         self.reject(session, {**command, "targets": [older]}, seat="A")
-        activated = session.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, session.act, "pilot:A", command)
         valid = self.resume(session)
         self.assertIsNone(self.resolve(valid))
         copied, = [card for card in valid.state.cards.values() if card.is_token and card.owner == "A"]
-        self.assertEqual("Clue", valid.engine.display_name(copied.object_id))
+        self.assertEqual("Clue Token", valid.engine.display_name(copied.object_id))
         self.assertTrue(copied.tapped)
         self.assertEqual({}, copied.counters)
         self.replay(valid, load=True)

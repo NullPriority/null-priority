@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { resolutionPlan } from "../src/tabletop/motion/resolutionPlan.ts";
 import { takes } from "../src/tabletop/audio/takes.ts";
 import { output, speakOverTable } from "../src/tabletop/audio/output.ts";
-import { joinSeconds, sequenceWindow, validRecording } from "../src/tabletop/audio/recordedScore.ts";
+import { joinSeconds, sequenceWindow, validRecording, warmIntro } from "../src/tabletop/audio/recordedScore.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonValue } from "../src/generated/protocol.ts";
@@ -720,6 +720,22 @@ test("recorded scores stay on the sample grid through the last-to-first overlap"
     assert.ok(Math.abs(a.start + a.duration - b.start - joinSeconds) < 1e-9);
     assert.equal(a.offset, .1);
   }
+});
+
+test("arrival shares only the opening download unless the first section is short", (t) => {
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    requests.push(url);
+    return new Response("sample");
+  });
+  const song = { world: "grove" as const, title: "Test", release: "1234567890123456", tempo: 90,
+    lead: 4410, sampleRate: 44100, parts: [17 * 44100, 17 * 44100] };
+  warmIntro(song);
+  warmIntro(song);
+  assert.deepEqual(requests, ["/assets/score/grove/1234567890123456/0.mp3"]);
+  warmIntro({ ...song, parts: [44100, 44100] });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1], "/assets/score/grove/1234567890123456/1.mp3");
 });
 
 test("every table has a dedicated local instrumental with a complete loop", () => {

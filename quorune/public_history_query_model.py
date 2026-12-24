@@ -17,6 +17,7 @@ OTHER_HUMAN_ENTRY_CAPABILITY = "condition.history.other_controlled_human_entry"
 OTHER_HUMAN_ENTRY_QUERY_VERSION = 13
 CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION = 14
 CONTROLLED_SUBTYPE_ENTRY_CAPABILITY = "condition.history.controlled_permanent_subtype_entry"
+NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION = 15
 COUNTER_PLACEMENT_HISTORY_CAPABILITY = "condition.history.plus_one_counter_placement"
 COUNTER_PLACEMENT_HISTORY_QUERY_VERSION = 7
 SOURCE_COUNTER_RECEIPT_CAPABILITY = "condition.history.source_counter_receipt"
@@ -64,6 +65,7 @@ class PublicHistoryQuerySpec:
     excluded_name: str | None = None
     excluded_subtype: str | None = None
     source_only: bool = False
+    excluded_origin: str | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in {
@@ -71,7 +73,8 @@ class PublicHistoryQuerySpec:
             NONTOKEN_CREATURE_ENTRY_QUERY_VERSION, OPPONENT_EVENT_THRESHOLD_QUERY_VERSION,
             CREATURE_COUNTER_PLACEMENT_QUERY_VERSION,
             OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION,
-            ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION, OTHER_HUMAN_ENTRY_QUERY_VERSION, CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION,
+            ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION, OTHER_HUMAN_ENTRY_QUERY_VERSION,
+            CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION, NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
         }:
             raise ValueError("Unsupported public history query version")
         relations = ({"graveyard_owner"} if self.schema_version == OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION
@@ -208,11 +211,27 @@ class PublicHistoryQuerySpec:
         if receipt_query and (self.relation != 'any_player' or not self.source_only
                               or self.types_all or self.types_any or self.excluded_types):
             raise ValueError("A counter receipt query requires only the exact source incarnation")
+        if self.schema_version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION:
+            if (
+                self.event != "card_arrived_graveyard"
+                or self.excluded_origin != "battlefield"
+                or self.origin is not None
+                or self.reduction != "count"
+                or self.types_all or self.types_any or self.excluded_types
+                or self.creature_subtype is not None or self.token is not None
+                or self.artifact_subtype is not None or self.exclude_source
+                or self.excluded_name is not None or self.excluded_subtype is not None
+                or self.source_only
+            ):
+                raise ValueError("Non-battlefield graveyard arrival queries require only excluded_origin='battlefield'")
+        elif self.excluded_origin is not None:
+            raise ValueError("Excluded origin requires graveyard arrival query version 15")
 
     def to_dict(self):
         return {'schema_version':self.schema_version,'event':self.event,'relation':self.relation,'types_all':list(self.types_all),
             'types_any':list(self.types_any),'excluded_types':list(self.excluded_types),'reduction':self.reduction,
             **({'origin':self.origin} if self.schema_version==2 else {}),
+            **({"excluded_origin": self.excluded_origin} if self.schema_version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION else {}),
             **({"creature_subtype": self.creature_subtype, "token": self.token} if self.event == "permanent_died" else {}),
             **({"token": self.token} if self.schema_version == NONTOKEN_CREATURE_ENTRY_QUERY_VERSION else {}),
             **({"creature_subtype": self.creature_subtype} if self.schema_version in (OTHER_HUMAN_ENTRY_QUERY_VERSION, CONTROLLED_SUBTYPE_ENTRY_QUERY_VERSION) else {}),
@@ -248,6 +267,8 @@ class PublicHistoryQuerySpec:
             fields.add("source_only")
         elif version == ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION:
             fields.add("artifact_subtype")
+        elif version == NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION:
+            fields.add("excluded_origin")
         if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError('Public history queries have a closed field set')
         return cls(**dict(value))
@@ -455,6 +476,9 @@ def matching_public_history_events(state,controller,spec,*,source_incarnation=No
         if spec.origin is not None:
             if event.origin is None:return None
             if event.origin!=spec.origin:continue
+        if spec.excluded_origin is not None:
+            if event.origin is None:return None
+            if event.origin==spec.excluded_origin:continue
         types=set(event.types)
         if not set(spec.types_all)<=types or spec.types_any and types.isdisjoint(spec.types_any) or not types.isdisjoint(spec.excluded_types):continue
         if spec.token is not None and event.token is not spec.token:

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import islice
 from typing import Literal, NamedTuple, NotRequired, TypedDict
 
+from .outcome_projection import public_outcome
 from .carddb import CardDatabase
 from .discard_effect_origin import DiscardEffectOrigin
 from .event_motion_projection import (
@@ -419,6 +420,7 @@ def live_event_tail(
             result[-1]["counter_event"] = event.event_id
         result.append({
             "id": event.event_id,
+            **(public_outcome(event, row.code) if public else {}),
             "c": row.code,
             "a": row.actor,
             "s": row.summary,
@@ -838,6 +840,21 @@ def public_activity_cards(
                         "card.suspend", "state.commander_zone", "cost.sacrifice", "cascade.resolve",
                         "suspend.cast.resolve"}:
         refs = [details.get(key) for key in ("object", "source", "commander", "card", "spell", "candidate")]
+        if event.code == "stack.cast":
+            from .morph import FACE_DOWN_CAST_METHODS
+            cost_option = details.get("cost_option")
+            base_option = cost_option.split("+", 1)[0] if isinstance(cost_option, str) else None
+            if (details.get("face_down") is True
+                    or base_option in FACE_DOWN_CAST_METHODS
+                    or event.summary.endswith("Face-down spell.")):
+                target_refs = {
+                    details.get(key) for key in ("object", "card", "spell", "candidate")
+                    if isinstance(details.get(key), str)
+                }
+                if target_refs:
+                    refs = [None if ref in target_refs else ref for ref in refs]
+                else:
+                    refs = [None] * len(refs)
         refs += list((details.get("targets") or ())[:4])
     else:
         return []
@@ -1154,6 +1171,13 @@ def compact_activity_summary(
         tapped = " tapped" if details.get("tapped") is True else ""
         return f"Played {name}{tapped}."
     count = details.get("count")
+    if code in {"library.search", "library.shuffle"}:
+        seat = event.actor
+        if isinstance(seat, str) and seat in state.players:
+            if code == "library.shuffle":
+                return f"Seat {seat} shuffled."
+            if type(count) is int and count >= 0:
+                return f"Seat {seat} searched the library and found {count} {'card' if count == 1 else 'cards'}."
     if code in {"card.draw", "card.mill"} and type(count) is int and count > 0:
         seat = details.get("player", event.actor)
         if isinstance(seat, str) and seat in state.players:
@@ -1220,6 +1244,7 @@ def activity_event_page(
     events: Sequence[Event], sequence: int, *,
     visible_to_viewer: Callable[[Event], bool],
     describe: Callable[[Event], CardEventPresentation],
+    is_public: Callable[[Event], bool],
     after: int, limit: int, newest: bool, before: int | None,
 ) -> dict:
     if after < 0:
@@ -1239,6 +1264,7 @@ def activity_event_page(
         row = describe(event)
         result.append({
             "id": event.event_id,
+            **(public_outcome(event, row.code) if is_public(event) else {}),
             "code": row.code,
             "actor": row.actor,
             "summary": row.summary,

@@ -51,7 +51,7 @@ from .rules.event_subscriptions import (
     source_event_intervening_recheck, cast_source_requires_full_discovery,
 )
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
-from .rules.evolve_entrant import evolve_entrant_trigger_context
+from .rules.evolve_entrant import GREATER_POWER_ENTRY_FIELD, evolve_entrant_trigger_context, evolve_event_condition_holds
 from .soulbond_model import SOULBOND_PARTNER_LOGICAL_ID
 from .rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
 from .rules.trigger_source_information import trigger_attachment_context
@@ -101,6 +101,7 @@ from .trigger_participation import (
 
 
 from .discard_effect_origin import OPPONENT_SOURCE_DISCARD_EVENT, event_source_zone
+from .zone_trigger_events import VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
 
 if TYPE_CHECKING:
     from .rules.trigger_limits import TriggerUsagePlan
@@ -113,6 +114,7 @@ _DEPARTURE_EVENTS = frozenset(
         "permanent.graveyard",
         "permanent.leave",
         "spell.countered",
+        VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
     }
 )
 _ENTER_EVENTS = frozenset(
@@ -196,14 +198,14 @@ def semantic_event_value(
         return partner.logical_object_id if partner is not None else None
     locked_controller = context.get(
         "intervening_condition_controller",
-        source.controller,
+        None if source is None else source.controller,
     )
     substitutions = {
         "$source.controller": locked_controller,
-        "$source.owner": source.owner,
-        "$source.ref": source.ref,
-        "$source.object_id": source.object_id,
-        "$active_player": host.state.active_player,
+        "$source.owner": None if source is None else source.owner,
+        "$source.ref": None if source is None else source.ref,
+        "$source.object_id": None if source is None else source.object_id,
+        "$active_player": getattr(getattr(host, "state", None), "active_player", None),
     }
     if isinstance(value, str) and value in substitutions:
         return substitutions[value]
@@ -225,6 +227,8 @@ def semantic_event_value(
 def _entry_condition_actual(host, field, condition, *, source, context):
     from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
 
+    if field == GREATER_POWER_ENTRY_FIELD:
+        return evolve_event_condition_holds(host, source, context, power_only=True)
     if field == NONCAST_ENTRY_COPY:
         from .rules.entry_cast_information import entry_condition_actual
         return entry_condition_actual(host, field, condition, source=source, context=context)
@@ -234,6 +238,14 @@ def _entry_condition_actual(host, field, condition, *, source, context):
 
     if field == GRAVEYARD_COPY_CONDITION:
         return graveyard_copy_condition_actual(condition, context, source)
+    if field == "other_creatures_on_battlefield_at_least":
+        from .rules.event_subscriptions import other_creatures_on_battlefield_at_least_holds
+
+        return other_creatures_on_battlefield_at_least_holds(host, condition, context, controller=source.controller)
+    if field == "first_x_cost_spell_this_turn":
+        from .rules.spell_cast_events import first_x_cost_spell_this_turn_holds
+
+        return first_x_cost_spell_this_turn_holds(host, condition, context, source=source)
     if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
                  'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
         from .rules.entry_cast_information import entry_condition_actual
@@ -319,6 +331,10 @@ def _semantic_condition_actual(
         from .continuous_conditions import greatest_artifact_mana_value_condition
 
         return host._fixed_public_state_condition_holds(source, greatest_artifact_mana_value_condition())
+    if field == "controls_another_nontoken_pirate":
+        from .rules.p2_b1_w02 import controls_another_nontoken_pirate_on_engine
+
+        return controls_another_nontoken_pirate_on_engine(host, source, context.get("controller") or source.controller)
     if field in {EVOLVE_EVENT_CONDITION_FIELD, RENOWN_EVENT_CONDITION_FIELD,INCREMENT_CONDITION_FIELD,
                  'soulbond_self_entry_available', 'soulbond_other_entry_available'}:
         return _keyword_intervening_condition_actual(
@@ -381,6 +397,13 @@ def _semantic_condition_actual(
             raise GameRuleError(str(exc)) from exc
     if field == "source_controller_is_active_player":
         return source.controller == host.state.active_player
+    if field == "defender_is_source_opponent":
+        defender = context.get("defender")
+        if type(defender) is not str or defender not in host.state.players:
+            return False
+        from .team import TeamLedger
+
+        return TeamLedger.read(host.state).are_opponents(source.controller, defender)
     from .extra_combat_model import (
         MAIN_PHASE_EXTRA_COMBAT_CONDITION_FIELD, main_phase_extra_combat_condition, own_main_phase_for_combat,
     )
@@ -627,6 +650,17 @@ def semantic_event_matches(
     )
     if not event_matches or program.active_zone != event_source_zone(event, source_zone or source.zone):
         return False
+    provenance = getattr(program, "provenance", None)
+    linked_paragraph = provenance.get("linked_static_paragraph") if isinstance(provenance, Mapping) else None
+    if linked_paragraph is not None:
+        authorizing_paragraph = context.get("authorizing_paragraph")
+        if (
+            type(linked_paragraph) is not str
+            or not linked_paragraph.strip()
+            or type(authorizing_paragraph) is not str
+            or authorizing_paragraph != linked_paragraph
+        ):
+            return False
     from .rules.event_subscriptions import GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     if event == GRAVEYARD_DEPARTURE_LOOKBACK_EVENT and context.get("to") == "stack":
         from .rules.grouped_graveyard_departure import COVERAGE, DEPARTURE_DRAW_COVERAGE
@@ -635,22 +669,22 @@ def semantic_event_matches(
         if (not {COVERAGE, DEPARTURE_DRAW_COVERAGE}.intersection(program.coverage)
                 and not uses_distinct_turn_graveyard_modes(program.target_schema)):
             return False
-    if self_event and event == "permanent.enter" and "combat.attack.reselect_recipient" in program.capability_dependencies:
+    if self_event and event == "permanent.enter" and (
+        "combat.attack.reselect_recipient" in program.capability_dependencies
+        or "combat.attack.reselect_batch_recipients" in program.capability_dependencies
+    ):
         if host.state.step != "declare_attackers":
             return False
     if self_event and str(context.get("card") or "") != source.ref:
         return False
-    trigger_controller = (
-        str(context.get("previous_controller"))
-        if (
-            self_event
-            and context.get("previous_controller") is not None
-            and event in _DEPARTURE_EVENTS
-        )
-        else source.controller
-    )
+    trigger_controller = source.controller
+    if self_event and context.get("previous_controller") is not None and event in _DEPARTURE_EVENTS:
+        trigger_controller = str(context["previous_controller"])
     if trigger_controller not in host.active_seats:
         return False
+    if "historic-entry-other-controlled-minimum-mana-value" in getattr(program, "coverage", ()):
+        from .rules.historic_entry import matches_historic_entry
+        return matches_historic_entry(host, source, event, context)
     if event == "damage.dealt" and self_event:
         from .rules.combat_return_search import FIELD, qualifies
         if any(FIELD in effect for effect in getattr(program, "effects", ())) and not qualifies(host, context, trigger_controller):
@@ -841,6 +875,38 @@ def _uses_specialized_stack_spell_cast_owner(program: SemanticProgram) -> bool:
     )
 
 
+def _source_is_visible_to_all_players(
+    host: TriggerDiscoveryHost,
+    source: CardInstance,
+    active_zone: str,
+    event: str,
+    *,
+    event_context: Mapping[str, Any] | None = None,
+) -> bool:
+    """CR 603.2f: an object must be visible to all players in order to trigger."""
+    from .command_sources import may_observe
+
+    if source.face_down and active_zone in {"battlefield", "stack", "exile"}:
+        return False
+    if not may_observe(host, source, active_zone):
+        return False
+    if active_zone in {"hand", "library"}:
+        if event_context is not None and event_context.get("source_revealed") is True:
+            return True
+        if event in {
+            "card.cycled",
+            "card.cycled.self",
+            OPPONENT_SOURCE_DISCARD_EVENT,
+            "card.draw.miracle_revealed",
+        }:
+            return (
+                event_context is None
+                or str(event_context.get("card") or "") == source.ref
+            )
+        return False
+    return True
+
+
 def _event_programs_for_source(
     host: TriggerDiscoveryHost,
     source: CardInstance,
@@ -850,6 +916,7 @@ def _event_programs_for_source(
     source_characteristics: Mapping[
         str, Mapping[str, Any]
     ] | None,
+    event_context: Mapping[str, Any] | None = None,
 ) -> tuple[str, Mapping[str, Any], list[tuple[SemanticProgram, GrantedTriggeredAbilitySpec | None]]]:
     """Collect printed and individually bound granted abilities from one current source."""
 
@@ -869,9 +936,21 @@ def _event_programs_for_source(
         programs = command_emblem_programs(host.semantics, source,
             program_is_trusted=host.semantic_program_is_current_trusted)
         return active_zone, characteristics, [(p, None) for p in programs if p.event != 'characteristics.evaluate']
+    from .command_sources import may_observe
+
+    if active_zone in {"hand", "library"} and not _source_is_visible_to_all_players(
+        host, source, active_zone, event, event_context=event_context,
+    ):
+        return active_zone, characteristics, []
+    concealed = (
+        (source.face_down and active_zone in {"battlefield", "stack", "exile"})
+        or not may_observe(host, source, active_zone)
+    )
+    if concealed and active_zone != "battlefield":
+        return active_zone, characteristics, []
     programs = (
         []
-        if source.face_down and active_zone in {"battlefield", "stack"}
+        if concealed
         else [
             program
             for program in host.semantics.programs_for_oracle(
@@ -881,7 +960,7 @@ def _event_programs_for_source(
             if not program.provenance.get("granted_only")
         ]
     )
-    if not (source.face_down and active_zone in {'battlefield','stack'}):
+    if not concealed:
         from .composition_characteristics import copiable_source_trigger_programs
         copied_programs=copiable_source_trigger_programs(host,characteristics,active_zone)
         if copied_programs is not None:programs=copied_programs
@@ -964,6 +1043,7 @@ def _semantic_trigger_context(
         **(
             evolve_entrant_trigger_context(host, context)
             if _condition_mentions_field(selected_condition, EVOLVE_EVENT_CONDITION_FIELD)
+            or _condition_mentions_field(selected_condition, GREATER_POWER_ENTRY_FIELD)
             else {}
         ),
         **(
@@ -1016,6 +1096,13 @@ def _semantic_trigger_context(
         stack_context.pop(DEPARTURE_PLUS_COUNT, None)
     if 'cipher_grant' in program.provenance:
         stack_context['cipher_grant'] = copy.deepcopy(program.provenance['cipher_grant'])
+    # CR 603.1a: "This ability can't be countered" functions while on the stack
+    # as a property of the triggered ability, separate from its effects.
+    if (
+        isinstance(program.provenance, Mapping)
+        and program.provenance.get("cant_be_countered") is True
+    ):
+        stack_context["cant_be_countered"] = True
     from .rules.state_triggers import state_trigger_context
     stack_context.update(state_trigger_context(source,program))
     from .rules.linked_clue_copy import linked_clue_copy_trigger_context
@@ -1288,6 +1375,8 @@ def _source_may_observe_event(source, event, programs, *, context=None, characte
     """Retain sources with shared keywords or a potentially matching subscription."""
     if event == "permanent.enter" and is_evoked_annotation(source.annotations.get("evoked")):
         return True
+    if event == "permanent.graveyard" and "death_exile_life_designation" in source.annotations:
+        return True
     blitz = source.annotations.get("fixed_blitz_designation")
     if isinstance(blitz, Mapping):
         legacy = blitz.get("schema_version", 1) == 1
@@ -1461,7 +1550,9 @@ def _event_source_reader(host, event, discovery_context, *, source_zones, source
             return source.zone, {}, []
         def read():
             return _event_programs_for_source(
-                host, source, event, source_zones=source_zones, source_characteristics=source_characteristics,
+                host, source, event, source_zones=source_zones,
+                source_characteristics=source_characteristics,
+                event_context=discovery_context,
             )
 
         if (event in {"card.leave_graveyard", "card.enter_graveyard", STATE_TRIGGER_EVENT}
@@ -1553,6 +1644,24 @@ def dispatch_semantic_event(
                 trigger_multiplier_copies(
                     host,
                     item=blitz_item,
+                    source=source,
+                    event=event,
+                    context=context,
+                    participation_sources=participation_sources,participation_characteristics=source_characteristics,
+                    ability_characteristics=characteristics,active_zone=active_zone,
+                )
+            )
+        from .rules.death_exile_life_grant import death_exile_life_trigger_item
+
+        death_exile_item = death_exile_life_trigger_item(
+            host, source, event, context, characteristics=characteristics,
+        )
+        if death_exile_item is not None:
+            triggered.append(death_exile_item)
+            triggered.extend(
+                trigger_multiplier_copies(
+                    host,
+                    item=death_exile_item,
                     source=source,
                     event=event,
                     context=context,

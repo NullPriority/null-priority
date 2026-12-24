@@ -1,34 +1,24 @@
 """Native Food payment and recovery from exact committed Mill arrivals."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.milled_permanent_recovery import CAPABILITY, RECOVERY_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 class FoodPaidMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "food-paid-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/food-paid-mill-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Food payment and public Mill", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="food-paid-mill.sqlite3",
+        sources=("food-paid-mill-cards.json",),
+        deck_name="Food payment and public Mill",
+    )
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -79,9 +69,7 @@ class FoodPaidMillTests(InheritedNativeFixture, unittest.TestCase):
         for card in targets:
             card.known_to = []
             card.revealed_to = []
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": 2, "G": 2})
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
         food_tokens = tuple(card for card in game.state.cards.values()

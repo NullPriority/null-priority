@@ -1,36 +1,26 @@
 """The player is targeted. That player chooses a qualifying current creature."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.battlefield_mana_value_query import PERMANENT_MANA_VALUE_QUERY_CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TargetedManaValueSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "bounded.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/targeted-mana-value-sacrifice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Bounded sacrifice", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="bounded.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "targeted-mana-value-sacrifice-cards.json",
+        ),
+        deck_name="Bounded sacrifice",
+    )
 
     def test_upkeep_trigger_and_spell_remain_independently_exact(self):
         source = self.db.lookup("Exile into Darkness")
@@ -74,8 +64,7 @@ class TargetedManaValueSacrificeTests(InheritedNativeFixture, unittest.TestCase)
                     self.assertEqual("hand", spell.zone)
                     self.until(game, lambda current: current.state.phase == "precombat_main")
                 else:
-                    self.prepare(game, mana={"B": 1, "C": 4})
-                    self.checkpoint(game)
+                    scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 4})
                 self.cast(game, "A", spell, ["B"])
                 decision = self.resolve(game)
                 if eligible:

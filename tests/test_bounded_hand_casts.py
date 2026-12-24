@@ -1,4 +1,6 @@
 """Pinned CR 601.3e/608.2g: one current hand spell, with its actual costs."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import json, unittest
 from common import ROOT
@@ -67,8 +69,8 @@ class BoundedHandCastOfferModelTests(unittest.TestCase):
             self.assertEqual('free',kwargs['resolving_payment']);self.assertEqual('hand',kwargs['resolving_origin'])
             return SimpleNamespace(offer=SimpleNamespace(to_dict=lambda **ignored:{'face':kwargs['face_name'],'label':'Canonical offer',
                 'cost_options':[{'id':'base','label':'Pay additional price','mana':{'G':7},'additional_costs':[]}]}))
-        self.enterContext(patch.object(cast_owner,'offered_cast_methods',return_value=((None,'cheap'),(None,'dear'),('fuse',None),('prototype',None))))
-        self.enterContext(patch.object(cast_owner,'build_cast_offer',side_effect=offer))
+        self.enterContext(patch('quorune.rules.casting.face_queries.offered_cast_methods',return_value=((None,'cheap'),(None,'dear'),('fuse',None),('prototype',None))))
+        self.enterContext(patch('quorune.rules.casting.proposal.build_cast_offer',side_effect=offer))
         self.enterContext(patch.object(cast_owner,'characteristic_cast_view',side_effect=lambda h,c,r,m:(SimpleNamespace(face='fuse' if m=='fuse' else None),r)))
         self.enterContext(patch.object(cast_owner,'prospective_cast_card',side_effect=lambda h,v,f:SimpleNamespace(face=f or v.face)))
         return host,item,card
@@ -121,9 +123,12 @@ class BoundedHandCastCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(body),capability_registry=self.registry).status)
     def test_fine_permission_and_exact_lowering_withdrawals_fail_closed(self):
         text='You may cast a spell with mana value 3 or less from your hand without paying its mana cost.'
-        with patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template',return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(x for x in raw['capabilities'] if x['id']==CAP).update(status='blocked',blockers=['Hand cast permission withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
@@ -184,7 +189,7 @@ class LegendaryWizardHandCastContractTests(unittest.TestCase):
             ))
             self.assertNotEqual("exact", compile_oracle_card(wrong_time, capability_registry=registry).status)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         count = next(row for row in raw["capabilities"] if row["id"] == "quantity_expression.public_query_effect_amount")
         count.update(status="blocked", blockers=["public count authority withdrawn"])
         registry = CapabilityRegistry(raw)
@@ -223,6 +228,7 @@ class BoundedHandCastRegistrationTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -262,8 +268,7 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
             cls.temporary.cleanup()
 
     def prepare_spell(self, game, x):
-        self.prepare(game, mana={"R": 2, "C": x})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 2, "C": x})
 
     def cast_spell(self, game, source, x, target):
         self.assert_closed(game, source)
@@ -278,16 +283,14 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
         return game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
 
     def accept(self, game, command, principal="pilot:A"):
-        result = game.act(principal, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, principal, command)
 
     def reject_unchanged(self, game, command, principal="pilot:A"):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
         command_count = len(game.commands)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(command_count, len(game.commands))
 
@@ -385,6 +388,7 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(game.engine, "Electrodominance", zone="hand")
         child = self.add(game.engine, "Wind Drake", zone="hand")
         wanderer = self.add(game.engine, "The Wanderer", seat="B")
+        wanderer.counters["loyalty"] = 5
         self.assert_closed(game, wanderer)
         self.prepare_spell(game, 3)
         life = game.state.players["B"].life
@@ -464,10 +468,8 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'bounded-hand-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bounded free hand spells',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Bounded free hand spells')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately(self):
         s=self.start(928010);source=self.add(s.engine,"Sram's Expertise",zone='hand')
         child=self.add(s.engine,'Wind Drake',zone='hand');above=self.add(s.engine,'Hill Giant',zone='hand')
@@ -783,28 +785,20 @@ class AnnouncedXDamageHandCastNativeTests(InheritedNativeFixture, unittest.TestC
             files.append(part)
         path = folder / "electrodominance.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced-X hand cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced-X hand cast")
 
     def okay(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def denied(self, game, seat, command):
         from quorune.record import authoritative_state_hash
 
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def begin(self, game, source, x, target):
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"C": x, "R": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"C": x, "R": 2})
         offer = self.action(game, "A", source)
         base = {"action_id": offer["id"], "x": x, "pay": "auto"}
         self.denied(game, "A", {**base, "targets": []})
@@ -961,20 +955,14 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
     hand_options = AnnouncedXDamageHandCastNativeTests.hand_options
     choose = staticmethod(AnnouncedXDamageHandCastNativeTests.choose)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-damage-hand-cast.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/combat-damage-bounded-hand-cast-cards.json",
-            ROOT / "tests/fixtures/glamdring-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Combat damage bounded hand cast", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="equipped-damage-hand-cast.sqlite3",
+        sources=(
+            "combat-damage-bounded-hand-cast-cards.json",
+            "glamdring-cards.json",
+        ),
+        deck_name="Combat damage bounded hand cast",
+    )
 
     def attach(self, game, sword, creature):
         from quorune.attachments import attach_objects
@@ -1010,8 +998,7 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
         equip, = tuple(ability for ability in game.engine._activated_abilities(sword)
                        if ability.builtin_semantic_key == "builtin:equip")
         self.assertEqual("{2}", equip.cost_text)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: self.trigger_count(current, sword) == 1)
         triggered, = game.state.stack
@@ -1047,15 +1034,13 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
         self.denied(game, "A", self.choose(wear, face="Tear", targets=[armor.ref]))
 
         resumed = self.replay(game, load=True)
-        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
         self.assertFalse(game.state.stack)
         self.replay(game, load=True)
 
-        casted = resumed.act("pilot:A", command)
-        self.assertTrue(casted.ok, casted.summary)
+        casted = scenario.accepted_action(self, resumed.act, "pilot:A", command)
         child, = resumed.state.stack
         self.assertEqual(("spell", drawn.object_id, ["C"]), (child.kind, child.card_object_id, child.targets))
         self.assertEqual(0, sum(resumed.state.players["A"].mana_pool.values()))
@@ -1075,8 +1060,7 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
             attacker.acquired_control_turn_count = -1
         self.assert_closed(game, sword)
         self.attach(game, sword, equipped)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         hand = set(game.state.players["A"].zones["hand"])
         self.attack(game, [(equipped, walker.ref), (other, "C")])
         self.until(game, lambda current: current.state.step == "end_combat")
@@ -1144,8 +1128,7 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         attach_objects(game.state.cards, sword, attacker, source_timestamp=sword.zone_timestamp,
                        players=game.state.players)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         draws = len(game.state.players["A"].draw_history)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda current: self.trigger_count(current, sword) == 1)
@@ -1165,8 +1148,7 @@ class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
         command = self.choose(bolt, targets=["C"])
         self.denied(game, "D", command)
         replayed = self.replay(game, load=True)
-        result = replayed.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, replayed.act, "pilot:A", command)
         self.assertIsNone(self.resolve(replayed))
         self.assertEqual(37, replayed.state.players["C"].life)
         self.replay(replayed, load=True)
@@ -1240,8 +1222,7 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
         hand = self.add(game.engine, "Pebble Cathedral", zone="hand")
         self.assert_closed(game, source)
         source.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.until(game, lambda g: self.trigger_count(g, source) == 1)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -1261,8 +1242,7 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
         self.assertTrue(decline.act("pilot:A", {"action_id": "choose", "choice": "decline"}).ok)
         self.assertEqual("command", decline.state.cards[commander_id].zone)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("stack", game.state.cards[commander_id].zone)
         self.assertEqual(1, game.state.players["A"].commander_casts[commander.oracle_id])
         self.resolve_top(game)
@@ -1283,8 +1263,7 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
         for row in (source, unrelated, high_price, sorcery):
             self.assert_closed(game, row)
         source.acquired_control_turn_count = unrelated.acquired_control_turn_count = -1
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B"), (unrelated, "C")])
         self.until(game, lambda g: self.trigger_count(g, source) == 1)
         decision = self.resolve(game)
@@ -1313,13 +1292,11 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
     def test_only_original_controller_can_cast_any_legal_own_spell_or_decline(self):
         game, command, high_price = self._reach_private_resolution()
         decline = self.replay(game, load=True)
-        result = decline.act("pilot:A", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, decline.act, "pilot:A", {"action_id": "choose", "choice": "decline"})
         self.assertEqual("hand", decline.state.cards[high_price.object_id].zone)
         self.replay(decline, load=True)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("stack", game.state.cards[high_price.object_id].zone)
         self.resolve_top(game)
         self.assertEqual("battlefield", game.state.cards[high_price.object_id].zone)
@@ -1341,8 +1318,8 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
             without, capability_registry=self.registry, profile="commander_review")["strict"])
         inspect = owner._permits_proposed_spell
 
-        def capped(spec, effective):
-            allowed = inspect(spec, effective)
+        def capped(spec, effective, *, trigger_value=None):
+            allowed = inspect(spec, effective, trigger_value=trigger_value)
             return allowed and owner.public_mana_value(effective) <= 8
 
         with patch.object(owner, "_permits_proposed_spell", side_effect=capped):

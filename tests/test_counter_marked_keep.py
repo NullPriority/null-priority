@@ -1,9 +1,9 @@
 """Counter-marked retention, ordered sacrifice, and the exact vow duration."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,14 +11,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.counter_bound_attack_model import COUNTER_BOUND_ATTACK_CAPABILITY, ResolvedCounterBoundAttackRestriction
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counter_marked_keep import KEEP_COUNTER_CAPABILITY, KEEP_COUNTER_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Promise of Loyalty"
@@ -27,21 +23,19 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class CounterMarkedKeepTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "counter-marked-keep.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "counter-marked-keep-cards.json", "counter-prohibition-cards.json",
-            "chosen-counter-removal-cards.json", "chosen-counter-movement-cards.json",
-            "activation-result-views-cards.json", "bound-effect-program-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter-marked keep", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='counter-marked-keep.sqlite3',
+        sources=(
+            'counter-marked-keep-cards.json',
+            'counter-prohibition-cards.json',
+            'chosen-counter-removal-cards.json',
+            'chosen-counter-movement-cards.json',
+            'activation-result-views-cards.json',
+            'bound-effect-program-cards.json',
+        ),
+        deck_name='Counter-marked keep',
+        land='Generic Bound Plains',
+    )
 
     def test_exact_binding_and_closed_untargeted_boundaries(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -135,8 +129,7 @@ class CounterMarkedKeepTests(InheritedNativeFixture, unittest.TestCase):
         order = {"action_id": "order", "cards": [extras[1].ref, extras[0].ref]}
         self.reject(game, "C", order)
         self.reject(game, "B", {**order, "cards": [extras[1].ref]})
-        result = game.act("pilot:B", order)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", order)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([extras[1].object_id, extras[0].object_id], game.state.players["B"].zones["graveyard"])
         self.assertTrue(all(self.card(game, card).zone == "graveyard" for card in extras))
@@ -146,8 +139,7 @@ class CounterMarkedKeepTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
         # This replay segment starts at B's genuine declaration window.
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         constraints = game.packet("pilot:B", full=True)["decision"]["ctx"]["declaration_constraints"]
         self.assertEqual({"C", "D"}, set(constraints["domains"][b.ref]))
@@ -234,12 +226,10 @@ class CounterMarkedKeepTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({}, self.card(game, old).counters)
         self.assertEqual([], self.controls(game, old))
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": "activate:" + ground.ref + ":ab2",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "activate:" + ground.ref + ":ab2",
                           "targets": [donor.ref, old.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "counter_kind": "vow"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "counter_kind": "vow"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"vow": 1}, self.card(game, old).counters)
         self.assertEqual([], self.controls(game, old))

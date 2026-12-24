@@ -1,17 +1,16 @@
 """Native sorcery-only graveyard copies and retained executable abilities."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.ability_fragments import canonical_ability_fragments
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import GrantedActivatedAbilitySpec, SORCERY_ANNOUNCED_X_GRANT_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -19,24 +18,17 @@ from quorune.rules.announced_graveyard_copy import FLYING_GRAVEYARD_COPY_CAPABIL
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class FlyingGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Likeness Looter"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "flying-graveyard-copy.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/flying-graveyard-copy-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Sorcery-speed flying creature copy", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="flying-graveyard-copy.sqlite3",
+        sources=("flying-graveyard-copy-cards.json",),
+        deck_name="Sorcery-speed flying creature copy",
+    )
 
     def scene(self, seed):
         game = self.session(seed)
@@ -55,13 +47,11 @@ class FlyingGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def receive(self, game, seat, command):
-        accepted = game.act("pilot:" + seat, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def offers(self, game, source, *, announced):
@@ -219,7 +209,7 @@ class FlyingGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         profile = "commander_review"
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual([True, True, True], [node.exact for node in ir.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declaration = next(row for row in raw["capabilities"] if row["id"] == FLYING_GRAVEYARD_COPY_CAPABILITY)
         declaration.update(status="blocked", blockers=["withheld flying graveyard copy authority"])
         registry = CapabilityRegistry(raw)

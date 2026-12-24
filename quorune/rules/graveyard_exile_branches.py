@@ -18,8 +18,10 @@ from .committed_quantity_followups import CommittedQuantityFollowup
 from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec
 
 
-def graveyard_exile_branch_target_schema() -> dict:
-    return PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, owner_relation='any').to_target_schema()
+def graveyard_exile_branch_target_schema(*, owner_relation: str = 'any') -> dict:
+    if owner_relation not in {'any', 'opponent'}:
+        raise ValueError('Graveyard exile owner relation must be any or opponent')
+    return PublicGraveyardCardTargetSpec(PublicGraveyardCardTargetKind.CARD, owner_relation=owner_relation).to_target_schema()
 
 
 def _is_branch(effect: object) -> bool:

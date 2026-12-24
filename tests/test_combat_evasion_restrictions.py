@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -16,6 +15,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _combatant(
@@ -232,9 +233,7 @@ class CombatEvasionIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -345,11 +344,10 @@ class CombatEvasionIntegrationTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:C",
             {"a": "block", "blk": {too_large.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("skulk", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -358,16 +356,11 @@ class CombatEvasionIntegrationTests(unittest.TestCase):
         attacker, legal, _, _ = self.prepare_skulk_intimidate_block(session)
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:C",
             {"a": "block", "blk": {legal.ref: attacker.ref}},
         )
-        self.assertTrue(accepted.ok, accepted.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "combat-evasion"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "combat-evasion")
         self.assertEqual(1, replay["commands"])
 
 

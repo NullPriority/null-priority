@@ -1,33 +1,22 @@
 """A declared group remains sealed as participants leave combat or the battlefield."""
 
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class DeclaredAttackGroupStatsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "declared-attack-group-stats.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "declared-attack-group-stats-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Declared group stats", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="declared-attack-group-stats.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "declared-attack-group-stats-cards.json",
+        ),
+        deck_name="Declared group stats",
+    )
 
     def test_champions_keeps_the_declared_cohort_across_removal_and_zone_change(self):
         for declared in (7, 8):
@@ -45,8 +34,7 @@ class DeclaredAttackGroupStatsTests(InheritedNativeFixture, unittest.TestCase):
                     self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"labyrinth-payment-{index}")
                 for card in (source, labyrinth, bounce):
                     self.assert_closed(game, card)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 hand = len(game.state.players["A"].zones["hand"])
                 self.attack(game, [(card, "BCD"[index % 3]) for index, card in enumerate(cohort)])
                 self.assertEqual(1 if declared == 7 else 2, self.trigger_count(game, source))
@@ -67,9 +55,8 @@ class DeclaredAttackGroupStatsTests(InheritedNativeFixture, unittest.TestCase):
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
                 schema = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
-                result = game.act("pilot:A", {"action_id": "choose",
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                              "cards": {"top": schema["legal_refs"], "bottom": []}})
-                self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(hand + 2, len(game.state.players["A"].zones["hand"]))
                 expected = 2 if declared == 7 else 6

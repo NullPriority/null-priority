@@ -24,6 +24,33 @@ canonical checkout's pinned database, select that file with `--db` or
 Keep one substantive branch under certification and at most one independent
 next-batch worktree. Do not mix their changes.
 
+## Local SpannerCG census
+
+Run this optional command from the repository root with Node.js 22.16+
+on the 22.x line or Node.js 24+ and npm. The first run downloads the
+[SpannerCG CLI](https://github.com/cloudspannerecosystem/spannercg) from npm.
+
+~~~powershell
+npx --yes @google-cloud/spannercg@0.1.19 census .
+~~~
+
+The census reports indexable files by language and directory. The
+[repository settings](../../spannercg.json) identify this checkout across
+worktrees and exclude generated browser types and test fixture data.
+Tests and production code remain in scope. The CLI may report that no
+backend is configured. The census runs locally without provisioning an
+instance, uploading source, or creating a searchable graph.
+
+For an optional local graph, configure the pinned CLI with a loopback Spanner
+Omni backend. Verify its endpoint and repository ID before indexing. Use
+`index` for initial creation and `sync` for updates. Supply matching SCIP
+artifacts for compiler-backed indexes and keep the compiler coverage guard
+enabled. Regenerate compiler inputs when the source changes. Record the full
+indexed SHA from `status --repo NullPriority/null-priority --json` and check
+symbol and caller retrieval against that revision. Keep the database, machine
+configuration and exports outside tracked source. Compiler overlays change the
+reference population, so validate actual callers before comparing percentages.
+
 ## Shared development and scope
 
 When the user authorizes two developers, both share the development checkout
@@ -161,6 +188,14 @@ pin migration and review of affected citations before certification.
 
 ## Verify and finalize
 
+Ordinary source changes go straight through the normal branch and pull-request
+pipeline without a separate generation branch, manual workflow dispatch,
+downloaded bundle installation, or local finalization receipt. The tracked
+`.githooks/pre-push` hook verifies outgoing refs and runs the fast tracked-file
+safety scan (`scripts/validate_repository.py --fast-push`). See
+[Generated reports](ci-pipeline.md#generated-reports) for the tracked versus
+artifact-delivered split and on-demand local reconstruction.
+
 As the default development policy, do not run broad behavioral suites, broad
 gates, or historical regression journeys locally. During implementation, run
 the exact new behavioral tests and the smallest directly affected owner or
@@ -197,60 +232,32 @@ global inventory ratchet.
 .\.venv\Scripts\python.exe scripts\finalize_generated.py --write
 ```
 
-For a database-backed change that should be offloaded, push an explicitly
-authorized source-checkpoint commit. The pull-request
-`generated-artifacts.yml` run starts on source-changing events, executes the
-pre-corpus sentinels, and publishes `cloud-generated-<sha>` for that exact ref.
-The checkpoint hook requires a clean tracked worktree before it runs those
-sentinels. Commit the cheap automatic-owner outputs needed by source policy,
-including classifications for new production modules, and remove or stash any
-other tracked local finalizer output before the checkpoint. This prevents an
-uncommitted generated file from making local validation disagree with the
-pushed commit.
-It deliberately does not subscribe to `ready_for_review`; do not manually
-restart it for a draft-to-review metadata transition. Download and install the
-bundle with:
+For a database-backed change, push directly on the feature branch. Pull-request
+CI automatically generates, validates, and publishes the immutable
+`generated-reports-<sha>` bundle and updates the tracked-output checks without
+requiring a separate generation branch, `QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON`,
+manual bundle download, or a second commit. If you want to inspect derived
+reports locally before pushing, run `scripts/finalize_generated.py --write` (with
+`--db <path>` for corpus-backed owners) to populate gitignored repository paths,
+or download `generated-reports-<sha>` from the CI run.
 
-```powershell
-$env:QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON = "seed exact-source cloud generation"
-git push -u origin <branch>
-Remove-Item Env:QUORUNE_CLOUD_SOURCE_CHECKPOINT_REASON
-gh run download <run-id> --name cloud-generated-<source-sha> `
-  --dir local\cloud-generated-download
-.\.venv\Scripts\python.exe scripts\cloud_generated_artifacts.py install-bundle `
-  --bundle-dir local\cloud-generated-download --expected-commit <source-sha>
-```
-
-The installer verifies the exact commit, source-tree fingerprint, manifest
-inventory, and every output hash, then records an ordinary worktree-local
-finalization receipt. Inspect and commit the installed outputs with their
-source. The cloud run executes the same final freshness and architecture
-checks; it does not authorize a source-only merge or a generated follow-up.
 Owner artifacts are keyed by declared content inputs rather than commit SHA,
 so a content-identical merge commit reuses the PR census and downstream work.
-Generated-owner planning excludes cache-identity implementation files from
-semantic affected-owner selection. An output-triggered validation owner fans
-out to semantic dependents when its committed generated output changes. During
-source-checkpoint assembly, an otherwise inherited cache miss first validates
-against the newly staged dependency outputs and regenerates only when that
-check proves its tracked output stale. CI, receipt, shard, and recovery tooling
-changes must not request a compiler census merely because they changed cache
-or validation machinery.
-`main` pushes still publish a separately exact-main bundle without write
-permissions. Use manual `workflow_dispatch` only for recovery or diagnosis.
-The checkpoint environment variable is permitted only for this intermediate
-feature-branch push; it fails on `main`, still runs shard/dependency and
-compiler-identity sentinels, and is never used for the final generated-output
-push.
+Operational owner receipts live under `local/cloud-receipts/` so they never
+contaminate semantic cache keys, and compiled native binaries (`*.pyd`, `*.so`,
+`*.dylib`) are excluded from owner source globs. Generated-owner planning
+excludes cache-identity implementation files from semantic affected-owner
+selection. An output-triggered validation owner fans out to semantic dependents
+when its committed output changes.
+`main` pushes publish the exact-main `generated-reports-<sha>` bundle without
+write permissions while verifying all tracked runtime/pinned outputs stay
+byte-identical. Use manual `workflow_dispatch` only for recovery or diagnosis.
 
-Either route is the required focused architecture check before the final
-commit.
 The finalizer runs `scripts/validate_architecture.py --check` after generation,
 so reviewed operation inventories, architecture exceptions, direct-write
-ratchets, and module boundaries cannot be deferred to CI. Do not make the final
-commit when this command fails. A successful write records a worktree-local
-receipt in Git metadata. The tracked pre-push hook verifies that receipt and
-falls back to the same complete finalizer when it is missing or stale.
+ratchets, and module boundaries remain enforced. `scripts/finalize_generated.py
+--check --tracked-only` verifies only committed runtime/pinned outputs on a
+clean source checkout.
 
 When compiler, capability, CardProgram, or card-support behavior changes, run
 the database-backed census in that same local finalization step or select the
@@ -323,14 +330,10 @@ The lower-level hook-only command remains available for repair:
 .\.venv\Scripts\python.exe scripts\install_dev_hooks.py
 ```
 
-The hook only checks publication inputs and never runs generated writers.
-A source checkpoint requires a verified ref, clean tracked files and repository
-safety. CI validates shard ownership and compiler contracts before generating.
-An ordinary push additionally requires an exact finalization receipt and
-source-readiness check. Committing the already-finalized file
-contents does not invalidate the receipt, while any later source, output,
-manifest, database, or ownership change does. Hooks are advisory, so public
-exact-head CI remains mandatory. Also
+The hook checks outgoing ref alignment and runs the fast tracked-file safety
+scan (`scripts/validate_repository.py --fast-push`). It never runs generated
+writers, full corpus censuses, broad tests, or finalization receipt checks.
+Hooks are advisory, so public exact-head CI remains mandatory. Also
 execute every other applicable
 non-behavioral command identified by the plan, including changed-module
 compilation, JSON/schema parsing, architecture or repository validators, and
@@ -371,23 +374,24 @@ launch, replace, cancel, or wait for a regression matrix. Update the description
 when its scope, verification, documentation, or rollback guidance changes. The source event derives
 its own exact base/head evidence from the immutable GitHub event.
 
-Public CI has a hard 20-job concurrency envelope. The pull-request planner
-allows up to 19 simultaneous jobs and reserves one slot for recovery. The
-exact-main broad planner allows up to 18 jobs and reserves two. Do not add or
-widen a matrix without updating and passing the corresponding checked
-concurrency budget. Ordinary pull requests partition only the impact-selected
-module set by its existing primary owners and add the compact `merge-core` overlay;
-high-risk changes retain every primary module. The PR runs Ubuntu functional
-shards and focused Windows compatibility. Nightly runs the full Windows
-functional matrix. Functional shards use four-process pytest-xdist execution with `loadfile` scheduling and exact
-unittest collection parity; generated-governance remains on the sequential
-unittest runner. The manifest owns one explicit observed-duration launch order.
-Do not use automatic CPU counts, test-level distribution, unordered matrices,
-or ad hoc parallelism. Preserve cross-platform shard result artifacts and
-per-module timing telemetry so later balancing is based on observed durations.
-Nightly runs the same primary partition on both operating systems with at most
-six matrix jobs, verifies all OS/shard results in one fail-closed certification
-job, and keeps five public-runner slots in reserve.
+Public CI has a 20-job concurrency envelope. `scripts/ci_plan.py`,
+`scripts/nightly_ci.py`, and `scripts/main_broad_ci.py` derive matrix caps
+directly from their workflow job graphs so hardcoded counts cannot drift.
+`PR` reserves at least one slot for recovery, launches `PR / Generated and
+architecture` immediately after `PR / Plan` alongside tests, packages, and
+browser jobs, and shares one pre-built compact card database artifact across
+consumers. `Main broad regression` reserves two slots and shares one compact
+database artifact on misses. `Nightly assurance` runs `properties` with
+`max-parallel: 1` (9 non-Python slots derived from `nightly.yml`), allowing 9
+concurrent Python shard jobs (18 peak, 2 headroom) while sharing one pre-built
+compact database artifact across shards and analysis jobs. Do not add or widen a
+matrix without passing the corresponding checked concurrency budget. Ordinary
+pull requests partition only the impact-selected module set by its existing
+primary owners and add the compact `merge-core` overlay; high-risk changes
+retain every primary module. Functional shards use four-process pytest-xdist
+execution with `loadfile` scheduling and exact unittest collection parity;
+generated-governance remains on the sequential unittest runner with per-module
+timing telemetry.
 
 A successful `PR / Certification` publishes the ephemeral exact-head
 receipt; Main smoke validates the squash-merged source tree against that

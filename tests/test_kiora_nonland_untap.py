@@ -1,23 +1,19 @@
 """Original Chapter II permanent snapshot and each incarnation's controller-untap rule."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.affected_permanents import (
     TARGET_OPPONENT_NONLAND_UNTAP_CAPABILITY, TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_next_player_untap_restrictions as untap_fixture
 
@@ -29,23 +25,16 @@ PROFILE = "commander_review"
 class KioraNonlandUntapTests(InheritedNativeFixture, unittest.TestCase):
     activate = untap_fixture.NextPlayerUntapRestrictionTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "kiora.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "fixed-one-counter-movement-cards.json",
-            fixtures / "tapped-creature-player-untap-snapshot-cards.json",
-            fixtures / "same-entrant-land-advantage-cards.json",
-            fixtures / "kiora-sea-god-untap-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Kiora", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="kiora.sqlite3",
+        sources=(
+            "fixed-one-counter-movement-cards.json",
+            "tapped-creature-player-untap-snapshot-cards.json",
+            "same-entrant-land-advantage-cards.json",
+            "kiora-sea-god-untap-cards.json",
+        ),
+        deck_name="Kiora",
+    )
 
     def test_chapter_two_binds_the_exact_announced_opponent_and_nonland_cohort(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -97,8 +86,7 @@ class KioraNonlandUntapTests(InheritedNativeFixture, unittest.TestCase):
                 if object_id not in needed:
                     game.engine.move_card(object_id, "library", semantic_events=False, log=False)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor="A", active="A", mana={"U": 2, "C": 5})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"U": 2, "C": 5})
         self.cast(game, "A", saga)
         self.settle(game)
         self.assertEqual(1, self.card(game, saga).counters["lore"])

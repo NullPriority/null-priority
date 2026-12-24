@@ -1,4 +1,6 @@
 """Event-time quota, source incarnation and immutable look-back contracts."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 from pathlib import Path
@@ -15,6 +17,7 @@ from quorune.rules.trigger_limits import (
     EVENT_SOURCE_USAGE_CONTEXT,event_source_usage_context,trigger_usage_plan,validate_program_trigger_limit,
     trigger_limit_capabilities,
 )
+from native_database_fixture import native_database_teardown
 
 
 def source(*,counter=0,controller='A'):
@@ -141,7 +144,7 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         ir=compile_oracle_card(death,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertEqual(2,ir.faces[0].nodes[0].trigger_limit['schema_version'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==DEPARTURE_TRIGGER_LIMIT_CAPABILITY).update(
             status='blocked',blockers=['Departure incarnation authority withdrawn'])
         blocked=CapabilityRegistry(raw)
@@ -184,9 +187,7 @@ class DepartureTriggerLimitNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Departure quotas',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,session,card):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -209,8 +210,7 @@ class DepartureTriggerLimitNativeTests(unittest.TestCase):
         for _ in range(12):
             self.assertEqual('priority',session.state.pending_decision.kind)
             if session.pending_principals()==['pilot:'+seat] or tuple(session.pending_principals())==('pilot:'+seat,):return
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Requested principal did not receive priority')
 
     def cast(self,session,spell,*,seat='A',targets=()):
@@ -228,8 +228,7 @@ class DepartureTriggerLimitNativeTests(unittest.TestCase):
         for _ in range(64):
             if predicate():return
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Expected gameplay boundary was not reached')
 
     def test_actual_used_then_departed_source_keeps_spent_quota_after_its_trigger_is_countered(self):

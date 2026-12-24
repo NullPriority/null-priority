@@ -1,4 +1,7 @@
 """CR106.6/605.3b: recipient-owned mana retains its actual spending restriction."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -19,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 RESTRICTION='mana-restriction-v1|spell.types_any=instant,sorcery'
@@ -86,7 +90,7 @@ class RestrictedManaGrantCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner in (CAPABILITY,'mana.activated.restricted_fixed_output','continuous.ability.fixed_query_grant','variant.monarch.designate'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['granted mana owner withdrawn'])
@@ -118,8 +122,7 @@ class RestrictedManaGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mana grant witness',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def granted_action(self,session,seat,card):
         return next(row for row in session.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']
@@ -251,26 +254,20 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
     cast = RestrictedManaGrantNativeTests.cast
     replay = RestrictedManaGrantNativeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "exact-mana-pool-payment.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "restricted-mana-grant-cards.json", "scryfall-exact-lists.json",
-            "ability-source-counter-cards.json", "defender-declaration-numeric-cards.json",
-            "scoped-spell-mana-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exact mana pool payment witness",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='exact-mana-pool-payment.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'restricted-mana-grant-cards.json',
+            'scryfall-exact-lists.json',
+            'ability-source-counter-cards.json',
+            'defender-declaration-numeric-cards.json',
+            'scoped-spell-mana-cards.json',
+        ),
+        deck_name='Exact mana pool payment witness',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_subtype_lists_and_type_qualified_mana_keep_the_exact_disjunction(self):
         from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context
@@ -295,8 +292,7 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
                 illegal = self.add(game.engine, "Sol Ring", zone="hand")
                 if index == 1:
                     self.add(game.engine, "Generic Bound Plains", zone="hand")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 ability, = (a for a in game.engine._activated_abilities(source)
                             if a.mana_ability and a.mana_spend_restriction)
                 for line in yes:
@@ -425,17 +421,14 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
         halfling.acquired_control_turn_count = -1
         spell = self.add(engine, "Giant Growth", zone="hand")
         target = self.add(engine, "Generic Bound Body")
-        self.assert_closed(session, spell)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, spell)
         rider = "legendary_spell_uncounterable"
         self.activate_mana(session, halfling, "G", restriction=rider)
         action = {"action_id": f"cast:{spell.ref}", "targets": [target.ref],
                   "mana": [{"source": forest.ref, "bundle": {"G": 1}}]}
         before = authoritative_state_hash(session.state)
-        denied = session.act("pilot:A", {**action,
+        denied = scenario.rejected_action_without_message(self, session.act, "pilot:A", {**action,
             MANA_POOL_PAYMENT_FIELD: {PoolManaUnit("G", restriction=rider).key: 1}})
-        self.assertFalse(denied.ok)
         self.assertIn("cannot be spent on this cost", denied.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertFalse(session.state.cards[forest.object_id].tapped)
@@ -461,34 +454,26 @@ class TypedManaSpendRuleTests(unittest.TestCase):
     replay = RestrictedManaGrantNativeTests.replay
     assert_closed = RestrictedManaGrantNativeTests.assert_closed
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "typed-mana-spend-rules.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "typed-mana-spend-rule-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "all-blocker-requirement-cards.json",
-            fixtures / "chosen-type-event-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-            fixtures / "enchanted-player-static-cards.json",
-            fixtures / "noncreature-subtype-quantity-cards.json",
-            fixtures / "scryfall-exact-lists.json",
-            fixtures / "self-public-zone-cards.json",
-            fixtures / "fixed-stack-spell-copy-cards.json",
-            fixtures / "fixed-resolution-mana-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Typed mana spending", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='typed-mana-spend-rules.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'typed-mana-spend-rule-cards.json',
+            'ability-source-counter-cards.json',
+            'all-blocker-requirement-cards.json',
+            'chosen-type-event-cards.json',
+            'additional-conditional-modifier-cards.json',
+            'enchanted-player-static-cards.json',
+            'noncreature-subtype-quantity-cards.json',
+            'scryfall-exact-lists.json',
+            'self-public-zone-cards.json',
+            'fixed-stack-spell-copy-cards.json',
+            'fixed-resolution-mana-cards.json',
+        ),
+        deck_name='Typed mana spending',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def resolve_top(self, session):
         ref = session.state.stack[-1].ref
@@ -511,15 +496,13 @@ class TypedManaSpendRuleTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def play_land(self, session, source, *, subtype=None):
         self.priority(session, "A")
         action_id = f"play-land:{source.ref}"
         self.assertIn(action_id, {row["id"] for row in self.actions(session)})
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         if subtype is not None:
             self.choose_type(session, subtype)
             self.assertEqual(subtype, session.state.cards[source.object_id].annotations["chosen_creature_type"])
@@ -607,15 +590,12 @@ class TypedManaSpendRuleTests(unittest.TestCase):
         courtyard = self.add(session.engine, "Secluded Courtyard", zone="hand")
         creature = self.add(session.engine, "Walking Ballista")
         creature.counters["+1/+1"] = 1
-        self.assert_closed(session, courtyard)
-        self.prepare(session, mana={"C": 3})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, courtyard, mana={"C": 3})
         self.play_land(session, courtyard, subtype="construct")
         self.produce(session, courtyard, "U")
         self.priority(session, "A")
         action = next(row for row in self.actions(session) if row["id"].startswith(f"activate:{creature.ref}:"))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve_top(session)
         self.assertEqual(2, session.state.cards[creature.object_id].counters["+1/+1"])
         self.assertFalse(mana_provenance_lots(session.state.players["A"]))
@@ -628,9 +608,7 @@ class TypedManaSpendRuleTests(unittest.TestCase):
         session = self.session(10660107)
         source = self.add(session.engine, "Kolvori, God of Kinship // The Ringhart Crest", zone="hand")
         other_subtype = self.add(session.engine, "Squee, the Immortal", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"C": 1, "G": 1, "R": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"C": 1, "G": 1, "R": 2})
         face = "The Ringhart Crest"
         action_id = f"cast:{source.ref}:face:{face}"
         self.assertIn(action_id, {row["id"] for row in self.actions(session)})
@@ -749,28 +727,20 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
     play_land = TypedManaSpendRuleTests.play_land
     produce = TypedManaSpendRuleTests.produce
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "paid-mana-haste.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "paid-mana-haste-cards.json",
-            fixtures / "additional-conditional-modifier-cards.json",
-            fixtures / "all-blocker-requirement-cards.json",
-            fixtures / "characteristic-query-union-cards.json",
-            fixtures / "chosen-type-event-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid mana haste", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='paid-mana-haste.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'paid-mana-haste-cards.json',
+            'additional-conditional-modifier-cards.json',
+            'all-blocker-requirement-cards.json',
+            'characteristic-query-union-cards.json',
+            'chosen-type-event-cards.json',
+        ),
+        deck_name='Paid mana haste',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def advance(self, session, predicate):
         for _ in range(100):
@@ -799,30 +769,54 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_hall_paid_haste_survives_resolution_and_cleanup(self):
+        self.check_hall_resolution(legacy=False)
+
+    def test_hall_paid_haste_marker_absent_replay(self):
+        self.check_hall_resolution(legacy=True)
+
+    def check_hall_resolution(self, *, legacy):
+        from dataclasses import replace
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.continuous_effect_state import active_resolution_effects
         from quorune.haste import has_effective_haste
 
         session = self.session(70210001)
+        if legacy:
+            session.state.permanent_entry_identity_version = None
+            self.assertNotIn("permanent_entry_identity_version", session.state.to_dict())
         engine = session.engine
         source = self.add(engine, "Hall of the Bandit Lord")
         creature = self.add(engine, "Goblin Piker", zone="hand")
         plains = session.state.cards[session.state.players["A"].zones["hand"][0]]
         cloudshift = self.add(engine, "Cloudshift", zone="hand")
         hidden = self.add(engine, "Generic Bound Growth", seat="D", zone="hand", ref="hall-private")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 1})
         self.play_land(session, plains)
         self.produce(session, source, "C")
         self.assertEqual(37, session.state.players["A"].life)
         self.cast(session, "A", creature)
         cast_object = session.state.cards[creature.object_id]
         self.assertTrue(has_effective_haste(engine, cast_object))
-        identity = cast_object.logical_object_id
+        spell = replace(cast_object)
+        origin = ContinuousObjectIdentity(spell.object_id, spell.logical_object_id)
+        grant, = active_resolution_effects(session.state, spell)
+        self.assertEqual((origin,), grant.locked_objects)
         copiable = engine._spell_copy_characteristics(cast_object)
         self.assertNotIn("haste", {str(value).casefold() for value in copiable.get("keywords", ())})
         self.resolve_top(session)
         permanent = session.state.cards[creature.object_id]
-        self.assertEqual(identity, permanent.logical_object_id)
+        self.assertEqual("battlefield", permanent.zone)
+        arrival = ContinuousObjectIdentity(permanent.object_id, permanent.logical_object_id)
+        if legacy:
+            self.assertEqual(origin, arrival)
+        else:
+            self.assertNotEqual(origin, arrival)
+            self.assertEqual(spell.zone_change_counter + 1, permanent.zone_change_counter)
+            self.assertEqual((), active_resolution_effects(session.state, spell))
+        # CR 400.7a continues the grant, including its original source and lifetime.
+        carried, = active_resolution_effects(session.state, permanent)
+        self.assertEqual(replace(grant, locked_objects=(arrival,)), carried)
+        self.assertTrue(has_effective_haste(engine, permanent))
         self.attack_with(session, [permanent])
         turn = session.state.turn_sequence
         self.advance(session, lambda state: state.turn_sequence > turn)
@@ -832,7 +826,8 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         self.resolve_top(session)
         returned = session.state.cards[creature.object_id]
         self.assertEqual("battlefield", returned.zone)
-        self.assertNotEqual(identity, returned.logical_object_id)
+        self.assertNotIn(returned.logical_object_id, (origin.logical_object_id, arrival.logical_object_id))
+        self.assertEqual((), active_resolution_effects(session.state, returned))
         self.assertFalse(has_effective_haste(engine, returned))
         for viewer in "ABC":
             self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
@@ -857,9 +852,7 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         first = self.add(engine, "Universal Automaton", zone="hand")
         second = self.add(engine, "Goblin Piker", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session, mana={"R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={"R": 1})
         self.priority(session, "A")
         action = next(row for row in self.actions(session) if row["id"].startswith(f"activate:{source.ref}:"))
         accepted = session.act("pilot:A", {"action_id": action["id"], "mana_output": {"C": 2}, "pay": "auto"})
@@ -890,9 +883,7 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
                 creature = self.add(engine, name, zone="hand")
                 old_creature = self.add(engine, "Generic Bound Body")
                 old_creature.acquired_control_turn_count = -1
-                self.assert_closed(session, source)
-                self.prepare(session, mana={"C": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={"C": 1})
                 self.produce(session, source, "R")
                 self.cast(session, "A", creature)
                 self.assertEqual(index == 0, has_effective_haste(engine, session.state.cards[creature.object_id]))
@@ -908,9 +899,7 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         engine = session.engine
         source = self.add(engine, "Eclipsed Realms", zone="hand")
         kindred = self.add(engine, "Tarfire", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.play_land(session, source)
         options = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         self.assertIsNone(session.packet("pilot:D", full=True).get("decision"))

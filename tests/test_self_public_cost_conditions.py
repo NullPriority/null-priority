@@ -1,4 +1,6 @@
 """Intrinsic discounts reuse shared conditions at prospective spell-cost time."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import dataclass,replace
 import json,tempfile,unittest
@@ -19,6 +21,7 @@ from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduct
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.rules.casting.public_conditions import prospective_cost_condition_view
 from unittest.mock import patch
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='casting.cost.self_public_state_condition'
 
@@ -82,7 +85,7 @@ class SelfPublicCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['public self-cost condition withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['public self-cost condition withdrawn'])
         reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
         self.assertNotEqual('exact',compile_oracle_card(query_record('This spell costs {2} less to cast if an opponent has three or more poison counters.'),capability_registry=reg).status)
         self.assertEqual('exact',compile_oracle_card(query_record('This spell costs {1} less to cast if you control an artifact.'),capability_registry=reg).status)
@@ -122,8 +125,7 @@ class SelfPublicCostNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Self public cost',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offered(self,session,source):
         return next((a for a in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a['id']=='cast:'+source.ref),None)
@@ -286,9 +288,7 @@ class GraveyardTypeThresholdCastCostTests(InheritedNativeFixture, unittest.TestC
                 self.add(game.engine, self.LAND, seat="B", zone="graveyard", ref="unrelated-opponent-land")
                 if enough:
                     self.add(game.engine, self.LAND, zone="graveyard", ref="fourth-distinct-type")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"W": 1})
                 self.priority(game, "A")
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 self.assertEqual(enough, any(row["id"] == "cast:" + source.ref for row in actions))

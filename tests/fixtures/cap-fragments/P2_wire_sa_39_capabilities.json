@@ -1,0 +1,116 @@
+{
+  "wave": "sa-39",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-39",
+  "branch": "private/sa-39-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-39 residual nodes for 4 of 6 newest Commander precon cards (Krang and Raphael already lowerable under commander_duel)",
+  "cards": [
+    {"name": "Heroes in a Half Shell", "oracle_id": "9f2f12cc-0adb-482d-bbce-05e4ce8850c4"},
+    {"name": "Irma, Part-Time Mutant", "oracle_id": "deda54da-4fcc-4da3-9337-7768a2db3283"},
+    {"name": "Krang, the All-Powerful", "oracle_id": "466d5226-f4c7-4d69-9f56-4f893010127f"},
+    {"name": "Leonardo, the Balance", "oracle_id": "46ea8d02-b087-44f7-8403-93ffc1d3a8ad"},
+    {"name": "Mole Module", "oracle_id": "ba64d3a9-08b4-4b12-b011-e41b00815277"},
+    {"name": "Raphael, the Muscle", "oracle_id": "22008c3b-6e15-41cc-a15c-7871495191aa"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.combat_damage.mutant_ninja_turtle_batch_counters_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "510.2", "603.2", "603.2c", "603.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap",
+        "counter.producer.fixed_effect",
+        "trigger.event.normalized_card_draw"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_39.qualifying_heroes_damage_batches",
+        "quorune.rules.p2_sa_39.heroes_runtime_dependencies",
+        "quorune.rules.p2_sa_39.compile_heroes_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_handlers_registered_for_residual_cards_only",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_generated_programs_and_runtime_deps",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_heroes_ruling_per_player_batching"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_begin.self_copy_target_name_retain_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3h", "115.1d", "115.6", "122.1a", "507.1", "603.2", "608.2b", "613.1a", "707.2", "707.9a", "707.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.placement.apnap",
+        "counter.producer.fixed_effect",
+        "continuous.resolution.controlled_permanent_copy_artifact_exception"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_39.IrmaCopyResolution",
+        "quorune.rules.p2_sa_39.build_irma_copy_snapshot",
+        "quorune.rules.p2_sa_39.irma_runtime_dependencies",
+        "quorune.rules.p2_sa_39.compile_irma_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_generated_programs_and_runtime_deps",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_irma_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.token_enter.once_per_turn_optional_team_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.3", "603.4", "603.6a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn_optional_result",
+        "counter.producer.fixed_effect"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_39.resolve_leonardo_token_trigger",
+        "quorune.rules.p2_sa_39.leonardo_runtime_dependencies",
+        "quorune.rules.p2_sa_39.compile_leonardo_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_generated_programs_and_runtime_deps",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_leonardo_once_per_turn_optional"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.mill_four_put_permanent_battlefield",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.2", "603.2", "603.3", "608.2f", "701.13a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap",
+        "trigger.reflexive.mill_then_land_return"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_39.eligible_mole_module_permanents",
+        "quorune.rules.p2_sa_39.resolve_mole_module_trigger",
+        "quorune.rules.p2_sa_39.mole_module_runtime_dependencies",
+        "quorune.rules.p2_sa_39.compile_mole_module_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_generated_programs_and_runtime_deps",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_compile_with_caps_without_cap_and_none",
+        "tests.test_p2_wire_sa_39.TestP2WireSa39.test_p2_wire_sa_39_mole_module_mill_and_permanent_choice"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Krang, the All-Powerful and Raphael, the Muscle are already fully lowerable under commander_duel and are left untouched. Heroes front:n1, Leonardo front:n2/front:n3, and Mole Module front:n1/front:n3 are also left untouched."
+}

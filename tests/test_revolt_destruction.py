@@ -1,5 +1,7 @@
 """A spell's legal creature target is independent of its later revolt outcome."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -9,11 +11,8 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.revolt_destruction import CAPABILITY, FIELD, TEMPLATE, revolt_destruction_node_capabilities
 from scripts.build_test_database import build_fixture_database
 
@@ -42,12 +41,7 @@ class RevoltDestructionTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "revolt-destruction.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PUSH, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Fatal Push', land='Generic Bound Plains')
 
     def test_fatal_push_keeps_all_creatures_targetable_and_reads_only_the_controllers_revolt_at_resolution(self):
         cases = (
@@ -65,9 +59,7 @@ class RevoltDestructionTests(InheritedNativeFixture, unittest.TestCase):
                 land = self.add(game.engine, "Generic Bound Plains", seat="C", ref="push-not-creature")
                 response = self.add(game.engine, "Unsummon", zone="hand", ref="push-response")
                 offered_departure = self.add(game.engine, "Grizzly Bears", seat=departure or "A", ref="push-departure")
-                self.assert_closed(game, push)
-                self.prepare(game, mana={"B": 1, "U": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, push, mana={"B": 1, "U": 1})
                 offer = self.action(game, "A", push)
                 before = authoritative_state_hash(game.state)
                 result = game.act("pilot:A", {"action_id": offer["id"], "targets": [land.ref], "pay": "auto"})

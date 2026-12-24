@@ -1,19 +1,15 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.shared_type_doors import ROOM_DOOR_AMOUNT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_nonmodal_face_mana_value as room_cases
 
@@ -24,22 +20,15 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
     resolve_room_abilities = room_cases.NonmodalFaceManaValueRuntimeTests.resolve_room_abilities
     room = "Archive Corridor // Lantern Court"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "room-token-size.sqlite"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "room-door-count-token-cards.json",
-            fixtures / "mirror-room-fractured-realm-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Door count token witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="room-token-size.sqlite",
+        sources=(
+            "bound-effect-program-cards.json",
+            "room-door-count-token-cards.json",
+            "mirror-room-fractured-realm-cards.json",
+        ),
+        deck_name="Door count token witness",
+    )
 
     def new_tokens(self, game):
         return [card for card in game.state.cards.values() if card.object_kind == "token" and card.zone == "battlefield"]
@@ -50,8 +39,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
         hidden = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand", ref="room-token-private-card")
         self.assert_closed(game, room)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "W": 2})
         self.cast_room_half(game, room, "Archive Corridor", reserve={"C":2,"W":1})
         self.assertEqual([], self.new_tokens(game))
         room = game.state.cards[room.object_id]
@@ -59,8 +47,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id":offer["id"],"pay":"auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id":offer["id"],"pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":offer["id"],"pay":"auto"})
         game = self.replay(game, load=True)
         self.resolve_room_abilities(game, "pilot:A")
         token, = self.new_tokens(game)
@@ -93,9 +80,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.session(70962604 + index)
                 room = self.add(game.engine, "Mirror Room // Fractured Realm", zone="hand")
                 body = self.add(game.engine, "Generic Bound Body")
-                self.assert_closed(game, room)
-                self.prepare(game, mana={"C": 7, "U": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, room, mana={"C": 7, "U": 3})
                 actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == first)
                 reserve = {"C": 5, "U": 2} if first == "Mirror Room" else {"C": 2, "U": 1}

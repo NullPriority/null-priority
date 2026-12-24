@@ -5,6 +5,7 @@ from ..counter_removal import RemoveAllCountersIntent
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCounterSetIntent
 from .model import AutoContinue, IntentResultAmount, SemanticChoicePreparation, SemanticChoiceError
+from .model import automatic_preparation
 
 OP = "controlled_nonland_counter_action"
 CAP = "counter.producer.controlled_nonland_modes"
@@ -127,9 +128,11 @@ class SelectedGreatestLoss:
             sacrifice = GreatestPowerSacrificeSpec(selected=seats).effect(actor=context.actor)
             pending = (FrozenMap(sacrifice), *(FrozenMap({"op": "life", "player": s, "delta": -3})
                                                for s in seats))
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-            preparation_intents=(), auto_continue=AutoContinue("Selected opponent sacrifice and loss",
-                                                               prepend_effects=pending))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="Selected opponent sacrifice and loss",
+            prepend_effects=pending,
+        )
 
     def complete(self, continuation, response, query):
         raise SemanticChoiceError("Selected opponents were announced on cast")

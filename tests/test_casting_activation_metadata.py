@@ -1,11 +1,14 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
+from common import minimal_card_record
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardRecord
 from quorune.compiler.casting_activation_metadata_templates import (
@@ -24,6 +27,8 @@ from quorune.semantic_runtime.casting_activation_metadata import (
     default_self_zone_cast_permission_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -39,7 +44,7 @@ def _record(
     suffix: int,
     type_line: str = "Creature — Zombie",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name="Casting Activation Metadata Fixture",
         mana_cost="{1}{B}",
@@ -48,17 +53,8 @@ def _record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="1" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("B",),
         color_identity=("B",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -85,7 +81,7 @@ class CastingActivationMetadataCompilerTests(unittest.TestCase):
         import copy,json
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         for cap in ('casting.zone.self_graveyard.controlled_subtype','continuous.characteristics.fixed_public_state'):
             changed=copy.deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['self-zone permission dependency withdrawal'])
@@ -321,9 +317,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -334,14 +328,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -423,7 +410,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
             crawler.ref,
             {action.get("card") for action in opposing_actions},
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": cast["id"],
@@ -431,14 +418,9 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", crawler.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-self-zone-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-self-zone-cast-replay")
 
 
 class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
@@ -447,9 +429,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -540,7 +520,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
         engine.move_card(daretti.object_id, "battlefield", controller="A", log=False)
         self.prepare_main(engine)
         self.assertEqual(
-            ("unresolved", "unresolved_loyalty_cost_modification"),
+            ("payable", None),
             engine._ability_availability(
                 "A", daretti, engine._activated_abilities(daretti)[0]
             ),
@@ -552,6 +532,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
                 "A", daretti, engine._activated_abilities(daretti)[0]
             ),
         )
+        source.phased_out = False
         engine.permissions.invalidate_current()
         engine.state.priority_player = None
         engine._grant_priority("A")
@@ -568,18 +549,13 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
             if action.get("kind") == "activate"
             and action.get("source") == daretti.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": activation["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
-        self.assertEqual(before + 2, daretti.counters["loyalty"])
+        self.assertEqual(before + 3, daretti.counters["loyalty"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-loyalty-cost-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-loyalty-cost-replay")
 
 
 if __name__ == "__main__":

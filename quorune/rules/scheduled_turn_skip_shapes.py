@@ -46,9 +46,35 @@ def _target_player_skip_and_tap_capabilities(effects, target_schema, mechanics):
             "target.revalidate_resolution", *tap_capabilities) if tap_capabilities else ()
 
 
+def _self_destroy_then_skip_capabilities(effects, target_schema, mechanic_ids):
+    if (
+        target_schema is not None
+        or TURN_SKIP_MECHANIC not in mechanic_ids
+        or "destroy" not in mechanic_ids
+        or len(effects) != 2
+        or not all(isinstance(effect, Mapping) for effect in effects)
+    ):
+        return ()
+    if FrozenMap(effects[0]) != FrozenMap({"op": "destroy", "card": "$source.zone_object"}):
+        return ()
+    skip = effects[1]
+    try:
+        decode_turn_skip_instruction(skip)
+    except (TypeError, ValueError):
+        return ()
+    if (
+        skip.get("player") != "$controller"
+        or type(skip.get("spec", {}).get("count")) is not int
+    ):
+        return ()
+    return ("permanent.destroy.effect", TURN_SKIP_CAPABILITY)
+
+
 def scheduled_turn_skip_node_capabilities(*, effects, target_schema, mechanic_ids):
     if _uses_target_player_skip_and_tap(effects, mechanic_ids):
         return _target_player_skip_and_tap_capabilities(effects, target_schema, mechanic_ids)
+    if self_destroy := _self_destroy_then_skip_capabilities(effects, target_schema, mechanic_ids):
+        return self_destroy
     if TURN_SKIP_MECHANIC not in mechanic_ids or len(effects) != 1:
         return ()
     effect = effects[0]

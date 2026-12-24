@@ -1,5 +1,7 @@
 """An actual own-main-phase cast adds an exact result after its ordinary effect."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -10,11 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_origin_replacement import MAIN_PHASE_CAST_ADDITIVE_VERSION
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -33,11 +32,7 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
         support_path = path.with_name("solemnity.json")
         support_path.write_text(json.dumps(support), encoding="utf-8")
         build_fixture_database([ROOT / "tests/fixtures/fixed-main-phase-addendum-results-cards.json", support_path], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Exact Addendum result", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Exact Addendum result')
 
     def test_complete_originals_preserve_fixed_base_and_append_only_the_printed_bonus(self):
         for name, result in (
@@ -133,9 +128,7 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
                 game = self.session(60127003 + (actor == "A"))
                 spell = self.add(game.engine, "Arrester's Zeal", zone="hand", seat=actor)
                 creature = self.add(game.engine, "Grizzly Bears")
-                self.assert_closed(game, spell)
-                self.prepare(game, actor=actor, active="A", mana={"W": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, actor=actor, active="A", mana={"W": 1})
                 self.cast_for(game, actor, spell, [creature.ref])
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual((4, 4), tuple(game.engine._numeric_stat(creature.object_id, key)
@@ -267,8 +260,7 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
         scales = self.add(game.engine, "Hardened Scales")
         for card in (spell, evolution, scales):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "W": 1})
         self.cast_for(game, "A", spell)
         pending = self.resolve(game)
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
@@ -283,8 +275,7 @@ class FixedMainPhaseAddendumResultTests(InheritedNativeFixture, unittest.TestCas
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[creature.object_id]
         self.assertEqual(3, current.counters.get("+1/+1"))

@@ -13,16 +13,14 @@ def one_or_more_combat_proliferate_node(*, node_id, line, material_line, span, c
     gate = explicit_capabilities_gate(
         DEPENDENCIES, capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
-        reason="Grouped combat damage requires the exact damage step and ordinary Proliferate", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
+        reason="Grouped combat damage requires the exact damage step and ordinary Proliferate",
+    )
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="damage.dealt", event_condition=condition(), effects=(effect(),),
         exact=not blocked, lowerable=True, residual_ids=blocked, template_id=TEMPLATE,
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
         mechanics=("cr-603-handling-triggered-abilities", "proliferate"),
-        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        **gate.node_capabilities(),)

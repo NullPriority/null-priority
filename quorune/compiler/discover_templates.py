@@ -58,7 +58,7 @@ _PAID_TOP_CAST = re.compile(
 
 
 _CHOSEN_IMPULSE = re.compile(
-    rf"Exile the top (?P<count>{FIXED_COUNT_PATTERN}) cards of your library(?:\. (?:Then )?|, then )choose one of them\. "
+    rf"Exile the top (?P<count>{FIXED_COUNT_PATTERN}) cards of your library(?:\. (?:Then )?|, then )choose one(?: of them)?\. "
     r"(?:(?P<prefix>Until (?:the )?end of (?:your next turn|this turn|turn)), you may play (?:that card|it)|"
     r"You may play (?:that card|it) (?P<suffix>this turn|until (?:the )?end of your next turn))\.?", re.I,
 )
@@ -93,6 +93,23 @@ def _fixed_top_exile_template(text, *, source_name, event):
         return ("fixed-top-type-grant-v1", (type_grant_instruction(),), None, (TYPE_GRANT_MECHANIC,))
     if chosen := _chosen_impulse_template(body):
         return chosen
+    mana_and_impulse = re.fullmatch(
+        r"(?P<mana>Add (?:\{[WUBRGC]\})+\.)\s+(?P<impulse>Exile the top .+)$",
+        " ".join(body.split()),
+        re.I,
+    )
+    if mana_and_impulse is not None:
+        from .fixed_resolution_mana import fixed_resolution_mana_effect_template
+
+        mana = fixed_resolution_mana_effect_template(mana_and_impulse["mana"])
+        impulse = _chosen_impulse_template(mana_and_impulse["impulse"])
+        if mana is not None and impulse is not None:
+            return (
+                "fixed-mana-and-chosen-top-impulse-v1",
+                (*mana[1], *impulse[1]),
+                None,
+                (*mana[3], *impulse[3]),
+            )
     if match := _TARGETED_CHOSEN_IMPULSE.fullmatch(" ".join(body.split())):
         count = fixed_number(match["count"])
         if 2 <= count <= 10:

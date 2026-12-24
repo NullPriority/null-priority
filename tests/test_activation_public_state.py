@@ -1,4 +1,6 @@
 """Shared public predicates govern activation offers and pre-payment legality."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -29,6 +31,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def state_host():
@@ -83,7 +86,7 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ACTIVATION_TWICE_PER_TURN_CAPABILITY).update(
             status="blocked", blockers=["Two-use activation authority withdrawn"],
         )
@@ -210,7 +213,7 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         record=query_record("{T}: Target creature gets +4/+4 until end of turn. Activate only if this creature's power is 4 or greater.")
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
@@ -244,8 +247,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Activation predicates',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offered(self,session,source,ability_id):
         return next((r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r['id']=='activate:'+source.ref+':'+ability_id),None)
@@ -256,9 +258,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
             with self.subTest(name=name):
                 game = self.session(60222090 + index)
                 source = self.add(game.engine, name)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 6, "R": 3, "B": 3})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 6, "R": 3, "B": 3})
                 ability, = [row for row in game.engine._activated_abilities(game.state.cards[source.object_id])
                             if row.activation_limit is ActivationLimit.TWICE_PER_TURN]
                 original_power = game.engine._numeric_stat(source.object_id, "power")
@@ -269,8 +269,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.priority(game, "A")
                 self.assertIsNone(self.offered(game, source, ability.ability_id))
                 before = authoritative_state_hash(game.state)
@@ -289,9 +288,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.add(game.engine, "Plains", seat="B", ref="sceptre-opposing-plains")
         self.add(game.engine, "Forest")
         third = self.add(game.engine, "Plains", zone="hand", ref="sceptre-third-plains")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
 
         self.priority(game, "A")
         self.assertIsNotNone(self.offered(game, source, "ab1"))
@@ -301,16 +298,14 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-        played = game.act("pilot:A", {"action_id": f"play-land:{third.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{third.ref}"})
         self.priority(game, "A")
         self.assertIsNotNone(self.offered(game, source, "ab2"))
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "mana_output": {"R": 2, "G": 1}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        added = game.act("pilot:A", command)
-        self.assertTrue(added.ok, added.summary)
+        added = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(3, game.state.players["A"].mana_pool["R"])
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertFalse(game.state.stack)
@@ -323,7 +318,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         capability = SHARED_LAND_NAME_ACTIVATION_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Shared land name applicability withdrawn"],
         )
@@ -370,8 +365,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         self.priority(game, "A")
         offer = self.offered(game, atlas, "ab1")
         self.assertIsNotNone(offer)
-        receipt = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
 
         self.cast(game, "B", response, [forest.ref])
         self.assertIsNone(self.resolve(game))
@@ -468,9 +462,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
                 dark = self.add(game.engine, "Dark Fortress", zone="hand" if fresh_entry else "battlefield")
                 basic = self.add(game.engine, "Plains", zone="hand", ref="dark-fortress-own-basic")
                 self.add(game.engine, "Plains", seat="B", ref="dark-fortress-opponent-basic")
-                self.assert_closed(game, dark)
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, dark)
                 if not fresh_entry:
                     self.assertIsNotNone(self.offered(game, dark, "ab1"))
                     self.assertIsNone(self.offered(game, dark, "ab2"))
@@ -479,8 +471,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
                     self.assertFalse(game.act("pilot:A", denied).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 land = dark if fresh_entry else basic
-                result = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{land.ref}"})
                 self.priority(game, "A")
                 offer = self.offered(game, dark, "ab2")
                 self.assertIsNotNone(offer)
@@ -498,19 +489,15 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         basic = self.add(game.engine, "Plains", zone="hand")
         spell = self.add(game.engine, "Doom Blade", zone="hand")
         creature = self.add(game.engine, "Grizzly Bears", seat="B")
-        self.assert_closed(game, dark)
-        self.prepare(game, mana={"C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dark, mana={"C": 1})
         command = {"action_id": f"cast:{spell.ref}", "targets": [creature.ref], "pay": "auto"}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.state.cards[dark.object_id].tapped)
-        played = game.act("pilot:A", {"action_id": f"play-land:{basic.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{basic.ref}"})
         self.priority(game, "A")
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
         self.assertTrue(game.state.cards[dark.object_id].tapped)
@@ -528,9 +515,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
                 exiled_spell = self.add(game.engine, "Doom Blade", zone="library", ref="web-watch-exiled-blade")
                 self.add(game.engine, "Plains", zone="library", ref="web-watch-library-plains")
                 victim = self.add(game.engine, "Grizzly Bears", seat="B")
-                self.assert_closed(game, watch)
-                self.prepare(game, mana={"C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, watch, mana={"C": 4})
                 self.cast(game, "A", watch)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("exile", game.state.cards[exiled_spell.object_id].zone)
@@ -595,7 +580,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         original = self.db.lookup("Interdimensional Web Watch", fuzzy=False)
         good = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", good.status, good.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == EXILE_CAST_MANA_CAPABILITY)
         row.update(status="blocked", blockers=["Exile cast payment authority is withheld"])
         registry = CapabilityRegistry(raw)

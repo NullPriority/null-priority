@@ -1,5 +1,6 @@
 """Committed creature combat damage transfers the original land to its dealer's controller."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -98,16 +99,14 @@ class CombatDamageDealerRecipientControlTests(InheritedNativeFixture, unittest.T
         command = {"action_id": key, "pay": "auto", "targets": list(targets)}
         if mana_ability:
             command["mana_output"] = {"C": 1}
-        accepted = game.act(f"pilot:{seat}", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def combat(self, game, attackers):
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
         accepted = game.act("pilot:B", {"action_id": "attack", "attackers": {card.ref: "A" for card in attackers}})
         self.assertTrue(accepted.ok, accepted.summary)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
-        accepted = game.act("pilot:A", {"action_id": "block", "blocks": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "block", "blocks": {}})
 
     def test_actual_independent_damage_triggers_keep_order_current_dealer_and_departure_controller(self):
         game = self.session(120460414)
@@ -129,8 +128,7 @@ class CombatDamageDealerRecipientControlTests(InheritedNativeFixture, unittest.T
             self.add(engine, "Island", seat="D", ref=f"war-zone-bounce-island-{index}")
         for card in (land, caster, control, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
 
         self.activate_current(game, "B", caster, targets=["A"])
         self.assertIsNone(self.resolve(game))
@@ -154,8 +152,7 @@ class CombatDamageDealerRecipientControlTests(InheritedNativeFixture, unittest.T
         self.assertFalse(game.act("pilot:B", action).ok)
         self.assertFalse(game.act("pilot:A", {**action, "order": [order[0], order[0]]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", action)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", action)
         self.assertEqual(by_dealer[live.object_id], game.state.stack[-1].ref)
 
         self.cast_for(game, "C", control, [departing.ref])
@@ -186,8 +183,7 @@ class CombatDamageDealerRecipientControlTests(InheritedNativeFixture, unittest.T
         bounce = self.add(engine, "Boomerang", zone="hand")
         for index in range(2):
             self.add(engine, "Island", ref=f"war-zone-own-bounce-island-{index}")
-        self.prepare(game, actor="A", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B")
         self.activate_current(game, "A", land, mana_ability=True)
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.combat(game, (attacker,))

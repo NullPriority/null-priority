@@ -1,19 +1,14 @@
 """Inspiring Refrain exiles its own physical spell with three time counters."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import native_database_fixture as native_fixture
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_spell_suspend import current_cast_suspended_exile
 from quorune.suspend import SUSPEND_UPKEEP_SEMANTIC_KEY
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Inspiring Refrain"
@@ -21,26 +16,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class InspiringRefrainTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "inspiring-refrain.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "inspiring-refrain-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Inspiring Refrain",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='inspiring-refrain.sqlite3',
+        sources=('bound-effect-program-cards.json', 'inspiring-refrain-cards.json'),
+        deck_name='Inspiring Refrain',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast_refrain(self, seed, *, copy=False):
         game = self.session(seed)

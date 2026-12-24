@@ -1,41 +1,29 @@
 """CR 101.1/611.3/704.5j: current exemption lifetime, normal original admission."""
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_fixed_copy_type_exceptions
 
 
 class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = test_fixed_copy_type_exceptions.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'legend-exemptions.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/legend-rule-exemption-cards.json',
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Legend exemption originals', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20),
-        ], ['Generic Bound Commander'])
+    setUpClass = bound_native_database_setup(
+        filename="legend-exemptions.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legend-rule-exemption-cards.json",
+        ),
+        deck_name="Legend exemption originals",
+        land_count=20,
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_gallery_cast_copy_and_removal_reopens_current_legend_choice(self):
         s = self.session(704500701)
@@ -46,8 +34,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(s.engine, 'Generic Bound Body', seat='C', zone='hand', ref='legend-exemption-private')
         for card in (gallery, first, clone, remove):
             self.assert_closed(s, card)
-        self.prepare(s, mana={'C': 9, 'U': 1, 'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'C': 9, 'U': 1, 'W': 1})
         self.cast(s, 'A', gallery)
         self.assertIsNone(self.resolve(s))
         self.assertEqual('battlefield', s.state.cards[gallery.object_id].zone)
@@ -67,8 +54,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(s.act('pilot:B', {'action_id': 'choose', 'card': first.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'card': first.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'card': first.ref})
         self.assertEqual('battlefield', s.state.cards[first.object_id].zone)
         self.assertEqual('graveyard', s.state.cards[clone.object_id].zone)
         self.assertEqual('priority', s.state.pending_decision.kind)
@@ -99,8 +85,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(s.act('pilot:B', {'action_id': 'choose', 'card': first.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'card': first.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'card': first.ref})
         self.assertEqual('battlefield', s.state.cards[first.object_id].zone)
         self.assertEqual('graveyard', s.state.cards[second.object_id].zone)
         self.assertEqual('battlefield', s.state.cards[token.object_id].zone)
@@ -112,8 +97,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({first.ref, token.ref},
             set(s.state.pending_decision.payload_by_actor['A']['keep_one']))
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'card': token.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'card': token.ref})
         self.assertEqual('graveyard', s.state.cards[first.object_id].zone)
         self.assertEqual('battlefield', s.state.cards[token.object_id].zone)
         self.replay(s, load=True)
@@ -141,8 +125,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({first.ref, second.ref},
             set(s.state.pending_decision.payload_by_actor['A']['keep_one']))
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'card': first.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'card': first.ref})
         self.assertEqual('battlefield', s.state.cards[first.object_id].zone)
         self.assertEqual('graveyard', s.state.cards[second.object_id].zone)
         self.replay(s, load=True)
@@ -172,8 +155,7 @@ class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(s.act('pilot:B', {'action_id': 'choose', 'card': first.ref}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act('pilot:A', {'action_id': 'choose', 'card': first.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'card': first.ref})
         self.assertEqual('battlefield', s.state.cards[first.object_id].zone)
         self.assertEqual('graveyard', s.state.cards[second.object_id].zone)
         self.assertEqual('priority', s.state.pending_decision.kind)

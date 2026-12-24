@@ -90,7 +90,7 @@ def available_mode_payments(mode, pool, allows):
     price = mode.price
     available = spendable_mana_pool(pool, restriction_allows=allows, spend_context=price.spend_context)
     if (
-        _quorune_rules_native is not None and _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
+        _quorune_rules_native.MANA_SEARCH_COLORS == MANA_COLORS
         and type(price) is ManaModePrice and price.spending_policy is None
         and type(price.option) is ActivationManaCostOption and price.option.snow_payment == 0
     ):
@@ -121,10 +121,11 @@ def _pool_after_step(pool, source, mode, payment, allows, departed):
     if mode.double_unspent:
         mode = replace(mode, bundle=dict(next_pool.mana_pool))
     add_mana(next_pool, mode.production_output(departed), snow=source.snow,
-             restriction=mode.restriction or None, treasure=source.treasure)
+             restriction=mode.restriction or None, treasure=source.treasure, source_ref=source.ref)
     for output in mode.triggered_mana:
         if output.survives(departed):
-            add_mana(next_pool, output.bundle.bundle, snow=output.snow, treasure=output.treasure)
+            add_mana(next_pool, output.bundle.bundle, snow=output.snow,
+                     treasure=output.treasure, source_ref=output.provider_ref)
     return next_pool, mode
 
 
@@ -146,7 +147,7 @@ def _fixed_mana_fields(groups, *, budgeted=False):
             if (type(mode) is not ManaMode or type(mode.bundle) is not dict
                     or (mode.side_effects != () and (
                         not budgeted or type(mode.side_effects) is not tuple
-                        or any(effect.get("op") != "pay_life" for effect in mode.side_effects)
+                        or any(effect.get("op") not in {"pay_life", "damage_self"} for effect in mode.side_effects)
                     ))
                     or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
                     or mode.restriction or mode.conditional or mode.intermediate_only or mode.requires_choice
@@ -184,7 +185,7 @@ def prepare_fixed_mana_quote(sources):
 
 def _prepare_ordered_fixed_mana(groups, pool, demand, *, life_budget=None, life_debits=None):
     native = _quorune_rules_native
-    if (native is None or native.MANA_SEARCH_COLORS != MANA_COLORS
+    if (native.MANA_SEARCH_COLORS != MANA_COLORS
             or type(pool) is not PlanningManaPool or mana_provenance_lots(pool)):
         return None
     available = pool.mana_pool
@@ -306,8 +307,15 @@ def ordered_mana_selection(
             return None
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
+    visits = 0
+    visit_limit = 250_000
+    max_visited = 65_536
 
     def visit(pool, remaining, steps, departed, remaining_life):
+        nonlocal visits
+        visits += 1
+        if visits > visit_limit:
+            return None
         spendable = spendable_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         snow = snow_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         if can_pay(spendable, snow):
@@ -341,7 +349,8 @@ def ordered_mana_selection(
                         )
                         if selected is not None:
                             return selected
-        failed.add(key)
+        if len(failed) < max_visited:
+            failed.add(key)
         return None
 
     return visit(funding.pool, frozenset(range(len(groups))), (), frozenset(), life_budget)

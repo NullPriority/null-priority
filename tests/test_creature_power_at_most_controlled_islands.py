@@ -1,20 +1,16 @@
 """Vedalken Shackles shares the live activating-controller Island count."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.compiler.direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_predicate_capability_shapes import controller_island_target_runtime_dependencies
 from quorune.targets import CONTROLLER_ISLAND_TARGET_PREDICATE, ISLAND_COUNT_POWER_TARGET_PREDICATE
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -22,22 +18,16 @@ ORIGINAL = "Vedalken Shackles"
 
 
 class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "creature-power-at-most-controlled-islands.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "creature-power-at-most-controlled-islands-cards.json",
-            fixtures / "creature-target-controller-controls-island-cards.json",
-            fixtures / "combat-prevention-source-power-ceiling-cards.json",
-            fixtures / "opponent-life-gain-to-loss-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Island count and tapped control", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="creature-power-at-most-controlled-islands.sqlite3",
+        sources=(
+            "creature-power-at-most-controlled-islands-cards.json",
+            "creature-target-controller-controls-island-cards.json",
+            "combat-prevention-source-power-ceiling-cards.json",
+            "opponent-life-gain-to-loss-cards.json",
+        ),
+        deck_name="Island count and tapped control",
+    )
 
     def test_complete_original_requires_the_activators_island_count_and_the_existing_tapped_duration(self):
         binding, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -73,10 +63,9 @@ class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest
         return offer
 
     def activate_on(self, game, offer, target, *, reserve=None):
-        action = game.act("pilot:A", {
+        action = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": [target.ref], "pay": "auto", "reserve": reserve or {},
         })
-        self.assertTrue(action.ok, action.summary)
 
     def test_actual_count_and_power_select_equal_target_then_remain_fixed_until_the_artifact_untaps(self):
         game = self.session(11512001)
@@ -91,8 +80,7 @@ class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest
         key = self.add(game.engine, "Voltaic Key")
         for card in (source, equal, above, growth, bounce, key):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 3, "G": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "G": 1, "U": 2})
         offer = self.activation_offer(game, source)
         self.assertIn(equal.ref, offer["target_schema"]["legal_refs"])
         self.assertNotIn(above.ref, offer["target_schema"]["legal_refs"])
@@ -130,8 +118,7 @@ class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest
         bounce = self.add(game.engine, "Boomerang", zone="hand")
         for card in (source, target, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "U": 2})
         self.activate_on(game, self.activation_offer(game, source), target, reserve={"U": 2})
         self.assertEqual((0, True), (game.state.players["A"].mana_pool["C"],
                                      game.state.cards[source.object_id].tapped))
@@ -150,8 +137,7 @@ class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest
         donate = self.add(game.engine, "Donate", zone="hand")
         for card in (source, target, donate):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "U": 1})
         offer = self.activation_offer(game, source)
         self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
         self.activate_on(game, offer, target, reserve={"C": 2, "U": 1})

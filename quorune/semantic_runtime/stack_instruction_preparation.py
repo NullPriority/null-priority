@@ -2,8 +2,61 @@ from __future__ import annotations
 
 """Bind source-bound typed instructions before generic stack resolution."""
 
+from collections.abc import Mapping
+
 from .. import regeneration
 from .context import SemanticNodeError
+
+
+RESOLUTION_SUSPENDED = object()
+
+
+def prepare_resolution_instruction(host, item, effects, *, index, instruction_pointer, destination, note):
+    from .executor import prepare_stack_resolution_effect
+
+    pointer = instruction_pointer + index
+    try:
+        return prepare_stack_resolution_effect(host, item, effects[index], instruction_pointer=pointer)
+    except StackPreparationChoiceRequired as required:
+        required.issue(host, item, remaining=effects[index + 1:], destination=destination,
+                       note=note, instruction_pointer=pointer)
+        return RESOLUTION_SUSPENDED
+
+
+class StackPreparationChoiceRequired(Exception):
+    """A source-bound preparation is paused before committing its current batch."""
+
+    def __init__(self, required, effect):
+        super().__init__(str(required))
+        self.required = required
+        self.effect = effect
+
+    def issue(self, host, item, *, remaining, destination, note, instruction_pointer):
+        from ..aura.decisions import issue_aura_entry_choice
+        from ..aura.model import AuraEntryChoiceRequired
+        from ..composition_order_model import CompositionOrderChoiceRequired
+        from ..composition_ordering import issue_composition_order_choice
+        from ..replacement_decisions import issue_replacement_order_choice
+        from ..rules.batched_entry_choices import BatchEntryChoiceRequired
+        from ..semantic_choices.linked_mass_entry_choices import entry_choice_effect
+
+        if isinstance(self.required, BatchEntryChoiceRequired):
+            host._begin_registered_semantic_choice(
+                item=item, effect=entry_choice_effect(self.required, self.effect, instruction_pointer),
+                remaining=remaining, destination=destination, note=note, instruction_pointer=instruction_pointer,
+            )
+            return
+        if isinstance(self.required, CompositionOrderChoiceRequired):
+            issue_composition_order_choice(
+                host, item, self.required, self.effect, remaining, destination, note, instruction_pointer,
+            )
+            return
+        issue_choice = (issue_aura_entry_choice if isinstance(self.required, AuraEntryChoiceRequired)
+                        else issue_replacement_order_choice)
+        issue_choice(
+            host, item=item, effect=self.effect, remaining=remaining, destination=destination,
+            note=note, instruction_pointer=instruction_pointer, required=self.required,
+        )
 
 
 def _bind_opponent_draw_result(host, item, raw_effect):
@@ -21,7 +74,54 @@ def _bind_opponent_draw_result(host, item, raw_effect):
     return begin_opponent_draw(item) if raw_effect == opening else opponent_draw_reward(item)
 
 
-def _prepare_source_bound_effect(host, item, raw_effect):
+def _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer):
+    from ..emblem_program_model import (
+        EACH_OPPONENT_UPKEEP_DAMAGE_EMBLEM_FIELD,
+        each_opponent_upkeep_damage_emblem_spec,
+        uses_each_opponent_upkeep_damage_emblem,
+    )
+
+    if uses_each_opponent_upkeep_damage_emblem(raw_effect):
+        try:
+            each_opponent_upkeep_damage_emblem_spec(raw_effect, materialized=False)
+            from ..team import TeamLedger
+
+            ledger = TeamLedger.read(host.state)
+            recipients = [
+                seat for seat in host.active_seats
+                if seat != item.controller and ledger.are_opponents(item.controller, seat)
+            ]
+            return True, {**raw_effect, "recipients": recipients}
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.descendants_fury import MARKER_FIELD as DF_MARKER, prepare_descendants_fury
+
+    if DF_MARKER in raw_effect:
+        return True, prepare_descendants_fury(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    from ..rules.kinetic_ooze import MARKER_FIELD as KO_MARKER, execute_kinetic_ooze_etb
+
+    if KO_MARKER in raw_effect:
+        return True, execute_kinetic_ooze_etb(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    from ..rules.lazav_dimir_mastermind import MARKER_FIELD as LAZAV_MARKER, prepare_lazav_copy
+
+    if LAZAV_MARKER in raw_effect:
+        return True, prepare_lazav_copy(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    from ..rules.thousand_moons_smithy import (
+        MARKER_BARRACKS as BARRACKS_MARKER,
+        MARKER_ETB as SMITHY_ETB_MARKER,
+        MARKER_MAIN as SMITHY_MAIN_MARKER,
+        execute_barracks_gnome_trigger,
+        execute_smithy_etb,
+        execute_smithy_tap_five_transform,
+    )
+
+    if SMITHY_ETB_MARKER in raw_effect:
+        return True, execute_smithy_etb(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    if SMITHY_MAIN_MARKER in raw_effect:
+        return True, execute_smithy_tap_five_transform(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    if BARRACKS_MARKER in raw_effect:
+        execute_barracks_gnome_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        return True, None
     from ..rules.event_player_result_shapes import DEATHTOUCH_COMBAT_POISON_FIELD, bind_deathtouch_combat_poison
 
     if DEATHTOUCH_COMBAT_POISON_FIELD in raw_effect:
@@ -59,6 +159,11 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     program = host.semantics.get(semantic_key) if semantic_key else None
     if program is not None and ANNOUNCED_DAMAGE_DRAW in program.capability_dependencies:
         try:
+            from ..replacement.immutable import FrozenMap
+
+            if (instruction_pointer >= len(program.effects)
+                    or FrozenMap(program.effects[instruction_pointer]) != FrozenMap(raw_effect)):
+                raise ValueError("Announced X damage or draw resumed at another instruction")
             return True, bind_announced_damage_draw(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -106,6 +211,10 @@ def _prepare_source_bound_effect(host, item, raw_effect):
             raise SemanticNodeError(str(exc)) from exc
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
     from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
+    from ..rules.attacker_declared_defender_token import (
+        FIELD as ATTACKER_DECLARED_DEFENDER_FIELD,
+        bind_token as bind_attacker_declared_defender_token,
+    )
     from ..rules.qualified_library_cast import bind_spent_colors_library_cast, is_spent_colors_library_cast
     from ..rules.linked_exile_copy import bind_announced_linked_exile_copy, uses_announced_linked_exile_copy
 
@@ -117,6 +226,11 @@ def _prepare_source_bound_effect(host, item, raw_effect):
     if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
         try:
             return True, bind_declared_defender_token(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if ATTACKER_DECLARED_DEFENDER_FIELD in raw_effect:
+        try:
+            return True, bind_attacker_declared_defender_token(host, item, raw_effect)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     if OTHER_ATTACK_DRAW_FIELD in raw_effect:
@@ -176,11 +290,15 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.cast_hand_refill import FIELD as CAST_HAND_REFILL, bind_refill
     from ..rules.matching_discard_counter import FIELD as MATCHING_DISCARD_COUNTER, bind_counter
     from ..rules.controller_end_step_hand_refill import FIELD as END_STEP_REFILL, bind_refill as bind_end_step_refill
+    from ..rules.controller_step_hand_refill import UPKEEP_HAND_REFILL
     from ..cast_event_amounts import CAST_LOCKED_RESULT_FIELD
     from ..rules.casting.spell_context import bind_cast_locked_result
     from ..rules.snow_mana_search_life import FIELD as SNOW_SEARCH_LIFE, bind as bind_snow_search_life
 
     try:
+        if "source_time_reward" in raw_effect:
+            from ..rules.source_time_reward import bind
+            return True, bind(host, item, raw_effect)
         if SNOW_SEARCH_LIFE in raw_effect:
             return True, bind_snow_search_life(host, item, raw_effect)
         if CAST_LOCKED_RESULT_FIELD in raw_effect:
@@ -189,6 +307,8 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
             return True, bind_refill(host, item, raw_effect)
         if END_STEP_REFILL in raw_effect:
             return True, bind_end_step_refill(host, item, raw_effect)
+        if UPKEEP_HAND_REFILL.field in raw_effect:
+            return True, UPKEEP_HAND_REFILL.bind_refill(host, item, raw_effect)
         if MATCHING_DISCARD_COUNTER in raw_effect:
             return True, bind_counter(host, item, raw_effect)
     except (ValueError, TypeError) as exc:
@@ -318,8 +438,152 @@ def _prepare_ordered_quantity(host, item, raw_effect, instruction_pointer):
     return False, None
 
 
+def _resolve_attraction_spell(host, item, raw_effect, pointer):
+    """Use only a current, closed controller spell and the private turn setup."""
+    from ..compiler.attraction_templates import checked_attraction_action
+    from ..turn_counter_coordination import MainActionPlan, MainActionSetup
+
+    action = checked_attraction_action(raw_effect)
+    state = host.state
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (type(pointer) is not int or pointer != 0
+            or item.kind not in {"spell", "spell_copy"} or item.targets or item.modes
+            or item.context.get("currently_resolving") is not True
+            or not state.stack or state.stack[-1] is not item
+            or program is None or program.key != item.semantic_key
+            or not host.semantic_program_is_current_trusted(program)
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or program.requires_arbiter or program.handlers or program.event_condition is not None
+            or program.cost_schema is not None or program.target_schema is not None
+            or len(program.effects) != 1 or checked_attraction_action(program.effects[0]) is not action):
+        raise ValueError("Attraction instruction lost its resolving spell")
+    setup = getattr(host, "main_action_setup", None)
+    if type(setup) is not MainActionSetup or setup.game_id != state.game_id:
+        raise ValueError("Missing or incompatible private Attraction setup")
+    # Explicit visits roll even without a controlled Attraction. Only reuse the
+    # plan's binding check, never its conditional precombat visit or Saga work.
+    plan = MainActionPlan(item.controller, state.turn_sequence, state.phase_index, setup)
+    plan._table().resolve(host, item, action, pointer=pointer)
+
+
+def _lost_quantity_target(item, effect):
+    """An illegal target supplies no quantity, even to an independent recipient."""
+    if getattr(item, "context", {}).get("targets_revalidated") is not True:
+        return False
+    from ..target_player_query_amount_model import (
+        TARGET_PLAYER_QUERY_AMOUNT_KIND, TargetPlayerQueryAmountSpec,
+    )
+
+    lost = False
+    for field in ("quantity", "amount", "delta"):
+        raw = effect.get(field)
+        if not isinstance(raw, Mapping) or raw.get("kind") != TARGET_PLAYER_QUERY_AMOUNT_KIND:
+            continue
+        try:
+            spec = TargetPlayerQueryAmountSpec.from_dict(raw)
+            index = spec.target_index if spec.target_ref is None else int(spec.target_ref.rsplit(".", 1)[1])
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        if index >= len(item.targets):
+            raise SemanticNodeError("Target quantity has no original target slot")
+        if item.targets[index] is None:
+            lost = True
+    return lost
+
+
+def individual_resolution_subjects(effect):
+    """Validate the individual-processing contract before asking for relative order."""
+    from ..errors import GameRuleError
+    from ..selection.apnap import AffectedActionSubject, MultiObjectProcessingMode, declare_action_processing
+
+    if declare_action_processing(effect).mode is not MultiObjectProcessingMode.INDIVIDUAL or "subjects" not in effect:
+        return None
+    raw_subjects = effect["subjects"]
+    if not isinstance(raw_subjects, (list, tuple)):
+        raise GameRuleError("Individual action processing subjects must be a sequence")
+    return tuple(
+        entry if isinstance(entry, AffectedActionSubject) else AffectedActionSubject.from_dict(entry)
+        for entry in raw_subjects
+    )
+
+
+def _prepare_die_resolution(host, item, raw_effect, instruction_pointer):
+    """Resolve a die-table instruction, retaining any suspended batch continuation."""
+    from ..rules.die_damage_table import (
+        SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
+    )
+
+    if TABLE_FIELD in raw_effect:
+        return True, bind_die_damage_table(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    if SPARED_OUTCOME_FIELD in raw_effect:
+        return True, bind_die_damage_spared_outcome(host, item, raw_effect)
+    from ..rules.laezels_acrobatics import (
+        DELAYED_CONTEXT as ACROBATICS_DELAYED, MARKER_FIELD as ACROBATICS_MARKER,
+        acrobatics_composition_effect, acrobatics_replacement_effect, bind_laezels_acrobatics,
+        bind_laezels_delayed_return,
+    )
+    delayed_acrobatics = item.context.get(ACROBATICS_DELAYED) is True
+    if ACROBATICS_MARKER in raw_effect or delayed_acrobatics:
+        from ..aura.model import AuraEntryChoiceRequired
+        from ..composition_order_model import CompositionOrderChoiceRequired
+        from ..replacement.ordering import ReplacementChoiceRequired
+        from ..rules.batched_entry_choices import BatchEntryChoiceRequired
+
+        try:
+            if delayed_acrobatics:
+                bind_laezels_delayed_return(host, item, raw_effect)
+                return True, None
+            return True, bind_laezels_acrobatics(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except ReplacementChoiceRequired as required:
+            effect = (raw_effect if delayed_acrobatics else
+                      acrobatics_replacement_effect(item, raw_effect, instruction_pointer=instruction_pointer))
+            raise StackPreparationChoiceRequired(required, effect) from required
+        except (AuraEntryChoiceRequired, BatchEntryChoiceRequired) as required:
+            raise StackPreparationChoiceRequired(required, raw_effect) from required
+        except CompositionOrderChoiceRequired as required:
+            effect = acrobatics_composition_effect(item, raw_effect, instruction_pointer=instruction_pointer)
+            raise StackPreparationChoiceRequired(required, effect) from required
+    return None
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    from ..compiler.attraction_templates import ATTRACTION_OPERATION
+
+    if type(instruction_pointer) is not int or instruction_pointer < 0:
+        raise SemanticNodeError("A source query requires an exact instruction position")
+    if raw_effect.get("op") == "return_transformed" and "craft_exile_identity" in item.context:
+        # A resumed instruction must not return a later incarnation via $source.
+        from ..stack_resolution import paid_craft_source
+
+        if (item.kind != "activated_ability" or item.context.get("resolving_craft") is not True
+                or instruction_pointer != 0 or raw_effect != {"op": "return_transformed", "card": "$source"}):
+            raise SemanticNodeError("Craft return lost its paid source instruction")
+        source = paid_craft_source(host, item)
+        if source is None:
+            item.context.pop("resolving_craft")
+            return True, None
+        return True, {"op": "return_transformed", "card": source.ref}
+    if _lost_quantity_target(item, raw_effect):
+        return True, None
+
+    if raw_effect.get("op") in ("store_dice", "reroll_stored_dice"):
+        from ..rules.stored_dice import prepare_linked_roll
+        from ..rules.retained_die_roll import BoundaryRequired
+
+        try:
+            return True, prepare_linked_roll(host, item, raw_effect, instruction_pointer)
+        except BoundaryRequired:
+            raise
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+
+    if raw_effect.get("op") == ATTRACTION_OPERATION:
+        try:
+            _resolve_attraction_spell(host, item, raw_effect, instruction_pointer)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return True, None
     from ..rules import equipped_death_reveal
 
     if equipped_death_reveal.uses_instruction(raw_effect):
@@ -375,15 +639,68 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
                 or snapshot.get("zone_change_counter") is None
                 or not target_identity_matches_snapshot(host, target, snapshot)):
             return True, None
-    from ..rules.die_damage_table import (
-        SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
-    )
-
     try:
-        if TABLE_FIELD in raw_effect:
-            return True, bind_die_damage_table(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        if SPARED_OUTCOME_FIELD in raw_effect:
-            return True, bind_die_damage_spared_outcome(host, item, raw_effect)
+        prepared = _prepare_die_resolution(host, item, raw_effect, instruction_pointer)
+        if prepared is not None:
+            return prepared
+        from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
+        if DREADHORDE_MARKER in raw_effect:
+            return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.hostile_negotiations import OPERATION as HN_OP, resolve_hostile_negotiations_exile
+        if raw_effect.get("op") == HN_OP and raw_effect.get("stage") == "start" and "pile_1" not in raw_effect:
+            source_object_id = item.source_object_id or item.card_object_id or item.stack_id or None
+            source_card = host.state.cards.get(source_object_id) if source_object_id else None
+            ctx_logical = item.context.get("source_logical_object_id")
+            source_logical_object_id = (
+                ctx_logical
+                if isinstance(ctx_logical, str) and ctx_logical
+                else (source_card.logical_object_id if source_card is not None else source_object_id)
+            )
+            instruction_id = f"{item.stack_id}:{instruction_pointer}" if item.stack_id else f"inst:{instruction_pointer}"
+            p1, p2 = resolve_hostile_negotiations_exile(
+                host,
+                controller=item.controller,
+                pile_size=int(raw_effect.get("pile_size", 3)),
+                source_object_id=source_object_id,
+                source_logical_object_id=source_logical_object_id,
+                instruction_id=instruction_id,
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "pile_1": p1, "pile_2": p2}
+        if raw_effect.get("op") == HN_OP and raw_effect.get("face_up_pile") in ("pile_1", "pile_2"):
+            from ..zone_object_state import reveal_exiled_card
+
+            revealed_refs = set(raw_effect.get(raw_effect["face_up_pile"]) or ())
+            for card in host.state.cards.values():
+                if card.zone == "exile" and card.ref in revealed_refs and card.face_down:
+                    reveal_exiled_card(card, viewers=host.active_seats)
+        from ..rules.chefs_kiss import MARKER_FIELD as CK_MARKER, execute_chefs_kiss
+        if CK_MARKER in raw_effect:
+            return True, execute_chefs_kiss(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.zoyowas_justice import MARKER_FIELD as ZJ_MARKER, execute_zoyowas_justice
+        if ZJ_MARKER in raw_effect:
+            return True, execute_zoyowas_justice(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.balor import MARKER_FIELD as BALOR_MARKER, execute_balor_mode
+        if BALOR_MARKER in raw_effect:
+            return True, execute_balor_mode(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.mishra_claimed_by_gix import MARKER_FIELD as MISHRA_MARKER, execute_mishra_attack_trigger
+        if MISHRA_MARKER in raw_effect:
+            return True, execute_mishra_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.redoubled_stormsinger import (
+            DUE_FIELD as STORMSINGER_DUE,
+            MARKER_FIELD as STORMSINGER_MARKER,
+            execute_stormsinger_attack_trigger,
+        )
+        if STORMSINGER_MARKER in raw_effect or STORMSINGER_DUE in raw_effect:
+            return True, execute_stormsinger_attack_trigger(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.wand_of_wonder import MARKER_FIELD as WOW_MARKER, execute_wand_of_wonder
+        if WOW_MARKER in raw_effect:
+            return True, execute_wand_of_wonder(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        from ..rules.murmurs_from_beyond import OPERATION as MFB_OP, reveal_top_cards
+        if raw_effect.get("op") == MFB_OP and raw_effect.get("stage") == "start" and "revealed" not in raw_effect:
+            revealed = reveal_top_cards(
+                host, controller=item.controller, count=int(raw_effect.get("count", 3)),
+            )
+            return True, {**raw_effect, "player": item.controller, "controller": item.controller, "revealed": revealed}
     except (ValueError, TypeError, KeyError) as exc:
         raise SemanticNodeError(str(exc)) from exc
     from ..rules.attached_copy_payment import uses_attached_copy_payment
@@ -527,4 +844,4 @@ def _prepare_faction_or_fixed_source_result(host, instruction_pointer, item, raw
             return True, bind_power_adjusted_retarget_roll(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
-    return _prepare_source_bound_effect(host, item, raw_effect)
+    return _prepare_source_bound_effect(host, item, raw_effect, instruction_pointer)

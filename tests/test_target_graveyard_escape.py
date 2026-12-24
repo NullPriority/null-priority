@@ -1,21 +1,18 @@
 """Native target, payment and lifetime evidence for a temporary Escape grant."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_underworld_breach_native as breach
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.escape_grants import compiled_granted_escape_permission
 from quorune.temporary_graveyard_escape import TEMPORARY_ESCAPE_CAPABILITY, TEMPORARY_ESCAPE_STATS_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Confession Dial"
@@ -28,20 +25,17 @@ class TargetGraveyardEscapeTests(InheritedNativeFixture, unittest.TestCase):
     escape_offers = breach.UnderworldBreachNativeTests.escape_offers
     escape_command = breach.UnderworldBreachNativeTests.escape_command
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "target-escape.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/inherited-rule-composition-cards.json",
-            ROOT / "tests/fixtures/target-graveyard-escape-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary Escape", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="target-escape.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "inherited-rule-composition-cards.json",
+            "target-graveyard-escape-cards.json",
+        ),
+        deck_name="Temporary Escape",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def test_complete_original_keeps_surveil_and_rejects_a_changed_escape_scope(self):
         original = self.db.by_oracle_id(ORACLE_ID)
@@ -69,7 +63,7 @@ class TargetGraveyardEscapeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "casting.lifecycle.source_granted_escape").update(
             status="blocked", blockers=["Withdraw the ordinary Escape payment authority"],
         )
@@ -93,10 +87,7 @@ class TargetGraveyardEscapeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(host, "Generic Bound Plains", seat="C", ref="dial-opponent-white")
         self.add(host, "Wastes", seat="C", ref="dial-opponent-generic")
         remove = self.add(host, "Disenchant", seat="C", zone="hand", ref="dial-source-removal")
-        self.assert_closed(game, dial)
-        self.assert_closed(game, legal)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, dial, legal)
         return game, dial, legal, nonlegend, other, fodder, remove
 
     def grant(self, game, dial, legal, *, illegal=()):

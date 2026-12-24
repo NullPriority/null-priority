@@ -43,6 +43,7 @@ class DynamicEntryCounterValueSource(str, Enum):
     CAST_BY_ENTRY_CONTROLLER = "cast_by_entry_controller"
     ESCAPED = "escaped"
     MANA_WAS_SPENT = "mana_was_spent"
+    MANA_SPENT_TOTAL = "mana_spent_total"
     CONTROLLER_PERMANENTS_LEFT = "controller_permanents_left"
     CONTROLLER_LIFE_GAINED = "controller_life_gained"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
@@ -171,6 +172,11 @@ class DynamicEntryCounterAmountSpec:
             raise EntryCounterError(
                 "Only public-query entry counter amounts accept a quantity"
             )
+        if self.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL and (
+            self.calculation is not DynamicEntryCounterCalculation.MULTIPLY
+            or self.coefficient != 1 or self.offset != 0
+        ):
+            raise EntryCounterError("Mana-spent entry counters require the unmodified total mana spent")
         if self.value_source is DynamicEntryCounterValueSource.ESCAPED and (
             self.calculation is not DynamicEntryCounterCalculation.FIXED_IF_AT_LEAST
             or self.minimum != 1
@@ -313,6 +319,13 @@ class IntrinsicEntryCounter:
         object.__setattr__(self, "rule_id", rule_id)
 
     @property
+    def from_printed_value(self) -> bool:
+        return any(
+            self.required_type == value.card_type and self.rule_id == value.entry_rule
+            for value in _PRINTED_ENTRY_VALUES
+        )
+
+    @property
     def capability_id(self) -> str:
         if self.required_type == "saga":
             return "counter.producer.saga_lore"
@@ -448,6 +461,32 @@ def _printed_nonnegative_integer(
     return amount
 
 
+@dataclass(frozen=True, slots=True)
+class _PrintedEntryValue:
+    """One printed characteristic and the rule that seeds it on entry."""
+
+    card_type: str
+    field: str
+    label: str
+    entry_rule: str
+
+    def instruction(self, face: Mapping[str, Any]) -> IntrinsicEntryCounter:
+        return IntrinsicEntryCounter(
+            counter_name=self.field,
+            amount=_printed_nonnegative_integer(face.get(self.field), characteristic=self.label),
+            required_type=self.card_type,
+            rule_id=self.entry_rule,
+        )
+
+
+# Preserve the stable producer sequence for replacement records. CR 209.1
+# and 210.1 use the face value, never the donor's current counter count.
+_PRINTED_ENTRY_VALUES = (
+    _PrintedEntryValue("planeswalker", "loyalty", "Starting loyalty", "306.5b"),
+    _PrintedEntryValue("battle", "defense", "Battle defense", "310.4b"),
+)
+
+
 def intrinsic_entry_counters(
     characteristics: Mapping[str, Any],
     *,
@@ -476,30 +515,11 @@ def intrinsic_entry_counters(
         if isinstance(fragment, Mapping) and fragment.get("kind") == FIXED_KEYWORD_ENTRY_FRAGMENT:
             spec = FixedKeywordEntryCounterSpec.from_dict(fragment.get("value"))
             counters.append(IntrinsicEntryCounter(spec.counter_name, spec.amount, None, spec.rule_id))
-    if "planeswalker" in types:
-        counters.append(
-            IntrinsicEntryCounter(
-                counter_name="loyalty",
-                amount=_printed_nonnegative_integer(
-                    characteristics.get("loyalty"),
-                    characteristic="Starting loyalty",
-                ),
-                required_type="planeswalker",
-                rule_id="306.5b",
-            )
-        )
-    if "battle" in types:
-        counters.append(
-            IntrinsicEntryCounter(
-                counter_name="defense",
-                amount=_printed_nonnegative_integer(
-                    characteristics.get("defense"),
-                    characteristic="Battle defense",
-                ),
-                required_type="battle",
-                rule_id="310.4b",
-            )
-        )
+    counters.extend(
+        value.instruction(characteristics)
+        for value in _PRINTED_ENTRY_VALUES
+        if value.card_type in types
+    )
     if "saga" in subtypes and characteristics.get(INTRINSIC_ABILITIES_REMOVED) is not True:
         if "read ahead" in normalized_keywords:
             if read_ahead_supported:
@@ -519,6 +539,34 @@ def intrinsic_entry_counters(
     return tuple(counters)
 
 
+def resolve_entry_counter_placing_player(
+    specified_player: str | None,
+    *,
+    destination_controller: str,
+) -> str:
+    """CR 122.6a: use the specified player or default to the entering object's controller."""
+
+    if (
+        type(destination_controller) is not str
+        or not destination_controller
+        or destination_controller != destination_controller.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter destination controller must be a canonical nonempty string"
+        )
+    if specified_player is None:
+        return destination_controller
+    if (
+        type(specified_player) is not str
+        or not specified_player
+        or specified_player != specified_player.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter specified placing player must be a canonical nonempty string"
+        )
+    return specified_player
+
+
 __all__ = [
     "DYNAMIC_SELF_ENTRY_AMOUNTS_CONTEXT",
     "DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID",
@@ -529,4 +577,5 @@ __all__ = [
     "EffectEntryCounter",
     "IntrinsicEntryCounter",
     "intrinsic_entry_counters",
+    "resolve_entry_counter_placing_player",
 ]

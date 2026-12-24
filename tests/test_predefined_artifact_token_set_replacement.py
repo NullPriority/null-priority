@@ -1,15 +1,14 @@
 """Predefined artifact substitution through the whole-card and token owners."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from collections import Counter
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -22,7 +21,6 @@ from quorune.creature_token_definition_replacement import (
     CREATION_TYPE_LINE,
     PREDEFINED_TOKEN_SET_CAPABILITY,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement_effects import ReplacementEffect
@@ -35,7 +33,6 @@ from quorune.semantic_runtime.token_replacements import (
     resolve_token_creation_replacements,
 )
 from quorune.token_creation import _seal_creation_type_lines
-from scripts.build_test_database import build_fixture_database
 
 
 TEXT = "If you would create a Clue, Food, or Treasure token, instead create one of each."
@@ -147,25 +144,18 @@ class PredefinedArtifactSetCompilerTests(unittest.TestCase):
 
 
 class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "predefined-artifact-token-set.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "predefined-artifact-token-set-cards.json",
-            "additional-token-definition-cards.json",
-            "bound-effect-program-cards.json",
-            "devour-cards.json",
-            "fixed-distributed-token-cards.json",
-            "token-creation-trigger-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Artifact token replacement", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='predefined-artifact-token-set.sqlite3',
+        sources=(
+            'predefined-artifact-token-set-cards.json',
+            'additional-token-definition-cards.json',
+            'bound-effect-program-cards.json',
+            'devour-cards.json',
+            'fixed-distributed-token-cards.json',
+            'token-creation-trigger-cards.json',
+        ),
+        deck_name='Artifact token replacement',
+    )
 
     @staticmethod
     def tokens(game, controller="A"):
@@ -196,8 +186,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
             self.assertFalse(game.act("pilot:C", command).ok)
             self.assertFalse(game.act("pilot:A", {**command, "replacement": "unissued"}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_treasure_order_uses_current_tokens_and_resumes_private_choice(self):
         for first in ("manufactor", "xorn"):
@@ -206,8 +195,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
                 xorn = self.add(game.engine, "Xorn")
                 self.assert_closed(game, xorn)
                 private = game.state.cards[game.state.players["D"].zones["hand"][0]]
-                self.prepare(game, mana={"R": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1})
                 self.cast(game, "A", maker)
                 decision = self.resolve(game)
                 self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
@@ -228,9 +216,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
     def test_actual_two_sources_see_same_batch_then_apply_again_to_next_investigation(self):
         game, first, (initial, second) = self.stage(61450013, "Strike It Rich", "Hard Evidence")
         other = self.add(game.engine, ORIGINAL, ref="second-manufactor")
-        self.assert_closed(game, other)
-        self.prepare(game, mana={"R": 1, "U": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, other, mana={"R": 1, "U": 1})
         self.cast(game, "A", initial)
         self.assertEqual("replacement.order", self.resolve(game).kind)
         self.choose(game, first)
@@ -255,8 +241,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
         maker = self.add(game.engine, "Elephant-Mandrill", seat="C", zone="hand")
         for card in (source, xorn, maker):
             self.assert_closed(game, card)
-        self.prepare(game, actor="C", active="C", mana={"C": 2, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="C", active="C", mana={"C": 2, "G": 1})
         self.cast(game, "C", maker)
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"Clue Token": 1, "Food Token": 1, "Treasure Token": 2}, self.counts(game))
@@ -272,9 +257,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
     def test_actual_copy_uses_predefined_characteristics_and_typed_abilities(self):
         game, _, (maker,) = self.stage(61450015, "Cackling Counterpart")
         cookie = self.add(game.engine, "Gingerbrute")
-        self.assert_closed(game, cookie)
-        self.prepare(game, mana={"C": 1, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, cookie, mana={"C": 1, "U": 2})
         self.cast(game, "A", maker, [cookie.ref])
         self.assertIsNone(self.resolve(game))
         self.assertEqual(dict.fromkeys(PREDEFINED, 1), self.counts(game))
@@ -304,8 +287,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(binding["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{PREDEFINED_TOKEN_SET_CAPABILITY}", binding["blockers"])
 
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"R": 1})
         self.cast(game, "A", maker)
         with patch("quorune.replacement.application._apply_predefined_artifact_token_set"):
             self.assertIsNone(self.resolve(game))

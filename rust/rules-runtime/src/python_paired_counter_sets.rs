@@ -5,6 +5,11 @@ use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyMapping, PyString, PyTuple};
 use std::collections::{BTreeSet, HashSet};
 
 #[pyfunction]
+fn paired_planeswalker_loyalty_spec(text: &str) -> Option<(i64, i64)> {
+    rules::paired_loyalty_grammar_with_amount(text)
+}
+
+#[pyfunction]
 fn paired_planeswalker_loyalty_version(text: &str) -> Option<i64> {
     rules::paired_loyalty_grammar(text)
 }
@@ -39,7 +44,7 @@ fn paired_planeswalker_loyalty_includes_source(
     let amount = mapping.get_item("amount")?;
     let version = mapping.get_item(version_key)?;
     if !amount.is_exact_instance_of::<PyInt>()
-        || !amount.eq(1)?
+        || !amount.gt(0)?
         || !version.is_exact_instance_of::<PyInt>()
     {
         return Err(invalid());
@@ -77,7 +82,7 @@ fn counter_pair_source_authority(
         || source_ref.is_none()
         || counter != "+1/+1"
         || !amount.is_exact_instance_of::<PyInt>()
-        || !amount.eq(1)?
+        || !amount.gt(0)?
     {
         return Ok(false);
     }
@@ -570,6 +575,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         counter_set_excluded_creature_color,
         module
     )?)?;
+    module.add_function(wrap_pyfunction!(paired_planeswalker_loyalty_spec, module)?)?;
     module.add_function(wrap_pyfunction!(
         paired_planeswalker_loyalty_version,
         module

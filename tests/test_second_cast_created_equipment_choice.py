@@ -1,37 +1,27 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attachment_actions import OPTIONAL_CREATED_TOKEN_ATTACHMENT_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Cori-Steel Cutter"
 
 
 class SecondCastCreatedEquipmentChoiceTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "second-cast-created-equipment-choice.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/second-cast-created-equipment-choice-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Second spell and an optional attachment", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="second-cast-created-equipment-choice.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "second-cast-created-equipment-choice-cards.json",
+        ),
+        deck_name="Second spell and an optional attachment",
+        land="Generic Bound Plains",
+    )
 
     def test_printed_flurry_needs_exact_second_cast_and_optional_created_token_attachment(self):
         record = self.db.lookup(CARD, fuzzy=False)

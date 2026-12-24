@@ -1,0 +1,17 @@
+{
+  "format": ["python", "rust"],
+  "mode": "weak",
+  "minTokens": 80,
+  "minLines": 8,
+  "maxSize": "4mb",
+  "ignore": ["**/.git/**", "**/.venv/**", "**/venv/**", "**/target/**", "**/node_modules/**", "**/__pycache__/**"],
+  "noGitignore": false,
+  "followSymlinks": false,
+  "ignoreIdentifiers": false,
+  "ignoreLiterals": false,
+  "ignoreAnnotations": false,
+  "maxGapLines": 0,
+  "semantic": false,
+  "reporters": ["console"],
+  "failOnEmpty": true
+}

@@ -21,6 +21,7 @@ EQUIPPED_DAMAGE_HAND_CAST_VERSIONS = (
 )
 COUNTER_ARTIFACT_HAND_CAST_VERSION = 7
 OWN_COMBAT_HAND_CAST_VERSION = 8
+NONHAND_PERMANENT_VERSION = 11
 COMBAT_COMMANDER_VERSION = 10
 COMBAT_CAST_VERSIONS = (OWN_COMBAT_HAND_CAST_VERSION, COMBAT_COMMANDER_VERSION)
 OWN_COMBAT_HAND_CAST_CAPABILITY = "casting.resolution.own_hand_after_source_combat_damage"
@@ -77,7 +78,7 @@ class BoundedHandCastSpec:
             return
         if self.hand_owner is not None:
             raise ValueError("Controller-hand casts cannot select a different hand owner")
-        if self.schema_version == COMBAT_COMMANDER_VERSION or native.own_combat_free_cast_version(self.schema_version):
+        if self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION) or native.own_combat_free_cast_version(self.schema_version):
             if self.mana_value_limit is not None or self.shared_card_types != ():
                 raise ValueError("The original source combat permission has no spell price or type ceiling")
             return
@@ -98,7 +99,7 @@ class BoundedHandCastSpec:
     def to_dict(self):
         if self.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
             return {"schema_version": DAMAGED_PLAYER_HAND_CAST_VERSION, "hand_owner": self.hand_owner}
-        if self.schema_version == COMBAT_COMMANDER_VERSION or native.own_combat_free_cast_version(self.schema_version):
+        if self.schema_version in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION) or native.own_combat_free_cast_version(self.schema_version):
             return {"schema_version": self.schema_version}
         if self.schema_version == 2:
             return {'schema_version': 2, 'shared_card_types': list(self.shared_card_types)}
@@ -108,7 +109,7 @@ class BoundedHandCastSpec:
     def from_dict(cls, value):
         if not isinstance(value, Mapping):
             raise ValueError('Hand free cast permission must be a mapping')
-        if set(value) == {"schema_version"} and (value["schema_version"] == COMBAT_COMMANDER_VERSION
+        if set(value) == {"schema_version"} and (value["schema_version"] in (COMBAT_COMMANDER_VERSION, NONHAND_PERMANENT_VERSION)
                 or native.own_combat_free_cast_version(value["schema_version"])):
             return cls(None, value["schema_version"])
         if (set(value) == {"schema_version", "hand_owner"}
@@ -319,6 +320,10 @@ def bounded_hand_cast_payload_dependencies(effect):
         if BoundedHandCastSpec.from_effect(effect).schema_version not in COMBAT_CAST_VERSIONS:
             raise ValueError("Combat hand casting requires the exact original controller permission")
         return OWN_COMBAT_HAND_CAST_DEPENDENCIES
+    if BoundedHandCastSpec.from_effect(effect).schema_version == NONHAND_PERMANENT_VERSION:
+        from .rules.kellan_the_kid import DEPENDENCIES
+
+        return DEPENDENCIES
     if BoundedHandCastSpec.from_effect(effect).schema_version != 1:
         raise ValueError("A scoped hand free cast requires its original bound stack instruction")
     return (BOUNDED_HAND_CAST_CAPABILITY,)

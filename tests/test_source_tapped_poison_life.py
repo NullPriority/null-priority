@@ -1,8 +1,8 @@
 """Source tap and per-opponent current poison thresholds through native play."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -10,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.life_state import LifeChange
 from quorune.oracle_ir import compile_oracle_card
 from quorune.per_player_query_life_model import (
@@ -19,10 +17,8 @@ from quorune.per_player_query_life_model import (
     PerPlayerQueryLifeLossSpec,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.per_player_query_life import POISON_THRESHOLD_CAPABILITY
 from quorune.semantic_runtime.per_player_query_life import resolve_per_player_query_life
-from scripts.build_test_database import build_fixture_database
 
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -31,21 +27,15 @@ PROFILE = "commander_review"
 
 
 class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "source-tapped-poison.sqlite3"
-        build_fixture_database([
-            FIXTURES / "bound-effect-program-cards.json",
-            FIXTURES / "counter-prohibition-cards.json",
-            FIXTURES / "source-tapped-poison-life-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Current opponent poison thresholds", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='source-tapped-poison.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'counter-prohibition-cards.json',
+            'source-tapped-poison-life-cards.json',
+        ),
+        deck_name='Current opponent poison thresholds',
+    )
 
     def compiled_source(self):
         record = self.db.lookup(ORIGINAL, fuzzy=False)
@@ -126,10 +116,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         private = self.add(game.engine, "Generic Bound Growth", seat="D", zone="hand", ref="atlas-private")
         for seat, count in zip("ABCD", (4, 2, 2, 0)):
             game.state.players[seat].poison = count
-        self.assert_closed(game, atlas)
-        self.assert_closed(game, prologue)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, atlas, prologue)
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         (offered,) = (row for row in actions if row.get("source") == atlas.ref and row.get("mana_ability"))
@@ -137,8 +124,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        activated = game.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", command)
 
         self.assertTrue(game.state.cards[atlas.object_id].tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])

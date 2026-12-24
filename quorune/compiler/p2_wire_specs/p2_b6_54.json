@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-54-triskaidekaphobia",
+      "card_name": "Triskaidekaphobia",
+      "face_name": "Triskaidekaphobia",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, choose one —\n• Each player with exactly 13 life loses the game, then each player gains 1 life.\n• Each player with exactly 13 life loses the game, then each player loses 1 life."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.step.upkeep",
+          "event_condition": {
+            "active_player": "$controller"
+          },
+          "template_id": "p2-b6-54-triskaidekaphobia-v1",
+          "effects": [
+            {
+              "op": "p2_b6_54_triskaidekaphobia",
+              "p2_b6_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-54",
+            "cr-104-3b",
+            "cr-119-3",
+            "cr-119-4",
+            "cr-603-3",
+            "cr-608-2c",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.triskaidekaphobia.upkeep_modal_thirteen_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TriskaidekaphobiaChoiceHandler: at the beginning of your upkeep, choose one mode; each player with exactly 13 life loses the game, then each remaining player gains 1 life or loses 1 life."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-54-tawnoss-tinkering",
+      "card_name": "Tawnos's Tinkering",
+      "face_name": "Tawnos's Tinkering",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put two +1/+1 counters on target artifact, creature, or land you control. Untap that permanent. If it isn't a creature, it becomes a 0/0 creature in addition to its other types."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-54-tawnoss-tinkering-v1",
+          "effects": [
+            {
+              "op": "p2_b6_54_tawnoss_tinkering",
+              "p2_b6_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-54",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-205-1b",
+            "cr-608-2",
+            "cr-613-4",
+            "cr-701-21b"
+          ],
+          "capability_deps": [
+            "spell.tawnoss_tinkering.counters_untap_animate"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TawnossTinkeringChoiceHandler: targets an artifact, creature, or land you control; puts two +1/+1 counters on it, untaps it, and if it isn't a creature makes it a 0/0 creature in addition to its other types."
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ from ..cipher_model import CIPHER_CAPABILITY, CIPHER_ENCODE_OPERATION, EncodeCip
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.immutable import FrozenMap, thaw_value
 from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,8 +25,10 @@ class CipherEncodingChoiceHandler:
         if set(effect) != {'op'} or effect['op'] != self.operation:
             raise SemanticChoiceError('Cipher encoding instruction has a closed schema')
         if context.query.resolution_source_is_physical_card is not True:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='Only a physical card can be encoded'))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='Only a physical card can be encoded',
+            )
         try:
             card = ContinuousObjectIdentity(context.source_object_id, context.source_logical_object_id)
         except ValueError as exc:
@@ -35,13 +38,23 @@ class CipherEncodingChoiceHandler:
             '_cipher_reason': context.stack_label, '_cipher_offered': {row.ref: {'object_id': row.object_id,
                 'logical_object_id': row.logical_object_id} for row in candidates}})
         if not candidates:
-            return SemanticChoicePreparation(request=None, continuation_effect=stored,
-                auto_continue=AutoContinue(reason='No controlled creature can receive Cipher'))
-        return SemanticChoicePreparation(request=SemanticChoiceRequest(
+            return automatic_preparation(
+                continuation_effect=stored,
+                reason='No controlled creature can receive Cipher',
+            )
+        return requested_preparation(
             prompt='Exile this spell card encoded on a creature you control, or decline.',
-            choice=ObjectChoice(field_name='cards', legal_refs=tuple(row.ref for row in candidates),
-                zones=('battlefield',), minimum=0, maximum=1, optional=True, visibility='public', controller_relation='actor'),
-            public_context=FrozenMap({'operation': self.operation, 'stack': context.stack_ref})), continuation_effect=stored)
+            choice=ObjectChoice(
+                field_name='cards',
+                legal_refs=tuple(row.ref for row in candidates),
+                zones=('battlefield',),
+                minimum=0,
+                optional=True,
+                controller_relation='actor',
+            ),
+            public_context=FrozenMap({'operation': self.operation, 'stack': context.stack_ref}),
+            continuation_effect=stored,
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -63,4 +76,4 @@ class CipherEncodingChoiceHandler:
             if not any(row.ref == refs[0] and row.object_id == selected.object_id and row.logical_object_id == selected.logical_object_id
                        for row in cipher_candidates(query.objects(zones=('battlefield',)), actor)):
                 raise SemanticChoiceError('Cipher selected creature is no longer eligible')
-        return SemanticChoiceCompletion(intents=(EncodeCipherIntent(actor, card, selected, refs[0] if refs else None, effect['_cipher_reason']),))
+        return intent_completion(intent=EncodeCipherIntent(actor, card, selected, refs[0] if refs else None, effect['_cipher_reason']))

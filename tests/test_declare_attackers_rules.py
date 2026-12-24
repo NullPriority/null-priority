@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -21,9 +22,11 @@ class DeclareAttackersRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_session(self, seed: int):
@@ -34,6 +37,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             players=2,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
         keep_all(session)
         engine = session.engine
@@ -211,7 +215,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -221,8 +225,6 @@ class DeclareAttackersRuleTests(unittest.TestCase):
                 },
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(ordinary.tapped)
         self.assertFalse(vigilant.tapped)
         self.assertEqual("B", ordinary.attacking)
@@ -290,6 +292,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             players=4,
             seed=50823,
             auto_pass_empty=False,
+            prepared_rules_by_players=getattr(self, "_prepared_rules_by_players", None),
         )
         keep_all(session)
         engine = session.engine
@@ -311,7 +314,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         ]
         engine._issue_attackers()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -323,8 +326,6 @@ class DeclareAttackersRuleTests(unittest.TestCase):
                 },
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(all(not card.tapped for card in attackers))
         self.assertEqual(
             ["B", "C", "D"],
@@ -354,12 +355,11 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             constraints["requirements"][0]["variable"],
         )
         before = authoritative_state_hash(session.state)
-        rejected = session.act("pilot:A", {"a": "attack", "atk": {}})
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {"a": "attack", "atk": {}})
         self.assertIn("possible 1 requirements", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -369,7 +369,6 @@ class DeclareAttackersRuleTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             "B",
             session.engine._resolve_object(
@@ -393,7 +392,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         engine._issue_attackers()
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -403,8 +402,6 @@ class DeclareAttackersRuleTests(unittest.TestCase):
                 },
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("phased out", result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         restored = session.engine._resolve_object(
@@ -439,15 +436,13 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         payload = engine.state.pending_decision.payload_by_actor["A"]
         self.assertNotIn(battle.ref, payload["defenders"])
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {attacker.ref: battle.ref},
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("Invalid attack defender", result.summary)
 
     def test_planeswalker_is_labeled_attackable_and_replays_exactly(self):
@@ -481,11 +476,10 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             ],
             payload["planeswalker_defenders"],
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: walker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(walker.ref, attacker.attacking)
         self.assertEqual(
             {
@@ -532,11 +526,10 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "A", walker_ref, zones={"battlefield"}
         )
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: walker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
 
         engine.move_card(
             walker.object_id,
@@ -570,7 +563,7 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         engine._issue_attackers()
         before = authoritative_state_hash(session.state)
 
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
@@ -580,8 +573,6 @@ class DeclareAttackersRuleTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertFalse(result.ok)
         self.assertIn("declared twice", result.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -631,14 +622,13 @@ class DeclareAttackersRuleTests(unittest.TestCase):
             "Departing Attacker",
         )
         departed_engine._issue_attackers()
-        attack_result = departed_session.act(
+        attack_result = scenario.accepted_action(self, departed_session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {departed.ref: "B"},
             },
         )
-        self.assertTrue(attack_result.ok, attack_result.summary)
         departed_engine.move_card(
             departed.object_id,
             "graveyard",
@@ -666,14 +656,13 @@ class DeclareAttackersRuleTests(unittest.TestCase):
         engine = session.engine
         attacker = self.token(engine, "Marker Attacker")
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "attack",
                 "atk": {attacker.ref: "B"},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("B", attacker.attacking)
 
         engine._finish_combat_phase()

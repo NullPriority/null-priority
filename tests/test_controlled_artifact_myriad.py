@@ -1,17 +1,12 @@
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_equipped_myriad as equipped
 
 
@@ -20,21 +15,16 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
     assert_rejected = equipped.EquippedMyriadTests.assert_rejected
     equip = equipped.EquippedMyriadTests.equip
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "controlled-artifact-myriad.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([fixtures / name for name in (
-            "bound-effect-program-cards.json", "equipped-myriad-cards.json", "controlled-artifact-myriad-cards.json",
-            "legion-loyalty-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Controlled artifact myriad", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='controlled-artifact-myriad.sqlite3',
+        sources=(
+            'bound-effect-program-cards.json',
+            'equipped-myriad-cards.json',
+            'controlled-artifact-myriad-cards.json',
+            'legion-loyalty-cards.json',
+        ),
+        deck_name='Controlled artifact myriad',
+    )
 
     def create_copies(self, game, destinations):
         self.assertEqual("semantic.choice", self.resolve(game).kind)
@@ -61,9 +51,7 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
         for seat in ("B", "C"):
             walkers[seat], = engine.create_token(seat, name=f"{seat} Squadron walker",
                 characteristics={"type_line": "Token Planeswalker — Test", "loyalty": "5"})
-        self.assert_closed(game, squadron)
-        self.prepare(game, mana={"C": 7})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, squadron, mana={"C": 7})
         self.cast(game, "A", squadron)
         self.resolve_top(game)
         self.assertEqual(1, len(self.myriad_grants(game, squadron)))
@@ -101,8 +89,7 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
         receiver = self.add(engine, "Ornithopter")
         receiver.acquired_control_turn_count = -1
         blade = self.add(engine, "Blade of Selves")
-        self.prepare(game, mana={"C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4})
         self.equip(game, blade, receiver)
         self.assertEqual(2, len(self.myriad_grants(game, receiver)))
         self.attack(game, [(receiver, "B")])
@@ -129,8 +116,7 @@ class ControlledArtifactMyriadTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(game, legion)
         self.assert_closed(game, destroy)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "W": 2})
         self.cast(game, "A", legion)
         self.resolve_top(game)
         for receiver in (bear, legend):

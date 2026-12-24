@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR205/611/613: constant live characteristic settings."""
 
@@ -11,9 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -21,6 +20,7 @@ from quorune.semantic_runtime.fixed_characteristic_settings import FixedCharacte
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ConditionalCreatureTypeRemovalTests(unittest.TestCase):
@@ -168,13 +168,52 @@ class ConditionalCreatureTypeRemovalTests(unittest.TestCase):
             self.assertNotEqual('exact', ir.status)
         text = "As long as your devotion to blue is less than five, this permanent isn't a creature."
         record = replace(query_record(text), type_line='Enchantment Creature — God')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('continuous.characteristics.conditional_creature_type_removal', 'state_query.devotion.current'):
             withdrawn = deepcopy(raw)
             next(row for row in withdrawn['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['withdrawn'])
             ir = compile_oracle_card(record, capability_registry=CapabilityRegistry(withdrawn), capability_profile='commander_review')
             self.assertNotEqual('exact', ir.status)
             self.assertTrue(ir.material_residuals)
+
+    def test_devotion_at_least_condition_compiles_march_of_the_canonized_and_rejects_invalid_thresholds(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.compiler.public_state_queries import fixed_public_state_condition
+        from quorune.continuous_conditions import FixedPublicStateConditionKind
+        from quorune.semantics import SemanticRegistry
+
+        spec = fixed_public_state_condition('your devotion to white and black is seven or greater', source_name='March of the Canonized')
+        self.assertIsNotNone(spec)
+        self.assertIs(FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST, spec.kind)
+        self.assertEqual(7, spec.amount)
+        self.assertEqual(('B', 'W'), spec.quantity.mana_colors)
+        for bad in (
+            'your devotion to blue and blue is seven or greater',
+            'your devotion to white is zero or greater',
+            'your devotion to white is 0 or greater',
+            'your devotion to white and black and green is seven or greater',
+        ):
+            self.assertIsNone(fixed_public_state_condition(bad, source_name='March of the Canonized'))
+
+        record = replace(
+            query_record(
+                "At the beginning of your upkeep, if your devotion to white and black is seven or greater, "
+                "create a 4/3 white and black Vampire Demon creature token with flying."
+            ),
+            name='March of the Canonized', type_line='Enchantment', mana_cost='{X}{W}{W}',
+        )
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile='commander_review',
+        )
+        bound = bind_card_program_runtime(program, capability_registry=registry, profile='commander_review')
+        self.assertTrue(bound['strict_capability_ready'], bound['blockers'])
 
 
 class StaticSettingCompilerTests(unittest.TestCase):
@@ -214,7 +253,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
     def test_commander_setting_rejects_withdrawn_designation_dependency(self):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.rules.evidence import read_evidence_document,validate_capability_evidence_index
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']=='state_query.commander.designation').update(
             status='blocked',blockers=['withdrawn designation query'])
         registry=CapabilityRegistry(data)
@@ -296,7 +335,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
             malformed = deepcopy(descriptor); malformed[field] = value
             with self.assertRaises(ValueError):handler.validate(malformed)
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('continuous.characteristics.fixed_public_setting', 'continuous.characteristics.fixed_public_state'):
             blocked = deepcopy(raw)
             next(row for row in blocked['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['setting boundary'])
@@ -347,7 +386,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
         base=fixed_characteristic_setting_handler('All creatures have base power and toughness 1/1.')[1]
         for field,value in [('schema_version',True),('event','resolve'),('extra',0)]:
             with self.assertRaises(ValueError):FixedCharacteristicSettingsHandler().validate({**base,field:value})
-        missing=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        missing=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in missing['capabilities'] if r['id']=='continuous.characteristics.fixed_public_setting').update(
             status='blocked',blockers=['Fixed setting owner withdrawn'])
         from quorune.rules.evidence import validate_capability_evidence_index
@@ -788,11 +827,8 @@ class StaticSettingRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/owned-commander-setting-cards.json',
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/scryfall-exact-lists.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Static setting witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Static setting witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 import tempfile
 import unittest
@@ -28,6 +29,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class KeywordCounterCompositionTests(unittest.TestCase):
@@ -37,9 +39,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, step: str):
         session = make_session(
@@ -230,14 +230,12 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {ground.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:B", {"a": "block", "blk": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"a": "block", "blk": {}})
         self.assert_replays(session, "keyword-counter-flying-block")
 
     def test_vigilance_counter_feeds_four_player_attack_tap_owner(self):
@@ -256,11 +254,10 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(attacker.tapped)
         self.assertEqual("B", attacker.attacking)
         self.assert_replays(session, "keyword-counter-vigilance-attack")
@@ -313,7 +310,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -331,8 +328,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(23, engine.state.players["A"].life)
         self.assert_replays(session, "keyword-counter-lifelink-damage")
 
@@ -414,7 +409,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -432,8 +427,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("outside", first.zone)
         self.assertEqual("outside", second.zone)
         self.assertEqual("battlefield", attacker.zone)
@@ -585,7 +578,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -599,10 +592,9 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -616,7 +608,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(37, engine.state.players["B"].life)
         self.assertEqual(
             "outside",
@@ -650,13 +641,12 @@ class KeywordCounterCompositionTests(unittest.TestCase):
         session.decisions.clear()
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {first.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -666,8 +656,76 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 },
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assert_replays(session, "keyword-counter-menace")
+
+    def test_qualified_counter_targeting_and_removal(self):
+        from quorune.target_protection import TargetProtectionVerdict as Verdict
+        from quorune.target_protection_engine_adapter import target_protection_verdict_for_row
+        from quorune.target_source import TargetingSource
+
+        session = self.session(122_001_009, step="combat_damage")
+        engine = session.engine
+        target = self.token(engine, "B", "Qualified", colors=("U",))
+        friendly = self.token(engine, "A", "Friendly", colors=("U",))
+        name = "hexproof from red"
+        self.place_keyword_counter(engine, target, name)
+        self.place_keyword_counter(engine, friendly, name)
+
+        def verdict(actor, color, kind):
+            return target_protection_verdict_for_row(
+                engine, acting_controller=actor, source_ref=None,
+                acting_source=TargetingSource(kind, colors=frozenset(color), source_controller=actor),
+                row={"card": target, "zone": target.zone, "controller": target.controller,
+                     "category": "permanent", "ref": target.ref},
+            )
+
+        for kind in ("spell", "ability"):
+            self.assertEqual(Verdict.HEXPROOF, verdict("C", "R", kind))
+            self.assertEqual(Verdict.HEXPROOF, verdict("D", "UR", kind))
+            self.assertEqual(Verdict.ALLOWED, verdict("C", "U", kind))
+            self.assertEqual(Verdict.ALLOWED, verdict("B", "R", kind))
+        removal = plan_counter_removals(engine, (
+            CounterRemoval(object_id=target.object_id, counter_name=name, amount=1,
+                           expected_logical_object_id=target.logical_object_id),
+        ))
+        commit_counter_removals(engine, removal)
+        self.assertEqual(Verdict.ALLOWED, verdict("C", "R", "spell"))
+        protected = self.token(engine, "D", "Protected", colors=("U",))
+        self.place_keyword_counter(engine, protected, name)
+        _, action = self.prepare_red_elemental_blast(session)
+        refs = action["target_schema"]["legal_refs"]
+        self.assertIn(target.ref, refs)
+        self.assertIn(friendly.ref, refs)
+        self.assertNotIn(protected.ref, refs)
+        for seat in ("B", "C", "D"):
+            self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        before = authoritative_state_hash(session.state)
+        command = {"action_id": action["id"], "modes": ["mode_2"],
+                   "targets": [protected.ref], "pay": "manual", "payment": {"R": 1}}
+        self.assertFalse(session.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        cast = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [target.ref]})
+        self.assert_replays(session, "qualified-counter-removal")
+
+    def test_qualified_counter_off_field_projection(self):
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+        from quorune.keyword_counters import KeywordCounterError, keyword_counter_abilities
+
+        base = {"name": "Witness", "type_line": "Creature", "keywords": []}
+        card = CardInstance("witness", "ref", "oracle", "Witness", "B", "B", "graveyard")
+        card.counters.update({"hexproof from red": 2, "flying": 1, "hexproof from blue": 0})
+        expected = ("Flying", "Hexproof from red")
+        self.assertEqual(expected, keyword_counter_abilities(dict(reversed(card.counters.items()))))
+        actual = evaluate_card_characteristics(card, base)
+        self.assertEqual(expected, tuple(actual["keywords"]))
+        self.assertEqual([], base["keywords"])
+        card.counters.clear()
+        self.assertFalse(evaluate_card_characteristics(card, base)["keywords"])
+        self.assertEqual((), keyword_counter_abilities({"hexproof from ruby": 1}))
+        for bad in (-1, True, "2"):
+            with self.assertRaises(KeywordCounterError):
+                keyword_counter_abilities({"hexproof from red": bad})
 
     def test_hexproof_counter_feeds_offer_and_resolution_revalidation(self):
         session = self.session(122_001_009, step="combat_damage")
@@ -704,7 +762,7 @@ class KeywordCounterCompositionTests(unittest.TestCase):
             )
 
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -714,9 +772,8 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -726,7 +783,6 @@ class KeywordCounterCompositionTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
         stack_ref = engine.state.stack[-1].ref
 
         self.place_keyword_counter(engine, later_protected, "hexproof")

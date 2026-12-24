@@ -1,19 +1,15 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.creature_power_damage_model import CREATURE_CONTROLLER_DAMAGE_SET_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Rakdos Charm"
@@ -21,17 +17,11 @@ PROFILE = "commander_review"
 
 
 class RakdosCharmTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "rakdos-charm.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/rakdos-charm-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Rakdos Charm", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="rakdos-charm.sqlite3",
+        sources=("rakdos-charm-cards.json",),
+        deck_name="Rakdos Charm",
+    )
 
     def test_actual_three_modes_are_independent_and_replay_each_result(self):
         for index, mode in enumerate(("mode_1", "mode_2", "mode_3")):
@@ -51,8 +41,7 @@ class RakdosCharmTests(InheritedNativeFixture, unittest.TestCase):
                 zero = self.add(host, "Ornithopter", seat="D")
                 phased = self.add(host, "Grizzly Bears", seat="D", ref="charm-bear-d")
                 phased.phased_out = True
-                self.prepare(game, mana={"R": 1, "B": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 1, "B": 1})
                 offer = self.action(game, "A", spell)
                 self.assertEqual(["mode_1", "mode_2", "mode_3"], offer["target_schema"]["legal_modes"])
                 targets = {"mode_1": ["B"], "mode_2": [artifact.ref], "mode_3": []}[mode]
@@ -62,8 +51,7 @@ class RakdosCharmTests(InheritedNativeFixture, unittest.TestCase):
                 failure = game.act("pilot:A", {**command, "targets": wrong})
                 self.assertFalse(failure.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                cast = game.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual([mode], game.state.stack[-1].modes)
                 game = self.replay(game, load=True)
                 events = []

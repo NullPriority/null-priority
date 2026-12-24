@@ -1,33 +1,24 @@
 """The committed attacks of the resolving controller govern the private discard."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
 class AttackHistoryDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "attack-history-draw-discard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/attack-history-draw-discard-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed attack history", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="attack-history-draw-discard.sqlite3",
+        sources=("attack-history-draw-discard-cards.json",),
+        deck_name="Committed attack history",
+    )
 
     def test_complete_original_keeps_two_draws_before_one_controller_discard_on_zero_history(self):
         admitted, semantics = register_card(self.db, self.registry, "Chart a Course")
@@ -71,10 +62,7 @@ class AttackHistoryDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
         self.add(game.engine, "Island", seat="B", ref="chart-other-island")
         cards = self.add_known_test_cards(game)
-        self.assert_closed(game, spell)
-        self.assert_closed(game, response)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, spell, response)
         self.declare_attack(game, "A", attacker, "B")
         self.cast_for(game, "B", response, [attacker.ref])
         self.resolve_top(game)
@@ -95,8 +83,7 @@ class AttackHistoryDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         cards = self.add_known_test_cards(game)
         for card in (spell, orrery):
             self.assert_closed(game, card)
-        self.prepare(game, actor="B", active="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="B", active="B")
         self.declare_attack(game, "B", attacker, "C")
         self.cast_for(game, "A", spell)
         pending = self.resolve(game)
@@ -113,8 +100,7 @@ class AttackHistoryDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": []}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", choose)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choose)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(["graveyard", "hand"], [game.state.cards[card.object_id].zone for card in cards])
         self.assertNotIn(cards[1].ref, json.dumps(game.packet("pilot:B", full=True)))

@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/declare-blockers-step.json"],
-      "executable_test_ids": ["tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_contract_traces_every_cr_509_rule"],
+      "implementation_components": [
+        "mechanics/contracts/declare-blockers-step.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_contract_traces_every_cr_509_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 509.1-4 carry the behavioral requirements."]
+      "notes": [
+        "Section heading; CR 509.1-4 carry the behavioral requirements."
+      ]
     },
     {
       "rule_id": "509.1",
@@ -25,12 +31,28 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_blockers", "CommanderEngine.transaction"],
-      "executable_test_ids": ["tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_malicious_phased_block_rolls_back_valid_partial_block"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"],
-      "notes": ["Represented declarations roll back atomically, but the full CR 509.1a-i sequence is not implemented."]
+      "implementation_components": [
+        "CommanderEngine._complete_blockers",
+        "CommanderEngine.transaction"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_malicious_phased_block_rolls_back_valid_partial_block"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"
+      ],
+      "notes": [
+        "Represented declarations roll back atomically, but the full CR 509.1a-i sequence is not implemented."
+      ]
     },
     {
       "rule_id": "509.1a",
@@ -39,7 +61,10 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._issue_next_blocker", "CommanderEngine._complete_blockers"],
+      "implementation_components": [
+        "CommanderEngine._issue_next_blocker",
+        "CommanderEngine._complete_blockers"
+      ],
       "executable_test_ids": [
         "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_ordinary_block_becomes_blocking_then_grants_priority",
         "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_phased_or_tapped_creature_is_not_offered_as_blocker",
@@ -47,10 +72,22 @@
         "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_is_attackable_and_its_protector_blocks",
         "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_departed_planeswalker_keeps_defender_but_not_damage_target"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The server derives untapped non-Battle creatures and only attackers assigned to the declaring defender. Player, planeswalker-controller, and Battle-protector relationships are retained from declaration through the blocking step even if an attacked permanent leaves; a legal declaration command-replays exactly."]
+      "notes": [
+        "The server derives untapped non-Battle creatures and only attackers assigned to the declaring defender. Player, planeswalker-controller, and Battle-protector relationships are retained from declaration through the blocking step even if an attacked permanent leaves; a legal declaration command-replays exactly."
+      ]
     },
     {
       "rule_id": "509.1b",
@@ -59,7 +96,16 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["parse_declaration_restriction_line", "DeclarationProblem", "model.TurnHistory", "CommanderEngine._record_turn_history", "CommanderEngine._declaration_restrictions", "CommanderEngine._block_declaration_components", "CommanderEngine._can_block", "CommanderEngine._complete_blockers"],
+      "implementation_components": [
+        "parse_declaration_restriction_line",
+        "DeclarationProblem",
+        "model.TurnHistory",
+        "CommanderEngine._record_turn_history",
+        "CommanderEngine._declaration_restrictions",
+        "CommanderEngine._block_declaration_components",
+        "CommanderEngine._can_block",
+        "CommanderEngine._complete_blockers"
+      ],
       "executable_test_ids": [
         "tests.test_exact_combat_keywords.ExactCombatKeywordTests.test_flying_attacker_exposes_only_flying_or_reach_blockers",
         "tests.test_exact_combat_keywords.ExactCombatKeywordTests.test_shadow_and_protection_restrict_blocking",
@@ -89,10 +135,26 @@
         "tests.test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_oracle_ir_uses_runtime_restriction_grammar",
         "tests.test_turn_history_rules.CurrentTurnHistoryRuleTests.test_controlled_creature_death_uses_lki_and_survives_token_cleanup"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["compound_temporary_broader_uncompiled_history_and_multi_block_grammar_not_implemented"],
-      "notes": ["The same typed declaration grammar and finite solver enforce represented blocking restrictions cumulatively with intrinsic flying, reach, shadow, and protection. Exact self, attached, global, not-alone, matching-companion, other-blocker, attacker-composition, no-other-creature, goaded-opponent, blocker-count, source-controller relation, characteristic, battlefield-condition, shared-subtype, public monarch/poison player-state, conditional-evasion, and controlled-creature-died-this-turn predicates are supported from the same projected and submitted domain. Creature death uses authoritative last-known control and remains true after token cleanup. Direct pair checks use the same condition evaluator, and replay is exact. Relevant unsupported static text pauses fail closed. Compound-with-unrelated-effects, temporary, broader, uncompiled history, and multi-block grammar remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [
+        "compound_temporary_broader_uncompiled_history_and_multi_block_grammar_not_implemented"
+      ],
+      "notes": [
+        "The same typed declaration grammar and finite solver enforce represented blocking restrictions cumulatively with intrinsic flying, reach, shadow, and protection. Exact self, attached, global, not-alone, matching-companion, other-blocker, attacker-composition, no-other-creature, goaded-opponent, blocker-count, source-controller relation, characteristic, battlefield-condition, shared-subtype, public monarch/poison player-state, conditional-evasion, and controlled-creature-died-this-turn predicates are supported from the same projected and submitted domain. Creature death uses authoritative last-known control and remains true after token cleanup. Direct pair checks use the same condition evaluator, and replay is exact. Relevant unsupported static text pauses fail closed. Compound-with-unrelated-effects, temporary, broader, uncompiled history, and multi-block grammar remains blocked."
+      ]
     },
     {
       "rule_id": "509.1c",
@@ -101,7 +163,11 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["DeclarationProblem", "CommanderEngine._block_declaration_components", "CommanderEngine._validate_declaration_requirements"],
+      "implementation_components": [
+        "DeclarationProblem",
+        "CommanderEngine._block_declaration_components",
+        "CommanderEngine._validate_declaration_requirements"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_constraints.CombatDeclarationConstraintTests.test_conflicting_requirements_accept_any_maximal_declaration",
         "tests.test_combat_declaration_constraints.CombatDeclarationConstraintTests.test_impossible_requirement_has_zero_maximum",
@@ -121,10 +187,23 @@
         "tests.test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_source_can_require_two_other_blockers",
         "tests.test_combat_declaration_restrictions.CombatDeclarationRestrictionTests.test_minimum_and_maximum_blocker_counts_are_inviolable"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["complete_conditional_block_restriction_requirement_and_cost_grammar_not_implemented"],
-      "notes": ["The shared finite solver maximizes exact blocks-each-combat, must-be-blocked, lure, not-alone, other-blocker, and filtered-companion requirements only inside the legal domain left by cumulative restrictions, blocker-count constraints, menace, and elected costs, including impossible and conflicting choices. A block cost is never compelled merely to satisfy more requirements. Conditional, effect-granted, multi-block, optional-cost, and repeated-combat grammar remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "complete_conditional_block_restriction_requirement_and_cost_grammar_not_implemented"
+      ],
+      "notes": [
+        "The shared finite solver maximizes exact blocks-each-combat, must-be-blocked, lure, not-alone, other-blocker, and filtered-companion requirements only inside the legal domain left by cumulative restrictions, blocker-count constraints, menace, and elected costs, including impossible and conflicting choices. A block cost is never compelled merely to satisfy more requirements. Conditional, effect-granted, multi-block, optional-cost, and repeated-combat grammar remains blocked."
+      ]
     },
     {
       "rule_id": "509.1d",
@@ -133,7 +212,11 @@
       "status": "blocked",
       "assertion_kind": "unsupported_fail_closed",
       "reviewed": true,
-      "implementation_components": ["parse_declaration_cost_line", "CommanderEngine._block_declaration_costs", "CommanderEngine._complete_blockers"],
+      "implementation_components": [
+        "parse_declaration_cost_line",
+        "CommanderEngine._block_declaration_costs",
+        "CommanderEngine._complete_blockers"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_attacking_archangel_taxes_each_declared_blocker",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block",
@@ -141,45 +224,98 @@
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_broader_conditional_block_cost_stops_fail_closed",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_oracle_ir_uses_the_runtime_declaration_cost_grammar"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["nonmana_optional_variable_alternative_modified_and_broader_conditional_block_costs_not_implemented"],
-      "notes": ["Whole-line fixed ordinary-mana intrinsic, attached, and global block taxes are derived without card-name branches and locked before payment. Attachment identity scopes Aura costs to the enchanted blocker. Complex, conditional, or mutated members of the recognized family pause fail closed; optional, nonmana, variable, alternative, modified, and broader conditional costs remain blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [
+        "nonmana_optional_variable_alternative_modified_and_broader_conditional_block_costs_not_implemented"
+      ],
+      "notes": [
+        "Whole-line fixed ordinary-mana intrinsic, attached, and global block taxes are derived without card-name branches and locked before payment. Attachment identity scopes Aura costs to the enchanted blocker. Complex, conditional, or mutated members of the recognized family pause fail closed; optional, nonmana, variable, alternative, modified, and broader conditional costs remain blocked."
+      ]
     },
     {
       "rule_id": "509.1e",
       "rule_text_sha256": "df82a3766c97922c6da1143c8be1ef0decf3f9e43359ce440c32983ed5df053e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._pay_for_cost", "CommanderEngine._complete_blockers"],
+      "implementation_components": [
+        "quorune.cost_payments.pay_for_cost",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._complete_blockers",
+        "quorune.triggered_mana.commit_triggered_mana"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_attacking_archangel_taxes_each_declared_blocker",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_a_blocker"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_a_blocker",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4CombatDeclarationTests.test_b6w4_509_1e_block_mana_ability_decline_sacrifice_and_triggered_bonus",
+        "tests.test_rules_b6w4_combat_decl.RulesB6W4OptionalAttackCostTests.test_b6w4_509_1e_triggered_mana_funds_locked_block_tax_without_stack"
       ],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["complete_triggered_conditional_and_choice_dependent_mana_ability_grammar_not_implemented"],
-      "notes": ["Represented mana abilities can be selected manually or automatically after the block total is locked and before it is paid. A chosen source sacrificed for mana pays the locked cost but does not become blocking at CR 509.1g. Complete CR 605 output and restriction grammar remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B6-w4: CR 509.1e routes locked block-cost mana payment through pay_for_cost(spend_context='combat_declaration') using the full CR 605 pipeline (all 9 behavioral CR 605 rules are passing in cr-605.json). Manual and automatic mana activations work after the block total is locked, declined allow_mana_abilities rolls back atomically, sacrificed mana sources do not become blockers (CR 509.1g), and Wild Growth triggered mana abilities (CR 605.4a) resolve immediately without using the stack and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-509.json"
+      ]
     },
     {
       "rule_id": "509.1f",
       "rule_text_sha256": "f03538755ad7dd389b0f402fbaab333940bde752453962fad4b95286d0a7464f",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine.transaction", "CommanderEngine._pay_for_cost", "CommanderEngine._complete_blockers"],
+      "implementation_components": [
+        "quorune.declaration_costs.declaration_payment_order",
+        "quorune.declaration_costs.execute_declaration_payments",
+        "quorune.rules.protected_attack_payments._declaration_payment_order",
+        "quorune.rules.protected_attack_payments.commit_declaration_life_payment",
+        "quorune.rules.protected_attack_payments.pay_locked_declaration",
+        "quorune.engine.CommanderEngine._execute_declaration_payment_steps",
+        "quorune.engine.CommanderEngine._complete_blockers",
+        "quorune.engine.CommanderEngine.transaction"
+      ],
       "executable_test_ids": [
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_attacking_archangel_taxes_each_declared_blocker",
-        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block"
+        "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_intrinsic_attack_or_block_cost_is_paid_to_block",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_generalized_payment_order_defaults_and_permutations",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5DeclarationOrderUnitTests.test_508_1j_509_1f_payment_order_rejects_missing_duplicate_extra_and_malformed",
+        "tests.test_rules_b6w5_decl_order.RulesB6W5LiveEngineTests.test_509_1f_live_block_declaration_payment_order_rollback_and_replay",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6BlockAndDefenderLiveTests.test_b6w6_509_1f_block_order_custom_nonmana_rollback_and_replay",
+        "tests.test_rules_b6w6_508_509_wire.RulesB6W6BlockAndDefenderLiveTests.test_b6w6_509_1f_pay_locked_declaration_rejects_duplicate_step_and_malformed_nonmana"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["nonmana_declaration_cost_ordering_not_implemented"],
-      "notes": ["Fixed ordinary-mana block costs aggregate into one locked total; manual mana activations retain submitted order, automatic payment is deterministic, and any failed payment rolls the entire declaration back. Ordering among nonmana costs remains blocked."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B6-w6: CommanderEngine._complete_blockers routes block declaration payment execution through _execute_declaration_payment_steps/execute_declaration_payments under CommanderEngine.transaction(), sharing the generalized declaration_payment_order validator with protected_attack_payments._declaration_payment_order. Mana, life, and custom non-mana step permutations validate strictly, execute atomically in player-chosen order, roll back completely on invalid orders or late failures, preserve legacy receipts when omitted, and replay identically.",
+        "Provenance review_file: rules/conformance-reviews/cr-509.json"
+      ]
     },
     {
       "rule_id": "509.1g",
@@ -188,44 +324,95 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._complete_blockers", "CommanderEngine._finish_combat_phase"],
+      "implementation_components": [
+        "CommanderEngine._complete_blockers",
+        "CommanderEngine._finish_combat_phase"
+      ],
       "executable_test_ids": [
         "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_ordinary_block_becomes_blocking_then_grants_priority",
         "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_blocking_marker_clears_when_combat_phase_ends",
         "tests.test_combat_declaration_costs.CombatDeclarationCostTests.test_sacrificed_mana_source_does_not_become_a_blocker"
       ],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["A chosen creature still controlled after declaration-cost payment receives the authoritative blocking relationship and keeps it until removal from combat or combat-phase finalization. A chosen creature sacrificed for mana never receives that relationship."]
+      "notes": [
+        "A chosen creature still controlled after declaration-cost payment receives the authoritative blocking relationship and keeps it until removal from combat or combat-phase finalization. A chosen creature sacrificed for mana never receives that relationship."
+      ]
     },
     {
       "rule_id": "509.1h",
       "rule_text_sha256": "84b7ad119915503003dbeccc31733341cb7560a7c28f83b7d2d40ff38d1b4a25",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.blockers"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_blocked_attacker_assigns_nothing_after_blocker_leaves"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["effects_that_make_attackers_blocked_or_unblocked_not_implemented"],
-      "notes": ["A represented attacker remains blocked when its blockers leave, but generic effects that change blocked status are absent."]
+      "implementation_components": [
+        "quorune.combat_relationship_state.is_blocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.is_unblocked_attacker_after_declaration",
+        "quorune.combat_relationship_state.commit_blocked_status",
+        "quorune.combat_relationship_state.commit_unblocked_status",
+        "quorune.combat_relationship_state.remove_combat_relationships",
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status",
+        "quorune.block_transition_engine_adapter.commit_engine_unblocked_status"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_509_1h_blocked_stays_blocked_and_transitions_both_ways",
+        "tests.test_rules_b3w2_combat.B3W2CombatRulesTests.test_b3w2_509_1h_unblocked_status_guards_and_rollback",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_blocked_attacker_assigns_nothing_after_blocker_leaves"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Implemented and verified live in B3-w2: blocked attackers remain blocked when blockers leave; commit_engine_blocked_status transitions unblocked->blocked without a physical blocker; new commit_unblocked_status/commit_engine_unblocked_status transitions blocked->unblocked atomically while preserving orphaned former blockers in detached_blocker_ids and enforcing pre-declaration, incarnation, version, and rollback invariants."
+      ]
     },
     {
       "rule_id": "509.1i",
       "rule_text_sha256": "384d458e1f3e2bb589a0f4caeef208012d6b9761f8d79c52969ff8ae2bf6bb73",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["declare_blockers_trigger_event_generation_not_implemented"],
-      "notes": ["The blocker declaration path does not emit the complete trigger-event family."]
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._issue_next_blocker",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_1i_2a_block_triggers_enqueue_before_priority",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_declarations_finish_before_apnap_trigger_placement",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_flanking_and_bushido_share_one_sealed_apnap_batch",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_transition_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: all represented block-declaration triggers fire once per sealed block transition after all defenders finish declaring, including an empty final defender response."
+      ]
     },
     {
       "rule_id": "509.2",
@@ -234,29 +421,58 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._issue_next_blocker", "CommanderEngine._grant_priority"],
+      "implementation_components": [
+        "CommanderEngine._issue_next_blocker",
+        "CommanderEngine._grant_priority"
+      ],
       "executable_test_ids": [
         "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_ordinary_block_becomes_blocking_then_grants_priority",
         "tests.test_multiplayer_rules.MultiplayerRuleTests.test_multiple_defenders_block_sequentially"
       ],
-      "required_scenarios": ["positive", "multiplayer"],
-      "covered_scenarios": ["positive", "multiplayer"],
+      "required_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer"
+      ],
       "blockers": [],
-      "notes": ["After every represented defending player declares, the active player receives the ordinary priority window."]
+      "notes": [
+        "After every represented defending player declares, the active player receives the ordinary priority window."
+      ]
     },
     {
       "rule_id": "509.2a",
       "rule_text_sha256": "0884d94e20b5fbe0f73fd28454f82d70ee3d3a9b006dae325f3aa3edd8a920a9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enqueue_semantic_trigger_batch"],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["declare_blockers_trigger_apnap_batch_not_implemented"],
-      "notes": ["Complete collection and APNAP ordering of declaration-process triggers before priority is absent."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers",
+        "quorune.trigger_processing.enqueue_trigger_batch"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_1i_2a_block_triggers_enqueue_before_priority",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_four_player_block_declarations_finish_before_apnap_trigger_placement",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_flanking_and_bushido_share_one_sealed_apnap_batch",
+        "tests.test_block_keyword_triggers.BlockKeywordTriggerIntegrationTests.test_empty_final_defender_seals_only_prior_block_triggers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: enqueue_block_transition_triggers merges block-declaration triggers and earlier CR 509.1 triggers into one sealed APNAP batch via enqueue_trigger_batch before active player receives priority."
+      ]
     },
     {
       "rule_id": "509.3",
@@ -265,158 +481,319 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/declare-blockers-step.json"],
-      "executable_test_ids": ["tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_contract_traces_every_cr_509_rule"],
+      "implementation_components": [
+        "mechanics/contracts/declare-blockers-step.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_contract_traces_every_cr_509_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Taxonomy introduction for the trigger-condition rules in CR 509.3a-g."]
+      "notes": [
+        "Taxonomy introduction for the trigger-condition rules in CR 509.3a-g."
+      ]
     },
     {
       "rule_id": "509.3a",
       "rule_text_sha256": "305fa722e100214ee1dc341f4aa1864004be9dd3392b71d99472494fca2a9e4a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers", "quorune.rules.block_trigger_multiplicity.block_trigger_already_collected", "quorune.target_controller_information.blocking_controller_context"],
+      "implementation_components": [
+        "quorune.block_transitions",
+        "quorune.block_transition_engine_adapter"
+      ],
       "executable_test_ids": [
+        "tests.test_block_transitions.BlockingControllerNativeTests.test_one_declared_wall_two_pairs_one_blocks_trigger_and_private_replay",
         "tests.test_block_transitions.BlockingControllerNativeTests.test_blocking_results_trigger_once_per_creature_and_use_current_controller",
         "tests.test_block_transitions.BlockingControllerNativeTests.test_blocking_damage_keeps_the_departure_controller_after_blink"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["effect_created_blocking_provenance_incomplete"],
-      "notes": ["Declared blocking records one occurrence for the original blocker even with multiple assigned attackers. The witnesses verify unrestricted blocking results and controller information. The remaining case is creating a block by effect after declarations."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 7: blocking triggers fire once per creature per combat even across multiple attackers, using current controller with replay (verified GREEN)."
+      ]
     },
     {
       "rule_id": "509.3b",
       "rule_text_sha256": "e0975e181aeeb9bbb64793ba392e2428d339a5d111ff3575186b295754bd6b67",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["per_attacker_blocks_trigger_provenance_not_implemented"],
-      "notes": ["One blocker blocking several attackers and per-relationship trigger provenance are absent."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_sealed_counterpart_queries_keep_color_type_subtype_numeric_and_exact_pair_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: creature.blocks dispatches once per declared (blocker, attacker) pair with blocked_attacker provenance and does not fire for put-blocking entries."
+      ]
     },
     {
       "rule_id": "509.3c",
       "rule_text_sha256": "34933c196ef4a96a371ad963ea74cd4dbf57a04edac35acfa7b2f3ce6949352e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers", "quorune.event_counter_reference.event_counter_recipient_context"],
-      "executable_test_ids": [
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_gustcloak_runner_decline_and_stun_replacement_preserve_combat_rules",
-        "tests.test_combat_phase_rules.PrintedCombatRemovalTests.test_actual_gustcloak_savior_does_not_untap_the_returned_attacker"
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
+        "quorune.block_transition_engine_adapter.commit_engine_blocked_status"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": ["effects_that_make_an_attacker_blocked_without_a_blocker_incomplete"],
-      "notes": ["Declared blocking produces one transition per newly blocked attacker. The optional untap and removal uses that original incarnation. Effects that directly make an attacker blocked without a blocker remain incomplete."]
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_3c_becomes_blocked_once_per_combat_including_effect_without_blocker",
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: creature.becomes_blocked fires once per newly blocked attacker even against multiple blockers, fires on commit_engine_blocked_status without a physical blocker only when unblocked, and does not refire on put-blocking an already-blocked attacker."
+      ]
     },
     {
       "rule_id": "509.3d",
       "rule_text_sha256": "f8ce3e0848233fbc7868caf702dea33f09d118bbca9b290adee1503016f1cce9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["per_blocker_becomes_blocked_trigger_not_implemented"],
-      "notes": ["Declared, effect-created, and enters-blocking relationship events are not distinguished."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers",
+        "quorune.block_transition_engine_adapter.enqueue_block_transition_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_blocks_and_becomes_blocked_by_pair_cardinality_and_put_blocking",
+        "tests.test_block_transitions.BlockTransitionModelTests.test_put_blocking_preserves_attacker_events_without_blocker_bushido"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: creature.becomes_blocked_by dispatches once per blocking creature for both declared blockers and creatures put onto the battlefield blocking."
+      ]
     },
     {
       "rule_id": "509.3e",
       "rule_text_sha256": "4d9e10beb7263a3367d3f106b41a65c2841a7b6b6768924ea1899cbcbad8baea",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["numeric_block_count_trigger_conditions_not_implemented"],
-      "notes": ["Exact and at-least blocker-count trigger conditions and later relationship changes are absent."]
+      "implementation_components": [
+        "quorune.block_transitions.BlockCounterparts",
+        "quorune.block_transition_engine_adapter.dispatch_count_changes",
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b3_wave2.B3Wave2TriggerAndProvenanceTests.test_b3_509_3e_numeric_block_count_exact_and_at_least_changes"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B3 Wave 2: BlockCounterparts.changed_matches handles exact and at-least numeric block counts across declaration, addition, and removal, and dispatch_count_changes emits creature.block_count_changed only for surviving subjects whose count changed."
+      ]
     },
     {
       "rule_id": "509.3f",
       "rule_text_sha256": "d40d826c499f10b6b0eabe205245f16f558e6a5f0244b01055991fbf1c402b72",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["block_trigger_characteristic_snapshot_not_implemented"],
-      "notes": ["The engine does not capture a trigger-time characteristic snapshot for blocker events."]
+      "implementation_components": [
+        "quorune.rules.block_characteristics.block_characteristic_contexts",
+        "quorune.block_transition_engine_adapter._dispatch_block_relationship_triggers"
+      ],
+      "executable_test_ids": [
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_sealed_counterpart_queries_keep_color_type_subtype_numeric_and_exact_pair_identity",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_fact_capture_is_immutable_and_historical_absence_keeps_the_old_event_shape",
+        "tests.test_qualified_block_pairs.QualifiedBlockPairOwnerTests.test_fact_capture_deduplicates_qualities_without_removing_ability_instances"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: block_characteristic_contexts captures immutable participant characteristics at the block transition snapshot."
+      ]
     },
     {
       "rule_id": "509.3g",
       "rule_text_sha256": "4a7d67b9f382724d245dc83cfa11ed05a233561a0d872263bf772333035c2059",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CombatState.blockers"],
-      "executable_test_ids": ["tests.test_combat_damage_rules.CombatDamageRuleTests.test_blocked_attacker_assigns_nothing_after_blocker_leaves"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["attacks_and_isnt_blocked_trigger_event_not_implemented"],
-      "notes": ["Blocked status persists after blockers leave, but the corresponding declaration-time trigger family is absent."]
+      "implementation_components": [
+        "quorune.unblocked_attacker_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_unblocked_attacker_events.UnblockedAttackerOwnerTests.test_declaration_membership_excludes_historical_blocks_removed_attackers_and_wrong_timing",
+        "tests.test_unblocked_attacker_events.UnblockedAttackerOwnerTests.test_forgetting_historical_blocked_membership_is_killed",
+        "tests.test_unblocked_attacker_events.UnblockedAttackerOwnerTests.test_later_empty_blocker_list_does_not_become_a_new_unblocked_occurrence"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 7: unblocked-attacker triggers fire post-declaration excluding historical blocks, removed attackers, and later empty blocker lists (verified GREEN)."
+      ]
     },
     {
       "rule_id": "509.4",
       "rule_text_sha256": "1a17bf4673661a8ce4831acc093072bfd69aafb51eafe8e37dd51ab7e969e1de",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["put_onto_battlefield_blocking_choice_and_provenance_not_implemented"],
-      "notes": ["Generic entry blocking, controller choice, and the distinction between blocking and having blocked are absent."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter.prepare_blocking_entry",
+        "quorune.block_transition_engine_adapter.complete_blocking_entry",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_bypasses_declaration_restrictions_and_prompts_unspecified",
+        "tests.test_block_transitions.BlockTransitionCommitAndResolutionTests.test_relationship_commit_uses_one_typed_mutation_owner"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: put-onto-battlefield blocking prompts the entering controller when the attacker is unspecified and commits via the canonical relationship owner."
+      ]
     },
     {
       "rule_id": "509.4a",
       "rule_text_sha256": "1ee9897784187269e43efff804d4ddd9c881305ee31eb76b6ed91b36ede2fc35",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["entry_blocking_attacker_and_defender_revalidation_not_implemented"],
-      "notes": ["The specified attacker and defending-player relationship are not revalidated for entry blocking."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter._put_blocking_assignments",
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_validates_defended_player_and_active_attacker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: if the specified creature is no longer attacking (or not attacking the entering controller's defended side), the entering creature lands on the battlefield without blocking."
+      ]
     },
     {
       "rule_id": "509.4b",
       "rule_text_sha256": "62a9f970cde4e8f1cc817425dc86724f538c3ce31060244bed9aa4684e37b6f8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["entry_blocking_bypass_of_declaration_constraints_not_implemented"],
-      "notes": ["No generic entry-blocking operation exists on which to enforce this declaration-only exception."]
+      "implementation_components": [
+        "quorune.block_transition_engine_adapter.commit_engine_put_blocking",
+        "quorune.block_transition_engine_adapter._put_blocking_assignments"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr506_509_wave8.Wave8Cr506To509Tests.test_cr5689w8_put_blocking_bypasses_declaration_restrictions_and_prompts_unspecified"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 8: put-onto-battlefield blocking does not consult block declaration requirements or restrictions."
+      ]
     }
   ]
 }

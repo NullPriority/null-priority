@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-51-from-the-ashes",
+      "card_name": "From the Ashes",
+      "face_name": "From the Ashes",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy all nonbasic lands. For each land destroyed this way, its controller may search their library for a basic land card and put it onto the battlefield. Then each player who searched their library this way shuffles."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolution",
+          "template_id": "p2-b4-51-from-the-ashes-v1",
+          "effects": [
+            {
+              "op": "p2_b4_51_from_the_ashes",
+              "p2_b4_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-51",
+            "cr-101-4",
+            "cr-608-2f",
+            "cr-701-7",
+            "cr-701-19",
+            "cr-701-20"
+          ],
+          "capability_deps": [
+            "spell.from_the_ashes.destroy_nonbasic_lands_basic_search"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FromTheAshesChoiceHandler, FromTheAshesSearchChoiceHandler, and FromTheAshesShuffleChoiceHandler: destroys all nonbasic lands simultaneously (respecting indestructible), counts destroyed lands per controller, lets each affected controller in APNAP order search their library for up to that many basic land cards (fail-to-find supported, actor_private) and put them onto the battlefield, then shuffles only the libraries of players who searched."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-51-magus-of-the-arena",
+      "card_name": "Magus of the Arena",
+      "face_name": "Magus of the Arena",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}, {T}: Tap target creature you control and target creature of an opponent's choice they control. Those creatures fight each other."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activated",
+          "template_id": "p2-b4-51-magus-of-the-arena-v1",
+          "effects": [
+            {
+              "op": "p2_b4_51_magus_of_the_arena",
+              "p2_b4_51_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-51",
+            "cr-602-2",
+            "cr-608-2b",
+            "cr-701-12",
+            "cr-701-21"
+          ],
+          "capability_deps": [
+            "activated.magus_of_the_arena.tap_and_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MagusOfTheArenaChoiceHandler and MagusOfTheArenaFightIntent: controller chooses a target creature they control first, then a chosen opponent chooses a target creature they control (tapped creatures are legal targets); on resolution taps remaining legal targets (fizzling if both left, tapping the lone survivor with no damage if one left), and if both remain legal has them fight using effective power including Layer 7c."
+        }
+      ]
+    }
+  ]
+}

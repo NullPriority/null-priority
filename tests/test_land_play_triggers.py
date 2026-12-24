@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,11 +11,8 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import fixed_public_action_event_binding_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet, LAND_PLAY_EVENT
 from scripts.build_test_database import build_fixture_database
 
@@ -63,21 +62,12 @@ class LandPlayTriggerCompilerTests(unittest.TestCase):
 
 
 class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "land-play-triggers.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/land-play-trigger-cards.json",
-            ROOT / "tests/fixtures/color-cast-land-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Land-play triggers", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 32),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='land-play-triggers.sqlite3',
+        sources=('bound-effect-program-cards.json', 'land-play-trigger-cards.json', 'color-cast-land-entry-cards.json'),
+        deck_name='Land-play triggers',
+        land_count=32,
+    )
 
     def play_land(self, session, card):
         self.priority(session, "A")
@@ -87,8 +77,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_staff_printed_pairs_use_one_independent_multi_event_ability(self):
         from unittest.mock import patch
@@ -137,8 +126,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assert_closed(session, staff)
         self.assert_closed(session, exploration)
         session.state.players["B"].mana_pool["U"] = 1
-        self.prepare(session, mana={"U": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"U": 1, "C": 2})
         self.cast_for(session, "B", opposing_spell, [opposing_creature.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(40, session.state.players["A"].life)
@@ -174,8 +162,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         rejected = bind_semantic_program_runtime(stripped, capability_registry=self.registry, profile="commander_review")
         self.assertIn(f"capability:undeclared_runtime_dependency:{required}", rejected["blockers"])
 
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         hands = {seat: set(session.state.players[seat].zones["hand"]) for seat in "ABCD"}
         self.play_land(session, played_land)
         for seat, sources in (("A", (pangosaur, baloth)), ("B", (horn, burgeoning))):
@@ -184,11 +171,10 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual([seat], list(decision.actors))
             triggers = decision.payload_by_actor[seat]["triggers"]
             self.assertEqual(len(sources), len(triggers))
-            result = session.act(f"pilot:{seat}", {"action_id": "order", "triggers": [
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "order", "triggers": [
                 next(row["id"] for row in triggers if card.printed_name in row["label"])
                 for card in sources
             ]})
-            self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             [card.object_id for card in (pangosaur, baloth, horn, burgeoning, wurm)],
             [item.source_object_id for item in session.state.stack],
@@ -222,9 +208,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(session.engine, "Ornithopter", zone="hand")
         land = self.add(session.engine, "Mountain", zone="hand")
         discard = self.add(session.engine, "Generic Bound Body", zone="hand")
-        self.assert_closed(session, flubs)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, flubs)
 
         self.cast(session, "A", spell)
         self.assertIsNotNone(self.resolve(session))
@@ -234,8 +218,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
         self.assertEqual([land.object_id], session.state.players["A"].zones["hand"])
@@ -257,8 +240,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         exile_spell = self.add(session.engine, "Ornithopter", zone="library", ref="pia-exile-spell")
         for card in (pia, exploration, impulse):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1, "R": 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "R": 1})
 
         self.play_land(session, hand_land)
         self.assertFalse(session.state.stack)
@@ -296,8 +278,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         commander, = session.state.players["A"].zones["command"]
         for card in (shadow, exploration, impulse):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 1, "R": 1, "W": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 1, "R": 1, "W": 2})
         initial = {seat: player.life for seat, player in session.state.players.items()}
 
         self.play_land(session, hand_land)
@@ -333,9 +314,7 @@ class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
         session.state.players["A"].life = 37
         source = self.add(session.engine, "The Endstone")
         land = self.add(session.engine, "Mountain", zone="hand")
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         hand_count = len(session.state.players["A"].zones["hand"])
 
         self.play_land(session, land)
@@ -378,10 +357,7 @@ class LegendaryPlayCastDrawLifeNativeTests(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({**contents, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "legendary-play-cast.sqlite3"
         build_fixture_database([original, fixture, ROOT / "tests/fixtures/land-play-trigger-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original legendary public actions", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Original legendary public actions")
 
     def _run_land_and_cast(self, *, legendary_land):
         game = self.session(122821 + legendary_land)
@@ -390,9 +366,7 @@ class LegendaryPlayCastDrawLifeNativeTests(InheritedNativeFixture, unittest.Test
         land = self.add(game.engine, "Beacon Shoals" if legendary_land else "Generic Bound Plains", zone="hand")
         spell = self.add(game.engine, "Copper Star", zone="hand")
         ordinary = self.add(game.engine, "Quiet Trinket", zone="hand")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         original_life = game.state.players["A"].life
         self.play_land(game, land)
         self.assertEqual(int(legendary_land), self.trigger_count(game, source), "Only a committed legendary land play qualifies")
@@ -425,17 +399,14 @@ class LegendaryPlayCastDrawLifeNativeTests(InheritedNativeFixture, unittest.Test
         opposing = self.add(game.engine, "Generic Bound Plains", seat="B", zone="hand")
         for card in (source, flourishing):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="B")
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="B")
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [row for row in actions if row["id"].startswith("play-land:") and row.get("card") == opposing.ref]
-        result = game.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"]})
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
-        result = game.act("pilot:A", {"action_id": "choose", "card": legendary.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": legendary.ref})
         self.assertEqual("battlefield", game.state.cards[legendary.object_id].zone)
         self.assertEqual(0, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))

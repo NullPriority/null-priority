@@ -1,5 +1,7 @@
 """Native paid return of an owned, physically designated battlefield commander."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -151,9 +153,7 @@ class OwnCommanderEntryAndReturnTests(InheritedNativeFixture, unittest.TestCase)
                 for name in (PARTNERS if empty else PARTNERS[1:]):
                     card = owned[name]
                     game.engine.move_card(card.object_id, "battlefield", controller="A", reason="Prepared battlefield")
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4, "R": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4, "R": 2})
                 self.cast_for(game, "A", source)
                 pending = self.resolve(game)
                 if empty:
@@ -171,10 +171,7 @@ class OwnCommanderEntryAndReturnTests(InheritedNativeFixture, unittest.TestCase)
         source = self.add(game.engine, COURSER, zone="hand")
         blink = self.add(game.engine, "Cloudshift", zone="hand")
         chosen = self._owned_commanders(game)[PARTNERS[0]]
-        self.assert_closed(game, source)
-        self.assert_closed(game, blink)
-        self.prepare(game, mana={"C": 4, "R": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, blink, mana={"C": 4, "R": 2, "W": 1})
         self.cast_for(game, "A", source, reserve={"W": 1})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self._choose(game, chosen)
@@ -195,20 +192,13 @@ class OwnCommanderEntryAndReturnTests(InheritedNativeFixture, unittest.TestCase)
 
 
 class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "own-commander-battlefield-return.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "paid-commander-lifelink-cards.json",
-            fixtures / "own-commander-battlefield-return-cards.json",
-        ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Commander battlefield return", [
-            DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Forest", 30),
-        ], [COMMANDER])
+    setUpClass = native_fixture.native_database_setup(
+        filename='own-commander-battlefield-return.sqlite3',
+        sources=('paid-commander-lifelink-cards.json', 'own-commander-battlefield-return-cards.json'),
+        deck_name='Commander battlefield return',
+        commander='Grist, the Hunger Tide',
+        land='Forest',
+    )
 
     def commander(self, game, owner, controller):
         card = next(card for card in game.state.cards.values() if card.owner == owner and card.zone == "command")
@@ -233,15 +223,14 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
                 owned = self.commander(game, "A", "B")
                 foreign = self.commander(game, "C", "C")
                 duplicate = self.add(game.engine, COMMANDER, ref="copy-without-designation")
+                duplicate.counters["loyalty"] = int(owned.counters.get("loyalty", 0))
                 designation = owned.commander_designation_id
                 old_logical_id = owned.logical_object_id
                 self.assertEqual(("A", "B"), (owned.owner, owned.controller))
                 self.assertEqual({"planeswalker"}, game.engine._type_parts(
                     game.engine._effective_card_data(owned)["type_line"])[0])
                 self.assertFalse(duplicate.is_commander)
-                self.assert_closed(game, source)
-                self.prepare(game, mana={"C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana={"C": 4})
                 self.activate(game, source, foreign, accepted=False)
                 self.activate(game, source, duplicate, accepted=False)
                 self.activate(game, clinic, foreign)
@@ -261,8 +250,7 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 arrived = game.state.cards[owned.object_id]
                 self.assertEqual((destination, "A", designation),
@@ -276,13 +264,11 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
         game = self.session(90396202)
         source = self.add(game.engine, CARD)
         commander = self.commander(game, "A", "B")
-        self.prepare(game, actor="A", active="B", mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor="A", active="B", mana={"C": 2})
         self.activate(game, source, commander, accepted=False)
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
-        paid = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
         self.assertEqual(3, game.state.players["A"].mana_pool["C"])
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)

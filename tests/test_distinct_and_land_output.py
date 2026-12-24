@@ -1,5 +1,6 @@
 """CR 106.7 and 605.3. Verify the complete price and the current color domain."""
 
+import scenario_protocol_fixture as scenario
 from itertools import combinations
 import unittest
 
@@ -24,9 +25,7 @@ class DistinctAndLandOutputTests(ActivatedOracleFixture, unittest.TestCase):
     def test_paid_artifact_requires_two_distinct_colors_and_sacrifices_once(self):
         game = self.session(605703)
         globe = self.add(game.engine, "Guild Globe")
-        self.assert_closed(game, globe)
-        self.prepare(game, mana={"C": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, globe, mana={"C": 2})
         offer = self.offer(game, globe)
         bundles = [o["value"] for o in offer["choice_schema"]["mana_output"]["options"]]
         self.assertCountEqual(bundles, [dict.fromkeys(pair, 1) for pair in combinations("WUBRG", 2)])
@@ -46,9 +45,7 @@ class DistinctAndLandOutputTests(ActivatedOracleFixture, unittest.TestCase):
         self.add(game.engine, "Yavimaya Coast").tapped = True
         self.add(game.engine, "Wastes")
         self.add(game.engine, "Mountain", seat="C")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={})
         offer = self.offer(game, source)
         self.reject(game, offer, {"C": 1})
         self.reject(game, offer, {"R": 1})

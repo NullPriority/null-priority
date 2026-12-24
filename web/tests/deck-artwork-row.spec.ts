@@ -41,6 +41,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
 
   const artwork = workspace.getByRole("button", { name: "Artwork for " + canonical, exact: true });
   await expect(artwork).toBeVisible();
@@ -183,6 +184,7 @@ test("@browser-lifecycle opens the exact saved row and carries selected artwork 
   await expect(commanderArtwork).toHaveCount(0);
   await expect(workspace.getByRole("link", { name: "Artwork", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(commanderArtwork).toBeVisible();
   const listed = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
   const savedRoute = "/api/v1/me/decks/" + listed.id;
@@ -446,6 +448,7 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   await expect(workspace.getByRole("link", { name: "Artwork" })).toBeVisible();
 
   const saved = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
@@ -583,6 +586,7 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   const panel = page.getByTestId("deck-artwork");
   await workspace.getByRole("link", { name: "Artwork", exact: true }).click();
   await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
@@ -966,6 +970,7 @@ test("revises the same complete-card draft with Codex before allowing approval",
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   const art = workspace.getByRole("button", { name: "Artwork for " + canonical, exact: true });
   await expect(art).toBeVisible();
 

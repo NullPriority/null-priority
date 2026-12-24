@@ -7,6 +7,7 @@ from ..discard_result_model import (DISCARD_GRAVEYARD_ORDER_FIELD, DISCARD_RESUL
     ordered_group_discard_players, validate_discard_draw)
 from ..replacement.immutable import FrozenMap
 from .model import AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest
+from .model import automatic_preparation, requested_preparation
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +34,10 @@ class DiscardResultDrawHandler:
             if effect['actor'] != context.actor:
                 raise ValueError('Discard-result controller changed')
             if event_discard_player_departed(effect, seats=context.query.seats, active_seats=context.query.active_seats):
-                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason='The affected player is no longer in the game'))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason='The affected player is no longer in the game',
+                )
             order = context.query.apnap_order
             if not order or len(order) != len(set(order)) or set(order) != set(context.query.active_seats):
                 raise ValueError('Discard-result APNAP order is unavailable')
@@ -58,20 +61,24 @@ class DiscardResultDrawHandler:
         except (ValueError, TypeError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if ordered_group:
-            return SemanticChoicePreparation(
-                request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-                auto_continue=AutoContinue(reason="The ordered opponent hands were discarded"
-                    if is_ordered_opponents_discard(effect) else "The accepting players discarded their hands"),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=intent,
+                reason="The ordered opponent hands were discarded"
+                    if is_ordered_opponents_discard(effect) else "The accepting players discarded their hands",
             )
         binding = (SelectedLandDiscardCounterDraws if selected_lands
                    else ReducedDiscardResultDraws if effect['schema_version'] == 2 else IntentResultPlayerDraws)
         if effect['schema_version'] == 9:
             from ..discard_result_model import RedDiscardDraws
             binding = RedDiscardDraws
-        return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
-            auto_continue=AutoContinue(reason='Selected lands committed before counters and draws' if selected_lands
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intent=intent,
+            reason='Selected lands committed before counters and draws' if selected_lands
                 else 'Whole-hand discard committed before result-bound draws',
-                player_draws_from_result=binding(0, effect['reduction'], effect['offset'])))
+            player_draws_from_result=binding(0, effect['reduction'], effect['offset']),
+        )
 
     def _prepare_land_selection(self, effect, context):
         from .library_and_hand import _private_cards
@@ -81,16 +88,16 @@ class DiscardResultDrawHandler:
             key=lambda row: row.ref,
         ))
         if not rows:
-            return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason='No legal land card can be discarded'))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt='Choose any number of land cards to discard.',
-                choice=ObjectChoice('cards', tuple(row.ref for row in rows), zones=('hand',),
-                    minimum=0, maximum=len(rows), optional=True, visibility='actor_private', owner_relation='actor'),
-                public_context=FrozenMap({'operation': self.operation, 'stack': context.stack_ref,
-                    'cards': _private_cards(rows)}),
-            ),
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                reason='No legal land card can be discarded',
+            )
+        return requested_preparation(
+            prompt='Choose any number of land cards to discard.',
+            choice=ObjectChoice('cards', tuple(row.ref for row in rows), zones=('hand',),
+                minimum=0, maximum=len(rows), optional=True, visibility='actor_private', owner_relation='actor'),
+            public_context=FrozenMap({'operation': self.operation, 'stack': context.stack_ref,
+                'cards': _private_cards(rows)}),
             continuation_effect=FrozenMap(effect),
         )
 

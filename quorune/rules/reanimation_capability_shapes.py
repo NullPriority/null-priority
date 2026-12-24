@@ -97,6 +97,57 @@ def fixed_target_reanimation_covered_mechanics(
     return (*covered, REVIVAL_MECHANIC) if REVIVAL_CAPABILITY in supplied else covered
 
 
+_REANIMATION_DEPS = None
+
+
+def _load_reanimation_deps():
+    global _REANIMATION_DEPS
+    if _REANIMATION_DEPS is not None:
+        return _REANIMATION_DEPS
+    from .attached_death_reattachment import MECHANIC as REATTACHMENT_MECHANIC, attached_death_node_dependencies
+    from .experience_results import experience_graveyard_node_capabilities, uses_experience_graveyard_return
+    from .reanimation_toughness_life import (
+        RETURNED_TOUGHNESS_LIFE_MECHANIC, returned_toughness_life_node_capabilities, uses_returned_toughness_life,
+    )
+    from .reanimation_subtype_counters import (
+        reanimation_subtype_counters_node_capabilities, uses_reanimation_subtype_counters,
+    )
+    from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation
+    from .revival_return import MECHANIC as REVIVAL_MECHANIC, revival_return_node_capabilities
+    from .ordered_graveyard_reanimation import ORDERED_GRAVEYARD_REANIMATION_MECHANIC
+    from .enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC
+    from .enchanted_departure_events import enchanted_departure_return_node_capabilities
+    from .opposing_death_delayed_return import (
+        EQUIPPED_DEATH_DELAYED_RETURN_VERSION, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
+        equipped_death_delayed_return_node_capabilities, opposing_death_delayed_return_node_capabilities,
+    )
+    from .sacrifice_battlefield_return import (
+        GRAVEYARD_MECHANIC, MECHANIC as SACRIFICE_RETURN_MECHANIC,
+        graveyard_node_capabilities, node_capabilities as sacrifice_return_capabilities,
+    )
+    from .death_battlefield_return import death_battlefield_return_node_capabilities
+    from .entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, death_enchantment_return_capabilities
+    from .life_gained_target_reanimation import PREDICATE as LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_node_capabilities
+
+    _REANIMATION_DEPS = (
+        REATTACHMENT_MECHANIC, attached_death_node_dependencies,
+        experience_graveyard_node_capabilities, uses_experience_graveyard_return,
+        RETURNED_TOUGHNESS_LIFE_MECHANIC, returned_toughness_life_node_capabilities, uses_returned_toughness_life,
+        reanimation_subtype_counters_node_capabilities, uses_reanimation_subtype_counters,
+        entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation,
+        REVIVAL_MECHANIC, revival_return_node_capabilities,
+        ORDERED_GRAVEYARD_REANIMATION_MECHANIC,
+        ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC, enchanted_departure_return_node_capabilities,
+        EQUIPPED_DEATH_DELAYED_RETURN_VERSION, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
+        equipped_death_delayed_return_node_capabilities, opposing_death_delayed_return_node_capabilities,
+        GRAVEYARD_MECHANIC, SACRIFICE_RETURN_MECHANIC, graveyard_node_capabilities, sacrifice_return_capabilities,
+        death_battlefield_return_node_capabilities,
+        DEATH_ENCHANTMENT_RETURN_FIELD, death_enchantment_return_capabilities,
+        LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_node_capabilities,
+    )
+    return _REANIMATION_DEPS
+
+
 def fixed_target_reanimation_node_capabilities(
     *,
     effects: Sequence[Mapping[str, object]],
@@ -105,66 +156,56 @@ def fixed_target_reanimation_node_capabilities(
 ) -> tuple[str, ...]:
     """Recognize one closed graveyard-to-battlefield move."""
 
-    mechanics = {str(value).casefold() for value in mechanic_ids}
-    from .attached_death_reattachment import MECHANIC as REATTACHMENT_MECHANIC, attached_death_node_dependencies
-
-    if REATTACHMENT_MECHANIC in mechanics:
-        return attached_death_node_dependencies(effects, target_schema)
-    from .experience_results import experience_graveyard_node_capabilities, uses_experience_graveyard_return
-
-    if any(uses_experience_graveyard_return(effect) for effect in effects):
-        return experience_graveyard_node_capabilities(effects, target_schema)
-    from .reanimation_toughness_life import (
+    (
+        REATTACHMENT_MECHANIC, attached_death_node_dependencies,
+        experience_graveyard_node_capabilities, uses_experience_graveyard_return,
         RETURNED_TOUGHNESS_LIFE_MECHANIC, returned_toughness_life_node_capabilities, uses_returned_toughness_life,
-    )
-
-    if RETURNED_TOUGHNESS_LIFE_MECHANIC in mechanics or any(uses_returned_toughness_life(effect) for effect in effects):
-        return returned_toughness_life_node_capabilities(effects, target_schema)
-    from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation
-
-    if any(uses_entry_subtype_reanimation(effect) for effect in effects):
-        return entry_subtype_reanimation_node_capabilities(effects, target_schema)
-    from .revival_return import MECHANIC as REVIVAL_MECHANIC, revival_return_node_capabilities
-
-    if REVIVAL_MECHANIC in mechanics:
-        return revival_return_node_capabilities(effects, target_schema)
-    from .ordered_graveyard_reanimation import ORDERED_GRAVEYARD_REANIMATION_MECHANIC
-
-    if ORDERED_GRAVEYARD_REANIMATION_MECHANIC in mechanics:
-        return ordered_graveyard_reanimation_node_capabilities(effects, target_schema)
-    from .enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC
-    from .enchanted_departure_events import enchanted_departure_return_node_capabilities
-
-    if {ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC}.intersection(mechanics):
-        return enchanted_departure_return_node_capabilities(effects, target_schema)
-    from .opposing_death_delayed_return import (
+        reanimation_subtype_counters_node_capabilities, uses_reanimation_subtype_counters,
+        entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation,
+        REVIVAL_MECHANIC, revival_return_node_capabilities,
+        ORDERED_GRAVEYARD_REANIMATION_MECHANIC,
+        ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC, enchanted_departure_return_node_capabilities,
         EQUIPPED_DEATH_DELAYED_RETURN_VERSION, OPPOSING_DEATH_DELAYED_RETURN_MECHANIC,
         equipped_death_delayed_return_node_capabilities, opposing_death_delayed_return_node_capabilities,
-    )
+        GRAVEYARD_MECHANIC, SACRIFICE_RETURN_MECHANIC, graveyard_node_capabilities, sacrifice_return_capabilities,
+        death_battlefield_return_node_capabilities,
+        DEATH_ENCHANTMENT_RETURN_FIELD, death_enchantment_return_capabilities,
+        LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_node_capabilities,
+    ) = _REANIMATION_DEPS if _REANIMATION_DEPS is not None else _load_reanimation_deps()
 
+    mechanics = {str(value).casefold() for value in mechanic_ids}
+    if REATTACHMENT_MECHANIC in mechanics:
+        return attached_death_node_dependencies(effects, target_schema)
+    if any(uses_experience_graveyard_return(effect) for effect in effects):
+        return experience_graveyard_node_capabilities(effects, target_schema)
+    if RETURNED_TOUGHNESS_LIFE_MECHANIC in mechanics or any(uses_returned_toughness_life(effect) for effect in effects):
+        return returned_toughness_life_node_capabilities(effects, target_schema)
+    if any(uses_reanimation_subtype_counters(effect) for effect in effects):
+        return reanimation_subtype_counters_node_capabilities(effects, target_schema)
+    if any(uses_entry_subtype_reanimation(effect) for effect in effects):
+        return entry_subtype_reanimation_node_capabilities(effects, target_schema)
+    if REVIVAL_MECHANIC in mechanics:
+        return revival_return_node_capabilities(effects, target_schema)
+    if ORDERED_GRAVEYARD_REANIMATION_MECHANIC in mechanics:
+        return ordered_graveyard_reanimation_node_capabilities(effects, target_schema)
+    if {ENCHANTED_DEPARTURE_RETURN_MECHANIC, COIN_DEPARTURE_RETURN_MECHANIC}.intersection(mechanics):
+        return enchanted_departure_return_node_capabilities(effects, target_schema)
     if any(effect.get("op") == "reanimate" and effect.get("schema_version") == EQUIPPED_DEATH_DELAYED_RETURN_VERSION
            for effect in effects):
         return equipped_death_delayed_return_node_capabilities(effects, target_schema)
     if OPPOSING_DEATH_DELAYED_RETURN_MECHANIC in mechanics:
         return opposing_death_delayed_return_node_capabilities(effects, target_schema)
-    from .sacrifice_battlefield_return import (
-        GRAVEYARD_MECHANIC, MECHANIC as SACRIFICE_RETURN_MECHANIC,
-        graveyard_node_capabilities, node_capabilities as sacrifice_return_capabilities,
-    )
-
     if GRAVEYARD_MECHANIC in mechanics:
         return graveyard_node_capabilities(effects, target_schema)
-
     if SACRIFICE_RETURN_MECHANIC in mechanics:
         return sacrifice_return_capabilities(effects, target_schema)
-    from .death_battlefield_return import death_battlefield_return_node_capabilities
-
     death_return = death_battlefield_return_node_capabilities(effects, target_schema, mechanics)
     if death_return is not None:
         return death_return
     if len(effects) == 1 and "attacking_card_entry" in effects[0]:
         from .attacking_card_entry import (
             ATTACKING_CARD_ENTRY_CAPABILITY,
+            GRANT_VAMPIRE_EXILE_FIELD,
             SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC,
             validate_attacking_entry_choice,
         )
@@ -183,10 +224,17 @@ def fixed_target_reanimation_node_capabilities(
             return ()
         base = {"op": REANIMATE_OPERATION, "card": move["card"], "controller": move["controller"], "tapped": True}
         required = fixed_target_reanimation_node_capabilities(effects=(base,), target_schema=target_schema, mechanic_ids=mechanics)
-        return (*required, ATTACKING_CARD_ENTRY_CAPABILITY, "target.revalidate_resolution") if required else ()
+        if not required:
+            return ()
+        extra = ()
+        if GRANT_VAMPIRE_EXILE_FIELD in move:
+            from ..state_trigger_model import NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PublicStateTriggerSpec, no_legendary_vampire_condition
+
+            state_spec = PublicStateTriggerSpec(no_legendary_vampire_condition(), NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
+            extra = (*state_spec.capabilities, "permanent.exile.effect")
+        return tuple(dict.fromkeys((*required, ATTACKING_CARD_ENTRY_CAPABILITY, "target.revalidate_resolution", *extra)))
     if len(effects) == 1 and effects[0].get('op') == REANIMATE_OPERATION and effects[0].get('schema_version') in REANIMATION_FOLLOWUP_VERSIONS:
         return _reanimation_followup_capabilities(effects[0], target_schema=target_schema, mechanics=mechanics)
-    from .entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, death_enchantment_return_capabilities
     if len(effects) == 1 and DEATH_ENCHANTMENT_RETURN_FIELD in effects[0]:
         return death_enchantment_return_capabilities(effects, target_schema)
     if len(effects) == 1 and "entry_form" in effects[0]:
@@ -207,8 +255,6 @@ def fixed_target_reanimation_node_capabilities(
             *((EVENT_TRANSFORMED_RETURN_CAPABILITY,) if transformed else ()),
             *(('attachment.reference.current_or_lki',) if effect['controller'] == '$controller' else ()),
             *(('counter.producer.effect_entry',) if effect['entry_counter'] else ()))
-    from .life_gained_target_reanimation import PREDICATE as LIFE_GAINED_REANIMATION_TARGET, life_gained_reanimation_node_capabilities
-
     if isinstance(target_schema, Mapping) and target_schema.get("predicate") == LIFE_GAINED_REANIMATION_TARGET:
         return life_gained_reanimation_node_capabilities(effects, target_schema, mechanics)
     return _ordinary_target_reanimation_capabilities(effects, target_schema, mechanics)
@@ -415,9 +461,17 @@ def source_power_reanimation_runtime_dependencies(program):
             effects=program.effects, target_schema=schema, mechanics=program.coverage,
         )
     scope = relative_reanimation_scope(schema)
+    attack_return = "trigger.attack.reanimate_creature_mv_le_source_power"
+    if attack_return in getattr(program, "capability_dependencies", ()):
+        if conditional or scope != "mandatory_creature" or program.event != "creature.attacks":
+            raise ValueError("Attack reanimation requires one mandatory creature and no additional counters")
+        required = (*required, attack_return) if required else ()
+        conditional_attack = True
+    else:
+        conditional_attack = conditional
     expected_event = {
         "optional_permanent": "creature.attacks",
-        "mandatory_creature": "creature.attacks" if conditional else "step.begin",
+        "mandatory_creature": "creature.attacks" if conditional_attack else "step.begin",
         "another_creature": "creature.dies.self",
     }.get(scope)
     if not required or program.active_zone != "battlefield" or program.event != expected_event:
@@ -464,7 +518,59 @@ def ordered_graveyard_reanimation_runtime_dependencies(program):
 
 def _reanimation_followup_capabilities(effect, *, target_schema, mechanics):
     from ..reanimation_entry_counters import REANIMATION_ENTRY_COUNTER_MECHANIC
-    from .reanimation_followup import REANIMATION_FINALITY_HASTE_VERSION, QUALITY_VERSION, QUALITY_CAPABILITY
+    from .reanimation_followup import (
+        CONDITIONAL_ELF_WARRIORS_VERSION,
+        FINALITY_SPIRIT_TARGET_SCHEMA,
+        QUALITY_CAPABILITY,
+        QUALITY_VERSION,
+        REANIMATION_FINALITY_HASTE_VERSION,
+        REANIMATION_FINALITY_SPIRIT_VERSION,
+        ReturnedFinalitySpirit,
+    )
+
+    if effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+        from ..replacement.immutable import thaw_value
+
+        if (
+            thaw_value(target_schema) != FINALITY_SPIRIT_TARGET_SCHEMA
+            or type((target_schema or {}).get("mana_value_max")) is not int
+            or type((target_schema or {}).get("up_to")) is not int
+            or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics
+        ):
+            return ()
+        try:
+            followup = validate_reanimation_followup(effect)
+        except (ValueError, TypeError):
+            return ()
+        if not isinstance(followup, ReturnedFinalitySpirit):
+            return ()
+        return (
+            FIXED_TARGET_REANIMATION_CAPABILITY,
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            *battlefield_entry_followup_capabilities(followup),
+        )
+
+    if effect.get("schema_version") == CONDITIONAL_ELF_WARRIORS_VERSION:
+        from ..replacement.immutable import thaw_value
+        from .reanimation_entry_subtype import OWN_CREATURE_TARGET
+
+        if (
+            thaw_value(target_schema) != OWN_CREATURE_TARGET
+            or type(target_schema.get("count")) is not int
+            or not {FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"} <= mechanics
+        ):
+            return ()
+        try:
+            validate_reanimation_followup(effect)
+        except (ValueError, TypeError):
+            return ()
+        return (
+            FIXED_TARGET_REANIMATION_CAPABILITY,
+            QUALITY_CAPABILITY,
+            "target.revalidate_resolution",
+            "token.creation.fixed_definition",
+        )
 
     if effect.get("schema_version") == QUALITY_VERSION:
         from ..replacement.immutable import thaw_value

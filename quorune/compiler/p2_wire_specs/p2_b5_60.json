@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-60-band-together",
+      "card_name": "Band Together",
+      "face_name": "Band Together",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Up to two target creatures you control each deal damage equal to their power to another target creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-60-band-together-v1",
+          "effects": [
+            {
+              "op": "p2_b5_60_band_together",
+              "p2_b5_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-60",
+            "cr-115-1",
+            "cr-115-3",
+            "cr-120-3",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "spell.band_together.up_to_two_deal_power_damage_to_another"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BandTogetherChoiceHandler, BandTogetherAttackersChoiceHandler, and BandTogetherIntent: selects a target creature and up to two other target creatures you control; each legal controlled creature deals damage equal to its power to the target creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-60-time-to-feed",
+      "card_name": "Time to Feed",
+      "face_name": "Time to Feed",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature an opponent controls. When that creature dies this turn, you gain 3 life. Target creature you control fights that creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-60-time-to-feed-v1",
+          "effects": [
+            {
+              "op": "p2_b5_60_time_to_feed",
+              "p2_b5_60_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-60",
+            "cr-603-7",
+            "cr-608-2b",
+            "cr-700-4",
+            "cr-701-12"
+          ],
+          "capability_deps": [
+            "spell.time_to_feed.delayed_die_gain_life_and_fight"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TimeToFeedChoiceHandler, TimeToFeedFighterChoiceHandler, TimeToFeedIntent, and TimeToFeedDeathTriggerIntent: targets a creature an opponent controls, creates a delayed triggered ability for it dying this turn to gain 3 life, and has target creature you control fight that creature."
+        }
+      ]
+    }
+  ]
+}

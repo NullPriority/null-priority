@@ -42,9 +42,7 @@ def devour_keyword_nodes(*,node_id,line,material_line,span,capability_registry,c
         nodes.append(OracleNode(node_id=node_id+('' if len(parts)==1 else f':devour:{index}'),kind='static_ability',text=source,span=part_span,
             active_zone='all',event='zone.change',lowerable=True,exact=not gate.blockers,template_id='devour-entry-v1',
             handlers=({'handler_id':DEVOUR_HANDLER,'schema_version':1,'event':'zone.change','devour':spec.to_dict()},),
-            runtime_coverage=('typed_devour_entry',CURRENT_ABILITY_FRAGMENT_COVERAGE),residual_ids=rid,capability_dependencies=gate.capabilities,
-            capability_closure=gate.closure.reachable if gate.closure else (),capability_profile=gate.closure.profile if gate.closure else None,
-            capability_fingerprint=gate.closure.fingerprint if gate.closure else None))
+            runtime_coverage=('typed_devour_entry',CURRENT_ABILITY_FRAGMENT_COVERAGE),residual_ids=rid,**gate.node_capabilities(),))
     return tuple(nodes)
 
 
@@ -91,14 +89,10 @@ def _devour_result_node(*, node_id, line, span, card_name, trusted_mechanics,
     gate = dependency_gate(mechanics=mechanics, effects=effects, target_schema=schema,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile, explicit_capabilities=required)
-    ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
-        reason="Devour entry results require the committed original sacrifice count and fixed instruction",
-        blockers=gate.blockers),) if gate.blockers else ()
+    ids = gate.blocked_residuals(residuals, text=line, span=span,
+        reason="Devour entry results require the committed original sacrifice count and fixed instruction",)
     closure = gate.closure
     return OracleNode(node_id=node_id, kind="triggered_ability", text=line, span=span,
         active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=not ids,
         template_id="committed-devour-entry-result-v1", effects=effects, target_schema=schema,
-        mechanics=mechanics, residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None)
+        mechanics=mechanics, residual_ids=ids, **gate.node_capabilities(),)

@@ -1,23 +1,19 @@
 """CR 109.5, 611.2a, 614.10a, and 800.4m controller-relative expiry."""
 
+import native_database_fixture as native_fixture
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.continuous_effect_model import (
     ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
     ContinuousObjectIdentity, ContinuousOperation, Layer,
 )
 from quorune.continuous_effect_state import commit_continuous_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import ResolutionDeclarationRuleEffect
 from quorune.engine import CommanderEngine
 from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
@@ -26,14 +22,12 @@ from quorune.next_turn_effect import (
 )
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
 from quorune.rules.target_characteristic_sets import target_characteristic_set_capabilities
 from quorune.rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
 from quorune.turn_step_owner import TurnStepOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class TurnBoundaryHost:
@@ -55,6 +49,9 @@ class TurnBoundaryHost:
     def active_seats(self):
         return [seat for seat in self.state.turn_order if self.state.players[seat].in_game]
 
+    def apnap_order(self):
+        return list(self.active_seats)
+
     def _next_ref(self, prefix):
         self.next_reference += 1
         return f"{prefix}{self.next_reference}"
@@ -68,6 +65,7 @@ class NextTurnJournalTests(unittest.TestCase):
         self.host = TurnBoundaryHost()
         self.state = self.host.state
         self.owner = TurnStepOwner(self.host)
+        self.host.turn_steps = self.owner
         locked = (ContinuousObjectIdentity("object", "incarnation"),)
         expiry = dict(duration=ContinuousEffectDuration.UNTIL_NEXT_TURN, expires_on_next_turn_of="B")
         self.stats = ContinuousEffect(
@@ -187,19 +185,11 @@ class NextTurnCompilerTests(unittest.TestCase):
 class NextTurnNativeTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "next-turn.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json", fixtures / "fixed-extra-turn-cards.json",
-            fixtures / "next-turn-duration-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Next turn", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                               DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='next-turn.sqlite3',
+        sources=('bound-effect-program-cards.json', 'fixed-extra-turn-cards.json', 'next-turn-duration-cards.json'),
+        deck_name='Next turn',
+    )
 
     def test_next_turn_dependency_cannot_be_removed_from_an_original_program(self):
         session = self.session(61128003)

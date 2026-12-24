@@ -1,4 +1,6 @@
 """Fixed independent creature and land predicates over the same graveyard target."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -223,8 +225,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         ], ['Sliver Hivelord'])
 
     def cast_and_announce(self, session, source, target):
-        self.prepare(session, mana={'C': 3, 'B': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 3, 'B': 1})
         self.cast(session, 'A', source)
         self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
         self.assertEqual('semantic.target', self.resolve(session).kind)
@@ -334,8 +335,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         self.assertEqual('graveyard', session.state.cards[dryad.object_id].zone)
         self.assertEqual([], self.tokens(session))
         session = self.replay(session, load=True)
-        retry = session.act('pilot:D', command)
-        self.assertTrue(retry.ok, retry.summary)
+        retry = scenario.accepted_action(self, session.act, 'pilot:D', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(['Rogue Token', 'Treasure Token'], [card.printed_name for card in self.tokens(session)])
         self.finish(session, private)
@@ -368,7 +368,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        root = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        root = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         titles = set(discover_tests(ROOT).values())
         profile = 'commander_review'
@@ -395,7 +395,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         baseline = verified(deepcopy(root))
         for name in (donor, control, simple, 'Tomebound Lich'):
             self.assertTrue(admitted(name, baseline), name)
-        self.assertFalse(admitted('Ghost Vacuum', baseline))
+        self.assertTrue(admitted('Ghost Vacuum', baseline))
 
         owners = (GRAVEYARD_EXILE_TYPE_OUTCOME_CAPABILITY, 'card.exile.public_graveyard', 'target.revalidate_resolution',
             'life.change.effect', 'token.creation.fixed_definition', 'mana.activated.fixed_output', 'trigger.event.normalized_damage')

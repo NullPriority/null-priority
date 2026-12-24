@@ -81,10 +81,11 @@ def current_commander_identity_life(host, seat, ability):
     try:
         if not commander_identity_life_draw_runtime_dependencies(program):
             return None
-        ids = host.state.commander_oracle_ids.get(seat)
-        if not isinstance(ids, (list, tuple)) or not ids or any(type(key) is not str or not key for key in ids):
+        from ...designated_construction import registered_identity
+
+        colors = registered_identity(host.state, host.card_db, seat)
+        if colors is None:
             return None
-        colors = host._commander_identity(seat)
     except (KeyError, TypeError, ValueError):
         return None
     return len(colors) if colors <= _COLORS else None

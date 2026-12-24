@@ -1,19 +1,15 @@
 """Liliana's Triumph settles sacrifice before checking the resolving controller's planeswalker."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Liliana's Triumph"
@@ -21,32 +17,18 @@ COMMANDER = "Generic Bound Commander"
 
 
 class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "lilianas-triumph.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "lilianas-triumph-cards.json"], database,
-        )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Liliana's Triumph",
-            [DeckEntry(COMMANDER, 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            [COMMANDER],
-        )
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='lilianas-triumph.sqlite3',
+        sources=('bound-effect-program-cards.json', 'lilianas-triumph-cards.json'),
+        deck_name="Liliana's Triumph",
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _pick(self, game, seat, card):
         self.assertEqual([seat], game.state.pending_decision.actors)
         command = {"action_id": "choose", "cards": [card.ref]}
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def test_ordinary_sacrifice_precedes_only_controlled_liliana_private_discards(self):
         for ours in (False, True):
@@ -69,9 +51,7 @@ class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
                                    ref=f"triumph-private-{seat}")
                     for seat in "ABCD"
                 }
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 1})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 1})
                 self.cast(game, "A", spell)
                 pending = self.resolve(game)
                 self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))

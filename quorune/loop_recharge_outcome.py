@@ -62,10 +62,36 @@ def public_recharge_receipt(events: Sequence[Event], seat: str) -> RechargeCycle
 def verify_recharge_cycle(
     before: GameState, after: GameState, seat: str, outcome: RechargeCycleOutcome, journal_fields: set[str],
 ) -> bool:
+    counter_ts_v2 = getattr(after, "keyword_counter_timestamp_version", None) == 2
+    ignored = journal_fields | {"players", "turn_history"}
+    if counter_ts_v2:
+        ignored |= {"cards", "timestamp_sequence"}
     if (before.stack or after.stack or before.players.keys() != after.players.keys()
             or public_recharge_receipt(after.events[len(before.events):], seat) != outcome
-            or state_changed_outside(before, after, journal_fields | {"players", "turn_history"})):
+            or state_changed_outside(before, after, ignored)):
         return False
+    if counter_ts_v2:
+        if (before.cards.keys() != after.cards.keys()
+                or after.timestamp_sequence != before.timestamp_sequence + 1):
+            return False
+        changed = 0
+        for object_id, card in before.cards.items():
+            latest = after.cards[object_id]
+            if latest == card:
+                continue
+            if (card.ref != outcome.source
+                    or latest.keyword_counter_timestamps.keys() != card.keyword_counter_timestamps.keys()
+                    or any(
+                        stamp != card.keyword_counter_timestamps[name]
+                        if name != outcome.counter
+                        else not (before.timestamp_sequence < stamp <= after.timestamp_sequence)
+                        for name, stamp in latest.keyword_counter_timestamps.items()
+                    )
+                    or replace(latest, keyword_counter_timestamps=card.keyword_counter_timestamps) != card):
+                return False
+            changed += 1
+        if changed != 1:
+            return False
     for player_seat, player in before.players.items():
         latest = after.players[player_seat]
         delta = outcome.gain if player_seat == seat else -outcome.damage if player_seat == outcome.target else 0

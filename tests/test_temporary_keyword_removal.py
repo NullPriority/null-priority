@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 611.2c/613.1f: resolved removal locks incarnations, not a live set."""
 
@@ -22,6 +24,7 @@ from quorune.rules.temporary_keyword_removal import CAPABILITY,temporary_keyword
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TemporaryKeywordRemovalCompilerTests(unittest.TestCase):
@@ -49,7 +52,7 @@ class TemporaryKeywordRemovalCompilerTests(unittest.TestCase):
         text='Target creature loses flying until end of turn.'
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record(text),capability_registry=registry,capability_profile='commander_review').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in (CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn','target.revalidate_resolution','combat.block.flying'):
             changed=deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record(text),capability_registry=CapabilityRegistry(changed),capability_profile='commander_review').status,cap)
@@ -91,12 +94,9 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'temporary-removal.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/temporary-keyword-removal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Temporary keyword removal',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Temporary keyword removal')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def activation(self,session,source):
         for _ in range(16):
@@ -315,8 +315,7 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", request).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", request)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", request)
         self.cast(game, "B", response, [source.ref])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
@@ -349,8 +348,7 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
         self.checkpoint(game)
         self.assertTrue(self.binding(game, source)["strict_capability_ready"])
         action = self.activation(game, source)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[wounded.object_id].zone)
         self.assertNotIn("indestructible", game.engine._combat_keywords(game.state.cards[expiring.object_id]))
@@ -394,7 +392,7 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for missing, retained in ((OWNER, {"Bonds of Mortality", "Disenchant"}), (CAPABILITY, {"Disenchant"})):

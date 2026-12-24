@@ -1,4 +1,5 @@
 from __future__ import annotations
+from .value_codec import record_to_dict as _value_record_to_dict
 
 """Typed Cycling and Typecycling activation descriptors.
 
@@ -24,9 +25,30 @@ CYCLING_HANDLER_ID = "ability.activated.cycling.v1"
 VARIABLE_CYCLING_HANDLER_ID = "ability.activated.cycling.v2"
 VARIABLE_CYCLING_CAPABILITY = "activation.cycling.announced_x"
 VARIABLE_CYCLING_PRICE = "{X}{1}{U}"
-VARIABLE_CYCLING_PRICES = frozenset({VARIABLE_CYCLING_PRICE, "{X}{2}{W}"})
+VARIABLE_CYCLING_PRICES = frozenset({VARIABLE_CYCLING_PRICE, "{X}{2}{W}", "{X}{2}{R}", "{X}{G}{G}"})
+SACRIFICE_LAND_CYCLING_COST = "Sacrifice a land"
+SACRIFICE_LAND_CYCLING_CAPABILITY = "activation.selected_zone_change.fixed"
 TYPECYCLING_HANDLER_ID = "ability.activated.typecycling.v1"
 CYCLING_MECHANIC_ID = "cycling"
+
+
+def _sacrifice_land_choice() -> Any:
+    from .activation_cost_choice import CostChoice
+    from .object_predicate import ObjectQuerySpec
+
+    return CostChoice(
+        kind="sacrifice_one",
+        count=1,
+        zone="battlefield",
+        predicate=FrozenMap(
+            ObjectQuerySpec(
+                zones=("battlefield",),
+                types_all=("land",),
+                controller="$actor",
+                known_to_actor=True,
+            ).to_dict()
+        ),
+    )
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*(?::typecycling-instance:[1-4])?$")
 _ORDINARY_COST = r"(?:\{(?:0|[1-9]\d*|[WUBRGC])\})+"
 _ORDINARY_CYCLING = re.compile(
@@ -114,6 +136,8 @@ def _validate_fixed_mana_fields(
         raise CyclingAbilityError("Cycling ability ID requires a line identity and optional typecycling instance")
     if type(line_index) is not int or line_index < 0:
         raise CyclingAbilityError("Cycling ability line_index must be nonnegative")
+    if ability_id.partition(":")[0] != f"ab{line_index + 1}":
+        raise CyclingAbilityError("Cycling identity must match its printed line")
     if not isinstance(oracle_line, str) or not oracle_line:
         raise CyclingAbilityError("Cycling ability oracle_line must be nonempty")
     if (
@@ -144,6 +168,120 @@ def _validate_fixed_mana_fields(
     return frozen
 
 
+def _require_printed_cycling(spec: OrdinaryCyclingAbilitySpec | TypecyclingAbilitySpec) -> None:
+    """Validate the same identity consumed by the native cost matcher and event dispatch."""
+    from .compiler.oracle_source_text import without_parenthetical_reminder
+
+    text = without_parenthetical_reminder(spec.oracle_line).strip()
+    if isinstance(spec, TypecyclingAbilitySpec):
+        match = _TYPECYCLING.fullmatch(text)
+        if not match or match["label"].casefold() != spec.label.casefold():
+            raise CyclingAbilityError("Typecycling selector must match its printed keyword")
+    else:
+        if ":" in spec.ability_id:
+            raise CyclingAbilityError("Only typecycling has indexed keyword instances")
+        if spec.cost_text in {"Pay 2 life", SACRIFICE_LAND_CYCLING_COST} or "/" in spec.cost_text:
+            # The native composite-price grammar already validates the full line.
+            return
+        pattern = _VARIABLE_CYCLING if spec.announced_x_symbols is not None else _ORDINARY_CYCLING
+        match = pattern.fullmatch(text)
+    if not match or match["cost"].upper() != spec.cost_text.upper():
+        raise CyclingAbilityError("Cycling price must match its printed keyword")
+
+
+@dataclass(frozen=True, slots=True)
+class CyclingCost:
+    """CR 702.1a price slots. The fixed self-discard belongs to activation only."""
+
+    text: str
+    mana: FrozenMap
+    announced_x_symbols: int | None
+    life_payment: int
+    mana_cost_options: tuple[Any, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CyclingActivation:
+    """One hand-only self-discard cost for both cycling results (CR 702.29)."""
+
+    spec: OrdinaryCyclingAbilitySpec | TypecyclingAbilitySpec
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.spec, (OrdinaryCyclingAbilitySpec, TypecyclingAbilitySpec)):
+            raise CyclingAbilityError("A cycling activation requires a validated keyword instance")
+
+    @property
+    def keyword_cost(self) -> CyclingCost:
+        spec = self.spec
+        options = ()
+        if "/" in spec.cost_text:
+            options = fixed_complex_activation_mana_options(spec.mana_cost, (spec.cost_text[1:-1],))
+            if len(options) != 2:
+                raise CyclingAbilityError("Hybrid Cycling requires both mana options")
+        return CyclingCost(
+            text=spec.cost_text,
+            mana=spec.mana_cost,
+            announced_x_symbols=spec.announced_x_symbols if isinstance(spec, OrdinaryCyclingAbilitySpec) else None,
+            life_payment=2 if spec.cost_text == "Pay 2 life" else 0,
+            mana_cost_options=options,
+        )
+
+    @property
+    def handler_id(self) -> str:
+        if isinstance(self.spec, TypecyclingAbilitySpec):
+            return TYPECYCLING_HANDLER_ID
+        if self.spec.announced_x_symbols is not None:
+            return VARIABLE_CYCLING_HANDLER_ID
+        return CYCLING_HANDLER_ID
+
+    @property
+    def event_kind(self) -> str:
+        return {
+            TYPECYCLING_HANDLER_ID: "typecycling",
+            CYCLING_HANDLER_ID: "cycling",
+            VARIABLE_CYCLING_HANDLER_ID: "variable_cycling",
+        }[self.handler_id]
+
+    def descriptor(self) -> dict[str, Any]:
+        return {
+            "handler_id": self.handler_id,
+            "schema_version": 2 if self.handler_id == VARIABLE_CYCLING_HANDLER_ID else 1,
+            "event": "activate",
+            "ability": self.spec.to_dict(),
+        }
+
+    def to_activated_ability(self) -> Any:
+        from .abilities import ActivatedAbility
+
+        spec = self.spec
+        price = self.keyword_cost
+        cost_text = price.text
+        if isinstance(spec, TypecyclingAbilitySpec):
+            effect = (
+                f"Search your library for a {spec.label} card, reveal it, "
+                "put it into your hand, then shuffle."
+            )
+        else:
+            effect = "Draw a card."
+            if price.announced_x_symbols is not None:
+                cost_text += ", Discard this card"
+        return ActivatedAbility(
+            ability_id=spec.ability_id,
+            line_index=spec.line_index,
+            oracle_line=spec.oracle_line,
+            cost_text=cost_text,
+            effect_text=effect,
+            zones=("hand",),
+            mana=thaw_value(price.mana),
+            discard_source=True,
+            announced_x_symbols=price.announced_x_symbols,
+            mana_cost_options=price.mana_cost_options,
+            life_payment=price.life_payment,
+            choices=(_sacrifice_land_choice(),) if spec.cost_text == SACRIFICE_LAND_CYCLING_COST else (),
+        )
+
+
+
 @dataclass(frozen=True, slots=True)
 class OrdinaryCyclingAbilitySpec:
     ability_id: str
@@ -158,18 +296,21 @@ class OrdinaryCyclingAbilitySpec:
         if not isinstance(self.oracle_line, str) or not isinstance(self.cost_text, str):
             raise CyclingAbilityError("Cycling requires the printed line and its price")
         life = ActivationPriceCompiler.fixed_life_cycling_price(self.oracle_line)
+        sacrifice = ActivationPriceCompiler.fixed_sacrifice_cycling_price(self.oracle_line)
         hybrid = ActivationPriceCompiler.hybrid_cycling_price(self.oracle_line)
-        if (life is not None) != (self.cost_text == "Pay 2 life") or (
-            hybrid != (self.cost_text if "/" in self.cost_text else None)
+        if (
+            (life is not None) != (self.cost_text == "Pay 2 life")
+            or (sacrifice is not None) != (self.cost_text == SACRIFICE_LAND_CYCLING_COST)
+            or (hybrid != (self.cost_text if "/" in self.cost_text else None))
         ):
-            raise CyclingAbilityError("Cycling price must match its printed life or hybrid cost")
+            raise CyclingAbilityError("Cycling price must match its printed life, sacrifice, or hybrid cost")
         if self.announced_x_symbols is not None:
             if (type(self.announced_x_symbols) is not int or self.announced_x_symbols != 1
                     or self.cost_text not in VARIABLE_CYCLING_PRICES):
                 raise CyclingAbilityError("Variable Cycling requires its exact ordinary X and fixed mana")
             fixed_price = self.cost_text.removeprefix("{X}")
-        elif life is not None or hybrid is not None:
-            # The fixed ordinary mana portion is empty for both composite prices.
+        elif life is not None or sacrifice is not None or hybrid is not None:
+            # The fixed ordinary mana portion is empty for composite prices.
             fixed_price = "{0}"
         frozen = _validate_fixed_mana_fields(
             ability_id=self.ability_id,
@@ -179,6 +320,7 @@ class OrdinaryCyclingAbilitySpec:
             mana_cost=self.mana_cost,
         )
         object.__setattr__(self, "mana_cost", frozen)
+        _require_printed_cycling(self)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -227,29 +369,7 @@ class OrdinaryCyclingAbilitySpec:
         )
 
     def to_activated_ability(self) -> Any:
-        from .abilities import ActivatedAbility
-
-        options = ()
-        if "/" in self.cost_text:
-            options = fixed_complex_activation_mana_options(self.mana_cost, (self.cost_text[1:-1],))
-            if len(options) != 2:
-                raise CyclingAbilityError("Hybrid Cycling requires both mana options")
-        cost_text = self.cost_text
-        if self.announced_x_symbols is not None:
-            cost_text += ", Discard this card"
-        return ActivatedAbility(
-            ability_id=self.ability_id,
-            line_index=self.line_index,
-            oracle_line=self.oracle_line,
-            cost_text=cost_text,
-            effect_text="Draw a card.",
-            zones=("hand",),
-            mana=thaw_value(self.mana_cost),
-            discard_source=True,
-            announced_x_symbols=self.announced_x_symbols,
-            mana_cost_options=options,
-            life_payment=2 if self.cost_text == "Pay 2 life" else 0,
-        )
+        return CyclingActivation(self).to_activated_ability()
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,17 +410,13 @@ class TypecyclingAbilitySpec:
                 "Typecycling selector does not match its printed label"
             )
         object.__setattr__(self, "search_selector", frozen_selector)
+        _require_printed_cycling(self)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "ability_id": self.ability_id,
-            "line_index": self.line_index,
-            "oracle_line": self.oracle_line,
-            "cost_text": self.cost_text,
-            "mana_cost": thaw_value(self.mana_cost),
-            "label": self.label,
-            "search_selector": thaw_value(self.search_selector),
-        }
+        return _value_record_to_dict(
+            self, __class__,
+            convert={'mana_cost': 'thaw', 'search_selector': 'thaw'},
+        )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TypecyclingAbilitySpec":
@@ -337,21 +453,7 @@ class TypecyclingAbilitySpec:
         )
 
     def to_activated_ability(self) -> Any:
-        from .abilities import ActivatedAbility
-
-        return ActivatedAbility(
-            ability_id=self.ability_id,
-            line_index=self.line_index,
-            oracle_line=self.oracle_line,
-            cost_text=self.cost_text,
-            effect_text=(
-                f"Search your library for a {self.label} card, reveal it, "
-                "put it into your hand, then shuffle."
-            ),
-            zones=("hand",),
-            mana=thaw_value(self.mana_cost),
-            discard_source=True,
-        )
+        return CyclingActivation(self).to_activated_ability()
 
     def search_effect(self) -> dict[str, Any]:
         return {
@@ -379,6 +481,15 @@ def compile_ordinary_cycling_ability(
         if material_line.strip() != "Cycling—Pay 2 life.":
             return None
         cost_text = "Pay 2 life"
+        fixed_price = "{0}"
+    elif (
+        match is None
+        and ActivationPriceCompiler.fixed_sacrifice_cycling_price(oracle_line)
+        == SACRIFICE_LAND_CYCLING_COST
+    ):
+        if material_line.strip() != "Cycling—Sacrifice a land.":
+            return None
+        cost_text = SACRIFICE_LAND_CYCLING_COST
         fixed_price = "{0}"
     elif match is None:
         cost_text = ActivationPriceCompiler.hybrid_cycling_price(oracle_line)
@@ -431,30 +542,23 @@ def compile_typecycling_ability(
 def ordinary_cycling_handler_descriptor(
     spec: OrdinaryCyclingAbilitySpec,
 ) -> dict[str, Any]:
-    variable = spec.announced_x_symbols is not None
-    return {
-        "handler_id": VARIABLE_CYCLING_HANDLER_ID if variable else CYCLING_HANDLER_ID,
-        "schema_version": 2 if variable else 1,
-        "event": "activate",
-        "ability": spec.to_dict(),
-    }
+    return CyclingActivation(spec).descriptor()
 
 
 def typecycling_handler_descriptor(
     spec: TypecyclingAbilitySpec,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": TYPECYCLING_HANDLER_ID,
-        "schema_version": 1,
-        "event": "activate",
-        "ability": spec.to_dict(),
-    }
+    return CyclingActivation(spec).descriptor()
 
 
 __all__ = [
     "CYCLING_HANDLER_ID",
     "CYCLING_MECHANIC_ID",
+    "SACRIFICE_LAND_CYCLING_CAPABILITY",
+    "SACRIFICE_LAND_CYCLING_COST",
     "TYPECYCLING_HANDLER_ID",
+    "CyclingActivation",
+    "CyclingCost",
     "CyclingAbilityError",
     "OrdinaryCyclingAbilitySpec",
     "TypecyclingAbilitySpec",

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Mapping
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 COUNTER_PAYMENT_CAPABILITY='cost.counter.placement_resolution'
@@ -19,7 +19,9 @@ class CounterPlacementCostSpec:
     def __post_init__(self):
         if type(self.schema_version)is not int or self.schema_version!=1:
             raise ValueError('Counter placement price requires descriptor one')
-        if type(self.counter_name)is not str or type(self.recipient_scope)is not str or self.counter_name not in {'+1/+1','-1/-1'} or self.recipient_scope not in {'source','opponent_creature'}:
+        if (type(self.counter_name)is not str or type(self.recipient_scope)is not str
+                or self.recipient_scope not in {'source','opponent_creature'}
+                or self.counter_name not in ({'+1/+1','-1/-1','-0/-1'} if self.recipient_scope=='source' else {'+1/+1','-1/-1'})):
             raise ValueError('Counter price has an unrepresented counter or recipient scope')
 
     def to_dict(self):
@@ -27,13 +29,10 @@ class CounterPlacementCostSpec:
 
     @classmethod
     def from_dict(cls,value):
-        if cls is CounterPlacementCostSpec:
-            native = _generated_decode("decode_counter_placement_cost_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','counter_name','recipient_scope'}:
+        fields = _native_codecs.decode_counter_placement_cost_spec(value)
+        if fields is None:
             raise ValueError('Counter placement price fields are malformed')
-        return cls(**value)
+        return cls(**fields)
 
     def placements(self,refs):
         if not isinstance(refs,(list,tuple)) or any(type(ref)is not str or not ref or ref!=ref.strip() for ref in refs):

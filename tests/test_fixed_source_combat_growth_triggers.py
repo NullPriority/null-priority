@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
+import scenario_protocol_fixture as scenario
 import unittest
 
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
@@ -34,6 +33,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,11 +76,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -100,11 +99,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         self.assertFalse(engine.state.stack)
         self.assertEqual(4, engine._numeric_stat(source.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "source-combat-growth-attack"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-combat-growth-attack")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         removed_session = self.session(121061)
@@ -150,11 +145,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
             removed_engine._effective_card_data(removed)["ability_fragments"],
         )
         removed_engine._issue_attackers()
-        removed_result = removed_session.act(
+        removed_result = scenario.accepted_action(self, removed_session.act,
             "pilot:A",
             {"a": "attack", "atk": {removed.ref: "B"}},
         )
-        self.assertTrue(removed_result.ok, removed_result.summary)
         self.assertFalse(
             any(
                 item.semantic_key == removed_program.key
@@ -188,11 +182,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         program = self.register_typed_event_trigger(engine, source)
 
         engine._issue_attackers()
-        declared = session.act(
+        declared = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
         )
-        self.assertTrue(declared.ok, declared.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -280,11 +273,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
                     defending_players=["B"],
                 )
                 engine._begin_blocker_decisions()
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:B",
                     {"a": "block", "blk": {source.ref: attacker.ref}},
                 )
-                self.assertTrue(result.ok, result.summary)
                 matching = [
                     item
                     for item in engine.state.stack
@@ -341,11 +333,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
             defending_players=["B"],
         )
         engine._begin_blocker_decisions()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {blocker.ref: source.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -389,11 +380,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
             defending_players=["B"],
         )
         engine._begin_blocker_decisions()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {source.ref: attacker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(
             any(item.semantic_key == program.key for item in engine.state.stack)
         )
@@ -442,11 +432,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
             defending_players=["B"],
         )
         engine._begin_blocker_decisions()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "block", "blk": {source.ref: attacker.ref}},
         )
-        self.assertTrue(result.ok, result.summary)
         item = next(
             value
             for value in engine.state.stack
@@ -665,7 +654,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         program = self.register_trigger(engine, source)
         engine._begin_combat_damage()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -675,8 +664,6 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         matching = [
             value
             for value in engine.state.stack
@@ -822,7 +809,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         session.decisions.clear()
         source_logical_at_damage = source.logical_object_id
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "dmg",
@@ -832,8 +819,6 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
                 ],
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         item = next(
             value
@@ -861,11 +846,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         self.assertEqual("graveyard", source.zone)
         self.assertNotIn("+1/+1", source.counters)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "source-combat-growth-lethal"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-combat-growth-lethal")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_combat_growth_shares_apnap_and_pins_source_incarnation(self):
@@ -893,11 +874,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         source_program = self.register_typed_event_trigger(engine, source)
         observer_program = self.register_typed_event_trigger(engine, observer)
         engine._issue_attackers()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {source.ref: "B"}},
         )
-        self.assertTrue(result.ok, result.summary)
         applicable = [
             item
             for item in engine.state.stack
@@ -928,11 +908,10 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
             departed,
         )
         departure_engine._issue_attackers()
-        departure_result = departure_session.act(
+        departure_result = scenario.accepted_action(self, departure_session.act,
             "pilot:A",
             {"a": "attack", "atk": {departed.ref: "B"}},
         )
-        self.assertTrue(departure_result.ok, departure_result.summary)
         self.assertTrue(
             any(
                 item.semantic_key == departed_program.key

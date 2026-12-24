@@ -35,6 +35,57 @@
   ],
   "path_rules": [
     {
+      "id": "shared-gated-triggered-node-construction",
+      "patterns": [
+        "quorune/compiler/gated_node.py",
+        "quorune/compiler/cumulative_upkeep_nodes.py",
+        "quorune/compiler/echo_nodes.py",
+        "quorune/compiler/early_typed_event_nodes.py",
+        "tests/test_cumulative_upkeep_counter_placement.py",
+        "tests/test_echo_rules.py",
+        "tests/test_discard_echo.py",
+        "tests/test_fixed_counter_event_triggers.py"
+      ],
+      "test_modules": [
+        "test_cumulative_upkeep_counter_placement",
+        "test_echo_rules",
+        "test_discard_echo",
+        "test_fixed_counter_event_triggers",
+        "test_rules_b3w11_613_7h_702_singles",
+        "test_rules_b4w8_702_1",
+        "test_rules_b4w9_echo_fb_wire",
+        "test_rules_b4w10_echo_route"
+      ]
+    },
+    {
+      "id": "shared-small-cardinal-compiler-grammar",
+      "patterns": [
+        "rust/rules-runtime/src/small_cardinal.rs",
+        "rust/rules-runtime/src/cast_amass.rs",
+        "rust/rules-runtime/src/impulse_access_templates.rs",
+        "rust/rules-runtime/src/paired_counter_sets.rs",
+        "rust/rules-runtime/src/python_cast_amass.rs",
+        "rust/rules-runtime/src/python_impulse_access_templates.rs",
+        "rust/rules-runtime/src/python_paired_counter_sets.rs"
+      ],
+      "test_modules": [
+        "test_amass_rules",
+        "test_fixed_impulse_access",
+        "test_midnight_banshee"
+      ]
+    },
+    {
+      "id": "code-health-audit-contract",
+      "patterns": [
+        "scripts/code_health_audit.py",
+        "tools/code-health/audit.json",
+        "tests/test_code_health_audit.py"
+      ],
+      "test_modules": [
+        "test_code_health_audit"
+      ]
+    },
+    {
       "id": "persisted-library-search-dispatch-retention",
       "patterns": [
         "quorune/library_search_model.py",
@@ -14093,6 +14144,8 @@
       "id": "tagged-partner-setup",
       "patterns": [
         "quorune/commander_pairing.py",
+        "quorune/commander_pairing_model.py",
+        "tests/test_stored_commander_admission.py",
         "quorune/compiler/commander_pairing_nodes.py",
         "quorune/compiler/keyword_templates.py",
         "tests/test_tagged_partner.py",
@@ -14100,6 +14153,7 @@
       ],
       "test_modules": [
         "test_tagged_partner",
+        "test_stored_commander_admission",
         "test_commander_pairing",
         "test_commander_damage_identity",
         "test_exact_keyword_families",
@@ -17723,6 +17777,7 @@
       "id": "cast-event-spell-copy",
       "patterns": [
         "quorune/event_spell_copy_model.py",
+        "quorune/rules/event_spell_copy_source.py",
         "quorune/card_programs/trigger_result_equivalence.py",
         "quorune/compiler/opponent_event_mana_templates.py",
         "quorune/rules/opponent_cast_copy_payment.py",
@@ -19010,6 +19065,7 @@
       "patterns": [
         "quorune/token_copy_faces.py",
         "quorune/event_spell_copy_model.py",
+        "quorune/rules/event_spell_copy_source.py",
         "quorune/rules/event_spell_copy.py",
         "quorune/zone_object_state.py",
         "tests/fixtures/double-faced-spell-copy-cards.json"
@@ -24813,7 +24869,6 @@
     {
       "id": "intrinsic-demonstrate-copy",
       "patterns": [
-        "quorune/demonstrate_model.py",
         "quorune/compiler/demonstrate_nodes.py",
         "quorune/rules/demonstrate.py",
         "quorune/semantic_choices/demonstrate.py",
@@ -30442,6 +30497,7 @@
         "quorune/compiler/program_generation.py",
         "quorune/rules/commander_return_choice.py",
         "quorune/semantic_choices/commander_return.py",
+        "quorune/semantic_choices/commander_choice.py",
         "quorune/semantic_choices/public_selection.py",
         "tests/fixtures/command-zone-commander-return-cards.json",
         "tests/test_command_zone_commander_return.py"
@@ -34626,6 +34682,7 @@
         "quorune/rules/special_node_shapes.py",
         "quorune/semantic_choices/engine_coordination.py",
         "quorune/semantic_choices/owned_commander_amount.py",
+        "quorune/semantic_choices/commander_choice.py",
         "quorune/semantic_choices/public_selection.py",
         "tests/fixtures/command-zone-commander-return-cards.json",
         "tests/test_command_zone_commander_return.py"
@@ -37448,6 +37505,7 @@
         "quorune/compiler/saga_chapter_nodes.py",
         "quorune/effect_runtime/objects_stack_and_tokens.py",
         "quorune/event_spell_copy_model.py",
+        "quorune/rules/event_spell_copy_source.py",
         "quorune/rules/event_spell_copy.py",
         "quorune/rules/next_spell_payment.py",
         "quorune/target_source.py",

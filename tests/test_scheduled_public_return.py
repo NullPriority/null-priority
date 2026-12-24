@@ -1,4 +1,6 @@
 """Capability-bound activated public permanent return and its suspended draw."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -16,6 +18,7 @@ from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.next_draw_replacement_shapes import PUBLIC_PERMANENT_RETURN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_scheduled_draw_outcome_native as scheduled_draw
+from native_database_fixture import native_database_teardown
 
 
 class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -34,10 +37,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
         ], database)
         cls.use_database(database)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_public_return_resolves_every_seat_before_moving_the_selected_permanents(self):
         game, draw, hands = self.prepare_draw(53116229, ())
@@ -48,8 +48,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
         game.engine.change_control(stolen.object_id, 'A', reason='Prepared current controller for ownership test')
         own = {seat: self.add(game.engine, 'Grizzly Bears', seat=seat, ref=f'public-return-{seat}') for seat in ('B', 'D')}
         objects = {'A': stolen, **own}
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         act = game.act('pilot:A', {'action_id': f'activate:{enchantment.ref}:ab1', 'pay': 'auto'})
         self.assertTrue(act.ok, act.summary)
         self.assertIsNone(self.resolve(game))
@@ -92,7 +91,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
             variant = replace(card, oracle_text=card.oracle_text.replace('each player', replacement))
             self.assertNotEqual('exact', compile_oracle_card(variant, capability_registry=self.registry,
                                                            capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == PUBLIC_PERMANENT_RETURN_CAPABILITY).update(
             status='blocked', blockers=['public return authority withdrawn'])
         registry = CapabilityRegistry(raw)

@@ -35,9 +35,7 @@ from ..rules.temporary_cast_timing import is_closed_temporary_cast_timing_progra
 
 from collections import Counter
 from copy import deepcopy
-from dataclasses import asdict
 from functools import partial
-import hashlib
 from typing import Any, Callable, Iterable, Mapping, TYPE_CHECKING
 
 from ..carddb import CardDatabase, CardRecord
@@ -134,14 +132,18 @@ from ..rules.fixed_effect_clause_shapes import is_closed_fixed_effect_clause_seq
 from ..rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
-from ..rules.echo_capability_shapes import discard_echo_node_capabilities, fixed_mana_echo_node_capabilities
+from ..rules.echo_capability_shapes import (
+    discard_echo_node_capabilities,
+    fixed_mana_echo_node_capabilities,
+    variable_echo_node_capabilities,
+)
 from ..rules.public_quantity_mana_shapes import is_closed_public_quantity_mana_program
 from ..rules.upkeep_game_win import is_closed_upkeep_game_win_program
 from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_program
 from ..transmute import is_closed_transmute_program
 from ..rules.fixed_effect_clause_shapes import is_closed_optional_composed_effect_program
 from ..semantics import SemanticProgram, SemanticRegistry
-from ..util import stable_json
+from ..card_programs.validation import rulings_source_hash, serialized_effect_proof
 from ..semantic_runtime.activated_abilities import (
     ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
 )
@@ -210,27 +212,9 @@ def _generated_runtime_program_is_shadowed(
     )
 
 
-
-
-def rulings_source_hash(db: CardDatabase, record: CardRecord) -> str:
-    rows = sorted(
-        (asdict(ruling) for ruling in db.rulings(record)),
-        key=lambda row: (
-            str(row["published_at"]),
-            str(row["source"]),
-            str(row["comment"]),
-            str(row["oracle_id"]),
-        ),
-    )
-    return hashlib.sha256(stable_json(rows).encode("utf-8")).hexdigest()
-
-
 def _has_executable_runtime_handler(program: SemanticProgram) -> bool:
-    return any(
-        handler.get("handler_id")
-        != ACTIVATED_ABILITY_CATALOG_HANDLER_ID
-        for handler in program.handlers
-    )
+    return any(handler.get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+               for handler in program.handlers)
 
 
 def _copy_mapping(value: Any) -> dict[str, Any] | None:
@@ -280,6 +264,7 @@ def _validate_generated_program_trust(
 
 
 def _generated_static_declaration(node: Any) -> bool:
+    from ..rules.rdup_6_common import static_attack_declaration
     from ..commander_pairing import PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
     from ..triggered_mana_model import (
         CHOSEN_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_EVENT,
@@ -288,6 +273,7 @@ def _generated_static_declaration(node: Any) -> bool:
 
     return bool(
         PERMANENT_ADDITIONAL_COST_COVERAGE in node.runtime_coverage
+        or static_attack_declaration(node)
         or node.template_id == PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
         or node.handlers
         or (node.kind == "triggered_ability" and node.event == FIXED_TRIGGERED_MANA_EVENT
@@ -304,6 +290,10 @@ def _generated_static_declaration(node: Any) -> bool:
             and tuple(node.capability_dependencies)
             == ("stack.counter.prohibition.intrinsic",)
             and not node.effects
+        )
+        or (
+            node.kind == "static_ability"
+            and node.template_id == "p2-b2-08-deeproot-historian-retrace-v1"
         )
     )
 
@@ -797,7 +787,11 @@ def _is_closed_fixed_echo_program(
 ) -> bool:
     """Recognize one closed Echo payment and its shared upkeep condition."""
 
-    for shape in (fixed_mana_echo_node_capabilities, discard_echo_node_capabilities):
+    for shape in (
+        fixed_mana_echo_node_capabilities,
+        discard_echo_node_capabilities,
+        variable_echo_node_capabilities,
+    ):
         required = shape(
             effects=program.effects,
             event_condition=program.event_condition,
@@ -1033,6 +1027,7 @@ def _closed_effect_recognizers():
     from ..rules.fuse_shapes import closed_fused_program
     from ..rules.library_search_rule_shapes import is_closed_library_search_prohibition_program
     from ..rules.next_cast_counter_protection import is_closed_next_cast_protection_program
+    from ..rules.target_spell_counter_protection import is_closed_target_spell_counter_protection_program
     from ..rules.land_play_permissions import is_closed_turn_land_plays_program
     from ..rules.chosen_attack_turn import is_closed_chosen_attack_turn_program
     from ..rules.selected_untap_price import is_closed_selected_untap_win_program
@@ -1063,6 +1058,7 @@ def _closed_effect_recognizers():
         closed_fused_program,
         is_closed_library_search_prohibition_program,
         is_closed_next_cast_protection_program,
+        is_closed_target_spell_counter_protection_program,
         is_closed_next_cast_copy_program,
         is_closed_turn_creature_cast_draw_program,
         is_closed_temporary_cast_timing_program,
@@ -1180,10 +1176,24 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
 
     from ..rules.paired_token_creators import is_closed_paired_token_program
 
+    from ..rules.turn_controlled_graveyard_exile_return import is_closed_cosmic_intervention_program
     from ..rules.unpaid_creature_entry import is_closed_graveyard_copy_program
 
-    if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
+    if (
+        is_closed_paired_token_program(program)
+        or is_closed_graveyard_copy_program(program)
+        or is_closed_cosmic_intervention_program(program)
+    ):
         return True
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, linked_exile_play_dependencies
+
+    if len(program.effects) == 1 and LINKED_EXILE_PLAY_FIELD in program.effects[0]:
+        try:
+            linked_deps = linked_exile_play_dependencies(program)
+        except ValueError:
+            return False
+        if linked_deps and set(linked_deps).issubset(program.capability_dependencies):
+            return True
     try:
         exchange_dependencies = artifact_search_exchange_program_dependencies(program)
     except ValueError:
@@ -1237,6 +1247,24 @@ def _generated_programs_from_ir(
     capability_profile: str,
     has_rules_derived_trust_carrier: bool,
 ) -> list[SemanticProgram]:
+    programs, _ = _generated_programs_and_rulings_from_ir(
+        db, record, ir, trust_level=trust_level, capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        has_rules_derived_trust_carrier=has_rules_derived_trust_carrier,
+    )
+    return programs
+
+
+def _generated_programs_and_rulings_from_ir(
+    db: CardDatabase,
+    record: CardRecord,
+    ir: OracleCardIR,
+    *,
+    trust_level: str,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    has_rules_derived_trust_carrier: bool,
+) -> tuple[list[SemanticProgram], str]:
     """Lower the invocation's compiled IR through the existing trust boundary."""
     from ..oracle_ir import ORACLE_COMPILER_VERSION
 
@@ -1275,16 +1303,7 @@ def _generated_programs_from_ir(
             authored_by=ORACLE_COMPILER_VERSION,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
-    )
-
-
-def _serialized_effect_proof(program: SemanticProgram) -> str | None:
-    if type(program) is not SemanticProgram:
-        return None
-    try:
-        return stable_json(program.to_dict())
-    except (TypeError, ValueError, RecursionError):
-        return None
+    ), rulings_hash
 
 
 def _reported_effect_is_closed(
@@ -1292,7 +1311,7 @@ def _reported_effect_is_closed(
 ) -> bool:
     earlier = checked_effects.get(program.key)
     return (
-        earlier is not None and _serialized_effect_proof(program) == earlier
+        earlier is not None and serialized_effect_proof(program) == earlier
     ) or _is_closed_effect_program(program)
 
 
@@ -1313,7 +1332,7 @@ def _trusted_program_is_requested(
         and _is_closed_effect_program(program)
         and program.ability_id.startswith(("spell:", "ability:"))
     ):
-        payload = _serialized_effect_proof(program)
+        payload = serialized_effect_proof(program)
         if payload is not None:
             checked_effects[program.key] = payload
         return True
@@ -1511,7 +1530,8 @@ def register_generated_programs(
             for provisional in provisional_programs
         )
         retire_reviewed_programs(record,runtime_programs,registry,
-            capability_registry=capability_registry,capability_profile=capability_profile)
+            capability_registry=capability_registry,capability_profile=capability_profile,
+            oracle_ir=ir)
         for provisional, program in zip(
             provisional_programs,
             runtime_programs,

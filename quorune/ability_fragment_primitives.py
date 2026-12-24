@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
 
-from quorune.native_rules import translated_wire as _generated_wire
-from quorune.native_rules import translated_wire as _generated_decode
+import _quorune_rules_native as _native_codecs
 
 
 PARTNER_WITH_FRAGMENT_HANDLER_ID = "ability.static.partner-with.v1"
 TOXIC_ABILITY_FRAGMENT_KIND = "toxic"
+CANT_CREW_VEHICLES_KIND = "cant_crew_vehicles"
 CREW_POWER_BONUS_KIND = "crew_power_bonus"
 CREW_POWER_BONUS_CAPABILITY = "activation.crew.fixed_power_bonus"
 CREW_POWER_BONUS_HANDLER_ID = "ability.static.crew-power-bonus.v1"
@@ -41,6 +41,26 @@ def current_saga_read_ahead_grants(state):
 
 class AbilityFragmentError(ValueError):
     """A typed executable ability fragment is malformed or unsupported."""
+
+
+@dataclass(frozen=True, slots=True)
+class CrewProhibitionSpec:
+    """An effective ability that prohibits this creature from crewing Vehicles."""
+
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise AbilityFragmentError("Unsupported Crew prohibition schema version")
+
+    def to_dict(self) -> dict[str, int]:
+        return {"schema_version": self.schema_version}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> CrewProhibitionSpec:
+        if not isinstance(value, Mapping) or set(value) != {"schema_version"}:
+            raise AbilityFragmentError("Crew prohibition fragments have a closed schema")
+        return cls(schema_version=value["schema_version"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,21 +117,14 @@ class CrewToughnessSpec:
         return CREW_SADDLE_TOUGHNESS_CAPABILITY if self.saddle_mounts else CREW_TOUGHNESS_CAPABILITY
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is CrewToughnessSpec:
-            native = _generated_wire("wire_crew_toughness_spec", self)
-            if native is not None:
-                return native
-        return {"schema_version": self.schema_version, "saddle_mounts": self.saddle_mounts}
+        return _native_codecs.wire_crew_toughness_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "CrewToughnessSpec":
-        if cls is CrewToughnessSpec:
-            native = _generated_decode("decode_crew_toughness_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {"schema_version", "saddle_mounts"}:
-            raise AbilityFragmentError("Toughness contribution fragments have a closed schema")
-        return cls(**dict(value))
+        fields = _native_codecs.decode_crew_toughness_spec(value)
+        if fields is None:
+            raise AbilityFragmentError('Toughness contribution fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,27 +145,16 @@ class ToxicSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is ToxicSpec:
-            native = _generated_wire("wire_toxic_spec", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": self.schema_version,
-            "value": self.value,
-        }
+        return _native_codecs.wire_toxic_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ToxicSpec":
-        if cls is ToxicSpec:
-            native = _generated_decode("decode_toxic_spec", value)
-            if native is not None:
-                return cls(**native)
-        expected = {"schema_version", "value"}
-        if not isinstance(value, Mapping) or set(value) != expected:
-            raise AbilityFragmentError(
-                "Toxic fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_toxic_spec(value)
+        if fields is None:
+            if isinstance(value, Mapping) and set(value) == {"schema_version", "value"}:
+                cls(**dict(value))
+            raise AbilityFragmentError('Toxic fragments have a closed schema')
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,33 +181,20 @@ class PartnerWithSpec:
             )
 
     def to_dict(self) -> dict[str, Any]:
-        if type(self) is PartnerWithSpec:
-            native = _generated_wire("wire_partner_with_spec", self)
-            if native is not None:
-                return native
-        return {
-            "schema_version": self.schema_version,
-            "partner_name": self.partner_name,
-        }
+        return _native_codecs.wire_partner_with_spec(self)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "PartnerWithSpec":
-        if cls is PartnerWithSpec:
-            native = _generated_decode("decode_partner_with_spec", value)
-            if native is not None:
-                return cls(**native)
-        if not isinstance(value, Mapping) or set(value) != {
-            "schema_version",
-            "partner_name",
-        }:
-            raise AbilityFragmentError(
-                "Partner with fragments have a closed schema"
-            )
-        return cls(**dict(value))
+        fields = _native_codecs.decode_partner_with_spec(value)
+        if fields is None:
+            raise AbilityFragmentError('Partner with fragments have a closed schema')
+        return cls(**fields)
 
 
 __all__ = [
     "AbilityFragmentError",
+    "CANT_CREW_VEHICLES_KIND",
+    "CrewProhibitionSpec",
     "CREW_POWER_BONUS_CAPABILITY",
     "CREW_POWER_BONUS_HANDLER_ID",
     "CREW_POWER_BONUS_KIND",

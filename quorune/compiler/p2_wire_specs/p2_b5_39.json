@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-39-donnie-april-adorkable-duo",
+      "card_name": "Donnie & April, Adorkable Duo",
+      "face_name": "Donnie & April, Adorkable Duo",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Donnie & April enter, choose one or both. Each mode must target a different player."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b5-39-donnie-april-adorkable-duo-v1",
+          "effects": [
+            {
+              "op": "p2_b5_39_donnie_april",
+              "p2_b5_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-39",
+            "cr-115-1",
+            "cr-121-1",
+            "cr-404-1",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.donnie_april_modal_different_players"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DonnieAprilChoiceHandler and DonnieAprilReturnChoiceHandler: when Donnie & April enter, choose one or both modes targeting different players (target player draws two cards; target player returns an artifact, instant, or sorcery card from their graveyard to their hand)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-39-leos-guidance",
+      "card_name": "Leo's Guidance",
+      "face_name": "Leo's Guidance",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put a +1/+1 counter on each of up to three target creatures. Untap them."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-39-leos-guidance-v1",
+          "effects": [
+            {
+              "op": "p2_b5_39_leos_guidance",
+              "p2_b5_39_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-39",
+            "cr-115-1",
+            "cr-122-1a",
+            "cr-608-2b",
+            "cr-701-21b"
+          ],
+          "capability_deps": [
+            "spell.leos_guidance.counters_and_untap_up_to_three"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LeosGuidanceChoiceHandler and LeosGuidanceIntent: put a +1/+1 counter on each of up to three target creatures and untap them."
+        }
+      ]
+    }
+  ]
+}

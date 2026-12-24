@@ -8,15 +8,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CombatState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_player_targets import DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CAP = DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY
@@ -33,11 +31,7 @@ class DamagedPlayerGraveyardTargetsTests(InheritedNativeFixture, unittest.TestCa
             "fixed-public-zone-move-cards", "activation-public-state-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Damaged player's graveyard", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Damaged player's graveyard")
 
     def setup_combat(self, seed, *, cards_in_damage_graveyard=True, reanimate=False):
         game = self.session(seed)

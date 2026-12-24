@@ -228,6 +228,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/hand-library-redraw-cards.json'
 CANDIDATES=('Whirlpool Rider','Whirlpool Drake','Whirlpool Warrior','Winds of Change','Credit Voucher',
@@ -273,10 +274,8 @@ class HandLibraryRedrawGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'hand-redraw.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Hand library redraw',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Hand library redraw')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card)
         self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']))
@@ -498,7 +497,7 @@ class HandLibraryRedrawGameplayTests(unittest.TestCase):
 
     def test_actual_draw_limit_owner_applies_after_hand_returns_without_changing_arrival_counts(self):
         s=self.start(931140);source=self.add(s.engine,'Winds of Change',seat='B',zone='hand');self.closed(s,source)
-        limiter=self.add(s.engine,'Narset, Parter of Veils');mine=self.add(s.engine,'Howling Mine')
+        limiter=self.add(s.engine,'Narset, Parter of Veils');limiter.counters['loyalty']=5;mine=self.add(s.engine,'Howling Mine')
         self.closed(s,limiter);self.closed(s,mine)
         for seat in 'ABCD':self.add_hand(s,seat,2)
         self.add(s.engine,'Mountain',seat='B');self.ready(s)

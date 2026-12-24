@@ -18,6 +18,7 @@ def dispatch_completed_decision(host,decision):
         from .opening_hand import complete_opening_hand_action
         complete_opening_hand_action(host,decision)
     elif kind=='priority':host._complete_priority(decision)
+    elif kind=='draw.team_order':host.turn_steps.complete_team_draw_order(decision)
     elif kind=='cast.assist':
         from .rules.casting.assist_payment import complete_assist_choice
         complete_assist_choice(host,decision)
@@ -26,17 +27,26 @@ def dispatch_completed_decision(host,decision):
         from .optional_untap import complete_optional_untap_choice
         complete_optional_untap_choice(host,decision)
     elif kind=='combat.blockers':host._complete_blockers(decision)
+    elif kind=='combat.block_entry':
+        from .block_transition_engine_adapter import complete_blocking_entry
+        complete_blocking_entry(host, decision)
     elif kind=='combat.block_payment':
         from .rules.opponent_block_control import complete_block_payment
         complete_block_payment(host,decision)
     elif kind=='combat.damage':host._complete_combat_damage(decision)
     elif kind=='cleanup.discard':host._complete_cleanup_discard(decision)
     elif kind=='state.legend':host._complete_legend_choice(decision)
+    elif kind=='state.sector':
+        from .rules.sectors import complete_sector
+        complete_sector(host, decision)
     elif kind=='state.commander_zone':host._complete_commander_zone_choice(decision)
     elif kind=='state.battle_protector':host._complete_battle_protector_choice(decision)
     elif kind=='battle.enter_protector':host._complete_battle_entry_protector_choice(decision)
     elif kind=='battle.siege_defeated':host._complete_siege_defeated_choice(decision)
     elif kind=='selection.exile_cast':host._complete_one_shot_exile_cast_choice(decision)
+    elif kind=='selection.cascade_action':
+        from .cascade import complete_cascade_action
+        complete_cascade_action(host,decision)
     elif kind=='selection.splice_cast':
         from .selection.splice_cast import complete_splice_cast
         complete_splice_cast(host,decision)

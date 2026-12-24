@@ -3,6 +3,8 @@ from __future__ import annotations
 """Typed controller-wide permissions discovered from active CardPrograms."""
 
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache
@@ -30,6 +32,128 @@ from .component_registry import (
 from .context import SemanticNodeError
 from .current_ability_components import battlefield_program_sources, program_is_current_on_source
 from ..opening_reveal_model import OpeningRevealSpec,OPENING_REVEAL_CAPABILITY,OPENING_REVEAL_HANDLER
+
+
+def has_instant_speed_self_discard(record: Any) -> bool:
+    """Match CR 116.2 instant-speed hand self-discard printed rules text."""
+    text = getattr(record, "oracle_text", None)
+    if type(text) is not str:
+        return False
+    lines = text.splitlines()
+    if "You may discard this card any time you could cast an instant." in lines:
+        return True
+    name = getattr(record, "name", None)
+    return (
+        type(name) is str
+        and bool(name)
+        and f"You may discard {name} any time you could cast an instant." in lines
+    )
+
+
+class GrantedKind(StrEnum):
+    STOP = "stop_delayed"
+    IGNORE = "ignore_static"
+    DISCARD = "discard_self"
+
+
+@dataclass(frozen=True, slots=True)
+class GrantedSpecial:
+    """Current trusted permission, never decoded from the player's response."""
+
+    kind: GrantedKind
+    actor: str
+    object_id: str
+    incarnation: str
+    authority: str  # delayed trigger ID, static component key or Oracle ID
+    turn: int
+    generic: int = 0
+    # Exclusive event boundary supplied by the trusted effect, never the reply.
+    before_event: int | None = None
+
+    @property
+    def requirements(self):
+        return {"GENERIC": self.generic, **dict.fromkeys("WUBRGC", 0)}
+
+    def target_trigger(self, state):
+        matches = [row for row in state.delayed_triggers if row.trigger_id == self.authority]
+        if len(matches) != 1:
+            return None
+        row = matches[0]
+        if (row.active is True and row.source_object_id == self.object_id
+                and row.source_logical_object_id == self.incarnation
+                and row.created_turn_sequence <= state.turn_sequence
+                and (row.expires_turn_sequence is None
+                     or state.turn_sequence <= row.expires_turn_sequence)):
+            return row
+        return None
+
+    def current(self, host, seat):
+        state = host.state
+        if (not isinstance(self.kind, GrantedKind) or seat != self.actor
+                or seat not in host.active_seats or state.priority_player != seat
+                or state.game_over or type(self.turn) is not int or self.turn != state.turn_sequence
+                or type(self.generic) is not int or self.generic < 0
+                or any(type(value) is not str or not value for value in (
+                    self.authority, self.object_id, self.incarnation))):
+            return False
+        card = state.cards.get(self.object_id)
+        if self.before_event is not None and (
+            type(self.before_event) is not int or type(state.event_sequence) is not int
+            or state.event_sequence >= self.before_event
+        ):
+            return False
+        if card is None or card.logical_object_id != self.incarnation:
+            return False
+        if self.kind is GrantedKind.DISCARD:
+            if (self.generic or card.annotations.get("copy_overrides") is not None
+                    or card.zone != "hand" or card.owner != seat
+                    or card.object_id not in state.players[seat].zones["hand"]
+                    or not card.is_card_object or self.authority != card.oracle_id):
+                return False
+            record = host.card_record(card)
+            return bool(record and record.oracle_id == card.oracle_id
+                        and has_instant_speed_self_discard(record))
+        if card.zone != "battlefield" or card.phased_out:
+            return False
+        if self.kind is GrantedKind.STOP:
+            return not self.generic and self.target_trigger(state) is not None
+        return (self.generic > 0 and not self.ignored(state)
+                and host._cost_is_affordable(seat, self.requirements, spend_context=None))
+
+    def _receipts(self, state):
+        from ..errors import GameRuleError
+
+        rows = state.players[self.actor].stats.get("ignored_static_this_turn", [])
+        if type(rows) is not list or any(
+            type(row) is not list or len(row) != 4 or row[0] != self.actor
+            or any(type(field) is not str or not field for field in row[:3])
+            or type(row[-1]) is not int or row[-1] > state.turn_sequence
+            for row in rows
+        ):
+            raise GameRuleError("Invalid static permission payment history")
+        return rows
+
+    def ignored(self, state):
+        if (self.kind is not GrantedKind.IGNORE or type(self.turn) is not int
+                or state.turn_sequence != self.turn):
+            return False
+        card = state.cards.get(self.object_id)
+        if card is None or card.logical_object_id != self.incarnation:
+            return False
+        return [self.actor, self.incarnation, self.authority, self.turn] in self._receipts(state)
+
+    def record_payment(self, state):
+        from ..errors import GameRuleError
+
+        if (self.kind is not GrantedKind.IGNORE or self.turn != state.turn_sequence
+                or type(self.turn) is not int or self.ignored(state)):
+            raise GameRuleError("Static exception payment is stale or already recorded")
+        stats = state.players[self.actor].stats
+        rows = self._receipts(state)
+        stats["ignored_static_this_turn"] = [
+            row for row in rows if row[-1] == self.turn
+        ] + [[self.actor, self.incarnation, self.authority, self.turn]]
+
 
 
 ACTION_PERMISSION_EVENT = "action.permission"
@@ -70,6 +194,8 @@ FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID = "permission.action.forest-play-from-
 
 
 class ActionPermissionKind(StrEnum):
+    GRANT_TOP_PLOT = "grant_library_top_plot_mana_cost"
+    ALLOW_TOP_PLOT = "allow_library_top_plot_nonland"
     MANA_WHITE_AS_RED = 'mana_white_as_red'
     MANA_ANY_COLOR = 'mana_any_color'
     MANA_ANY_TYPE_CREATURE = 'mana_any_type_creature'
@@ -96,6 +222,7 @@ class ActionPermissionKind(StrEnum):
     LIBRARY_TOP_VISIBILITY = "library_top_visibility"
     LIBRARY_TOP_ACTION = "library_top_action"
     LINKED_GRAVEYARD_EXILE_PLAY = "linked_graveyard_exile_play"
+    LINKED_EXILE_PLAY = "linked_exile_play"
     ADDITIONAL_LAND_PLAY = "additional_land_play"
     LIBRARY_SEARCH_RULE = 'library_search_rule'
 
@@ -137,6 +264,7 @@ class LibraryTopSpellPrice(StrEnum):
 
 
 class LibraryTopQualifier(StrEnum):
+    POWER_FOUR_HASTE = "power_four_haste"
     ATTACHED_TO_CREATURE = 'attached_to_creature'
     DISTINCT_CREATURE_POWERS = 'distinct_creature_powers'
     OPPONENT_MORE_LANDS = 'opponent_more_lands'
@@ -169,6 +297,9 @@ _LIBRARY_TOP_HISTORY_CONDITIONS = {
 
 def library_top_qualifier_capabilities(qualifier: LibraryTopQualifier) -> tuple[str, ...]:
     additional = {
+        LibraryTopQualifier.POWER_FOUR_HASTE: (
+            "static.library_top.cast_power4_creature_haste_eot", "combat.attack.haste", "library.visibility.top.static",
+        ),
         LibraryTopQualifier.DISTINCT_CREATURE_POWERS: _DISTINCT_POWER.capability_dependencies,
         LibraryTopQualifier.MINIMUM_SPELL_MANA_VALUE: (LIBRARY_TOP_MANA_VALUE_CAPABILITY,),
         LibraryTopQualifier.SOURCE_ATTACKED_THIS_TURN: (LIBRARY_TOP_HISTORY_CAPABILITY,),
@@ -205,6 +336,9 @@ class StaticActionPermission:
     minimum_spell_mana_value: int | None = None
     top_spell_price: LibraryTopSpellPrice | None = None
     linked_exile_ability_pair: str | None = None
+    linked_exile_own_turn_only: bool = False
+    linked_exile_require_opponent_lost_life: bool = False
+    linked_exile_per_player_same_turn: bool = False
 
     def __post_init__(self):
         if self.kind is ActionPermissionKind.LIBRARY_SEARCH_RULE and not isinstance(self.library_search_rule,LibrarySearchRuleSpec):
@@ -480,10 +614,10 @@ class LibraryTopActionHandler:
             or spell_queries != (ObjectQuerySpec(excluded_types=("land",)),)
         ):
             raise SemanticNodeError("The library-top life price requires its complete land and spell permission")
-        if qualifier is LibraryTopQualifier.CHOSEN_CREATURE_TYPE and (
+        if qualifier in {LibraryTopQualifier.CHOSEN_CREATURE_TYPE, LibraryTopQualifier.POWER_FOUR_HASTE} and (
             land_queries or spell_queries != (ObjectQuerySpec(types_all=('creature',), excluded_types=('land',)),)
         ):
-            raise SemanticNodeError('Chosen-type library access requires its closed creature spell query')
+            raise SemanticNodeError('Qualified creature access requires its closed creature spell query')
         if qualifier is LibraryTopQualifier.ARTIFACT_OR_COLORLESS_SPELL and (
             land_queries or spell_queries != ARTIFACT_OR_COLORLESS_LIBRARY_SPELL_QUERIES
         ):
@@ -638,6 +772,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
     from .library_search_rules import LibrarySearchRuleHandler, SEARCH_CONTROL_CAPABILITY, SEARCH_CONTROL_HANDLER
     from .hand_visibility import StaticHandVisibilityHandler
     from .linked_graveyard_exile_play import LinkedGraveyardPlayPermissionHandler
+    from .linked_exile_play import LinkedExilePlayPermissionHandler
     from .mana_spending import (
         SHARED_ANY_COLOR_SPENDING_CAPABILITY, TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY,
         mana_spending_handlers, shared_mana_spending_handler, tap_mana_multiplier_handlers,
@@ -670,6 +805,19 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
         if capabilities.capability(capability) is not None
     )
     from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,LAND_CAP as FACTION_LAND_CAP
+    from ..rules.fblthp_lost_on_the_range import DEPENDENCIES, FBLTHP_HANDLER_ID, GRANT_HANDLER_ID
+
+    plot_handlers = tuple(
+        StaticActionPermissionHandler(
+            handler_id=handler_id, permission=kind,
+            rule_references=("401.2", "401.3", "116.2k", "702.170a"),
+            capability_dependencies=DEPENDENCIES,
+        )
+        for handler_id, kind in (
+            (GRANT_HANDLER_ID, ActionPermissionKind.GRANT_TOP_PLOT),
+            (FBLTHP_HANDLER_ID, ActionPermissionKind.ALLOW_TOP_PLOT),
+        )
+    ) if all(capabilities.capability(key) is not None for key in DEPENDENCIES) else ()
     registry = ActionPermissionRegistry(
         (
             StaticActionPermissionHandler(handler_id=FACTION_LAND_HANDLER,
@@ -682,10 +830,12 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
                 capability_dependencies=(SEARCH_CONTROL_CAPABILITY,)),
             StaticHandVisibilityHandler(),
             LinkedGraveyardPlayPermissionHandler(),
+            LinkedExilePlayPermissionHandler(),
             *mana_spending_handlers(),
             *((shared_mana_spending_handler(),)
               if capabilities.capability(SHARED_ANY_COLOR_SPENDING_CAPABILITY) is not None else ()),
             *(tap_mana_multiplier_handlers() if capabilities.capability(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY) is not None else ()),
+            *plot_handlers,
             *loyalty_handlers,
             *repeated_loyalty,
             *equip_handlers,
@@ -795,6 +945,8 @@ def controller_action_permissions(
                         for permission in registry.lower(descriptor, context)
                         if permission.player == player
                     )
+    from ..rules.library_top_turn_life_play import current_turn_library_top_life_permissions
+    permissions.extend(current_turn_library_top_life_permissions(host, player))
     return tuple(
         sorted(
             permissions,
@@ -859,16 +1011,27 @@ def _is_owned_library_top(
 
 
 def _opponent_controls_more_lands(host: ActionPermissionHost, player: str) -> bool:
+    from ..rules.influence_snapshot import influence_snapshot
+    from ..team import TeamLedger
+
+    seats = tuple(host.active_seats)
+    snapshot = influence_snapshot(host.state)
+    if snapshot is not None:
+        seats = snapshot.participants(player, seats)
+    ledger = TeamLedger.read(host.state)
+    opponents = tuple(seat for seat in seats if ledger.are_opponents(player, seat))
     counts = Counter(card.controller for card in host.state.cards.values()
         if card.zone == 'battlefield' and not card.phased_out
+        and (card.controller == player or card.controller in opponents)
         and object_matches_query(host._public_object_query_result(card), _BATTLEFIELD_LAND))
-    return any(counts[seat] > counts[player] for seat in host.active_seats if seat != player)
+    return any(counts[seat] > counts[player] for seat in opponents)
 
 
 def _bound_library_top_queries(host: ActionPermissionHost, permission: StaticActionPermission, *, spell: bool):
     queries = permission.top_spell_queries if spell else permission.top_land_queries
     qualifier = permission.library_top_qualifier
     if not queries or qualifier in {
+        LibraryTopQualifier.POWER_FOUR_HASTE,
         None, LibraryTopQualifier.MINIMUM_SPELL_MANA_VALUE, LibraryTopQualifier.ARTIFACT_OR_COLORLESS_SPELL,
     }:
         return queries
@@ -926,6 +1089,12 @@ def _matching_library_top_permissions(
             continue
         queries = _bound_library_top_queries(host, permission, spell=spell)
         if not queries:
+            continue
+        if permission.library_top_qualifier is LibraryTopQualifier.POWER_FOUR_HASTE:
+            from ..rules.p2_b46 import power_four_spell
+
+            if not face_down and power_four_spell(host, player, card):
+                matching.append(permission)
             continue
         if face_down and permission.library_top_qualifier is LibraryTopQualifier.ARTIFACT_OR_COLORLESS_SPELL:
             if face_down_row is None:
@@ -1112,11 +1281,62 @@ def land_play_permission_options(
     )
 
 
+_announcement_tops: ContextVar[tuple | None] = ContextVar("announcement_tops", default=None)
+
+
+def _top_identity(state, seat):
+    library = state.players[seat].zones["library"]
+    return state.cards[library[-1]].logical_object_id if library else None
+
+
+def _held_game(hold, state):
+    """Payment and special action transactions can stage a copy of this game."""
+    if hold is None:
+        return False
+    origin = hold[0]
+    game = getattr(origin, "game_id", None)
+    return origin is state or (
+        type(game) is str and bool(game) and game == getattr(state, "game_id", None)
+    )
+
+
+@contextmanager
+def hold_library_tops(state):
+    """Keep a changed top private until the enclosing priority action exits."""
+    previous = _announcement_tops.get()
+    if _held_game(previous, state):
+        yield
+        return
+    token = _announcement_tops.set((state, {
+        seat: _top_identity(state, seat) for seat in state.players
+    }))
+    try:
+        yield
+    finally:
+        _announcement_tops.reset(token)
+
+
+def finish_special_action_visibility(state) -> None:
+    """Resume top queries before stabilization can issue subsequent offers."""
+    hold = _announcement_tops.get()
+    if _held_game(hold, state):
+        _announcement_tops.set(None)
+
+
+def library_top_held(state, library_owner: str) -> bool:
+    """Apply the announcement boundary to both grants and remembered positions."""
+    hold = _announcement_tops.get()
+    return (_held_game(hold, state)
+            and hold[1].get(library_owner) != _top_identity(state, library_owner))
+
+
 def library_top_visibility(
     host: ActionPermissionHost,
     library_owner: str,
     viewer: str,
 ) -> LibraryTopVisibility | None:
+    if library_top_held(host.state, library_owner):
+        return None
     permissions = controller_action_permissions(host, library_owner)
     if any(
         permission.kind is ActionPermissionKind.LIBRARY_TOP_VISIBILITY

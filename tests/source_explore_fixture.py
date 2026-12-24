@@ -1,4 +1,5 @@
 """Native source Explore action helpers; deliberately not a TestCase."""
+import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
 from common import ROOT
@@ -10,16 +11,12 @@ from scripts.build_test_database import build_fixture_database
 
 
 class SourceExploreFixture(actions.OptionalResultFollowupFixture):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'source-explore.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-                               ROOT / 'tests/fixtures/source-explore-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source Explore', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-                                 DeckEntry('Generic Bound Plains', 30)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='source-explore.sqlite3',
+        sources=('bound-effect-program-cards.json', 'source-explore-cards.json'),
+        deck_name='Source Explore',
+        land='Generic Bound Plains',
+    )
 
     def empty_library(self, s, seat='A'):
         for oid in list(s.state.players[seat].zones['library']):

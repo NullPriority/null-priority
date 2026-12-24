@@ -1,5 +1,6 @@
 """Native delayed next-cast copies with committed multi-commander history."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -123,8 +124,7 @@ class NextCastCommanderCopyTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         for card in (first, second, drake, helio, divination, flash, bounce):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 10, "U": 2, "R": 1, "W": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 10, "U": 2, "R": 1, "W": 2})
         self.assertIn("flying", game.engine._combat_keywords(drake))
         offer = self.action(game, "A", divination)
         self.assertTrue(any(row["requirements"].get("GENERIC", 0) == 1 for row in offer["cost_options"]))
@@ -195,9 +195,7 @@ class NextCastCommanderCopyTests(InheritedNativeFixture, unittest.TestCase):
         target = self.add(game.engine, "Grizzly Bears")
         grow = self.add(game.engine, "Giant Growth", zone="hand")
         game.state.config.semantic_policy = "trusted_only"
-        self.assert_closed(game, drake)
-        self.prepare(game, mana={"C": 2, "U": 1, "G": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, drake, mana={"C": 2, "U": 1, "G": 1})
         self.activate(game, drake)
         self.cast_for(game, "A", grow, [target.ref])
         self.assertFalse(self.waiting(game))

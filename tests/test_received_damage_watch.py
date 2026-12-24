@@ -1,26 +1,23 @@
 """Arcbond through ordinary cast, delayed trigger, damage, and replay owners."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT, EventDamageSourceInformation
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import RECEIVED_DAMAGE_WATCH_FIELD, ReceivedDamageWatch
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.received_damage_watch import WATCHED_DAMAGE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Arcbond"
@@ -28,19 +25,14 @@ PROFILE = "commander_review"
 
 
 class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "watched-damage.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database(
-            [fixtures / "bound-effect-program-cards.json", fixtures / "received-damage-watch-cards.json"], path,
-        )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Repeated received damage",
-            [DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30)], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="watched-damage.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "received-damage-watch-cards.json",
+        ),
+        deck_name="Repeated received damage",
+    )
 
     def _record(self, game, name):
         directory = os.environ.get("QUORUNE_ARCBOND_RECORD_PARENT")
@@ -100,9 +92,8 @@ class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
             if game.state.turn_sequence == turn:
                 principal = game.pending_principals()[0]
                 decision = game.packet(principal, full=True)["decision"]["ctx"]
-                result = game.act(principal, {"action_id": "discard",
+                result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
                                   "cards": [row["id"] for row in decision["hand"][:decision["count"]]]})
-                self.assertTrue(result.ok, result.summary)
 
     def test_watch_keeps_spell_controller_across_control_change_and_two_receipts(self):
         game = self.session(61127031)
@@ -184,8 +175,7 @@ class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
         second = self.add(game.engine, "Shock", zone="hand", ref="blink-second-shock")
         for card in (arcbond, blink, first, second):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 2, "R": 3, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 2, "R": 3, "W": 1})
         original = watched.logical_object_id
         watch = self._watch(game, "A", arcbond, watched, reserve={"R": 2, "W": 1})
         self._cast(game, "A", first, watched)
@@ -212,8 +202,7 @@ class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Mountain", seat="B")
         for card in (arcbond, passage, first, after_cleanup):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 4, "R": 2, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 2, "W": 1})
         watch = self._watch(game, "A", arcbond, watched, reserve={"C": 2, "R": 1, "W": 1})
         self._cast(game, "A", passage, reserve={"R": 1})
         self._cast(game, "A", first, watched)
@@ -269,8 +258,7 @@ class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
         bear_a = self.add(game.engine, "Grizzly Bears", seat="B", ref="reciprocal-bear-b")
         bear_b = self.add(game.engine, "Grizzly Bears", seat="C", ref="reciprocal-bear-c")
         bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
-        self.prepare(game, mana={"C": 4, "R": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 4, "R": 3})
         first_incarnation, second_incarnation = bear_a.logical_object_id, bear_b.logical_object_id
         first_watch = self._watch(game, "A", first, bear_a, reserve={"C": 2, "R": 2})
         second_watch = self._watch(game, "A", second, bear_b, reserve={"R": 1})

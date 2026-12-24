@@ -26,6 +26,7 @@ from .model import (
     AutoContinue, SemanticChoiceCompletion, SemanticChoiceContinuation,
     SemanticChoiceError, SemanticChoicePreparation,
 )
+from .model import automatic_preparation
 
 
 def _prepare_counter_recipient_control(effect, context):
@@ -38,10 +39,10 @@ def _prepare_counter_recipient_control(effect, context):
         )
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Use the original creature's controller.",
-                                   prepend_effects=tuple(FrozenMap(result) for result in effects)),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Use the original creature's controller.",
+        prepend_effects=tuple(FrozenMap(result) for result in effects),
     )
 
 
@@ -52,9 +53,10 @@ def _prepare_controlled_artifact_token_branch(effect, context):
         effects = controlled_artifact_result_effects(effect, actor=context.actor, stack_controller=context.stack_controller)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Compare the original artifact's controller.", prepend_effects=effects),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Compare the original artifact's controller.",
+        prepend_effects=effects,
     )
 
 
@@ -202,7 +204,7 @@ class PublicResolutionConditionHandler:
             from .declared_cost_conditions import prepare_declared_cost_condition
             return prepare_declared_cost_condition(effect, context)
         try:
-            condition, effects = validate_resolution_condition_instruction(effect)
+            condition, effects = validate_resolution_condition_instruction(effect, resolved=True)
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if effect["player"] != context.actor or context.actor != context.stack_controller:
@@ -223,7 +225,7 @@ class PublicResolutionConditionHandler:
             version = effect.get("schema_version")
             if version in {6, 7}:
                 matched = effect["cast_fact"] >= condition.minimum
-            elif version in {2, 4, 5, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
+            elif version in {2, 4, 5, 73, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
                 matched = effect["cast_fact"]
             else:
                 matched = context.query.resolution_condition_matches(condition.to_dict())
@@ -264,12 +266,10 @@ def _prepare_other_spell_draw(effect, context):
         raise SemanticChoiceError(str(exc)) from exc
     if effect["player"] != context.actor or context.actor != context.stack_controller:
         raise SemanticChoiceError("An other-spell draw requires its resolving controller")
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(
-            reason="Check the committed other-spell cast.",
-            prepend_effects=tuple(FrozenMap(child) for child in results) if effect["cast_fact"] else (),
-        ),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the committed other-spell cast.",
+        prepend_effects=tuple(FrozenMap(child) for child in results) if effect["cast_fact"] else (),
     )
 
 
@@ -281,12 +281,10 @@ def _prepare_ability_resolution_ordinal(effect, context):
     if effect["player"] != context.actor or context.actor != context.stack_controller:
         raise SemanticChoiceError("An ability-resolution result requires its resolving controller")
     branch = children if effect["resolution_ordinal"] == effect["condition"]["ordinal"] else effect.get("otherwise_effects", ())
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue(
-            reason="Check the committed resolution ordinal.",
-            prepend_effects=tuple(FrozenMap(child) for child in branch),
-        ),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the committed resolution ordinal.",
+        prepend_effects=tuple(FrozenMap(child) for child in branch),
     )
 
 
@@ -297,9 +295,10 @@ def _prepare_named_cast_win(effect, context):
         effects = named_cast_win_bound_results(effect, actor=context.actor, stack_controller=context.stack_controller)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Check the committed named casts.", prepend_effects=effects),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the committed named casts.",
+        prepend_effects=effects,
     )
 
 
@@ -310,9 +309,10 @@ def _prepare_point_game_loss(effect, context):
         results = point_game_loss_bound_results(effect, actor=context.actor, stack_controller=context.stack_controller)
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Check the original permanent's point counters.", prepend_effects=results),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the original permanent's point counters.",
+        prepend_effects=results,
     )
 
 
@@ -323,10 +323,10 @@ def _prepare_attack_counter_hand_win(effect, context):
         results = attack_win_bound_results(effect, actor=context.actor, stack_controller=context.stack_controller)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Check the original attacker's counters and resolving controller's hand.",
-                                   prepend_effects=results),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the original attacker's counters and resolving controller's hand.",
+        prepend_effects=results,
     )
 
 
@@ -337,9 +337,10 @@ def _prepare_quest_copy(effect, context):
         results = quest_copy_results(effect, actor=context.actor, stack_controller=context.stack_controller)
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return SemanticChoicePreparation(
-        request=None, continuation_effect=FrozenMap(effect),
-        auto_continue=AutoContinue("Check the original enchantment's quest counters.", prepend_effects=results),
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        reason="Check the original enchantment's quest counters.",
+        prepend_effects=results,
     )
 
 

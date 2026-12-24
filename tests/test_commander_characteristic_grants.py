@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -8,7 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT,keep_all,pass_current
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import GameConfig
 from quorune.object_predicate import ObjectQuerySpec,ObjectQueryError
@@ -22,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CommanderCharacteristicQueryTests(unittest.TestCase):
@@ -50,7 +52,7 @@ class CommanderCharacteristicQueryTests(unittest.TestCase):
                 attacked_player_life_runtime_dependencies(SimpleNamespace(**{**program, **change}))
         unsupported = text.replace('no opponent has more life', 'no player has more life')
         self.assertNotEqual('exact', compile_oracle_card(query_record(unsupported), capability_registry=registry).status)
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(item for item in value['capabilities'] if item['id'] == ATTACKED_PLAYER_LIFE_CAPABILITY)
         row.update(status='blocked', blockers=['Attacked-player life comparison withdrawn'])
         blocked = CapabilityRegistry(value)
@@ -109,7 +111,7 @@ class CommanderCharacteristicQueryTests(unittest.TestCase):
                 with self.assertRaises(SemanticNodeError):default_continuous_effect_component_registry().validate(forged)
 
     def test_commander_designation_dependency_omission_rejects_grants(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in value['capabilities'] if r['id']=='state_query.commander.designation');row.update(status='blocked',blockers=['designation owner unavailable'])
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         for text in ('Commander creatures you control get +2/+2 and have indestructible.',
@@ -130,10 +132,8 @@ class CommanderCharacteristicGrantRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'commander-grants.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/commander-characteristic-grants.json',
                                 ROOT/'tests/fixtures/scheduled-half-life-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Commander grant',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Commander grant')
+    tearDownClass = native_database_teardown()
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
     checkpoint=witnesses.BoundEffectProgramRuntimeTests.checkpoint
@@ -197,8 +197,7 @@ class CommanderCharacteristicGrantRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:A', command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:B', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B', command)
 
     def _cast_life_attack_response(self, s, response, *, targets=()):
         self.assertIn(response.ref, json.dumps(s.packet('pilot:D', full=True)))
@@ -287,8 +286,7 @@ class CommanderCharacteristicGrantRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:B', {'action_id': 'choose', 'targets': [attacker.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        accepted = s.act('pilot:B', {'action_id': 'choose', 'targets': [target.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': 'choose', 'targets': [target.ref]})
         self._cast_life_attack_response(s, response, targets=[attacker.ref])
         self.resolve(s)
         while s.state.pending_decision is not None and s.state.pending_decision.kind == 'replacement.order':

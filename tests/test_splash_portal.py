@@ -1,5 +1,7 @@
 """The new object returned by Splash Portal determines its one private draw."""
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -9,10 +11,7 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_return_subtype_draw import CAPABILITY, FIELD, linked_subtype_draw_node_capabilities
 from scripts.build_test_database import build_fixture_database
 
@@ -41,12 +40,7 @@ class SplashPortalTests(InheritedNativeFixture, unittest.TestCase):
             files.append(file)
         path = folder / "splash-portal.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(PORTAL, [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+        native_fixture.finish_native_database(cls, path, deck_name='Splash Portal', land='Generic Bound Plains')
 
     def test_splash_portal_draws_for_the_returned_bird_but_not_the_former_frog(self):
         for turn_to_frog in (False, True):
@@ -55,9 +49,7 @@ class SplashPortalTests(InheritedNativeFixture, unittest.TestCase):
                 portal = self.add(game.engine, PORTAL, zone="hand", ref="portal-source")
                 subject = self.add(game.engine, "Grizzly Bears" if turn_to_frog else "Storm Crow", ref="portal-subject")
                 transmute = self.add(game.engine, "Turn to Frog", zone="hand", ref="portal-transmute")
-                self.assert_closed(game, portal)
-                self.prepare(game, mana={"C": 1, "U": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, portal, mana={"C": 1, "U": 2})
                 if turn_to_frog:
                     self.cast_for(game, "A", transmute, [subject.ref], reserve={"U": 1})
                     self.assertIsNone(self.resolve(game))

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -14,12 +16,11 @@ from quorune.compiler.power_up_templates import fixed_power_up_ability
 from quorune.power_up_model import PowerUpSpec,power_up_reduction_options,reduce_power_up_requirements
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.record import authoritative_state_hash
+from quorune.record import authoritative_state_hash, replay_record
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from test_qualified_zone_event_queries import query_record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PowerUpCompilerTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class PowerUpCompilerTests(unittest.TestCase):
             self.assertEqual(expected,{k:v for k,v in actual.items() if v})
         outcomes=[dict(reduce_power_up_requirements({'GENERIC':4,'G':1},r)) for r in power_up_reduction_options('{1}{G/U}')]
         self.assertEqual({(3,0),(2,1)},{(r['GENERIC'],r['G']) for r in outcomes})
-        for cost in ('{S}','{Q}','{G}junk','{2/W/W}',None):
+        for cost in ('{Q}','{G}junk','{2/W/W}',None):
             with self.assertRaises(ValueError):power_up_reduction_options(cost)
         for malformed in ({'G':True},{'UNKNOWN':1}):
             with self.assertRaises(ValueError):reduce_power_up_requirements(malformed,{'GENERIC':1})
@@ -80,7 +81,11 @@ class PowerUpCompilerTests(unittest.TestCase):
         cost['mana_cost']='{2}{U}'
         prices=current_power_up_mana_options(host,source,ability,base)
         self.assertEqual({'GENERIC':1,'G':1},{k:v for k,v in prices[0].requirements.items() if v})
-        cost['mana_cost']='{S}'
+        cost['mana_cost']='{S}{S}'
+        snow, = current_power_up_mana_options(host,source,ability,base)
+        self.assertEqual({'GENERIC':2,'G':1},{k:v for k,v in snow.requirements.items() if v})
+        self.assertEqual(0, snow.snow_payment)
+        cost['mana_cost']='{Q}'
         with self.assertRaises(ValueError):current_power_up_mana_options(host,source,ability,base)
         source.entered_battlefield_turn_sequence=True
         with self.assertRaises(ValueError):current_power_up_mana_options(host,source,ability,base)
@@ -102,7 +107,7 @@ class PowerUpCompilerTests(unittest.TestCase):
         forged=replace(program,capability_dependencies=dependencies,capability_closure=registry.closure(dependencies,profile='commander_review').to_dict())
         binding=bind_semantic_program_runtime(forged,capability_registry=registry,profile='commander_review')
         self.assertIn('capability:undeclared_runtime_dependency:activation.power_up.entered_turn_cost',binding['blockers'])
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='activation.power_up.entered_turn_cost':row.update(status='blocked',blockers=['independent Power-up owner unavailable'])
         ir=compile_oracle_card(record,capability_registry=CapabilityRegistry(value),capability_profile='commander_review')
@@ -125,10 +130,8 @@ class PowerUpRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'power.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/power-up-cards.json',ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Power-up witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Power-up witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -137,7 +140,14 @@ class PowerUpRuntimeTests(unittest.TestCase):
     replay=witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_actual_brawn_hybrid_entry_discount_once_and_replay(self):
-        session=self.session(290001);engine=session.engine
+        self._brawn_choice(290001, 3, 0)
+
+    def test_actual_brawn_alternate_hybrid_entry_discount_and_replay(self):
+        self._brawn_choice(290015, 2, 1)
+
+    def _brawn_choice(self, seed, generic, green):
+        session=self.session(seed);engine=session.engine
+        private = self.add(engine, 'Aerial Doombot', zone='hand', ref='hidden-brawn-hand')
         source=self.add(engine,'Brawn, Amadeus Cho',zone='hand')
         action=self.ready(session,source,{'C':4,'G':2});self.checkpoint(session)
         cost=next(row['id'] for row in action['cost_options'] if row['requirements'].get('G')==1)
@@ -152,7 +162,11 @@ class PowerUpRuntimeTests(unittest.TestCase):
         wrong=session.act('pilot:B',{'action_id':activation['id'],'cost_option':options[0]['id'],'pay':'auto'})
         self.assertFalse(wrong.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         expected=len(session.state.players['A'].zones['hand'])
-        selected=next(row['id'] for row in options if row['requirements'].get('GENERIC')==3 and row['requirements'].get('G')==0)
+        selected, = [
+            row['id'] for row in options
+            if row['requirements'].get('GENERIC') == generic and row['requirements'].get('G') == green
+        ]
+        self.assertEqual(2, len({row['id'] for row in options}))
         accepted=session.act('pilot:A',{'action_id':activation['id'],'cost_option':selected,'pay':'auto'});self.assertTrue(accepted.ok,accepted.summary)
         self.resolve(session)
         self.assertEqual(expected,session.state.cards[source.object_id].counters.get('+1/+1',0))
@@ -161,7 +175,21 @@ class PowerUpRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         repeated=session.act('pilot:A',{'action_id':activation['id'],'cost_option':selected,'pay':'auto'})
         self.assertFalse(repeated.ok);self.assertEqual(before,authoritative_state_hash(session.state))
-        self.replay(session,load=True)
+        resumed = self.replay(session,load=True)
+        for viewer in 'BCD':
+            self.assertNotIn(private.ref, json.dumps(resumed.packet('pilot:' + viewer, full=True)))
+        if generic == 3:
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'hybrid'
+                session.save(path)
+                commands = path / 'commands.jsonl'
+                rows = [json.loads(line) for line in commands.read_text(encoding='utf-8').splitlines()]
+                activated, = [row for row in rows if row['action'] == 'activate']
+                self.assertEqual(selected, activated['payload']['cost_option'])
+                activated['payload']['cost_option'] = 'power-up-combined-halves'
+                commands.write_text(''.join(json.dumps(row) + '\n' for row in rows), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, f"Replay command {activated['sequence']} rejected"):
+                    replay_record(path, self.db, verify=True)
 
     def test_actual_old_source_pays_full_price_and_pending_activation_replays(self):
         session=self.session(290002);engine=session.engine
@@ -263,7 +291,7 @@ class PowerUpRuntimeTests(unittest.TestCase):
         original=engine._effective_card_data
         def unsupported(card,*args,**kwargs):
             data=original(card,*args,**kwargs)
-            return {**data,'mana_cost':'{S}'} if card.object_id==source.object_id else data
+            return {**data,'mana_cost':'{Q}'} if card.object_id==source.object_id else data
         before=authoritative_state_hash(session.state)
         with patch.object(engine,'_effective_card_data',side_effect=unsupported):
             status,reason=activation_availability(engine,'A',source,ability)
@@ -336,9 +364,38 @@ class PowerUpRuntimeTests(unittest.TestCase):
         accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'});self.assertTrue(accepted.ok,accepted.summary)
         self.resolve(session)
         activation=next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if row['id'].startswith('activate:'+source.ref+':'))
-        self.assertFalse(any(activation['cost_options'][0]['requirements'].values()))
-        accepted=session.act('pilot:A',{'action_id':activation['id'],'cost_option':activation['cost_options'][0]['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary);self.resolve(session)
+        option, = activation['cost_options']
+        self.assertFalse(any(option['requirements'].values()))
+        command = {'action_id':activation['id'],'cost_option':option['id'],'pay':'auto'}
+        before = authoritative_state_hash(session.state)
+        pool = dict(session.state.players['A'].mana_pool)
+        ability = engine._activated_abilities(session.state.cards[source.object_id])[0]
+
+        def available(game=session):
+            return activation_usage_verdict(
+                game.state.cards[source.object_id], ability_id=ability.ability_id,
+                limit=ability.activation_limit, turn_sequence=game.state.turn_sequence,
+            ).available
+
+        # Declining the free activation must not count as having paid it.
+        declined = self.replay(session, load=True)
+        passed = scenario.accepted_action(self, declined.act, 'pilot:A', {'action_id':'pass'})
+        self.assertTrue(available(declined))
+        self.assertEqual([], declined.state.stack)
+        self.assertEqual(0, declined.state.cards[source.object_id].counters.get('+1/+1', 0))
+        self.assertTrue(available())
+        rejected = session.act('pilot:A', {**command, 'cost_option':'stale-price'})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertTrue(available())
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
+        self.assertFalse(available())
+        self.assertEqual(pool, dict(session.state.players['A'].mana_pool))
+        self.assertEqual(1, len(session.state.stack))
+        self.resolve(session)
+        after = authoritative_state_hash(session.state)
+        self.assertFalse(session.act('pilot:A', command).ok)
+        self.assertEqual(after, authoritative_state_hash(session.state))
         self.assertEqual(1,session.state.cards[source.object_id].counters['+1/+1'])
         self.replay(session,load=True)
 

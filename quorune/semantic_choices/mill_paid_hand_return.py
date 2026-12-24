@@ -10,9 +10,9 @@ from ..rules.mill_paid_hand_return import (
 from ..semantic_runtime.intents import PayLifeIntent
 from .fixed_effect_payment import prepare_fixed_payment_cost, complete_fixed_payment_cost
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 def _decode_payment(effect, actor, *, continuation=False):
@@ -29,15 +29,15 @@ def prepare_mill_hand_payment(effect, context):
     spec, _cards = _decode_payment(effect, actor)
     mana = FixedEffectPaymentSpec("mana", requirements=FrozenMap(spec.mana_requirements()))
     if context.query.player_life_for_payment(actor) < spec.life:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The fixed life price is unavailable"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The fixed life price is unavailable",
         )
     prepared = prepare_fixed_payment_cost(mana, effect, context)
     if not prepared.request.public_context["payable"]:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("The fixed mana price is unavailable"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="The fixed mana price is unavailable",
         )
     public = {**prepared.request.public_context, "life_payment": spec.life,
               "cost": spec.mana_requirements(), "payment_kind": "mana_life"}
@@ -86,23 +86,22 @@ def prepare_mill_hand_choice(effect, context):
         raise SemanticChoiceError("Paid Mill return requires the resolving controller")
     rows = _eligible_milled_cards(effect, actor=actor, query=context.query)
     if not rows:
-        return SemanticChoicePreparation(
-            request=None, continuation_effect=FrozenMap(effect),
-            auto_continue=AutoContinue("No committed milled card is available"),
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No committed milled card is available",
         )
     choice = ObjectChoice(
-        field_name="card", legal_refs=tuple(row.ref for _, row in rows),
+        field_name="card",
+        legal_refs=tuple(row.ref for _, row in rows),
         zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
-        minimum=1, maximum=1, optional=False, owner_relation="actor",
+        owner_relation="actor",
     )
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="Choose one of the milled cards to put into your hand.",
-            choice=choice,
-            public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
-                                      "objects": tuple({"id": row.ref, "name": row.printed_name}
-                                                       for _, row in rows)}),
-        ),
+    return requested_preparation(
+        prompt="Choose one of the milled cards to put into your hand.",
+        choice=choice,
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": "choose_option",
+                                  "objects": tuple({"id": row.ref, "name": row.printed_name}
+                                                   for _, row in rows)}),
         continuation_effect=FrozenMap(effect),
     )
 

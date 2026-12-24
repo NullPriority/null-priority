@@ -1117,6 +1117,18 @@
       "source": "wotc"
     },
     {
+      "comment": "If the Hero token is destroyed, the Equipment stays on the battlefield.",
+      "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the job select ability causes two Hero tokens to be created (due to an effect such as that of Doubling Season), the Equipment becomes attached to only one of them.",
+      "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
       "comment": "If the spell has {X} in its mana cost, you must choose 0 as the value of X when casting it by paying {3} rather than paying its mana cost.",
       "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
       "published_at": "2025-06-06",
@@ -1135,13 +1147,49 @@
       "source": "wotc"
     },
     {
+      "comment": "The Hero token enters as a 1/1 creature, then the Equipment becomes attached to it. Abilities that trigger when a creature enters the battlefield see that a 1/1 creature entered the battlefield.",
+      "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
       "comment": "You cast the copy while the ability is resolving and still on the stack. You can't wait to cast it later in the turn.",
       "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
       "published_at": "2025-06-06",
       "source": "wotc"
     },
     {
+      "comment": "You may pay the Equipment's equip cost as normal to move it from the Hero token to another creature you control.",
+      "oracle_id": "6290233b-b015-4909-8aba-bf8d65cc37b5",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the Hero token is destroyed, the Equipment stays on the battlefield.",
+      "oracle_id": "7465d02f-3eee-483c-8de3-404381aa21eb",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the job select ability causes two Hero tokens to be created (due to an effect such as that of Doubling Season), the Equipment becomes attached to only one of them.",
+      "oracle_id": "7465d02f-3eee-483c-8de3-404381aa21eb",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
+      "comment": "The Hero token enters as a 1/1 creature, then the Equipment becomes attached to it. Abilities that trigger when a creature enters the battlefield see that a 1/1 creature entered the battlefield.",
+      "oracle_id": "7465d02f-3eee-483c-8de3-404381aa21eb",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
       "comment": "The last ability granted by Dancer's Chakrams to the equipped creature applies whether or not Dancer's Chakrams is attached to a commander.",
+      "oracle_id": "7465d02f-3eee-483c-8de3-404381aa21eb",
+      "published_at": "2025-06-06",
+      "source": "wotc"
+    },
+    {
+      "comment": "You may pay the Equipment's equip cost as normal to move it from the Hero token to another creature you control.",
       "oracle_id": "7465d02f-3eee-483c-8de3-404381aa21eb",
       "published_at": "2025-06-06",
       "source": "wotc"

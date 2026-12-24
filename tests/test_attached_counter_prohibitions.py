@@ -1,4 +1,6 @@
 """Versioned counter permissions for the current creature an Aura enchants."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -187,8 +189,7 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
         for card in (aura, subject, other, *boosts, sting, removal):
             self.assert_closed(session, card)
 
-        self.prepare(session, mana={'C': 4, 'U': 1, 'G': 3, 'B': 1, 'W': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'C': 4, 'U': 1, 'G': 3, 'B': 1, 'W': 1})
         self.cast(session, 'A', aura, [subject.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual(subject.object_id, session.state.cards[aura.object_id].attached_to)
@@ -226,8 +227,7 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
         self.priority(session, 'A')
         actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         self.assertIn(command['action_id'], {a['id'] for a in actions})
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard', session.state.cards[other.object_id].zone)
         self.assertEqual({'+1/+1': 1}, dict(session.state.cards[subject.object_id].counters))
@@ -244,16 +244,14 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
         for card in (attacker, blocker, aura, orrery, *lands):
             self.assert_closed(session, card)
 
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session)
         self.attack(session, [(attacker, 'B')])
         self.until(session, lambda game: game.state.pending_decision is not None
             and game.state.pending_decision.kind == 'combat.blockers')
         session.packet('pilot:B', full=True)
         block = {'action_id':'block', 'blocks':{blocker.ref:attacker.ref}}
         self.reject(session, 'A', block)
-        result = session.act('pilot:B', block)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', block)
         self.cast(session, 'C', aura, [blocker.ref])
         self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.cards[blocker.object_id].tapped)
@@ -296,7 +294,7 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         profile = 'commander_review'

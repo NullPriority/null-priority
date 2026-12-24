@@ -12,18 +12,18 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.opponent_land_prefix_intent import OpponentLandPrefixMoveIntent, prefix_identities
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _order_request(effect, group, objects, stack_ref):
-    return SemanticChoicePreparation(
-        SemanticChoiceRequest("Order the cards entering your graveyard from bottom to top.",
-            OrderingChoice("cards", group.refs, visibility="actor_private",
-                           schema_extras=FrozenMap({"order": "bottom_to_top"})),
-            FrozenMap({"operation": OPERATION, "stack": stack_ref, "objects": objects})),
-        FrozenMap(effect),
+    return requested_preparation(
+        prompt="Order the cards entering your graveyard from bottom to top.",
+        choice=OrderingChoice("cards", group.refs, visibility="actor_private",
+                       schema_extras=FrozenMap({"order": "bottom_to_top"})),
+        public_context=FrozenMap({"operation": OPERATION, "stack": stack_ref, "objects": objects}),
+        continuation_effect=FrozenMap(effect),
     )
 
 
@@ -67,8 +67,15 @@ def validate_opponent_prefix_move(host, intent, cards):
     item = next((row for row in host.state.stack if row.ref == intent.source_stack_ref), None)
     if item is None or item.controller != intent.actor:
         raise ValueError("The opponent library batch lost its original resolving controller")
-    bind_opponent_land_prefix(host, item, {"op": OPERATION, "schema_version": 1,
-        "controller": intent.actor, PREFIXES: intent.prefixes, "prefix_published": True})
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if program is not None and len(program.effects) == 1 and program.effects[0].get("schema_version") == 2:
+        check = {"op": OPERATION, "schema_version": 2, "controller": intent.actor,
+                 "target_player": item.context.get("target"), "land_count": program.effects[0]["land_count"],
+                 PREFIXES: intent.prefixes, "prefix_published": True}
+    else:
+        check = {"op": OPERATION, "schema_version": 1,
+                 "controller": intent.actor, PREFIXES: intent.prefixes, "prefix_published": True}
+    bind_opponent_land_prefix(host, item, check)
     owners = {row.object_id: owner for owner, rows in prefix_identities(intent.prefixes) for row in rows}
     if (len(cards) != len(owners) or any(card.owner != owners.get(card.object_id)
             or not set(host.seats) <= set(card.revealed_to) for card in cards)):
@@ -82,7 +89,7 @@ class OpponentLandPrefixChoiceHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("101.4", "404.3", "603.2", "608.2c", "701.20a")
     capability_dependencies: tuple[str, ...] = DEPENDENCIES
-    continuation_fields: tuple[str, ...] = ("controller", PREFIXES, "prefix_published", "player", "orders", "replacement_selections")
+    continuation_fields: tuple[str, ...] = ("controller", "target_player", "land_count", PREFIXES, "prefix_published", "player", "orders", "replacement_selections")
     private_data: tuple[str, ...] = (PREFIXES,)
     projected_fields: tuple[str, ...] = ("stack", "operation", "objects", "legal_actions")
     mutation_path: tuple[str, ...] = ("RevealLibraryCardsIntent", "MoveObjectsSimultaneouslyIntent")
@@ -111,16 +118,22 @@ class OpponentLandPrefixChoiceHandler:
             raise SemanticChoiceError("Only the resolving controller can start the opponent reveal")
         if effect.get("prefix_published") is True:
             move = _intent(effect, stack_ref=context.stack_ref, reason=context.stack_label)
-            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(move,),
-                auto_continue=AutoContinue(reason="Put all revealed cards into their owners' graveyards."))
+            return automatic_preparation(
+                continuation_effect=FrozenMap(effect),
+                intent=move,
+                reason="Put all revealed cards into their owners' graveyards.",
+            )
         groups = prefix_identities(effect[PREFIXES])
         reveals = tuple(RevealLibraryCardsIntent(
             owner, owner, owner, tuple(row.ref for row in rows), context.stack_label, public=True,
             announce_public_prefix=True, retain_public_top_visibility=True,
         ) for owner, rows in groups if rows)
-        return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=reveals,
-            auto_continue=AutoContinue(reason="Reveal the complete original opponent prefixes.",
-                prepend_effects=(FrozenMap({**effect, "prefix_published": True}),) if reveals else ()))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            intents=reveals,
+            reason="Reveal the complete original opponent prefixes.",
+            prepend_effects=(FrozenMap({**effect, "prefix_published": True}),) if reveals else (),
+        )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -136,9 +149,11 @@ class OpponentLandPrefixChoiceHandler:
                 return SemanticChoiceCompletion(repeat_effect=FrozenMap({
                     **effect, "player": updated.current_group.owner, "orders": updated.to_dict(),
                 }))
-            return SemanticChoiceCompletion(intents=(_intent(
-                effect, stack_ref=continuation.stack_ref,
-                reason=continuation.note or "Put the revealed library cards into their owners' graveyards.", orders=updated,
-            ),))
+            return intent_completion(
+                intent=_intent(
+                    effect, stack_ref=continuation.stack_ref,
+                    reason=continuation.note or "Put the revealed library cards into their owners' graveyards.", orders=updated,
+                ),
+            )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

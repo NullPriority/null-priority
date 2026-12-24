@@ -1,34 +1,25 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.attachments import attach_to_player
-from scripts.build_test_database import build_fixture_database
 
 
 class EnchantedLandEntryTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "enchanted-land-entry.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/legendary-coattacker-draw-cards.json",
-            ROOT / "tests/fixtures/enchanted-land-entry-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Enchanted land entry", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="enchanted-land-entry.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "legendary-coattacker-draw-cards.json",
+            "enchanted-land-entry-cards.json",
+        ),
+        deck_name="Enchanted land entry",
+        land="Generic Bound Plains",
+    )
 
     def test_land_controller_is_bound_to_the_attached_player(self):
         record = self.db.lookup("Curse of the Restless Dead", fuzzy=False)
@@ -56,13 +47,11 @@ class EnchantedLandEntryTests(InheritedNativeFixture, unittest.TestCase):
                 self.assert_closed(game, source)
                 attach_to_player(game.state.cards, game.state.players, source, enchanted,
                                  source_timestamp=game.engine._next_zone_timestamp())
-                self.prepare(game, mana={"G": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"G": 2})
                 self.cast(game, "A", creature)
                 self.resolve_top(game)
                 self.assertFalse(game.state.stack)
-                result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
                 expected = int(enchanted == "A")
                 self.assertEqual(expected, self.trigger_count(game, source))
                 game = self.replay(game, load=True)

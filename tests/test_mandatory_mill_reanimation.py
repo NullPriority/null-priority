@@ -1,44 +1,33 @@
 """CR 608.2c. Each spell copy mills before choosing in its controller's graveyard."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_return_choices import GraveyardReturnSelection, MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION
-from scripts.build_test_database import build_fixture_database
 
 
 class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "mandatory.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/mandatory-mill-reanimation-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mandatory reanimation", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="mandatory.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "mandatory-mill-reanimation-cards.json",
+        ),
+        deck_name="Mandatory reanimation",
+    )
 
     def choose(self, game, actor, **fields):
         command = {"action_id": "choose", **fields}
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_selection_requires_one_current_creature_and_no_numeric_ceiling(self):
         source = self.db.lookup("Incarnation Technique")
@@ -67,9 +56,7 @@ class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
                     for uid in list(game.state.players["A"].zones["library"]):
                         game.engine.move_card(uid, "exile", reason="Short library")
                     new = self.add(game.engine, "Grizzly Bears", zone="library", ref="new")
-                self.assert_closed(game, spell)
-                self.prepare(game, mana={"B": 1, "C": 4})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, spell, mana={"B": 1, "C": 4})
                 self.cast(game, "A", spell)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.choose(game, "A", choice="decline")
@@ -97,8 +84,7 @@ class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, "Incarnation Technique", zone="hand")
         cards = [self.add(game.engine, "Grizzly Bears", zone="graveyard", seat=seat, ref=f"bear-{i}")
                  for i, seat in enumerate("BAA")]
-        self.prepare(game, mana={"B": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"B": 1, "C": 4})
         self.cast(game, "A", spell)
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         self.choose(game, "A", choice="copy")

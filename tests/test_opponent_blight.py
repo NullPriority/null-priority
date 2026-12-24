@@ -1,4 +1,6 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -24,28 +26,23 @@ from quorune.rules.opponent_blight import (
 from quorune.semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION, ApnapObjectCommitHandler
 from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity
 from quorune.semantic_choices.model import SemanticChoiceError
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "High Perfect Morcant"
 
 
 class OpponentBlightTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        cls.addClassCleanup(cls.temporary.cleanup)
-        path = Path(cls.temporary.name) / "opponent-blight.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "affected-opponent-blight-cards.json",
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "counter-replacement-cards.json",
-            fixtures / "counter-prohibition-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.addClassCleanup(cls.db.close)
-        cls.registry = load_default_capability_registry()
+    setUpClass = native_fixture.native_database_setup(
+        filename='opponent-blight.sqlite3',
+        sources=(
+            'affected-opponent-blight-cards.json',
+            'bound-effect-program-cards.json',
+            'counter-replacement-cards.json',
+            'counter-prohibition-cards.json',
+        ),
+        cleanup_temporary=True,
+        cleanup_database=True,
+    )
 
     def test_original_opponent_blight_binds_with_capability_and_keeps_activation(self):
         card = self.db.lookup(SOURCE, fuzzy=False)
@@ -57,7 +54,7 @@ class OpponentBlightTests(unittest.TestCase):
         with patch("quorune.compiler.blight_templates.opponent_blight_entry_spec", return_value=None):
             residual = compiled(self.registry)
         self.assertTrue(residual.material_residuals)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in value["capabilities"] if row["id"] == OPPONENT_BLIGHT_CAPABILITY)
         capability.update(status="blocked", blockers=["test capability withdrawal"])
         registry = CapabilityRegistry(value)

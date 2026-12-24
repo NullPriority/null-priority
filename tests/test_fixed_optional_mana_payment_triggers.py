@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -6,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session, NODE_CHOICE_VALIDATION_TIMEOUT_SECONDS
+from common import minimal_card_record
 from quorune.carddb import CardRecord
 from quorune.compiler.optional_payment_templates import (
     FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY,
@@ -34,6 +37,7 @@ from quorune.semantic_choices import (
 )
 from quorune.semantic_choices.payments import PAYMENT_CHOICE_HANDLERS
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 def payment_record(
@@ -42,7 +46,7 @@ def payment_record(
     name: str = "Fixed Payment Witness",
     type_line: str = "Creature — Fixture",
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id="fixture:fixed-optional-mana-payment",
         name=name,
         mana_cost="{1}{G}",
@@ -51,17 +55,8 @@ def payment_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
         colors=("G",),
         color_identity=("G",),
-        keywords=(),
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
@@ -416,7 +411,7 @@ class FixedOptionalManaPaymentCompilerTests(unittest.TestCase):
             cursor[path[-1]]=value
             self.assertNotIn(FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY,capability_dependencies_for_node(effects=(wrapper,),target_schema=node.target_schema,mechanic_ids=node.mechanics))
         self.assertNotIn(FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY,capability_dependencies_for_node(effects=node.effects,target_schema=None,mechanic_ids=node.mechanics))
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         capability=next(row for row in data['capabilities']if row['id']=='choice.affected_player.fixed_discard')
         capability['status']='blocked';capability['blockers']=['Constructed cost dependency diagnostic']
         blocked=compile_oracle_card(payment_record(text,type_line='Instant'),capability_registry=CapabilityRegistry(data),capability_profile='commander_review')
@@ -838,9 +833,7 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_real_card_payment_is_private_commits_before_draw_and_replays(self):
         ir = compile_oracle_card(
@@ -908,7 +901,7 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -916,18 +909,12 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
                 "reason": "Pay for Lifecrafter's Bestiary.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, engine.state.players["B"].mana_pool["G"])
         self.assertEqual(
             hand_before + 1,
             len(engine.state.players["B"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "lifecrafters-bestiary-payment"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "lifecrafters-bestiary-payment")
 
 
 class FixedResolutionPaymentActionTests(unittest.TestCase):
@@ -946,8 +933,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         action = self.ready(session, spell, {'W': 1})
         session.initial_checkpoint=checkpoint_envelope(engine.state)
         session.commands.clear();session.decisions.clear()
-        cast = session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], 'pay': 'auto'})
         self.resolve(session)
         packet = session.packet('pilot:A', full=True)
         choice = next(row for row in packet['decision']['legal_actions'] if row['id'] == 'choose')
@@ -1028,8 +1014,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
                     self.assertFalse(bad.ok);self.assertEqual(before,authoritative_state_hash(engine.state))
                 hand_before=len(engine.state.players['A'].zones['hand'])
                 if branch!='replacement':
-                    declined=session.act('pilot:A',{'action_id':'choose','cards':[]})
-                    self.assertTrue(declined.ok,declined.summary)
+                    declined = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[]})
                     self.assertEqual(hand_before,len(engine.state.players['A'].zones['hand']))
                 else:
                     chosen=session.act('pilot:A',{'action_id':'choose','cards':[card.ref for card in cards]})
@@ -1061,9 +1046,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Generic payment deck',[DeckEntry('Generic Payment Commander',1,'commander'),DeckEntry('Generic Payment Plains',30)],['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from copy import deepcopy
@@ -1098,8 +1081,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         for _ in range(16):
             if session.state.pending_decision and session.state.pending_decision.kind!='priority':return
             if not session.state.stack:return
-            result=session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Fixed payment stack did not resolve')
 
     def replay(self,session):
@@ -1131,8 +1113,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         bad=session.act('pilot:A',{'action_id':'choose','cards':[opponent.ref]})
         self.assertFalse(bad.ok);self.assertEqual(before,authoritative_state_hash(engine.state))
         hand_before=len(engine.state.players['A'].zones['hand'])
-        paid=session.act('pilot:A',{'action_id':'choose','cards':[payment.ref]})
-        self.assertTrue(paid.ok,paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[payment.ref]})
         self.assertEqual('graveyard',engine.state.cards[payment.object_id].zone)
         self.assertEqual(hand_before+1,len(engine.state.players['A'].zones['hand']))
         self.assertEqual('graveyard',engine.state.cards[spell.object_id].zone)
@@ -1164,8 +1145,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         session.initial_checkpoint=checkpoint_envelope(engine.state);session.commands.clear();session.decisions.clear()
         self.assertTrue(session.act('pilot:A',{'action_id':action['id'],'pay':'auto'}).ok);self.resolve(session)
         before=len(engine.state.players['A'].zones['hand'])
-        paid=session.act('pilot:A',{'action_id':'choose','cards':[payment.ref]})
-        self.assertTrue(paid.ok,paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[payment.ref]})
         self.assertIn('replacement',engine.state.pending_decision.kind)
         self.assertEqual('hand',payment.zone)
         with tempfile.TemporaryDirectory()as directory:
@@ -1197,8 +1177,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         activated=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertTrue(activated.ok,activated.summary);self.resolve(session)
         self.assertEqual(life_before,engine.state.players['A'].life)
-        paid=session.act('pilot:A',{'action_id':'choose','pay':True})
-        self.assertTrue(paid.ok,paid.summary)
+        paid = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','pay':True})
         self.assertEqual(life_before-2,engine.state.players['A'].life)
         self.assertEqual(hand_before+1,len(engine.state.players['A'].zones['hand']))
         self.replay(session)
@@ -1207,8 +1186,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         hand_before=len(engine.state.players['A'].zones['hand'])
         self.assertTrue(session.act('pilot:A',{'action_id':action['id'],'pay':'auto'}).ok);self.resolve(session)
         self.assertEqual(life_before+2,engine.state.players['A'].life)
-        declined=session.act('pilot:A',{'action_id':'choose','cards':[]})
-        self.assertTrue(declined.ok,declined.summary)
+        declined = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[]})
         self.assertEqual(hand_before-1,len(engine.state.players['A'].zones['hand']))
         self.assertEqual('graveyard',spell.zone)
 
@@ -1229,8 +1207,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         rejected=session.act('pilot:A',{'action_id':'choose','cards':[opponent.ref]})
         self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(engine.state))
         before_hand=len(engine.state.players['A'].zones['hand'])
-        result=session.act('pilot:A',{'action_id':'choose','cards':[payment.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[payment.ref]})
         self.assertEqual('graveyard',engine.state.cards[payment.object_id].zone)
         self.assertIn(payment.object_id,engine.state.players['B'].zones['graveyard'])
         self.assertEqual('battlefield',engine.state.cards[opponent.object_id].zone)
@@ -1292,10 +1269,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 99),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -1343,8 +1317,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         source.acquired_control_turn_count = -1
         engine._issue_attackers()
         self.checkpoint(session)
-        result = session.act("pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {source.ref: "B"}})
 
     def cast_response(self, session, source, **choices):
         for _ in range(8):
@@ -1401,8 +1374,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
                     action = {"action_id": "choose", "pay": pay}
                     self.assertFalse(session.act("pilot:B", action).ok)
                     self.assertEqual(before, authoritative_state_hash(session.state))
-                    result = session.act("pilot:A", action)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", action)
                     self.assertIsNone(self.resolve(session))
                     players = session.state.players
                     self.assertEqual(0 if pay else price, players["A"].mana_pool.get(color, 0))
@@ -1423,8 +1395,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(37, session.state.players["A"].life)
         self.assertEqual("hand", session.state.cards[source.object_id].zone)
@@ -1447,8 +1418,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(["A"], session.state.pending_decision.actors)
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.resolve(session)
         current = session.state.cards[source.object_id]
         self.assertNotIn("Flying", session.engine._effective_card_data(current)["keywords"])
@@ -1471,8 +1441,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(["A"], session.state.pending_decision.actors)
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.resolve(session)
         tokens = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.object_kind == "token"]
         self.assertEqual(1, len(tokens))
@@ -1500,8 +1469,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
                 denied = session.act("pilot:B", {"action_id": "choose", "pay": True})
                 self.assertFalse(denied.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:A", {"action_id": "choose", "pay": pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": pay})
                 self.resolve(session)
                 current = session.state.cards[source.object_id]
                 keywords = session.engine._effective_card_data(current)["keywords"]
@@ -1522,8 +1490,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
                 rejected = session.act("pilot:A", {"action_id": "choose", "pay": pay})
                 self.assertFalse(rejected.ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-        declined = session.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(declined.ok, declined.summary)
+        declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": False})
         self.resolve(session)
         self.assertNotIn("Flying", session.engine._effective_card_data(session.state.cards[source.object_id])["keywords"])
         self.replay(session, load=True)
@@ -1556,8 +1523,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
                 for seat in "BCD":
                     self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
                 session = self.replay(session, load=True)
-                paid = session.act("pilot:A", {"action_id": "choose", "pay": pay})
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": pay})
                 self.resolve(session)
                 self.assertEqual(int(pay), session.state.cards[target.object_id].counters.get("+1/+1", 0))
                 self.assertEqual(0 if pay else 1, session.state.players["A"].mana_pool.get("W", 0))
@@ -1575,8 +1541,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual(0, session.state.cards[source.object_id].counters.get("+1/+1", 0))
         session = self.replay(session, load=True)
-        paid = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.resolve(session)
         self.assertEqual(1, session.state.cards[source.object_id].counters.get("+1/+1", 0))
         self.assertEqual(0, session.state.players["A"].mana_pool.get("C", 0))
@@ -1591,16 +1556,14 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
         self.assert_whole_admission(session, source.printed_name)
         action = self.ready(session, source, {"C": 4})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual("battlefield", session.state.cards[source.object_id].zone)
         self.assertEqual(["A"], session.state.pending_decision.actors)
         for seat in "BCD":
             self.assertIsNone(session.packet("pilot:" + seat, full=True)["decision"])
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.resolve(session)
         tokens = [card for card in session.state.cards.values() if card.zone == "battlefield" and card.object_kind == "token"]
         self.assertEqual(1, len(tokens))
@@ -1624,6 +1587,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import SemanticChoiceError, SnapshotSemanticChoiceQuery
 from quorune.util import mana_cost_to_vector
+from common import assert_saved_fixture_replay
 
 
 class ControlledSubtypeDeathPaymentTests(unittest.TestCase):

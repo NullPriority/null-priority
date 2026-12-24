@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -9,6 +11,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session
 from quorune.attachment_references import (
     AttachmentReferenceError,
@@ -48,6 +51,8 @@ from quorune.rules.capabilities import (
 from quorune.rules import node_capability_shapes
 from quorune.semantic_runtime.values import resolve_semantic_value
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = (
@@ -344,9 +349,7 @@ class AttachedCounterCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, type_line: str):
         return compile_oracle_card(
@@ -503,7 +506,7 @@ class AttachedCounterCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry_value["capabilities"]
@@ -562,10 +565,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             cls.temporary.name
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_card(
         self,
@@ -588,14 +588,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     def session_with_daily_regimen(self, *, players: int, seed: int):
         return self.session_with_card(
@@ -672,11 +665,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session, *, expected_commands: int | None = None):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attached-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attached-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         if expected_commands is not None:
             self.assertEqual(expected_commands, replay["commands"])
@@ -699,8 +688,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         stack_item = engine.state.stack[-1]
         snapshot = SourceAttachmentSnapshot.from_dict(
             stack_item.context["source_attachment_snapshot"]
@@ -718,8 +706,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         source, target = self.prepare_activation(session)
         action = self.action(session, source)
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         pinned_source_identity = engine.state.stack[-1].context[
             "source_logical_object_id"
         ]
@@ -842,8 +829,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.pass_until(
             session,
             lambda: (
@@ -858,14 +844,13 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         self.assertNotIn(target.object_id, json.dumps(projected, sort_keys=True))
         selected = projected["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertGreater(target.counters["+1/+1"], 1)
         self.assert_replays(session)
 

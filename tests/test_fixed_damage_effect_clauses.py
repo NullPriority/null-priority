@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -8,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from common import reset_rules_fixture_session
 from common import DB_PATH, keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.damage_templates import (
@@ -37,6 +40,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules import damage_capability_shapes
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class FixedDamageEffectTemplateTests(unittest.TestCase):
@@ -322,7 +327,7 @@ class FixedDamageEffectCompilerTests(unittest.TestCase):
         text='Whenever this creature attacks, it deals 1 damage to any target.'
         record=replace(self.base,name='Fixture',oracle_text=text,type_line='Creature — Dinosaur',keywords=())
         self.assertEqual('exact',self.compile(text,type_line='Creature — Dinosaur').status)
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='damage.amount.positive').update(status='blocked',blockers=['bound damage leaf withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw)).status)
         with patch('quorune.compiler.damage_templates._fixed_damage_instruction_template',return_value=None) as omitted:
@@ -375,9 +380,7 @@ class FixedDamageEffectCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Bolt")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         record = replace(
@@ -844,9 +847,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
         deck = copy.deepcopy(self.mishra)
@@ -863,14 +864,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
             auto_pass_empty=False,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def stage_spell(session, source, program, *, targets=()):
@@ -911,11 +905,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-damage-effect-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-damage-effect-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_same_spell_clauses_compile_as_one_canonical_program(self):
@@ -1266,28 +1256,26 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         self.assertNotIn("B", action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
                 "targets": ["B"],
             },
         )
-        self.assertFalse(rejected.ok)
         self.assertFalse(source.tapped)
         self.assertFalse(engine.state.stack)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
                 "targets": [target.ref],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertEqual(source.object_id, engine.state.stack[-1].source_object_id)
 
@@ -1348,22 +1336,20 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
         before_rejection = authoritative_state_hash(engine.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": ["missing-target"]},
         )
-        self.assertFalse(rejected.ok)
         self.assertEqual("battlefield", source.zone)
         self.assertFalse(engine.state.stack)
         self.assertEqual(before_rejection, authoritative_state_hash(engine.state))
         source = engine.state.cards[source.object_id]
         target = engine.state.cards[target.object_id]
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [target.ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
         self.assertTrue(engine.state.stack)
         self.assertEqual(
@@ -1439,11 +1425,10 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        selected = session.act(
+        selected = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": "choose", "targets": [target.ref]},
         )
-        self.assertTrue(selected.ok, selected.summary)
 
         self.pass_stack(session)
 
@@ -1486,11 +1471,10 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         self.assertIn(source_ref, action["target_schema"]["legal_refs"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": action["id"], "targets": [source_ref]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", source.zone)
 
         self.pass_stack(session)
@@ -1576,8 +1560,7 @@ class ControllerDamageRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/controller-damage-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Controller damage',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
     add=_Witnesses.add

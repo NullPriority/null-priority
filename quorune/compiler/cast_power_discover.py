@@ -27,19 +27,15 @@ def cast_creature_discover_node(*, node_id, line, material_line, span,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    blocked = (append_residual(
-        residuals, kind="dependency_contract", text=line, span=span,
+    blocked = gate.blocked_residuals(
+        residuals, text=line, span=span,
         reason="Power-qualified Discover requires the committed creature spell and mana value",
-        blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     closure = gate.closure
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield", event="spell.cast",
         event_condition=cast_creature_discover_condition(int(match["minimum"])), lowerable=True, exact=not blocked,
         template_id="controller-creature-spell-power-discover-v1", effects=(cast_creature_discover_effect(),),
         mechanics=cast_creature_discover_mechanics(), runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-        residual_ids=blocked, capability_dependencies=gate.capabilities,
-        capability_closure=closure.reachable if closure else (),
-        capability_profile=closure.profile if closure else None,
-        capability_fingerprint=closure.fingerprint if closure else None,
+        residual_ids=blocked, **gate.node_capabilities(),
     )

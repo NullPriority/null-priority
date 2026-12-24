@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from quorune.carddb import CardDatabase, CardRecord
+from common import minimal_card_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
 from quorune.compiler.proliferate_templates import (
@@ -37,7 +39,7 @@ def proliferate_record(
     mana_value: float = 2.0,
     keywords: tuple[str, ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-9000-{suffix:012d}",
         name=name or f"Generic Proliferate Fixture {suffix}",
         mana_cost=mana_cost,
@@ -46,26 +48,14 @@ def proliferate_record(
         oracle_text=text,
         power="2" if "Creature" in type_line else None,
         toughness="2" if "Creature" in type_line else None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
         keywords=keywords,
-        produced_mana=(),
-        layout="normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
-        faces=(),
-        raw={},
     )
 
 
 class ProliferateCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
         cls.database = CardDatabase(DB_PATH)
 
@@ -98,7 +88,7 @@ class ProliferateCompilerTests(unittest.TestCase):
                     faces=tuple({**face,"oracle_text":face["oracle_text"].replace(old,new)} for face in card.faces))
                 self.assertNotEqual("exact",compile_oracle_card(edited,capability_registry=self.capabilities,
                     capability_profile="commander_review").status)
-        raw=json.loads(REGISTRY_PATH.read_bytes())
+        raw=read_capability_registry_document(REGISTRY_PATH)
         next(entry for entry in raw["capabilities"] if entry["id"]==PROLIFERATE_PHASE_OUT_CAPABILITY).update(
             status="blocked",blockers=["Counter-recipient phase-out owner withdrawn"])
         withdrawn=CapabilityRegistry(raw)

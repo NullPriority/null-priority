@@ -1,4 +1,5 @@
 """CR608.2c-h: source mutation before independent result-quantity evaluation."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -22,7 +23,7 @@ class SourceCounterQuantityCompilerTests(unittest.TestCase):
                 'At the beginning of your upkeep, put a muster counter on this enchantment. Then create a 1/1 red and white Soldier creature token with haste for each muster counter on this enchantment.',
                 '{2}, {T}: Put a charge counter on this artifact, then draw a card for each charge counter on it.'):
             with self.subTest(text=text):
-                ir=compile_oracle_card(replace(query_record(text),type_line='Artifact Creature â€” Goblin'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
+                ir=compile_oracle_card(replace(query_record(text),type_line='Artifact Creature — Goblin'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
                 self.assertEqual('exact',ir.status,ir.material_residuals)
                 effects=ir.faces[0].nodes[0].effects
                 self.assertEqual(2,len(effects));self.assertEqual('place_counters',effects[0]['op'])
@@ -141,8 +142,7 @@ class SourceCounterQuantityNativeTests(InheritedNativeFixture,unittest.TestCase)
         source=self.add(s.engine,'Aligned Heart');source.counters['rally']=1
         spells=[self.add(s.engine,'Memnite',zone='hand',ref='aligned-cast-'+str(i)) for i in range(2)]
         draw=self.add(s.engine,"Chaplain's Blessing",zone='hand');land=self.add(s.engine,'Plains')
-        self.assert_closed(s,source);self.assert_closed(s,draw)
-        self.prepare(s,mana={});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, source, draw, mana={})
         self.cast(s,'A',spells[0],[]);self.assertIsNone(self.resolve(s))
         self.assertEqual(1,s.state.cards[source.object_id].counters['rally'])
         self.cast(s,'A',spells[1],[]);s=self.replay(s,load=True);self.assertIsNone(self.resolve(s))

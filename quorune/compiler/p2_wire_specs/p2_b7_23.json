@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-23-draconic-roar",
+      "card_name": "Draconic Roar",
+      "face_name": "Draconic Roar",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may reveal a Dragon card from your hand."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b7-23-draconic-roar-reveal-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b7_23_draconic_roar_reveal_cost",
+              "p2_b7_23_version": 1,
+              "player": "$controller",
+              "reveal_subtype": "Dragon"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-23",
+            "cr-118-8",
+            "cr-400-7",
+            "cr-601-2b",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.draconic_roar_reveal_dragon"
+          ],
+          "lowerable": true,
+          "reason": "Stage B additional cost wired via DraconicRoarRevealCostChoiceHandler: optionally reveal a Dragon card from hand as an additional cost to cast Draconic Roar and record cast-time Dragon control on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "Draconic Roar deals 3 damage to target creature. If you revealed a Dragon card or controlled a Dragon as you cast this spell, Draconic Roar deals 3 damage to that creature's controller."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-23-draconic-roar-v1",
+          "effects": [
+            {
+              "op": "p2_b7_23_draconic_roar",
+              "p2_b7_23_version": 1,
+              "player": "$controller",
+              "damage": 3,
+              "bonus_damage": 3,
+              "subtype": "Dragon"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-23",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-608-2b",
+            "cr-701-16"
+          ],
+          "capability_deps": [
+            "spell.draconic_roar.damage_creature_conditional_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DraconicRoarChoiceHandler: deals 3 damage to target creature, and if you revealed a Dragon card or controlled a Dragon as you cast this spell, deals 3 damage to that creature's controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-23-riddle-of-lightning",
+      "card_name": "Riddle of Lightning",
+      "face_name": "Riddle of Lightning",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose any target. Scry 3, then reveal the top card of your library. Riddle of Lightning deals damage equal to that card's mana value to that permanent or player."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-23-riddle-of-lightning-v1",
+          "effects": [
+            {
+              "op": "p2_b7_23_riddle_of_lightning",
+              "p2_b7_23_version": 1,
+              "player": "$controller",
+              "scry_amount": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b7-23",
+            "cr-115-4",
+            "cr-120-3",
+            "cr-202-3",
+            "cr-401-4",
+            "cr-608-2b",
+            "cr-701-16",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.riddle_of_lightning.scry_reveal_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RiddleOfLightningChoiceHandler: choose any target, scry 3, reveal the top card of your library, and deal damage equal to that card's mana value to that permanent or player."
+        }
+      ]
+    }
+  ]
+}

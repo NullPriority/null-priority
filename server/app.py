@@ -41,6 +41,7 @@ from quorune import (
     GameService,
     SqliteIdempotencyRepository,
 )
+from quorune.commander_pairing import CommanderPairingError
 from quorune.game_performance import measure_game_work
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.persistence import GAME_ID_RE, GameWriterBusy
@@ -69,6 +70,7 @@ from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_ro
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
 from .decision_bookmark_routes import register_decision_bookmark_routes
+from .mana_preview_routes import register_mana_preview_routes
 from .priority_hold_routes import register_priority_hold_routes
 from .table_settings import MatchPrioritySettings
 from .deck_library_routes import editor_card_summary, register_deck_library_routes
@@ -85,6 +87,7 @@ from .game_response_times import GameResponseTimes, initialize_game_response_tim
 from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes, scoped_game_packet
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
+from .precon_catalog import PreconCatalog
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .lobby_lifecycle import APPROVAL_REQUIRED
 from .room_deck_routes import occupied_lobby_request, register_room_deck_routes
@@ -134,7 +137,7 @@ from .store import (
     require_session,
 )
 from .data import CardImageCache, IMAGE_SIZES, ManagedScryfallData
-from .deck_readiness import assess_deck, programs_ready, reviewed_match_snapshot
+from .deck_readiness import _deck_format_matches, assess_deck, programs_ready, reviewed_match_snapshot
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
@@ -188,6 +191,7 @@ class ServerSettings:
     admin_guest_id: str | None = field(default=None, repr=False)
     resident_command_games: tuple[str, ...] = ()
     resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+    precon_cache: Path | None = None
 
     def __post_init__(self) -> None:
         token = self.system_refresh_token
@@ -254,6 +258,8 @@ class ServerSettings:
             artwork_batch_request_limit=int(os.environ.get("QUORUNE_ARTWORK_BATCH_REQUEST_LIMIT", str(DEFAULT_BATCH_REQUEST_LIMIT))),
             artwork_reviewed_portraits=_local_file_setting(os.environ, "QUORUNE_REVIEWED_PORTRAIT_PROOFS")
             if os.environ.get("QUORUNE_REVIEWED_PORTRAIT_PROOFS") else None,
+            precon_cache=Path(os.environ["MTGJSON_PRECON_CACHE_DIR"])
+            if os.environ.get("MTGJSON_PRECON_CACHE_DIR") else (managed_data_root / "precons"),
         )
 
 
@@ -495,6 +501,10 @@ class ServerRuntime:
         self.game_response_times = GameResponseTimes(self.store)
         self.game_performance = GamePerformance(self.store)
         self.card_db = CardDatabase(settings.card_db)
+        self.precons = PreconCatalog(
+            settings.precon_cache if settings.precon_cache is not None else (settings.game_root.parent / "precons"),
+            self.card_db,
+        )
         self.room_rules = RoomRulesWarmup(self.store, self.card_db)
         self._card_database_lock = Lock()
         self._card_databases: dict[str, CardDatabase] = {
@@ -630,6 +640,10 @@ class ServerRuntime:
                     "Have each player check their saved deck again."
                 )
             card_db = reviewed
+        elif not all(_deck_format_matches(card_db, deck) for deck in spec.decks.values()):
+            # Retained starts already check both catalogs. A ready flag or a
+            # prepared rule set alone cannot attest the stored deck contents.
+            raise StoreConflict("A submitted deck needs a new format check before starting.")
         with _capability_validation_snapshot():
             # Open rooms can outlive a catalog or code change. Recheck the actual
             # match snapshot before creating or persisting any game state.
@@ -639,8 +653,11 @@ class ServerRuntime:
             lesson = lesson_for_room(self.store, room_id=room_id)
             session = lesson_session
             if session is None:
-                session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
-                                                  config=config, prepared_rules=prepared)
+                try:
+                    session = CommanderSession.create(card_db, spec.decks, first_player=first_player,
+                                                      config=config, prepared_rules=prepared)
+                except CommanderPairingError as exc:
+                    raise StoreConflict("A submitted deck needs a commander pairing review.") from exc
                 session = fork_lesson(session, lesson, self.settings.game_root)
             session.engine.semantics.card_programs()
             service = _BrowserGameService(session, idempotency=self.idempotency)
@@ -648,15 +665,16 @@ class ServerRuntime:
             game_id = session.state.game_id
             with ExitStack() as opening:
                 lease = opening.enter_context(self._acquire_game_writer(game_id))
-                self.store.commit_started_game(
-                    room_id,
-                    game_id,
-                    str(self.records.game_directory(game_id)),
-                    session.state.revision,
-                    expected_roster=spec.roster,
-                    save_record=lambda: self.records.save(service),
-                    token=token,
-                )
+                with self.records.initial_save(service, self.store.game_absent) as save_record:
+                    self.store.commit_started_game(
+                        room_id,
+                        game_id,
+                        str(self.records.game_directory(game_id)),
+                        session.state.revision,
+                        expected_roster=spec.roster,
+                        save_record=save_record,
+                        token=token,
+                    )
                 opening.pop_all()
                 return service, lease
 
@@ -1223,7 +1241,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        if used_default:
+        if used_default or (preview and CardImageCache.is_legacy_printing(printed)):
             cache_control = "public, max-age=300"
         elif token_name:
             cache_control = "public, max-age=86400"
@@ -1737,6 +1755,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     register_priority_hold_routes(app)
+    register_mana_preview_routes(app)
 
     @app.post(
         "/api/v1/games/{game_id}/commands",
@@ -1799,7 +1818,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             app.mount("/assets", StaticFiles(directory=assets_path), name="browser-assets")
 
         @app.get("/{browser_path:path}", include_in_schema=False)
-        async def browser_application(browser_path: str) -> FileResponse:
+        async def browser_application(browser_path: str, request: Request) -> FileResponse:
             if browser_path.startswith("api/"):
                 raise HTTPException(status_code=404, detail="Unknown API route")
             root = resolved.static_dir.resolve()
@@ -1808,6 +1827,11 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
                 return FileResponse(candidate)
             # The static shell contains no user data. Keep the signed browser
             # payload intact through proxies, including the /tabletop fallback.
-            return FileResponse(index_path, headers={"Cache-Control": "public, no-cache, no-transform"})
+            headers = {"Cache-Control": "public, no-cache, no-transform"}
+            # Only the bare landing URL is a standalone public page. The
+            # shell also handles invite links, user routes and unknown paths.
+            if browser_path or request.url.query:
+                headers["X-Robots-Tag"] = "noindex"
+            return FileResponse(index_path, headers=headers)
 
     return app

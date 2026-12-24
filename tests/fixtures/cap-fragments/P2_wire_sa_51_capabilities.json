@@ -1,0 +1,149 @@
+{
+  "wave": "sa-51",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-51",
+  "branch": "private/sa-51-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-51: 6 newest Commander precon cards (5 residual cards wired, Commence the Endgame already exact)",
+  "cards": [
+    {"name": "Transforming Flourish", "oracle_id": "9fb7e7ca-ad2f-4677-859c-7a9adf8fb5fd"},
+    {"name": "Velomachus Lorehold", "oracle_id": "43832745-5d7d-4957-8e30-2072ad012564"},
+    {"name": "Voracious Bibliophile", "oracle_id": "dcc323d6-ddae-4fd9-9c9e-466b07895d73"},
+    {"name": "Welcome the Dead", "oracle_id": "affa0b6c-a9fd-49fc-b9ce-9a3486af8320"},
+    {"name": "Aetherflux Conduit", "oracle_id": "775617cd-7264-4365-94c4-ffae4eb9ec8b"},
+    {"name": "Commence the Endgame", "oracle_id": "fedb1947-9fa5-4655-8d02-b370fa63dd16"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.destroy_opponent_permanent.controller_exile_until_nonland_free_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "118.9a", "118.9d", "601.2", "608.2c", "608.2d", "701.7a", "701.7b", "702.144a", "707.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "keyword.demonstrate.intrinsic",
+        "library.exile_until_nonland.cast_without_mana"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_transforming_flourish_faces",
+        "quorune.rules.p2_sa_51.resolve_transforming_flourish_effect"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_transforming_flourish"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.look_seven_free_cast_instant_or_sorcery_mv_le_power",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "202.3", "508.1", "508.1m", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_velomachus_lorehold_faces",
+        "quorune.rules.p2_sa_51.resolve_velomachus_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_velomachus_attack_look_seven"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.targets_count_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "115.1a", "115.1b", "121.1", "303.4a", "601.2c", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_voracious_bibliophile_faces",
+        "quorune.rules.p2_sa_51.resolve_voracious_bibliophile_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_voracious_bibliophile"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.draw_discard_lose_life.zombie_druid_tokens_from_hand_or_library_gy",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.2", "111.10", "119.3", "121.1", "608.2c", "701.8a", "702.34a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_welcome_the_dead_faces",
+        "quorune.rules.p2_sa_51.resolve_welcome_the_dead_effect"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_welcome_the_dead"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.gain_energy_equal_mana_spent",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "122.1a", "122.1c", "122.6", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_aetherflux_conduit_faces",
+        "quorune.rules.p2_sa_51.resolve_aetherflux_conduit_cast_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_aetherflux_conduit"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activation.tap_pay_fifty_energy.draw_seven_free_cast_hand",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "118.1", "118.9", "118.12", "121.1", "122.1a", "602.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.energy.fixed_payment",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_51.compile_aetherflux_conduit_faces",
+        "quorune.rules.p2_sa_51.resolve_aetherflux_conduit_activation"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_51.P2WireSA51CompilerTests.test_p2_wire_sa_51_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_51.P2WireSA51RulesTests.test_p2_wire_sa_51_ruling_aetherflux_conduit"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "5 residual cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_51.py. Commence the Endgame is already 100% exact in oracle_ir and is intentionally left untouched. Pre-existing exact nodes (Demonstrate, Flying/vigilance/haste, Flying/vigilance, Flashback) are preserved untouched."
+}

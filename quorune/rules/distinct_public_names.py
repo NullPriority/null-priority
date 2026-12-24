@@ -7,7 +7,9 @@ from functools import cache
 
 def distinct_public_name_count(names_by_object: Iterable[Iterable[str]]) -> int:
     """Each selected object contributes once, even if it has multiple names."""
-    groups = frozenset(frozenset(names) for names in names_by_object)
+    from ..carddb_characteristics import _rules_name_keys
+
+    groups = frozenset(frozenset(_rules_name_keys(tuple(names))) for names in names_by_object)
     single_names = {next(iter(group)) for group in groups if len(group) == 1}
     # A group that shares a singleton name can always be replaced by that
     # singleton without reducing the count or adding a conflict.

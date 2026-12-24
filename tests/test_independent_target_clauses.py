@@ -1,4 +1,5 @@
 """Independent printed target occurrences reuse the existing spell composer."""
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from quorune.oracle_ir import compile_oracle_card,generated_programs
@@ -212,8 +213,7 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
         s=self.session(115360140);spell=self.add(s.engine,'Martial Glory',zone='hand')
         copy=self.add(s.engine,'Reverberate',seat='B',zone='hand');s.state.players['B'].mana_pool.update({'R':2})
         targets={seat:self.add(s.engine,'Phyrexian Walker',seat=seat,ref='independent-copy-'+seat) for seat in 'ACD'}
-        self.assert_closed(s,spell);self.assert_closed(s,copy)
-        self.prepare(s,mana={'R':1,'W':1});self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, copy, mana={'R':1,'W':1})
         self.cast(s,'A',spell,[targets['A'].ref,targets['A'].ref]);self.cast(s,'B',copy,[s.state.stack[-1].ref])
         decision=self.resolve(s);self.assertEqual('semantic.choice',decision.kind)
         self.reject(s,'B',{'action_id':'choose','targets':[targets['C'].ref]})
@@ -237,9 +237,7 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                     response = self.add(session.engine, 'Boomerang', seat='B', zone='hand')
                     self.add(session.engine, 'Island', seat='B', ref='response-island-1')
                     self.add(session.engine, 'Island', seat='B', ref='response-island-2')
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={'C': 4, 'R': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={'C': 4, 'R': 2})
                 action = self.action(session, 'A', spell)
                 self.assertEqual(2, len(action['target_schema']['groups']))
                 self.reject(session, 'A', {'action_id': action['id'], 'targets': [land.ref], 'pay': 'auto'})
@@ -299,9 +297,7 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                 if creature_leaves:
                     response = self.add(session.engine, 'Cloudshift', seat='B', zone='hand')
                     self.add(session.engine, 'Plains', seat='B')
-                self.assert_closed(session, spell)
-                self.prepare(session, mana={'C': 2, 'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, spell, mana={'C': 2, 'W': 1})
                 self.cast(session, 'A', spell, ['C', creature.ref])
                 if not creature_leaves:
                     from dataclasses import replace
@@ -328,8 +324,7 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                     command = {'action_id': 'choose', 'choice': 'Lifelink'}
                     self.reject(session, 'B', command)
                     session = self.replay(session, load=True)
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     self.assertIsNone(self.resolve(session))
                 current = session.state.cards[creature.object_id]
                 self.assertEqual(not creature_leaves, 'lifelink' in session.engine._combat_keywords(current))
@@ -383,8 +378,7 @@ class IndependentDrawCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 response = self.add(session.engine, 'Record Dismissal', seat='B', zone='hand', ref='response')
                 self.assert_closed(session, spell)
                 session.state.players['B'].mana_pool.update({'U': 1, 'C': 2})
-                self.prepare(session, mana={'W': 1, 'C': 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={'W': 1, 'C': 2})
                 action = next(entry for entry in session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
                               if entry['id'] == f'cast:{spell.ref}')
                 self.assertEqual([(1, 1), (0, 1)], [(group['min'], group['max'])

@@ -1,5 +1,6 @@
 """The first qualifying creature receives both ordinary casting permissions."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -59,8 +60,7 @@ class RadagastOfRhosgobelTests(InheritedNativeFixture, unittest.TestCase):
         public = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="radagast-earlier-target")
         for card in (source, first, viper, noncreature):
             self.assert_closed(game, card)
-        self.prepare(game, active="B", actor="A", mana={"C": 8, "B": 1, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, active="B", actor="A", mana={"C": 8, "B": 1, "G": 2})
         self.cast_for(game, "A", noncreature, [public.ref])
         self.resolve_top(game)
         self.assertEqual("B", game.state.active_player)

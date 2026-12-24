@@ -1,9 +1,10 @@
 """Behavioral witnesses for a token, a committed mill, and a source-scoped repeat."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -11,11 +12,9 @@ from unittest.mock import patch
 from common import ROOT
 import test_qualified_hexproof as native
 from test_controller_creature_keyword_absence import register_card
-from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.token_mill_repeat_templates import fixed_token_mill_repeat_template
 from quorune.continuous_effect_model import Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.milling import MillObjectIdentity, MilledCardResult, MillResult
 from quorune.oracle_ir import compile_oracle_card
@@ -28,8 +27,8 @@ from quorune.rules.token_mill_repeat import (
     TOKEN_MILL_REPEAT_OPERATION, TokenMillRepeatSpec, has_public_milled_subtype,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown
 
 
 SOURCE = "Willow, Thread Keeper"
@@ -51,23 +50,13 @@ class TokenMillRepeatTests(unittest.TestCase):
     resolve = native.QualifiedHexproofTests.resolve
     replay = native.QualifiedHexproofTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        database = Path(cls.temporary.name) / "fixed-token-mill-repeat.sqlite3"
-        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
-                                FIXTURES / "token-mill-repeat-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Thread Keeper experiment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry(OTHER, 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='fixed-token-mill-repeat.sqlite3',
+        sources=('bound-effect-program-cards.json', 'token-mill-repeat-cards.json'),
+        deck_name='Thread Keeper experiment',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, seed, order, *, counter_choices=False, departure=False):
         session = self.session(seed)
@@ -115,8 +104,7 @@ class TokenMillRepeatTests(unittest.TestCase):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         options = [row["id"] for row in actions if row["id"].startswith("activate:" + source.ref + ":")]
         self.assertEqual(len(options), 1, actions)
-        result = session.act("pilot:A", {"action_id": options[0], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": options[0], "pay": "auto"})
 
     def tokens(self, session):
         return tuple(card for card in session.state.cards.values()
@@ -190,8 +178,7 @@ class TokenMillRepeatTests(unittest.TestCase):
         self.activate_repeat(session, source)
         for _ in range(3):
             principal, = session.pending_principals()
-            result = session.act(principal, {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         principal, = session.pending_principals()
         before = authoritative_state_hash(session.state)
         with patch("quorune.milling.mill_cards", side_effect=GameRuleError("Failed mill witness")):
@@ -223,7 +210,7 @@ class TokenMillRepeatTests(unittest.TestCase):
             self.assertIsNone(fixed_token_mill_repeat_template(invalid, card_name=SOURCE))
         binding, _ = register_card(self.db, self.registry, SOURCE)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for capability in (TOKEN_MILL_REPEAT_CAPABILITY, *TOKEN_MILL_REPEAT_DEPENDENCIES):
@@ -252,6 +239,7 @@ class TokenMillRepeatTests(unittest.TestCase):
 
         def result(identity, zone, *, face_down=False, epoch=1):
             cards[identity] = SimpleNamespace(
+                object_id=identity, owner="A", ref=identity, is_card_object=True,
                 logical_object_id=f"{identity}@{epoch}", zone=zone,
                 type_line="Kindred Instant \u2014 Insect", face_down=face_down,
             )
@@ -265,6 +253,13 @@ class TokenMillRepeatTests(unittest.TestCase):
                                _effective_card_data=snapshot, _type_parts=type_parts)
         self.assertFalse(has_public_milled_subtype(host, MillResult("A", 1, ()), "insect"))
         self.assertFalse(has_public_milled_subtype(host, MillResult("A", 3, (private, facedown, stale)), "insect"))
+        for field, wrong in (("owner", "B"), ("is_card_object", False), ("ref", "wrong"),
+                             ("object_id", "other"), ("zone", "graveyard")):
+            with self.subTest(field=field):
+                row = result("bad", "exile")
+                setattr(cards["bad"], field, wrong)
+                self.assertFalse(has_public_milled_subtype(host, MillResult("A", 1, (row,)), "insect"))
+                self.assertEqual([], seen)
         self.assertEqual(seen, [])
         self.assertTrue(has_public_milled_subtype(host, MillResult("A", 2, (private, public)), "insect"))
         self.assertEqual(seen, ["public-kindred@1"])

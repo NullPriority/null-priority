@@ -193,7 +193,7 @@ delegated choices, and client command ID. The server rejects client-selected
 principal, seat, controller, mana side effects, effect operations, or state
 fields. WebSockets carry projections and safe lifecycle metadata, never
 checkpoints. See the [protocol reference](../reference/protocol.md) and
-generated [operation inventory](../reference/protocol-inventory.md).
+generated [operation inventory](../development/ci-pipeline.md#generated-reports).
 
 A state response captures the projected packet and lifecycle in the same
 mailbox read. The server checks the member's role and seat again before
@@ -298,8 +298,8 @@ allowance covers the model calls.
 
 The host picks an advertised model and reasoning effort, requests
 Ultrafast when offered.
-Each seat uses a pasted deck list or a public Moxfield or Archidekt
-deck. The same Commander deck validation and checked rules preparation
+Each seat uses a pasted deck list or a public deck from Moxfield, Archidekt,
+TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. The same Commander deck validation and checked rules preparation
 apply as for a human seat.
 
 The server instantiates a versioned prompt with the current seat's

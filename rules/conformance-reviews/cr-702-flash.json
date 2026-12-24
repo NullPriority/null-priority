@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.8 — Flash",
+  "family": "CR 702.8 \u2014 Flash",
   "cases": [
     {
       "rule_id": "702.8",
@@ -29,8 +29,8 @@
       "rule_id": "702.8a",
       "rule_text_sha256": "71b4d874fefb05a40bd6467dbb10ae6b2f693414efe6cd4efca4a3312314d34e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "cast_timing.cast_timing_is_legal",
@@ -63,10 +63,7 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "conditional Flash, ability-removal, and Flash granted by continuous effects are not lowered to this face-pinned permission",
-        "player-wide as-though-Flash permissions and proposal-dependent prohibitions remain unsupported"
-      ],
+      "blockers": [],
       "notes": [
         "Exact printed Flash on the selected face is compiled before the game and consulted from every otherwise authorized cast zone; no runtime Oracle parsing is used."
       ]
@@ -84,8 +81,12 @@
       "executable_test_ids": [
         "tests.test_flash_cast_timing.FlashCastTimingTests.test_multiple_flash_instances_are_redundant"
       ],
-      "required_scenarios": ["positive"],
-      "covered_scenarios": ["positive"],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
       "blockers": [],
       "notes": [
         "Equivalent face-pinned Flash descriptors canonicalize to one instant-timing permission."

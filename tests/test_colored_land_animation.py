@@ -1,5 +1,6 @@
 """CR 205.1b and 611.2a. A retaining land form survives cleanup on the same object."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from activated_oracle_fixture import ActivatedOracleFixture
@@ -24,9 +25,7 @@ class ColoredLandAnimationTests(ActivatedOracleFixture, unittest.TestCase):
                 source.acquired_control_turn_count = -1
                 land = self.add(game.engine, land_name, seat="C")
                 wrong = self.add(game.engine, "Mountain" if index else "Grizzly Bears", seat="B")
-                self.assert_closed(game, source)
-                self.prepare(game, mana=mana)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, source, mana=mana)
                 ability, = game.engine._activated_abilities(source)
                 action = f"activate:{source.ref}:{ability.ability_id}"
                 before = authoritative_state_hash(game.state)

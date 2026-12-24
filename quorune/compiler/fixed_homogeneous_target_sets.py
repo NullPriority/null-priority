@@ -55,6 +55,7 @@ _OPERATION_LIFT = {
 def _singularize_subject(value: str) -> str:
     replacements = (
         (r"\bunder their owners['’] control\b", "under its owner's control"),
+        (r"\byour opponents control\b", "an opponent controls"),
         (r"\btheir owners' hands\b", "its owner's hand"),
         (r"\btheir owner's hands\b", "its owner's hand"),
         (r"\band/or\b", "or"),
@@ -147,6 +148,7 @@ class FixedHomogeneousTargetSetTemplate:
     count_slug: str
     same_owner: bool
     mechanic_ids: tuple[str, ...]
+    shared_creature_type: bool = False
 
     def __post_init__(self) -> None:
         operation = self.singular_effect.get("op")
@@ -165,9 +167,19 @@ class FixedHomogeneousTargetSetTemplate:
             or not 0 <= self.minimum_targets <= self.maximum_targets <= 6
             or self.maximum_targets < 1
             or type(self.same_owner) is not bool
+            or type(self.shared_creature_type) is not bool
             or (
                 self.same_owner
                 and operation not in {"exile_public_graveyard_card","reanimate"}
+            )
+            or (
+                self.shared_creature_type
+                and (
+                    operation != "return_graveyard_card_to_owner_hand"
+                    or self.minimum_targets != 2
+                    or self.maximum_targets != 2
+                    or self.same_owner
+                )
             )
         ):
             raise ValueError("Fixed homogeneous target set is unsupported")
@@ -175,9 +187,10 @@ class FixedHomogeneousTargetSetTemplate:
     @property
     def template_id(self) -> str:
         owner = "-same-owner" if self.same_owner else ""
+        shared = "-shared-creature-type" if self.shared_creature_type else ""
         return (
             f"{self.singular_template_id}-fixed-{self.count_slug}"
-            f"-target-set{owner}-v1"
+            f"-target-set{owner}{shared}-v1"
         )
 
     @property
@@ -209,6 +222,8 @@ class FixedHomogeneousTargetSetTemplate:
             schema["max"] = self.maximum_targets
         if self.same_owner:
             schema["same_owner"] = True
+        if self.shared_creature_type:
+            schema["shared_creature_type"] = True
         return schema
 
     def compiled(self):
@@ -246,6 +261,10 @@ def fixed_homogeneous_target_set_effect_template(
         return None
     verb = match.group("verb").casefold()
     subject = match.group("subject")
+    shared_creature_type = False
+    if verb == "return" and " that share a creature type " in subject.casefold():
+        shared_creature_type = True
+        subject = re.sub(r" that share a creature type ", " ", subject, count=1, flags=re.IGNORECASE)
     singular_target = "another target" if match.group("other") else "target"
     singular = (
         f"{verb} {singular_target} {_singularize_subject(subject)}."
@@ -267,6 +286,7 @@ def fixed_homogeneous_target_set_effect_template(
             count_slug=count_slug,
             same_owner="from a single graveyard" in subject.casefold(),
             mechanic_ids=mechanic_ids,
+            shared_creature_type=shared_creature_type,
         )
     except ValueError:
         return None

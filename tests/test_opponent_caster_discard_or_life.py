@@ -1,21 +1,17 @@
 """Native original caster payment, effect origin and unrepresented variants."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_caster_discard_payment import CASTER_DISCARD_PAYMENT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -23,17 +19,11 @@ PROFILE = "commander_review"
 
 
 class OpponentCasterDiscardOrLifeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-caster-discard.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-caster-discard-or-life-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Painful Quandary", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="opponent-caster-discard.sqlite3",
+        sources=("opponent-caster-discard-or-life-cards.json",),
+        deck_name="Painful Quandary",
+    )
 
     def cast_original(self, seed, *, caster="B", payment=None, redirected=False):
         game = self.session(seed)
@@ -51,8 +41,7 @@ class OpponentCasterDiscardOrLifeTests(InheritedNativeFixture, unittest.TestCase
             if card is not None:
                 self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, actor=caster, active=caster)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, actor=caster, active=caster)
         self.cast(game, caster, spell, [target.ref])
         self.assertEqual(0 if caster == "A" else 1, self.trigger_count(game, source))
         self.assertEqual(["spell"] if caster == "A" else ["spell", "triggered_ability"],
@@ -77,8 +66,7 @@ class OpponentCasterDiscardOrLifeTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(initial, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("exile", game.state.cards[payment.object_id].zone)
         self.assertEqual(before_b, game.state.players["B"].life)
         self.target(game, "B", ["C"])
@@ -103,8 +91,7 @@ class OpponentCasterDiscardOrLifeTests(InheritedNativeFixture, unittest.TestCase
                 pending = self.resolve(game)
                 if mode == "decline":
                     self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))
-                    result = game.act("pilot:B", {"action_id": "choose", "cards": []})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": []})
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("hand", game.state.cards[remaining.object_id].zone)
                 else:

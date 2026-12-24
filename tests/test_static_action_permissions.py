@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
+from common import reset_rules_fixture_session
 from common import ROOT, keep_all, load_assets, make_session
+from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.card_programs import compile_card_program
@@ -55,6 +59,8 @@ from quorune.semantic_runtime.action_permissions import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -71,26 +77,15 @@ def _permanent(
     name: str = "Action Permission Fixture",
     faces: tuple[dict[str, object], ...] = (),
 ) -> CardRecord:
-    return CardRecord(
+    return minimal_card_record(
         oracle_id=f"00000000-0000-4000-8000-{suffix:012d}",
         name=name,
         mana_cost="{3}",
         mana_value=3.0,
         type_line="Artifact",
         oracle_text=text,
-        power=None,
-        toughness=None,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=(),
-        produced_mana=(),
         layout="transform" if faces else "normal",
-        released_at="2026-01-01",
-        legalities={"commander": "legal"},
         faces=faces,
-        raw={},
     )
 
 
@@ -605,9 +600,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -618,14 +611,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
             seed=seed,
         )
         keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return reset_rules_fixture_session(session)
 
     @staticmethod
     def card(engine, owner: str, name: str):
@@ -711,6 +697,8 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         crucible.phased_out = True
         self.assertFalse(engine._compiled_land_play_permission("B", land))
         crucible.phased_out = False
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": land.ref, "from": "graveyard"})
         self.assertEqual("battlefield", land.zone)
 
@@ -864,18 +852,13 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
             if action.get("kind") == "play_land"
             and action.get("card") == land.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": action["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", land.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "graveyard-land-play-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "graveyard-land-play-replay")
 
 
 class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
@@ -884,9 +867,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -1003,16 +984,11 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"action_id": cast["id"], "pay": "auto"},
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "library-top-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "library-top-cast-replay")
 
         public_session = self.session(116_313_005)
         public_source = self.add_card(
@@ -1093,11 +1069,10 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             if action.get("kind") == "play_land"
             and action.get("card") == top_land.ref
         )
-        result = land_session.act(
+        result = scenario.accepted_action(self, land_session.act,
             "pilot:B",
             {"action_id": land_action["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", top_land.zone)
 
     def test_library_top_offer_commit_and_stale_identity_rollback(self):
@@ -1136,11 +1111,10 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         engine.move_card(replacement.object_id, "library", log=False)
         self.assertFalse(engine._compiled_zone_cast_permission("B", top))
         stack_before = list(engine.state.stack)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:B",
             {"action_id": stale_action_id, "pay": "auto"},
         )
-        self.assertFalse(result.ok)
         self.assertIn("zone permission", result.summary)
         self.assertEqual(stack_before, engine.state.stack)
         self.assertEqual("library", top.zone)
@@ -1186,6 +1160,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("land-play-quota:0", offered_land["land_play_permission"])
         self.assertNotIn("land_play_permission", offered_land.get("choice_schema", {}))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {
@@ -1228,8 +1204,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:B", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action_id})
         self.assertEqual(0, len(land_play_permission_options(engine, "B")))
         self.assertEqual(1, len(land_play_permission_options(engine, "A")))
         self.assertEqual(
@@ -1238,11 +1213,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 "lands"
             ],
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-land-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-land-replay")
 
     def test_shared_static_land_allowance_is_independent_per_turn_and_replays(self):
         for index, (actor, allowance) in enumerate((("A", 3), ("C", 2))):
@@ -1281,16 +1252,11 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                         before = authoritative_state_hash(session.state)
                         self.assertFalse(session.act("pilot:B", command).ok)
                         self.assertEqual(before, authoritative_state_hash(session.state))
-                    accepted = session.act(principal, command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, principal, command)
                 self.assertEqual((), land_play_permission_options(engine, actor))
                 self.assertEqual("hand", lands[-1].zone)
                 self.assertEqual(2, len(land_play_permission_options(engine, "D")))
-                with tempfile.TemporaryDirectory() as temporary:
-                    record_dir = Path(temporary) / "shared-static-land-replay"
-                    session.save(record_dir)
-                    replay = replay_record(record_dir, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "shared-static-land-replay")
 
     def test_shared_static_land_allowance_tracks_effective_provider_presence(self):
         session = self.session(116_313_059)
@@ -1304,6 +1270,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             ref="shared-land-consumed", zone="hand",
         )
         self.prepare_main(session, "B")
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": land.ref, "from": "hand"})
         self.assertEqual((1, 1), land_play_accounting(engine, "B"))
         engine.change_control(source.object_id, "C", reason="shared land authority witness")
@@ -1354,8 +1322,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         engine = session.engine
         for land in lands[:2]:
             action = offered_action(session, land)
-            result = session.act("pilot:B", {"action_id": action["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual((), land_play_permission_options(engine, "B"))
         engine.move_card(source.object_id, "graveyard", log=False)
         engine.move_card(source.object_id, "battlefield", controller="B", log=False)
@@ -1368,6 +1335,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         session, (source,), lands = fixture(116_313_008)
         engine = session.engine
         _first, extra = land_play_permission_options(engine, "B")
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {
@@ -1381,6 +1350,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
 
         engine.move_card(source.object_id, "battlefield", controller="B", log=False)
         self.assertEqual(1, len(land_play_permission_options(engine, "B")))
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": lands[1].ref, "from": "hand"})
         self.assertEqual((), land_play_permission_options(engine, "B"))
 
@@ -1388,6 +1359,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         engine = session.engine
         self.assertEqual(3, len(land_play_permission_options(engine, "B")))
         for expected_remaining, land in zip((2, 1, 0), lands[:3]):
+            engine.permissions.invalidate_current()
+            engine.state.pending_decision = None
             engine._play_land("B", {"card": land.ref, "from": "hand"})
             self.assertEqual(
                 expected_remaining,
@@ -1427,7 +1400,10 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(2, len(land_play_permission_options(engine, "B")))
         engine.move_card(lands[0].object_id, "hand", log=False)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land("B", {"card": lands[0].ref, "from": "hand"})
+        engine.pump()
         self.assertEqual(1, len(land_play_permission_options(engine, "B")))
         for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
             self.assertEqual(
@@ -1549,6 +1525,8 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         self.assertEqual((), land_play_permission_options(engine, "B"))
         engine.move_card(source.object_id, "battlefield", controller="B", log=False)
         current_legacy_slot = additional_land_play_permission_slots(engine, "B")[0]
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._play_land(
             "B",
             {
@@ -1619,17 +1597,12 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 if action.get("kind") == "play_land"
                 and action.get("card") == land.ref
             )
-            result = session.act("pilot:B", {"action_id": action["id"]})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
             self.assertEqual(
                 expected_remaining,
                 len(land_play_permission_options(engine, "B")),
             )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-land-origins-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-land-origins-replay")
 
     def test_current_ability_removal_suppresses_library_permissions(self):
         session = self.session(116_313_004)
@@ -1697,17 +1670,11 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
 
 
 class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'qualified-library-top.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures' / name for name in (
-            'bound-effect-program-cards.json', 'public-library-action-permission-cards.json',
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Qualified library top', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='qualified-library-top.sqlite3',
+        sources=('bound-effect-program-cards.json', 'public-library-action-permission-cards.json'),
+        deck_name='Qualified library top',
+    )
 
     def add_top(self, session, name, ref='qualified-top'):
         card = self.add(session.engine, name, zone='library', ref=ref)
@@ -1728,8 +1695,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def take(self, session, action, **response):
         self.assertIsNotNone(action)
-        result = session.act('pilot:A', {'action_id': action['id'], **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id'], **response})
 
     def attach(self, session, source, bearer, suffix):
         self.priority(session, 'A')
@@ -1752,9 +1718,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
                 top = self.add_top(session, 'Lightning Bolt', 'history-top')
                 for creature in (source, other):
                     creature.acquired_control_turn_count = -1
-                self.assert_closed(session, source)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source)
                 self.assertEqual([top.ref], self.known_top(session))
                 self.assertEqual([], self.known_top(session, 'D'))
                 self.assertIsNone(self.offer(session, top, 'cast'))
@@ -1875,9 +1839,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
                 source = self.add(session.engine, 'Summoning Materia')
                 bearer = self.add(session.engine, 'Grizzly Bears', ref='materia-bearer')
                 spell = self.add_top(session, name)
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 5, 'G': 4, 'R': 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 5, 'G': 4, 'R': 3})
                 self.assertEqual([spell.ref], self.known_top(session))
                 self.assertIsNone(self.offer(session, spell, 'cast'))
                 self.attach(session, source, bearer, '')
@@ -1897,9 +1859,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(session.engine, 'Forest', seat='C', ref='second-opponent-land')
         rain = self.add(session.engine, 'Stone Rain', zone='hand')
         top = self.add_top(session, 'Forest')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'R': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'R': 1})
         self.assertEqual([top.ref], self.known_top(session))
         self.assertIsNone(self.offer(session, top, 'play_land'))
         self.cast(session, 'A', rain, [own.ref])
@@ -1917,9 +1877,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         growth = self.add(session.engine, 'Battlegrowth', zone='hand')
         spell = self.add_top(session, 'Grizzly Bears', 'coven-spell')
         land = self.add_top(session, 'Forest')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'G': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'G': 2})
         self.take(session, self.offer(session, land, 'play_land'))
         self.assertIsNone(self.offer(session, spell, 'cast'), 'Two distinct powers cannot satisfy Coven')
         self.cast(session, 'A', growth, [bear.ref])
@@ -1941,9 +1899,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         draw = self.add(session.engine, 'Reach Through Mists', zone='hand')
         elf = self.add_top(session, 'Elvish Mystic', 'chosen-library-elf')
         bear = self.add_top(session, 'Grizzly Bears', 'not-chosen-library-bear')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'G': 4, 'U': 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'G': 4, 'U': 4})
         self.assertEqual([], self.known_top(session))
         self.cast(session, 'A', source)
         decision = self.resolve(session)
@@ -1966,9 +1922,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         source = self.add(session.engine, 'Radha, Heart of Keld')
         next_land = self.add_top(session, 'Forest', 'second-radha-land')
         top = self.add_top(session, 'Forest', 'first-radha-land')
-        self.assert_closed(session, source)
-        self.prepare(session)
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source)
         self.assertEqual([top.ref], self.known_top(session))
         action = self.offer(session, top, 'play_land')
         before = authoritative_state_hash(session.state)
@@ -1985,9 +1939,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         cheap = self.add_top(session, 'Lightning Bolt', 'ineligible-next-spell')
         spell = self.add_top(session, 'Blaze', 'announced-x-library-spell')
         land = self.add_top(session, 'Forest')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 4, 'R': 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 4, 'R': 2})
         self.take(session, self.offer(session, land, 'play_land'))
         self.assertEqual([spell.ref], self.known_top(session))
         self.assertEqual([], self.known_top(session, 'B'))
@@ -2001,8 +1953,7 @@ class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:A', {**command, 'x': 2}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', {**command, 'x': 3})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {**command, 'x': 3})
         self.assertEqual(3, session.state.stack[-1].x_value)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(37, session.state.players['B'].life)

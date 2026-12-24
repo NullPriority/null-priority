@@ -1,5 +1,6 @@
 """Exact mana X and simultaneous per-model copy testing with original objects."""
 
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -10,11 +11,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -39,10 +38,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "multicopy.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mirrorworks Witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Mirrorworks Witness")
 
     def _scene(self, seed):
         game = self.session(seed)
@@ -52,8 +48,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
         offboard = self.add(game.engine, "Stone Owl", seat="D", zone="graveyard", ref="OFFBOARD")
         for card in (spell, artifact, creature, offboard):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"U": 1, "C": 4})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"U": 1, "C": 4})
         return game, spell, artifact, creature, offboard
 
     def _submit(self, game, spell, x, refs):
@@ -67,8 +62,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
             with self.subTest(x=x, refs=refs):
                 self.assertFalse(self._submit(game, spell, x, refs).ok)
                 self.assertEqual(original, authoritative_state_hash(game.state))
-        result = self._submit(game, spell, 2, [artifact.ref, creature.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 2, [artifact.ref, creature.ref])
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         copies = [card.printed_name for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
@@ -77,8 +71,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
 
     def test_invalidated_original_target_cannot_create_copies_and_zero_remains_legal(self):
         game, spell, artifact, creature, _ = self._scene(904111)
-        result = self._submit(game, spell, 2, [artifact.ref, creature.ref])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 2, [artifact.ref, creature.ref])
         game.engine.move_card(artifact.object_id, "graveyard", reason="Invalidate one of the original selected slots")
         self.checkpoint(game)
         self.assertIsNone(self.resolve(game))
@@ -87,8 +80,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
         self.replay(game, load=True)
 
         game, spell, *_ = self._scene(905111)
-        result = self._submit(game, spell, 0, [])
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._submit, game, spell, 0, [])
         self.assertIsNone(self.resolve(game))
         self.assertFalse(any(card.is_token for card in game.state.cards.values()))
 

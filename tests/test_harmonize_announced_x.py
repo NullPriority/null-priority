@@ -1,18 +1,16 @@
 """Harmonize quotes one current optional tap and retains announced search X."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.harmonize import (
     ANNOTATION, CAPABILITY, FIXED_MANA_CAPABILITY, FIXED_MANA_HANDLER_ID, FIXED_MANA_VERSION,
     HANDLER_ID, HarmonizeSpec, HarmonizeTapPayment,
@@ -20,8 +18,6 @@ from quorune.harmonize import (
 from quorune.haste import is_summoning_sick
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Nature's Rhythm"
@@ -29,24 +25,17 @@ PROFILE = "commander_review"
 
 
 class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "harmonize-announced-x.sqlite3"
-        fixtures = ROOT / "tests" / "fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "ability-source-counter-cards.json",
-            fixtures / "activation-result-views-cards.json",
-            fixtures / "announced-x-library-search-cards.json",
-            fixtures / "harmonize-announced-x-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Harmonize announced X", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="harmonize-announced-x.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "ability-source-counter-cards.json",
+            "activation-result-views-cards.json",
+            "announced-x-library-search-cards.json",
+            "harmonize-announced-x-cards.json",
+        ),
+        deck_name="Harmonize announced X",
+    )
 
     def start(self, game, spell, *, mana, b_mana=None):
         game.state.config.semantic_policy = "trusted_only"
@@ -96,8 +85,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {**command, "x": 1})
         self.reject(game, "A", {**command, "tap_cost_cards": [foreign.ref]})
         self.reject(game, "A", {**command, "cost_option": "harmonize"})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(0, game.state.players["A"].mana_pool["R"])
         self.assertTrue(game.state.cards[creature.object_id].tapped)
         self.assertFalse(game.state.cards[foreign.object_id].tapped)
@@ -145,8 +133,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
                 response = {
                     "action_id": offer["id"], "cost_option": "harmonize", "pay": "auto", "targets": targets,
                 }
-                result = game.act("pilot:A", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", response)
                 self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
                 current = game.state.cards[spell.object_id]
                 self.assertEqual("stack", current.zone)
@@ -213,8 +200,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
             ("A", {**command, "cost_option": "harmonize"}),
         ):
             self.reject(game, principal, submission)
-        outcome = game.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[creature.object_id].tapped)
         self.assertFalse(game.state.cards[foreign.object_id].tapped)
         self.assertEqual(0, game.state.players["A"].mana_pool["G"])
@@ -247,8 +233,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(game.state.cards[creature.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         self.assertEqual([], self.search(game, 1))
-        outcome = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         self.replay(game, load=True)
@@ -267,12 +252,10 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, CARD, zone="hand")
         found = self.add(game.engine, "Llanowar Elves", zone="library")
         self.start(game, spell, mana={"C": 1, "G": 2})
-        result = game.act("pilot:A", self.cast_command(game, spell, "normal", 1))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.cast_command(game, spell, "normal", 1))
         self.assertNotIn(ANNOTATION, game.state.cards[spell.object_id].annotations)
         self.assertEqual([found.ref], self.search(game, 1))
-        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("library", "graveyard"), tuple(game.state.cards[card.object_id].zone for card in (found, spell)))
         self.replay(game, load=True)
@@ -282,8 +265,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, CARD, zone="graveyard")
         counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
         self.start(game, spell, mana={"C": 1, "G": 4}, b_mana={"U": 2})
-        result = game.act("pilot:A", self.cast_command(game, spell, "harmonize", 1))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self.cast_command(game, spell, "harmonize", 1))
         original, = game.state.stack
         copy = game.engine._copy_stack_item(controller="A", target=original, targets=(), target_groups={},
                                             reason="Harmonize original-copy disposition fixture")
@@ -295,8 +277,7 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exile", game.state.cards[spell.object_id].zone)
         game = self.replay(game, load=True)
         self.assertEqual([], self.search(game, 1))
-        outcome = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertNotIn(copy.card_object_id, game.state.players["A"].zones["exile"])
         self.replay(game, load=True)

@@ -1,3 +1,5 @@
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -143,8 +145,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
 
     def _reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _choose(self, game, seat, card):
@@ -198,6 +199,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         token = engine._resolve_object("C", token_ref, zones={"battlefield"})
         low_c = self.add(engine, "Walking Corpse", seat="C", ref="mana-low-c")
         walker = self.add(engine, "The Wanderer", seat="B")
+        walker.counters["loyalty"] = 5
         creature = self.add(engine, "Hill Giant", seat="B")
         low_b = self.add(engine, "Walking Corpse", seat="B", ref="mana-low-b")
         protected = self.add(engine, "Ancient Brontodon", seat="D", ref="mana-protected-d")
@@ -255,8 +257,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
         for forbidden in (token_ref, wrong_color.ref, opponent_price.ref, absent.ref):
             self._reject(game, "A", {**command, "sacrifice_cards": [forbidden]})
-        paid = game.act("pilot:A", {**command, "sacrifice_cards": [payment.ref]})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {**command, "sacrifice_cards": [payment.ref]})
         self.assertEqual("graveyard", self._zone(game, payment))
         self.assertEqual("battlefield", self._zone(game, opponent_price))
         self.assertEqual([], game.state.stack[-1].targets)
@@ -286,17 +287,15 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
             },
         )
         attacker = engine._resolve_object("A", attacker_ref, zones={"battlefield"})
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda session: session.state.priority_player == "D")
         offer = self.action(game, "D", spell)
         option, = (row for row in offer["cost_options"] if row["id"] == "plain-alternative-ab1")
-        accepted = game.act("pilot:D", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:D", {
             "action_id": offer["id"], "cost_option": option["id"],
             "pay": "auto", "sacrifice_cards": [price.ref],
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("choice.apnap", self.resolve(game).kind)
         for seat, card in (*commanders.items(), ("C", sacrifice_c)):
             self.assertEqual([card.ref], self._options(game, seat)["options"])
@@ -307,8 +306,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         for seat in "AB":
             decision = game.state.pending_decision
             self.assertEqual(("state.commander_zone", [seat]), (decision.kind, decision.actors))
-            accepted = game.act("pilot:" + seat, {"action_id": "command"})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "command"})
         decision = game.state.pending_decision
         self.assertEqual(("priority", ["A"]), (decision.kind, decision.actors))
         self.assertEqual("declare_attackers", game.state.step)
@@ -327,6 +325,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         game = self.session(77134001)
         doom = self.add(game.engine, DOOM, zone="hand")
         prevention = self.add(game.engine, "The Wanderer", seat="B")
+        prevention.counters["loyalty"] = 5
         first = self.add(game.engine, "Ancient Brontodon", seat="B")
         tied = self.add(game.engine, "Ancient Brontodon", seat="B", ref="other-highest-b")
         low = self.add(game.engine, "Walking Corpse", seat="B")
@@ -388,8 +387,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         self.priority(game, "A")
         action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                    if row["id"].startswith("activate:" + source.ref + ":")]
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual("graveyard", self._zone(game, source))
         self.assertEqual("choice.apnap", self.resolve(game).kind)
         self.assertEqual([chosen.ref], self._options(game, "C")["options"])
@@ -407,8 +405,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         life = self.add(game.engine, "Revitalize", zone="hand")
         for card in (source, life):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 1, "W": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 1, "W": 1})
         self.cast(game, "A", life)
         self.assertEqual(["spell", "triggered_ability"], [item.kind for item in game.state.stack])
         self.resolve_top(game)
@@ -433,7 +430,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (SACRIFICE, MAXIMUM, HISTORY):

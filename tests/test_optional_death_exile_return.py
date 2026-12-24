@@ -1,35 +1,25 @@
 """Greenwarden returns an original target only after its optional source exile commits."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_death_exile_return import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Greenwarden of Murasa"
 
 
 class OptionalDeathExileReturnTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "optional-death-exile-return.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/optional-death-exile-return-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Optional death exile", [DeckEntry(commander, 1, "commander"),
-                                                             DeckEntry("Plains", 30)], [commander])
+    setUpClass = native_database_setup(
+        filename="optional-death-exile-return.sqlite3",
+        sources=("optional-death-exile-return-cards.json",),
+        deck_name="Optional death exile",
+    )
 
     def test_exact_two_original_triggers_and_native_death_owner_in_each_profile(self):
         from _quorune_rules_native import GraveyardReturnChoiceCompiler

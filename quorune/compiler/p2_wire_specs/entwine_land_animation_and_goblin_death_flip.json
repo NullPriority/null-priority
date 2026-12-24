@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "entwine-land-animation-rude-awakening",
+      "card_name": "Rude Awakening",
+      "face_name": "Rude Awakening",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one —"
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "rude-awakening-entwine-modal-v1",
+          "effects": [
+            {
+              "op": "rude_awakening_entwine_lands",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "entwine",
+            "modal-choose-one",
+            "untap-all-controlled-lands",
+            "animate-controlled-lands-2-2",
+            "cr-302-6",
+            "cr-514-2",
+            "cr-611-2c",
+            "cr-613-1d",
+            "cr-613-4b",
+            "cr-700-2a",
+            "cr-701-21a",
+            "cr-702-42a"
+          ],
+          "capability_deps": [
+            "spell.entwine_untap_or_animate_lands"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RudeAwakeningChoiceHandler: choose untap all lands you control, animate all lands you control into 2/2 creatures that are still lands until end of turn, or both when entwined for {2}{G}, locking in the affected lands at resolution and honoring summoning sickness."
+        },
+        {
+          "match": {
+            "startswith": "• Untap all lands you control."
+          },
+          "node_index": 1,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "rude-awakening-mode-untap-lands-v1",
+          "effects": [],
+          "mechanics": [
+            "untap-all-controlled-lands",
+            "cr-701-21a"
+          ],
+          "capability_deps": [
+            "spell.entwine_untap_or_animate_lands"
+          ],
+          "lowerable": true,
+          "reason": "First modal branch executed by rude_awakening_entwine_lands when mode is untap or entwined."
+        },
+        {
+          "match": {
+            "startswith": "• Until end of turn, lands you control become 2/2 creatures that are still lands."
+          },
+          "node_index": 2,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "rude-awakening-mode-animate-lands-v1",
+          "effects": [],
+          "mechanics": [
+            "animate-controlled-lands-2-2",
+            "cr-302-6",
+            "cr-514-2",
+            "cr-611-2c",
+            "cr-613-1d",
+            "cr-613-4b"
+          ],
+          "capability_deps": [
+            "spell.entwine_untap_or_animate_lands"
+          ],
+          "lowerable": true,
+          "reason": "Second modal branch executed by rude_awakening_entwine_lands when mode is animate or entwined."
+        },
+        {
+          "match": {
+            "startswith": "Entwine {2}{G}"
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": null,
+          "cost": {
+            "entwine": {
+              "mana_cost": "{2}{G}"
+            }
+          },
+          "template_id": "rude-awakening-entwine-cost-v1",
+          "effects": [],
+          "mechanics": [
+            "entwine",
+            "cr-702-42a"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.entwine_fixed_modes",
+            "spell.entwine_untap_or_animate_lands"
+          ],
+          "lowerable": true,
+          "reason": "Additional entwine cost {2}{G} bound to Rude Awakening modal spell execution."
+        }
+      ]
+    },
+    {
+      "handler_id": "goblin-death-flip-skirk-drill-sergeant",
+      "card_name": "Skirk Drill Sergeant",
+      "face_name": "Skirk Drill Sergeant",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever this creature or another Goblin dies, you may pay {2}{R}."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.dies",
+          "template_id": "skirk-drill-sergeant-goblin-death-flip-v1",
+          "effects": [
+            {
+              "op": "skirk_drill_sergeant_goblin_death_flip",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "dies-trigger-self-or-subtype",
+            "optional-mana-payment",
+            "reveal-top-library",
+            "conditional-permanent-to-battlefield",
+            "else-graveyard",
+            "cr-110-4a",
+            "cr-118-12",
+            "cr-404-2",
+            "cr-603-10a",
+            "cr-700-4",
+            "cr-701-16a"
+          ],
+          "capability_deps": [
+            "trigger.goblin_dies_pay_reveal_top_battlefield_or_graveyard"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SkirkDrillSergeantChoiceHandler: whenever this creature or another Goblin dies, controller may pay {2}{R}; if paid, reveals the top card of their library, putting it onto the battlefield if it is a Goblin permanent card or into their graveyard otherwise."
+        }
+      ]
+    }
+  ]
+}

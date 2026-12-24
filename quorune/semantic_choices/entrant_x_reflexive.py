@@ -8,9 +8,9 @@ from ..rules.entrant_x_reflexive import (
 )
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import (
-    OptionalVariableManaChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OptionalVariableManaChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import requested_preparation
 
 
 def _maximum_payable_generic(host, payer):
@@ -56,12 +56,10 @@ def _quoted_x_payment(effect, *, payer):
 def prepare_entrant_x_payment(effect, context):
     if context.actor != context.stack_controller or context.actor not in context.query.active_seats:
         raise SemanticChoiceError("Entrant payment requires its resolving controller")
-    return SemanticChoicePreparation(
-        request=SemanticChoiceRequest(
-            prompt="You may pay X mana to trigger counters on the creature that entered.",
-            choice=OptionalVariableManaChoice(_quoted_x_payment(effect, payer=context.actor)),
-            public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana"}),
-        ),
+    return requested_preparation(
+        prompt="You may pay X mana to trigger counters on the creature that entered.",
+        choice=OptionalVariableManaChoice(_quoted_x_payment(effect, payer=context.actor)),
+        public_context=FrozenMap({"stack": context.stack_ref, "payment_kind": "mana"}),
         continuation_effect=FrozenMap(effect),
     )
 
@@ -70,6 +68,13 @@ def complete_entrant_x_payment(continuation, response, query):
     actor = continuation.semantic_frame.controller
     if actor not in query.active_seats:
         raise SemanticChoiceError("Entrant payment requires its resolving controller")
+    return quoted_entrant_completion(continuation, response, actor)
+
+
+def quoted_entrant_completion(continuation, response, actor):
+    """Reconstruct the same closed consequence for live and suspended choices."""
+    if actor != continuation.semantic_frame.controller:
+        raise SemanticChoiceError("Entrant payment changed its controller")
     bound = _quoted_x_payment(continuation.effect, payer=actor)
     pay, amount = response.get("pay"), response.get("x")
     if type(pay) is not bool:
@@ -89,4 +94,5 @@ def complete_entrant_x_payment(continuation, response, query):
     return SemanticChoiceCompletion(intents=(*payment, QueueReflexiveTriggerIntent(
         controller=actor, parent_stack_ref=continuation.stack_ref,
         program=FrozenMap(entrant_x_child().to_dict()), paid_mana=amount,
+        payment_receipts=QueueReflexiveTriggerIntent.entrant_receipts(continuation.stack_ref),
     )))

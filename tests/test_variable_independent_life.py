@@ -1,4 +1,7 @@
 from __future__ import annotations
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.3i/119/608.2h: a printed gain of X stays independent of losses."""
 
@@ -71,7 +74,7 @@ class VariableIndependentLifeCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        original = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner in ('quantity_expression.declared_effect_amount', 'quantity_expression.public_query_effect_amount'):
@@ -88,32 +91,23 @@ class VariableIndependentLifeCompilerTests(unittest.TestCase):
 
 
 import json
-from pathlib import Path
-import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 
 
 class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name)/'independent-life.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/variable-independent-life-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Independent life', [DeckEntry('Isamaru, Hound of Konda', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 14)], ['Isamaru, Hound of Konda'])
+    setUpClass = native_fixture.native_database_setup(
+        filename='independent-life.sqlite3',
+        sources=('bound-effect-program-cards.json', 'variable-independent-life-cards.json'),
+        deck_name='Independent life',
+        land='Generic Bound Plains',
+        land_count=14,
+    )
 
     def reject(self, s, seat, command):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def test_actual_bladecrafter_uses_death_power_and_locked_controller_for_one_gain(self):
@@ -127,8 +121,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         for card in (source, theft, orrery, growth, kill):
             self.assert_closed(s, card)
         s.state.players['B'].mana_pool.update({'R': 1, 'B': 2, 'C': 3})
-        self.prepare(s, mana={'G': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'G': 1})
         self.cast(s, 'B', theft, [source.ref])
         self.resolve_top(s)
         self.cast(s, 'A', growth, [source.ref])
@@ -156,8 +149,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         for card in (spell, green, white, other_green, kill):
             self.assert_closed(s, card)
         s.state.players['B'].mana_pool.update({'B': 2, 'C': 1})
-        self.prepare(s, mana={'B': 1, 'C': 4})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'B': 1, 'C': 4})
         self.cast(s, 'A', spell, [])
         self.resolve_top(s)
         self.cast(s, 'B', kill, [green.ref])
@@ -174,9 +166,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         spell = self.add(s.engine, 'Fell Beast of Mordor', zone='hand')
         bodies = [self.add(s.engine, 'Memnite', ref='devoured-'+str(i)) for i in range(2)]
         pride = self.add(s.engine, "Ajani's Pridemate")
-        self.assert_closed(s, spell)
-        self.prepare(s, mana={'B': 2, 'C': 2})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, spell, mana={'B': 2, 'C': 2})
         self.cast(s, 'A', spell, [])
         decision = self.resolve(s)
         self.assertEqual('replacement.order', decision.kind)
@@ -187,8 +177,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         command = {'action_id': 'choose', 'replacement': option['id'],
             'replacement_objects': [body.ref for body in bodies]}
         self.reject(s, 'B', command)
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
         self.resolve(s)
         return s, spell, bodies, pride
 
@@ -210,10 +199,9 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(1, self.trigger_count(s, spell))
         trigger_ref = s.state.stack[-1].ref
         self.priority(s, 'B')
-        result = s.act('pilot:B', {
+        result = scenario.accepted_action(self, s.act, 'pilot:B', {
             'action_id': 'concede', 'choices': {'confirm_concede': True},
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(s.state.players['B'].in_game)
         # CR 800.4a removes the departed player's stack objects, but this
         # surviving controller's trigger must reach ordinary revalidation.
@@ -239,8 +227,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         land = self.add(s.engine, 'Generic Bound Plains', ref='combat-white-source')
         for card in (source, *own, other, blink):
             self.assert_closed(s, card)
-        self.prepare(s, mana={'W': 1})
-        self.checkpoint(s)
+        scenario.prepare_checkpoint(self, s, mana={'W': 1})
         original = source.logical_object_id
         self.attack(s, [(source, 'B')])
         self.priority(s, 'A')
@@ -249,8 +236,7 @@ class VariableIndependentLifeNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(1, len(offered), offered)
         payment = {'action_id': offered[0]['id'], 'pay': 'auto'}
         self.reject(s, 'B', payment)
-        accepted = s.act('pilot:A', payment)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:A', payment)
         self.cast(s, 'A', blink, [source.ref])
         self.resolve_top(s)
         self.assertNotEqual(original, s.state.cards[source.object_id].logical_object_id)

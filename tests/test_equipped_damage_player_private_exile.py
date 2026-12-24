@@ -1,24 +1,21 @@
 """The Equipment controller owns the private replayable permission."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_self_public_zone_casting as self_zone
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_exile_model import DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.private_opponent_top_exile import current_private_top_exile_permission
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Dream-Thief's Bandana"
@@ -28,21 +25,18 @@ ORACLE_ID = "3c958b5f-680b-45fc-8c3d-27b23677436e"
 class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase):
     prepare = self_zone.SelfPublicZoneRuntimeTests.prepare
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "damage-private-exile.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/inherited-rule-composition-cards.json",
-            ROOT / "tests/fixtures/attachment-damage-cards.json",
-            ROOT / "tests/fixtures/equipped-damage-player-private-exile-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipment exile", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="damage-private-exile.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "inherited-rule-composition-cards.json",
+            "attachment-damage-cards.json",
+            "equipped-damage-player-private-exile-cards.json",
+        ),
+        deck_name="Equipment exile",
+        land="Generic Bound Plains",
+        land_count=20,
+    )
 
     def test_original_and_nearby_role_or_payment_sentences(self):
         card = self.db.by_oracle_id(ORACLE_ID)
@@ -68,7 +62,7 @@ class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "attachment.reference.current_or_lki").update(
             status="blocked", blockers=["Withdraw the attached damage identity"],
         )
@@ -99,10 +93,7 @@ class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase)
         removal = self.add(host, "Disenchant", seat="C", zone="hand", ref="bandana-removal")
         self.add(host, "Generic Bound Plains", seat="C", ref="bandana-removal-white")
         self.add(host, "Wastes", seat="C", ref="bandana-removal-generic")
-        self.assert_closed(game, source)
-        self.assert_closed(game, top)
-        self.prepare(game, actor=attacker, active=attacker)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, top, actor=attacker, active=attacker)
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.attackers")
         result = game.act("pilot:" + attacker, {"action_id": "attack", "attackers": {body.ref: damaged}})
         self.assertTrue(result.ok, result.summary)
@@ -161,8 +152,7 @@ class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase)
         self.assert_only_equipment_controller_sees(game, top)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "priority" and s.state.priority_player == "A")
-        result = game.act("pilot:A", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "concede", "confirm_concede": True})
         current = game.state.cards[top.object_id]
         self.assertEqual("exile", current.zone)
         self.assertTrue(current.face_down)

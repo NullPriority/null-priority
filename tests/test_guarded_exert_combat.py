@@ -1,4 +1,7 @@
 """First Exert of an incarnation, current untap group and exact combat replay."""
+import native_database_fixture as native_fixture
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -10,13 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exert_model import EXERT_FIRST_THIS_TURN_CAPABILITY, ExertAttackSpec
 from quorune.extra_combat_model import EXTRA_COMBAT_OTHER_CREATURES_CAPABILITY, ExtraCombatUntap, decode_extra_combat_effect
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history import incarnation_exerted_this_turn
 from quorune.turn_history_model import EXERTED_PERMANENT_EVENT, TurnHistory, TurnHistoryEvent
 from scripts.build_test_database import build_fixture_database
@@ -38,20 +38,17 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
         blocker_c = self.add(game.engine, "Grizzly Bears", seat="C", ref="anzrag-extra-blocker")
         self.assert_closed(game, anzrag)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 3, "R": 2, "G": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 3, "R": 2, "G": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in actions if row["id"].startswith(f"activate:{anzrag.ref}:"))
-        activated = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
 
         def require_real_block(seat, blocker):
             self.until(game, lambda g: g.state.pending_decision is not None and g.state.pending_decision.kind == "combat.blockers")
             before = authoritative_state_hash(game.state)
-            omitted = game.act("pilot:" + seat, {"action_id": "block", "blocks": {}})
-            self.assertFalse(omitted.ok, omitted.summary)
+            omitted = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "block", "blocks": {}})
             self.assertEqual(before, authoritative_state_hash(game.state))
             accepted = game.act("pilot:" + seat, {"action_id": "block", "blocks": {blocker.ref: anzrag.ref}})
             self.assertTrue(accepted.ok, accepted.summary)
@@ -90,8 +87,7 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
                 lands = [self.add(game.engine, "Generic Bound Plains", ref=f"tapped-land-{n}") for n in range(2)]
                 for land in lands:
                     land.tapped = True
-                self.prepare(game, mana=price)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana=price)
                 ability, = (a for a in game.engine._activated_abilities(source) if a.exert_source)
                 with self.assertRaises(ValueError):
                     replace(ability, tap_source=False)
@@ -111,8 +107,7 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
                 if command.get("targets"):
                     self.assertFalse(game.act("pilot:A", {**command, "targets": ["B"]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 current = game.state.cards[source.object_id]
                 self.assertTrue(current.tapped)
                 self.assertEqual(["A"], current.annotations[EXERT_PLAYER_ANNOTATION])
@@ -157,20 +152,19 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
             grammar.must_be_blocked_each_combat_subject.return_value = None
             self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "guarded-exert-combat.sqlite3"
-        build_fixture_database([FIXTURES / name for name in (
-            "guarded-exert-combat-cards.json", "exert-cards.json", "empty-permanent-cards.json",
-            "activation-result-views-cards.json", "bound-effect-program-cards.json", "anzrag-extra-combat-cards.json",
-        )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Guarded Exert and combat phases", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_fixture.native_database_setup(
+        filename='guarded-exert-combat.sqlite3',
+        sources=(
+            'guarded-exert-combat-cards.json',
+            'exert-cards.json',
+            'empty-permanent-cards.json',
+            'activation-result-views-cards.json',
+            'bound-effect-program-cards.json',
+            'anzrag-extra-combat-cards.json',
+        ),
+        deck_name='Guarded Exert and combat phases',
+        land='Generic Bound Plains',
+    )
 
     def test_guard_and_other_creature_result_bind_independently(self):
         card = self.db.lookup(CARD, fuzzy=False)
@@ -248,8 +242,7 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
         choices = self.keys(game)
         command = {"action_id": "attack", "attackers": {card.ref: "B" for card in actors},
                    "exert": {card.ref: [choices[card.ref]] for card in exert}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_native_extra_combat_untaps_other_creatures_and_refuses_repeat_after_untap(self):
         game = self.session(701435001)
@@ -261,8 +254,7 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Forest")
         for card in (source, untap):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.offer(game)
         offered = self.keys(game)
         self.assertIn(source.ref, offered)
@@ -307,8 +299,7 @@ class GuardedExertCombatTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, "Island", seat="B")
         for card in (first, second, bounce):
             self.assert_closed(game, card)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.offer(game)
         self.declare(game, (first, second), (first, second))
         self.until(game, lambda g: g.state.pending_decision.kind == "priority" and len(g.state.stack) == 2)
@@ -356,11 +347,7 @@ class FirstSourceAttackExtraCombatTests(InheritedNativeFixture, unittest.TestCas
             fixtures.append(piece)
         db = folder / "first-source-attack-extra-combat.sqlite3"
         build_fixture_database(fixtures, db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("First source attack", [DeckEntry(commander, 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+        native_fixture.finish_native_database(cls, db, deck_name='First source attack', land='Generic Bound Plains')
 
     def test_aurelia_untaps_current_creatures_and_replays_the_grant_after_departure(self):
         game = self.session(50835011)
@@ -376,8 +363,7 @@ class FirstSourceAttackExtraCombatTests(InheritedNativeFixture, unittest.TestCas
         for card in (source, bounce, observer):
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.attack(game, [(source, "B")])
         self.assertEqual([source.object_id, observer.object_id], [item.source_object_id for item in game.state.stack])
         self.assertTrue({"flying", "vigilance", "haste"} <= set(engine._combat_keywords(source)))
@@ -434,11 +420,9 @@ class FirstSourceAttackExtraCombatTests(InheritedNativeFixture, unittest.TestCas
 
         self.attack(game, [(entry, "B")])
         self.assertEqual("semantic.target", game.state.pending_decision.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [source.ref]})
         self.assertEqual("semantic.choice", self.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "B"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "B"})
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", "B", True), (current.zone, game.state.combat.attackers[current.object_id], current.tapped))
@@ -530,12 +514,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
             fixtures.append(piece)
         path = folder / "scourge-most-life-attack.sqlite3"
         build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Scourge", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
-        ], [commander])
+        native_fixture.finish_native_database(cls, path, deck_name='Scourge')
 
     def test_scourge_whole_card_and_exact_first_attack_life_contract(self):
         from copy import deepcopy
@@ -584,7 +563,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=profile)
                 self.assertNotEqual("exact", result.status)
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == MOST_LIFE_ATTACK_COMBAT_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold the first-attack most-life extra combat owner"])
         registry = CapabilityRegistry(raw)
@@ -617,8 +596,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
         for index, name in enumerate(("Mountain", "Mountain", "Forest", "Forest")):
             self.add(game.engine, name, ref=f"scourge-assault-land-{index}")
         game.state.players["B"].life = game.state.players["D"].life = 54
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
 
         self.until(game, lambda current: current.state.step == "beginning_combat")
         first_combat = game.state.combat.damage_sequence_id
@@ -662,8 +640,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
                 land_names = ("Plains", "Plains") if change == "life" else ("Mountain",) * 5
                 for index, land in enumerate(land_names):
                     self.add(game.engine, land, seat="C", ref=f"scourge-response-land-{index}")
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(scourge, "B"), (another, "D")])
                 self.assertEqual(2, self.trigger_count(game, scourge))
                 self.cast_for(game, "C", response, [scourge.ref] if change == "control" else [])
@@ -698,8 +675,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
                     battle.battle_protector = "B"
                     battle.counters["defense"] = 6
                     target = battle.ref
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(scourge, target)])
                 self.assertEqual(0, self.trigger_count(game, scourge))
                 self.assertEqual(0, game.state.extra_combat_phases)

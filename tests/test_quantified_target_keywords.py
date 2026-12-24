@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR115.3/608.2b/611.2c: each selected target receives one fixed result."""
 
@@ -10,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -20,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
 import test_temporary_keyword_removal as journeys
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class QuantifiedTargetKeywordCompilerTests(unittest.TestCase):
@@ -80,7 +81,7 @@ class QuantifiedTargetKeywordCompilerTests(unittest.TestCase):
             'maximum_targets':2,'power':1,'toughness':0,'keywords':[{}]}
         with self.assertRaises(ValueError):decode_target_characteristics(effect)
         from quorune.keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         keyword_cap=FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES['First Strike'][0]
         next(row for row in raw['capabilities'] if row['id']==keyword_cap).update(status='blocked',blockers=['withdrawn'])
         text='Up to two target creatures each get +1/+0 and gain first strike until end of turn.'
@@ -106,11 +107,9 @@ class QuantifiedTargetKeywordRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'quantified-target-keywords.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/quantified-target-keyword-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Quantified target keywords',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Quantified target keywords')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_coordinated_assault_accepts_zero_one_or_two_distinct_targets_and_applies_both_results(self):
         for count in (0,1,2):
@@ -313,9 +312,8 @@ class QuantifiedTargetKeywordRuntimeTests(unittest.TestCase):
         self.prepare(session,mana={'R':1,'C':1});self.checkpoint(session)
         action=self.action(session,spell)
         mode=next(key for key,value in action['target_schema']['mode_schemas'].items() if value['groups'][0]['max']==2)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'modes':[mode],
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'modes':[mode],
             'targets':[card.ref for card in bodies],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
         self.cast(session,'B',response,[bodies[1].ref]);session=self.replay(session,load=True);self.assertIsNone(self.resolve(session))
         self.assertEqual('hand',session.state.cards[bodies[1].object_id].zone)
         self.assertEqual(4,session.engine._numeric_stat(bodies[0].object_id,'power'))
@@ -394,9 +392,8 @@ class QuantifiedTargetKeywordRuntimeTests(unittest.TestCase):
         self.prepare(session,mana={'R':1,'C':1});self.checkpoint(session)
         action=self.action(session,spell)
         mode=next(key for key,value in action['target_schema']['mode_schemas'].items() if value['groups'][0]['max']==2)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'modes':[mode],
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'modes':[mode],
             'targets':[card.ref for card in bodies[:2]],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
         original=next(item for item in session.state.stack if item.card_object_id==spell.object_id)
         self.cast(session,'B',copy,[original.ref]);pending=self.resolve(session)
         self.assertEqual('semantic.choice',pending.kind);session=self.replay(session,load=True)

@@ -12,9 +12,9 @@ from ..rules.distinct_sacrifices import (
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, requested_preparation
 
 
 _FIELDS = frozenset({"op", "player", DISTINCT_SACRIFICE_FIELD})
@@ -74,8 +74,12 @@ def _next(effect, index, selected):
 
 
 def _auto(effect, *, reason, next_effects=(), intents=()):
-    return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect), preparation_intents=intents,
-        auto_continue=AutoContinue(reason=reason, prepend_effects=next_effects))
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intents=intents,
+        reason=reason,
+        prepend_effects=next_effects,
+    )
 
 
 def prepare_distinct_sacrifices(effect, context):
@@ -100,13 +104,14 @@ def prepare_distinct_sacrifices(effect, context):
         return _auto(effect, reason="The current type has no feasible sacrifice.",
                      next_effects=(_next(effect, index + 1, selected),))
     article = "an" if roles[index] == "artifact" else "a"
-    return SemanticChoicePreparation(request=SemanticChoiceRequest(
+    return requested_preparation(
         prompt=f"Choose {article} {roles[index]} to sacrifice.",
         choice=ObjectChoice(field_name="objects", legal_refs=tuple(ref for ref, _ in options),
             zones=("battlefield",), minimum=0 if may_skip else 1, optional=may_skip, controller_relation="actor"),
-        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]})),
+        public_context=FrozenMap({"stack": context.stack_ref, "operation": effect["op"]}),
         continuation_effect=FrozenMap({**dict(_next(effect, index, selected)),
-            "_sacrifice_options": options, "_sacrifice_may_skip": may_skip}))
+            "_sacrifice_options": options, "_sacrifice_may_skip": may_skip}),
+    )
 
 
 def complete_distinct_sacrifices(continuation, response, query):

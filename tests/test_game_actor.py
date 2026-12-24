@@ -24,6 +24,7 @@ from quorune.runtime import GameActor, GameLifecycleConflict, GameTurnBoundary
 from quorune.turn_priority_model import PriorityWindowHolds, upcoming_turn_player
 from quorune.turn_skip_model import ScheduledTurnSkip, TurnBoundary, TurnSkipSpec
 from server.turn_clock import TurnClockConflict, TurnClockRegistry
+from native_database_fixture import native_database_teardown
 
 
 class TurnClockBoundaryTests(unittest.TestCase):
@@ -356,9 +357,7 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_service(self, seed: int):
         session = make_session(

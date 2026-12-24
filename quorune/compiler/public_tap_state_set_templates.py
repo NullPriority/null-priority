@@ -20,22 +20,13 @@ from ..affected_permanents import (
     target_unspent_mana_target_schema,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from .descriptor_template_common import player_target_schema
 from .destruction_templates import fixed_affected_permanent_query
 from .effect_template_result import EffectTemplate
 
 
 FIXED_PUBLIC_TAP_STATE_SET_CAPABILITY = "permanent.tap_state.fixed_set"
 FIXED_PUBLIC_TAP_STATE_SET_MECHANIC = "fixed-public-tap-state-set"
-
-
-def _player_target_schema(*, opponent: bool) -> dict[str, Any]:
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "count": 1,
-        "player_relation": "opponent" if opponent else "any",
-    }
-
 
 @dataclass(frozen=True, slots=True)
 class FixedPublicTapStateSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
@@ -134,7 +125,7 @@ def fixed_public_tap_state_set_effect_template(
                 controller_relation=PermanentControllerRelation.TARGET_PLAYER,
                 target_controller="$target.0",
             ),
-            False, _player_target_schema(opponent=False),
+            False, player_target_schema(),
         )
     if normalized.casefold() == (
         "tap all nonland permanents target opponent controls. they don't untap during their controller's next untap step."
@@ -200,8 +191,8 @@ def fixed_public_tap_state_set_effect_template(
     }:
         relation = PermanentControllerRelation.TARGET_PLAYER
         target_controller = "$target.0"
-        target_schema = _player_target_schema(
-            opponent=relation_text == " target opponent controls"
+        target_schema = player_target_schema(
+            "opponent" if relation_text == " target opponent controls" else "any"
         )
     return FixedPublicTapStateSetTemplate(
         spec=AffectedPermanentSetSpec(

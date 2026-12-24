@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 import json
@@ -40,6 +42,8 @@ from quorune.semantic_runtime.counter_placement_handlers import (
 from quorune.semantic_runtime.executor import execute_intent_plan
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -65,10 +69,7 @@ class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -367,7 +368,7 @@ class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
     def test_fixed_effect_producer_withdrawal_prevents_exact_group_admission(self):
         from test_qualified_zone_event_queries import query_record
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         next(row for row in value["capabilities"] if row["id"] == "counter.producer.fixed_effect").update(
             status="blocked", blockers=["ordinary counter producer withdrawn"])
         record = replace(query_record(
@@ -396,7 +397,7 @@ class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -426,10 +427,7 @@ class FixedCounterPlacementGroupRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -807,8 +805,7 @@ class FixedCounterPlacementGroupRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
         replacement_choices = 0
         projector = StateProjector(self.db, engine.state)
         while (
@@ -824,24 +821,19 @@ class FixedCounterPlacementGroupRuntimeTests(unittest.TestCase):
                 json.dumps(projected, sort_keys=True),
             )
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
             replacement_choices += 1
         self.assertGreaterEqual(replacement_choices, 2)
         self.assertGreater(target.counters["+1/+1"], 2)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-group-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-group-replay")
         self.assertEqual(len(session.commands), replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

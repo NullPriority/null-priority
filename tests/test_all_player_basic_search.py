@@ -1,42 +1,30 @@
 """CR 608.2b, 608.2c and the printed all-player search ruling."""
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import all_player_basic_search as search
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AllPlayerBasicSearchTests(InheritedNativeFixture, unittest.TestCase):
     oracle = "f825c98f-a327-440b-8c0d-ebe02e23bfb7"
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "all-player-search.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "artifact-mana-or-basic-land-search-cards.json",
-            fixtures / "precons-finish-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Generic Bound Commander"
-        cls.deck = DeckDefinition("Search round", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = bound_native_database_setup(
+        filename="all-player-search.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "artifact-mana-or-basic-land-search-cards.json",
+            "precons-finish-cards.json",
+        ),
+        deck_name="Search round",
+    )
 
     def test_collective_search_withdrawal_and_mutation(self):
         ir = self.assert_requires_capability(self.oracle, search.CAPABILITY)

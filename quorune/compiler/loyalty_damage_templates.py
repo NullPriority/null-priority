@@ -1,7 +1,12 @@
 """Recognize closed loyalty damage text on the existing activation pipeline."""
 
 from ..rules.loyalty_damage import (
-    LOYALTY_X_DAMAGE_MECHANIC, loyalty_damage_target_schema, loyalty_x_damage_instruction,
+    LOYALTY_X_DAMAGE_MECHANIC,
+    LOYALTY_X_DEATH_EXILE_MECHANIC,
+    loyalty_damage_target_schema,
+    loyalty_x_damage_instruction,
+    loyalty_x_death_exile_instruction,
+    loyalty_x_death_exile_target_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
 from ..target_combat_damage_multiplier_model import MULTIPLIER_MECHANIC, multiplier_instruction
@@ -22,6 +27,19 @@ def loyalty_damage_activation_template(ability, text, *, source_name, public_tim
         return (
             "loyalty-target-combat-damage-multiplier-v1", (multiplier_instruction(),),
             loyalty_damage_target_schema(variable=False), (MULTIPLIER_MECHANIC, "cr-115-targets"),
+        )
+    if ability.loyalty_x and re.fullmatch(
+        rf"{SourceReferenceSpec(source_name).regex_pattern} deals X damage to target creature or planeswalker\. "
+        r"If a permanent dealt damage this way would die this turn, exile it instead\.",
+        text.strip(), flags=re.IGNORECASE,
+    ):
+        from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_MECHANIC
+
+        return (
+            "loyalty-x-damage-target-death-exile-v1",
+            (loyalty_x_death_exile_instruction(),),
+            loyalty_x_death_exile_target_schema(),
+            (LOYALTY_X_DEATH_EXILE_MECHANIC, DAMAGE_DEATH_EXILE_MECHANIC, "cr-115-targets", "cr-120-damage"),
         )
     if ability.loyalty_x and re.fullmatch(
         rf"{SourceReferenceSpec(source_name).regex_pattern} deals X damage to each of up to three targets\.",

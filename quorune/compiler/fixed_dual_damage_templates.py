@@ -19,7 +19,8 @@ class FixedDualDamageTemplate:
 
 def fixed_dual_damage_template(text,*,card_name,source_is_permanent):
     match = re.fullmatch(r'(?P<target>.+? deals [1-9][0-9]* damage to .+?) and '
-        r'(?P<controller>[1-9][0-9]*) damage to you\.', ' '.join(text.strip().split()),re.I)
+        r'(?P<controller>[1-9][0-9]*) damage to (?P<recipient>you|that creature[\'’]s controller)\.',
+        ' '.join(text.strip().split()),re.I)
     if match is None:return None
     targeted = fixed_damage_effect_template(match['target']+'.',card_name=card_name)
     if targeted is None and source_is_permanent is True:
@@ -27,4 +28,8 @@ def fixed_dual_damage_template(text,*,card_name,source_is_permanent):
     if (not isinstance(targeted,FixedDamageEffectTemplate) or targeted.target_schema is None
             or targeted.effects[0].get('op')!='damage' or targeted.effects[0].get('target')!='$target.0'):
         return None
-    return FixedDualDamageTemplate(targeted,FixedTargetControllerDamageSpec(targeted.amount,int(match['controller'])))
+    target_controller = match['recipient'].casefold() != 'you'
+    if target_controller and tuple(targeted.target_schema.get('types_any') or ()) != ('creature',):
+        return None
+    return FixedDualDamageTemplate(targeted,FixedTargetControllerDamageSpec(
+        targeted.amount,int(match['controller']),target_controller=target_controller))

@@ -14,6 +14,7 @@ from .fixed_library_selection import _identity
 from .shared_type_library_play import complete_shared_type_play, prepare_shared_type_play
 from .model import (AutoContinue, ScalarChoice, SemanticChoiceCompletion,
     SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest)
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 _BASE = {"op", "player", "result"}
 _STAGES = {"look": set(), "reveal": {"_top"}}
@@ -76,19 +77,22 @@ def _prepare_mandatory_reveal(effect, context):
         raise ValueError("The public reveal requires its original resolving controller")
     top = _top(context.query, actor) if actor in context.query.active_seats else None
     if top is None:
-        return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue(reason="No controller library card can be revealed"))
+        return automatic_preparation(
+            continuation_effect=FrozenMap(effect),
+            reason="No controller library card can be revealed",
+        )
     followup = FrozenMap({
         **effect, "_shared_type_stage": PLAY_STAGE, "_revealed_identity": _identity(top).to_dict(),
         "_stack_label": context.stack_label,
     })
-    return SemanticChoicePreparation(None, FrozenMap(effect),
-        preparation_intents=(RevealLibraryCardsIntent(
+    return automatic_preparation(
+        continuation_effect=FrozenMap(effect),
+        intent=RevealLibraryCardsIntent(
             actor, actor, actor, (top.ref,), context.stack_label, public=True, announce_public_top=True,
             retain_public_top_visibility=True,
-        ),),
-        auto_continue=AutoContinue(reason="Evaluate the publicly revealed controller library card",
-                                   prepend_effects=(followup,)),
+        ),
+        reason="Evaluate the publicly revealed controller library card",
+        prepend_effects=(followup,),
     )
 
 
@@ -118,29 +122,35 @@ class SharedTypeLibraryHandler:
             if context.actor != context.stack_controller:
                 raise ValueError("Shared-type library actor differs from ability controller")
             if context.actor not in context.query.active_seats:
-                return SemanticChoicePreparation(None, FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="Library chooser left the game"))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Library chooser left the game",
+                )
             top = _top(context.query, context.actor, effect.get("_top") if stage == "reveal" else None)
             if top is None:
-                return SemanticChoicePreparation(None, FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="Library is empty"))
+                return automatic_preparation(
+                    continuation_effect=FrozenMap(effect),
+                    reason="Library is empty",
+                )
             if stage == "look":
-                return SemanticChoicePreparation(
-                    SemanticChoiceRequest(prompt="Look at the top card of your library?",
-                        choice=ScalarChoice(field_name="choice", legal_values=("look", "decline")),
-                        public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation})),
-                    FrozenMap({**effect, "_shared_type_stage": "look"}))
+                return requested_preparation(
+                    prompt="Look at the top card of your library?",
+                    choice=ScalarChoice(field_name="choice", legal_values=("look", "decline")),
+                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation}),
+                    continuation_effect=FrozenMap({**effect, "_shared_type_stage": "look"}),
+                )
             comparison = (SharedCreatureTypeComparison.from_dict(effect["_comparison"])
                 if "_comparison" in effect else _comparison(context.query, top))
             # Keep an actor-private acknowledgment on both paths so public progress
             # cannot disclose whether the hidden card matched.
-            return SemanticChoicePreparation(
-                SemanticChoiceRequest(prompt="Reveal the matching card?" if comparison.matches else "Continue after looking.",
-                    choice=ScalarChoice(field_name="choice",
-                        legal_values=("reveal", "decline") if comparison.matches else ("decline",)),
-                    public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
-                        "objects": [{"id": top.ref, "name": top.printed_name}]})),
-                FrozenMap({**effect, "_comparison": comparison.to_dict()}))
+            return requested_preparation(
+                prompt="Reveal the matching card?" if comparison.matches else "Continue after looking.",
+                choice=ScalarChoice(field_name="choice",
+                    legal_values=("reveal", "decline") if comparison.matches else ("decline",)),
+                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
+                    "objects": [{"id": top.ref, "name": top.printed_name}]}),
+                continuation_effect=FrozenMap({**effect, "_comparison": comparison.to_dict()}),
+            )
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
 
@@ -164,10 +174,11 @@ class SharedTypeLibraryHandler:
                     raise ValueError("Choose look or decline")
                 next_effect = {**dict(effect), "_shared_type_stage": "reveal",
                     "_top": {"ref": top.ref, "logical_object_id": top.logical_object_id}}
-                return SemanticChoiceCompletion(
-                    intents=(RevealLibraryCardsIntent(actor, actor, actor, (top.ref,),
-                        continuation.note, public=False),),
-                    prepend_effects=(FrozenMap(next_effect),))
+                return intent_completion(
+                    intent=RevealLibraryCardsIntent(actor, actor, actor, (top.ref,),
+                        continuation.note, public=False),
+                    prepend_effects=(FrozenMap(next_effect),),
+                )
             comparison = SharedCreatureTypeComparison.from_dict(effect["_comparison"])
             expected = getattr(query, "shared_type_library_source", None)
             if (choice != "reveal" or not comparison.matches
@@ -178,9 +189,10 @@ class SharedTypeLibraryHandler:
             following = spec.effects
             if spec.mechanics == (SHARED_TYPE_PLAY_MECHANIC,):
                 following = (FrozenMap({**effect, "_shared_type_stage": PLAY_STAGE}),)
-            return SemanticChoiceCompletion(
-                intents=(RevealLibraryCardsIntent(actor, actor, actor, (top.ref,),
-                    continuation.note, public=True),),
-                prepend_effects=following)
+            return intent_completion(
+                intent=RevealLibraryCardsIntent(actor, actor, actor, (top.ref,),
+                    continuation.note, public=True),
+                prepend_effects=following,
+            )
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

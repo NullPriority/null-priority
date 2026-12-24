@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.12: action payment precedes a distinct, targeted triggered ability."""
 
@@ -11,6 +13,7 @@ import tempfile
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -20,6 +23,8 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 INTI_ATTACK = ('Whenever you attack, you may discard a card. When you do, put a +1/+1 counter '
@@ -68,7 +73,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             discarded_card_exile_runtime_dependencies(impulse_program)
         for capability in (BOUND_DISCARD_ATTACK_CAPABILITY, DISCARD_BATCH_CAPABILITY):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id'] == capability).update(
                 status='blocked', blockers=['Withdrawn focused ownership'])
             blocked = CapabilityRegistry(raw)
@@ -152,7 +157,14 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame, SemanticChoiceCompletion
         from quorune.semantic_choices.completed_choice import encode_remaining_completion, decode_remaining_completion
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1', handler_version=1,
-            stack_ref='parent-frame', effect=FrozenMap({'op':'offer_optional_mana_payment'}), remaining=(),
+            stack_ref='parent-frame',
+            effect=FrozenMap({
+                'op': 'offer_optional_mana_payment',
+                '_choice_actor': 'A',
+                '_parent_stack_ref': 'parent-frame',
+                'reflexive_program': raw,
+            }),
+            remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent-frame', instruction_pointer=0, controller='A'))
         completion = SemanticChoiceCompletion(intents=(QueueReflexiveTriggerIntent(controller='A',
@@ -179,7 +191,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(effect['reflexive_program']['target_schema'])
                 self.assertIn('trigger.reflexive.fixed_action_result', node.capability_dependencies)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='trigger.reflexive.fixed_action_result').update(
             status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record(text, 'Creature — Human'), capability_registry=CapabilityRegistry(raw),
@@ -227,7 +239,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
                 program.effects = (altered,)
                 with self.assertRaises(ValueError):
                     reflexive_payment_runtime_dependencies(program)
-                value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 blocked = next(row for row in value["capabilities"] if row["id"] == capability)
                 blocked.update(status="blocked", blockers=["withdrawn sacrifice authority"])
                 custom = CapabilityRegistry(value)
@@ -315,7 +327,8 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact', unsupported.status)
 
         continuation = SemanticChoiceContinuation(handler_id='choice.payment.optional-fixed-effect.v1',
-            handler_version=1, stack_ref='parent', effect=FrozenMap(parent), remaining=(),
+            handler_version=1, stack_ref='parent',
+            effect=FrozenMap({**parent, '_choice_actor': 'A', '_parent_stack_ref': 'parent'}), remaining=(),
             destination=None, note='', semantic_frame=SemanticChoiceFrame(semantic_program_id='fixture:trigger',
                 semantic_program_version=1, stack_object='parent', instruction_pointer=0, controller='A'))
         receipt = ReflexivePaidCreatureSnapshot(PaidCreatureStatSnapshot('paid-incarnation', -2, 4), ('giant',))
@@ -345,13 +358,9 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/reflexive-payment-cards.json',
             ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Reflexive payment witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Reflexive payment witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def advance_to(self, session, kind):
         for _ in range(64):
@@ -364,8 +373,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         self.fail('Decision did not arrive: ' + kind)
 
     def choose(self, session, actor='A', **response):
-        accepted = session.act('pilot:' + actor, {'action_id': 'choose', **response})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:' + actor, {'action_id': 'choose', **response})
 
     def pay_for_targeted_child(self, session):
         parent = session.state.stack[-1]
@@ -391,8 +399,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 opposing_body = self.add(engine, "Generic Bound Body", seat="B")
                 for card in (source, vehicle, opposing_vehicle, plain_artifact, opposing_body):
                     self.assert_closed(session, card)
-                self.prepare(session, mana={"C": 6, "R": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, mana={"C": 6, "R": 3})
                 self.cast(session, "A", source)
                 self.assertEqual("semantic.choice", self.resolve(session).kind)
                 parent = session.state.stack[-1]
@@ -432,8 +439,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 self.assert_closed(session, source)
                 if blink is not None:
                     self.assert_closed(session, blink)
-                self.prepare(session)
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session)
                 actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 offer, = (row for row in actions if row["id"].startswith(f"activate:{source.ref}:")
                           and any(cost["k"] == "crew" for cost in row.get("cost_summary", {}).get("choose_cost", [])))
@@ -444,8 +450,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 attacked = session.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
                 self.assertTrue(attacked.ok, attacked.summary)
                 self.advance_to(session, "combat.blockers")
-                blocks = session.act("pilot:B", {"action_id": "block", "blocks": {}})
-                self.assertTrue(blocks.ok, blocks.summary)
+                blocks = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "block", "blocks": {}})
                 for _ in range(24):
                     if session.state.stack and session.state.stack[-1].source_object_id == source.object_id:
                         break
@@ -576,6 +581,55 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                         self.assertNotIn(ref, packet)
                 self.replay(session, load=True)
 
+    def test_payment_intent_cannot_create_a_child_before_resolution_or_after_completion(self):
+        from quorune.errors import GameRuleError
+        from quorune.reflexive_trigger_model import QueueReflexiveTriggerIntent
+        from quorune.rules.reflexive_triggers import enqueue_reflexive_trigger
+
+        session = self.session(603_125_128)
+        source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-frame')
+        scenario.prepare_checkpoint(self, session, source)
+        self.cast(session, 'A', source)
+        parent, = session.state.stack
+        program = session.engine.semantics.get(parent.semantic_key)
+        effect, = [effect for effect in program.effects if 'reflexive_program' in effect]
+        intent = QueueReflexiveTriggerIntent('A', parent.ref, effect['reflexive_program'])
+
+        def reject_stale():
+            before = authoritative_state_hash(session.state)
+            with self.assertRaises(GameRuleError):
+                enqueue_reflexive_trigger(session.engine, intent)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+
+        reject_stale()
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        self.choose(session, pay=True)
+        session = self.replay(session, load=True)
+        reject_stale()
+        child, = session.state.stack
+        self.assertEqual(('A', parent.ref), (child.controller, child.context['reflexive_parent']))
+        self.assertEqual(38, session.state.players['A'].life)
+
+    def test_reflexive_spell_requires_completed_payment_with_legal_targets(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                session = self.session(400031)
+                source = self.add(session.engine, 'Generic Reflexive Spell', zone='hand', ref='payment-control')
+                scenario.prepare_checkpoint(self, session, source)
+                self.cast(session, 'A', source)
+                self.assertEqual('semantic.choice', self.resolve(session).kind)
+                session = self.replay(session, load=True)
+                self.choose(session, pay=pay)
+                self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
+                self.assertEqual(38 if pay else 40, session.state.players['A'].life)
+                self.assertEqual(int(pay), len(session.state.stack))
+                if pay:
+                    self.assertEqual('semantic.target', session.state.pending_decision.kind)
+                    self.assertEqual(source.object_id, session.state.stack[-1].source_object_id)
+                else:
+                    self.assertNotEqual('semantic.target', getattr(session.state.pending_decision, 'kind', None))
+                self.replay(session, load=True)
+
     def test_spell_source_finishes_before_reflexive_target_selection_and_keeps_its_identity(self):
         session = self.session(400030); engine = session.engine
         source = self.add(engine, 'Generic Reflexive Spell', zone='hand', ref='reflexive-spell-source')
@@ -665,9 +719,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 boost = self.add(session.engine, "Giant Growth", zone="hand")
                 bounce = self.add(session.engine, "Unsummon", zone="hand")
                 target = self.add(session.engine, "Wall of Stone", seat="B")
-                self.assert_closed(session, watcher)
-                self.prepare(session, mana={"C": 7, "B": 1, "G": 3, "U": 3})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, watcher, mana={"C": 7, "B": 1, "G": 3, "U": 3})
                 life = session.state.players["A"].life
                 self.cast(session, "A", entrant)
                 self.resolve_top(session)
@@ -703,9 +755,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 kindred = self.add(session.engine, "Generic Reflexive Kindred Dinosaur")
                 target = self.add(session.engine, "Wall of Stone", seat="B")
                 bounce = self.add(session.engine, "Unsummon", zone="hand")
-                self.assert_closed(session, watcher)
-                self.prepare(session, mana={"C": 5, "R": 1, "G": 1, "U": 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, watcher, mana={"C": 5, "R": 1, "G": 1, "U": 1})
                 self.cast(session, "A", watcher)
                 self.resolve_top(session)
                 self.pay_for_targeted_child(session)
@@ -726,9 +776,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         cyclops = self.add(session.engine, "Cyclops Superconductor", zone="hand")
         boost = self.add(session.engine, "Giant Growth", zone="hand")
         wrath = self.add(session.engine, "Wrath of God", zone="hand")
-        self.assert_closed(session, cyclops)
-        self.prepare(session, mana={"C": 8, "R": 4, "G": 4, "W": 5, "U": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, cyclops, mana={"C": 8, "R": 4, "G": 4, "W": 5, "U": 2})
         self.cast(session, "A", cyclops)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.players["A"].energy)
@@ -751,16 +799,12 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         watcher = self.add(session.engine, "Escape Protocol")
         cycler = self.add(session.engine, "Lonely Sandbar", zone="hand")
         target = self.add(session.engine, "Generic Bound Body")
-        self.assert_closed(session, watcher)
-        self.assert_closed(session, cycler)
-        self.prepare(session, mana={"U": 1, "C": 2})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, watcher, cycler, mana={"U": 1, "C": 2})
         original = target.logical_object_id
         draws = len(session.state.players["A"].draw_history)
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next(action for action in actions if action["id"].startswith("activate:" + cycler.ref + ":"))
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertEqual(2, len(session.state.stack))
         self.pay_for_targeted_child(session)
         self.choose(session, targets=[target.ref])
@@ -784,8 +828,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         skulk = self.add(session.engine, "Mistmeadow Skulk", seat="B")
         for card in (source, colorless, knight, skulk):
             self.assert_closed(session, card)
-        self.prepare(session, mana={"C": 9, "R": 4, "U": 4})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={"C": 9, "R": 4, "U": 4})
         self.cast(session, "A", source)
         self.resolve_top(session)
         self.cast(session, "A", colorless, [source.ref])
@@ -810,9 +853,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 session = self.session(603823010 + remove_target)
                 bards = self.add(session.engine, "Merry Bards", zone="hand")
                 bounce = self.add(session.engine, "Unsummon", zone="hand")
-                self.assert_closed(session, bards)
-                self.prepare(session, mana={"C": 5, "R": 2, "U": 2})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, bards, mana={"C": 5, "R": 2, "U": 2})
                 self.cast(session, "A", bards)
                 self.resolve_top(session)
                 if remove_target:
@@ -970,9 +1011,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
                 })
                 price = next(card for card in session.state.cards.values()
                              if card.is_token and card.printed_name == 'Food')
-                self.assert_closed(session, source)
-                self.prepare(session, mana={'C': 2, 'W': 1})
-                self.checkpoint(session)
+                scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'W': 1})
                 self.cast(session, 'A', source)
                 self.resolve_top(session)
                 parent = self._selected_price(session, source, price, illegal=source)
@@ -1001,8 +1040,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         foreign = self.add(session.engine, 'Generic Bound Body', seat='B')
         for card in (source, price, growth):
             self.assert_closed(session, card)
-        self.prepare(session, mana={'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'G': 1})
         self.cast(session, 'A', growth, [price.ref])
         self.assertIsNone(self.resolve(session))
         incarnation = session.state.cards[price.object_id].logical_object_id
@@ -1095,9 +1133,7 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         growth = self.add(session.engine, 'Giant Growth', zone='hand')
         bounce = self.add(session.engine, 'Unsummon', seat='B', zone='hand')
         self.add(session.engine, 'Island', seat='B')
-        self.assert_closed(session, source)
-        self.prepare(session, mana={'C': 2, 'R': 2, 'G': 1})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, source, mana={'C': 2, 'R': 2, 'G': 1})
         self.cast(session, 'A', growth, [price.ref])
         self.assertIsNone(self.resolve(session))
         self.cast(session, 'A', source)
@@ -1122,11 +1158,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
             'bound-effect-program-cards.json', 'reflexive-payment-cards.json', 'mayhem-cards.json',
             'discover-cards.json', 'per-opponent-attacking-token-cards.json',
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Original attack and grouped discard',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Original attack and grouped discard')
 
     def record_folder(self):
         return Path(os.environ.get('QUORUNE_INTI_RECORD_PARENT') or self.temporary.name)
@@ -1158,13 +1190,11 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject_inti(self, game, command, principal):
         before = authoritative_state_hash(game.state)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_inti(self, game, **response):
-        result = game.act('pilot:A', {'action_id': 'choose', **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', **response})
 
     def test_magmakin_artillerist_damages_each_opponent_once_from_one_committed_discard_group(self):
         from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
@@ -1177,9 +1207,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         cards = [self.add(game.engine, "Generic Bound Body", zone="hand", ref=f"artillerist-discard-{index}")
                  for index in range(2)]
         private = self.add(game.engine, "Generic Bound Body", zone="hand", ref="artillerist-private")
-        self.assert_closed(game, source)
-        self.prepare(game, mana={"R": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source, mana={"R": 1})
         self.cast(game, "A", looting)
         self.assertIsNotNone(self.resolve(game))
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
@@ -1206,8 +1234,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
                          for i in range(3)]
                 for card in (source, looting, voice, cloudshift):
                     self.assert_closed(game, card)
-                self.prepare(game, mana={"R": 2, "W": 1, "C": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, mana={"R": 2, "W": 1, "C": 2})
 
                 self.cast(game, "A", looting)
                 self.assertIsNotNone(self.resolve(game))
@@ -1275,10 +1302,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, 'Island', seat='B')
         bounce = self.add(game.engine, 'Unsummon', seat='B', zone='hand')
         discard = self.add(game.engine, 'Generic Bound Growth', zone='hand', ref='inti-private-cost')
-        self.assert_closed(game, inti)
-        self.assert_closed(game, adeline)
-        self.prepare(game, mana={})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, inti, adeline, mana={})
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == 'combat.attackers')
         result = game.act('pilot:A', {'action_id': 'attack', 'attackers': {first.ref:'B', second.ref:'C'}})
         self.assertTrue(result.ok, result.summary)
@@ -1339,8 +1363,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.add(game.engine, 'Generic Bound Body', zone='library', ref='inti-looting-draw-first')
         for source in (inti, looting, voice):
             self.assert_closed(game, source)
-        self.prepare(game, mana={'R': 3, 'C': 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={'R': 3, 'C': 1})
         self.cast(game, 'A', looting)
         self.assertIsNotNone(self.resolve(game))
         self.reject_inti(game, {'action_id':'choose','cards':[cards[0].ref, cards[1].ref]}, 'pilot:B')
@@ -1355,8 +1378,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         moves = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         play, = [row for row in moves if row.get('card') == land.ref and row.get('kind') != 'cast']
         game = self.replay_inti(game, 'grouped-land-pending', load=True)
-        result = game.act('pilot:A', {'action_id': play['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': play['id']})
         self.assertEqual('battlefield', game.state.cards[land.object_id].zone)
         self.priority(game, 'A')
         moves = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -1385,22 +1407,15 @@ GUIDE_PROFILE = "commander_review"
 
 
 class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / "guide-of-souls.sqlite3"
-        fixtures = ROOT / "tests/fixtures"
-        build_fixture_database([
-            fixtures / "bound-effect-program-cards.json",
-            fixtures / "event-damage-source-cards.json",
-            fixtures / "guide-of-souls-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Guide of Souls", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+    setUpClass = bound_native_database_setup(
+        filename="guide-of-souls.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "event-damage-source-cards.json",
+            "guide-of-souls-cards.json",
+        ),
+        deck_name="Guide of Souls",
+    )
 
     def until(self, game, predicate):
         for _ in range(4):
@@ -1412,13 +1427,11 @@ class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
             actor = principal.removeprefix("pilot:")
             decision = game.state.pending_decision.payload_by_actor[actor]
             cards = [row["id"] for row in decision["hand"][:decision["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("Unable to finish ordinary cleanup discards")
 
     def choose(self, game, **response):
-        result = game.act("pilot:A", {"action_id": "choose", **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **response})
 
     def test_guide_reflexive_attack_requires_exact_price_target_and_parent_occurrence(self):
         from copy import deepcopy
@@ -1485,8 +1498,7 @@ class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
         for card in (guide, bounce, blink):
             self.assert_closed(game, card)
         game.state.players["A"].energy = 2
-        self.prepare(game, mana={"W": 1, "G": 1, "C": 1})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"W": 1, "G": 1, "C": 1})
 
         self.cast(game, "A", guide)
         self.assertIsNone(self.resolve(game))
@@ -1513,8 +1525,7 @@ class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
         child, = game.state.stack
         self.assertEqual(parent.ref, child.context["reflexive_parent"])
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:A", {"action_id": "choose", "targets": [standby.ref]})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [standby.ref]})
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         self.target(game, "A", [artifact.ref])
@@ -1549,8 +1560,7 @@ class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
                 bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
                 self.add(game.engine, "Island", seat="B")
                 game.state.players["A"].energy = 3
-                self.prepare(game)
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game)
                 self.attack(game, [(target, "B")])
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.choose(game, pay=pay)

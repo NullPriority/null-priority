@@ -7,9 +7,9 @@ from typing import Mapping
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCountersIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 GRAFT_CAPABILITY = "counter.lifecycle.graft"
@@ -54,15 +54,17 @@ class GraftCounterMovementHandler:
     def prepare(self, effect, context):
         pinned = _validated(effect, context.actor, context.query)
         if not can_move_plus_one_counter(pinned, context.query):
-            return SemanticChoicePreparation(request=None, continuation_effect=pinned,
-                auto_continue=AutoContinue("Graft cannot move a counter between its original objects"))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Move a +1/+1 counter onto {pinned['to_ref']}?",
-                choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
-                public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
-                    "source": pinned['from_ref'], "recipient": pinned['to_ref']})),
-            continuation_effect=pinned)
+            return automatic_preparation(
+                continuation_effect=pinned,
+                reason="Graft cannot move a counter between its original objects",
+            )
+        return requested_preparation(
+            prompt=f"Move a +1/+1 counter onto {pinned['to_ref']}?",
+            choice=ScalarChoice(field_name="choice", legal_values=("move", "decline")),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": self.operation,
+                "source": pinned['from_ref'], "recipient": pinned['to_ref']}),
+            continuation_effect=pinned,
+        )
 
     def complete(self, continuation, response, query):
         pinned = _validated(continuation.effect, continuation.effect.get("player"), query)
@@ -70,7 +72,9 @@ class GraftCounterMovementHandler:
             raise SemanticChoiceError("Choose move or decline")
         if response["choice"] == "decline" or not can_move_plus_one_counter(pinned, query):
             return SemanticChoiceCompletion()
-        return SemanticChoiceCompletion(intents=(MoveCountersIntent(
-            actor=pinned["player"], from_ref=pinned["from_ref"], from_identity=pinned["from_identity"],
-            to_ref=pinned["to_ref"], to_identity=pinned["to_identity"], counter_name="+1/+1", amount=1,
-            reason="Graft", source_ref=continuation.stack_ref),))
+        return intent_completion(
+            intent=MoveCountersIntent(
+                actor=pinned["player"], from_ref=pinned["from_ref"], from_identity=pinned["from_identity"],
+                to_ref=pinned["to_ref"], to_identity=pinned["to_identity"], counter_name="+1/+1", amount=1,
+                reason="Graft", source_ref=continuation.stack_ref),
+        )

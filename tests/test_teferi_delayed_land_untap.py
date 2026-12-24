@@ -1,5 +1,6 @@
 """Native loyalty, delayed land choice and replay for the original planeswalker."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,13 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.untargeted_untap_templates import draw_then_next_end_step_untap_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.delayed_land_untap import CAPABILITY, delayed_land_untap_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEFERI = "Teferi, Hero of Dominaria"
@@ -45,12 +44,7 @@ class TeferiDelayedLandUntapTests(InheritedNativeFixture, unittest.TestCase):
             rulings.extend(row for row in data["rulings"] if row["oracle_id"] in oracle_ids)
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         build_fixture_database([support, fixtures / "next-end-step-land-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Delayed land untap", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Delayed land untap")
 
     def card(self, game, card):
         return game.state.cards[card.object_id]
@@ -67,8 +61,7 @@ class TeferiDelayedLandUntapTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
@@ -165,8 +158,7 @@ class TeferiDelayedLandUntapTests(InheritedNativeFixture, unittest.TestCase):
                  for index in range(3)]
         other = self.land(game, "teferi-copy-foreign-land", seat="C")
         favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game)
         self.activate(game, source)
         self.assertIsNone(self.resolve(game))
         delayed, = game.state.delayed_triggers

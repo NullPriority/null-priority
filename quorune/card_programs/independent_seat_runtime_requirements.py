@@ -11,9 +11,12 @@ from ..rules.enduring_story import runtime_dependencies as enduring_story_depend
 from ..rules.owned_subtype_turn_death import runtime_dependencies as owned_subtype_turn_death_dependencies
 from ..rules.first_cast_reveal import runtime_dependencies as first_cast_reveal_dependencies
 from ..rules.level_up_granted_attack import runtime_dependencies as level_up_granted_attack_dependencies
+from ..rules.p2_b38 import combat_ending_dependencies
+from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
 from ..rules.opponent_block_control import runtime_dependencies as opponent_block_control_dependencies
 from ..rules.mythos_keep_types import runtime_dependencies as mythos_keep_types_dependencies
 from ..rules.narset_loyalty_mana import runtime_dependencies as narset_loyalty_mana_dependencies
+from ..rules.nonland_discard_counters import runtime_dependencies as nonland_discard_dependencies
 from ..rules.narset_discard_reflexive import runtime_dependencies as narset_discard_reflexive_dependencies
 from ..rules.ertai_entry_modes import runtime_dependencies as ertai_entry_modes_dependencies
 from ..rules.token_attack_play import runtime_dependencies as token_attack_play_dependencies
@@ -31,8 +34,14 @@ from ..rules.pirate_damage_control import runtime_dependencies as pirate_damage_
 from ..rules.player_turn_life_repeat import runtime_dependencies as player_turn_life_dependencies
 from ..rules.saga_treasure_sacrifice import runtime_dependencies as saga_treasure_sacrifice_dependencies
 from ..rules.shrine_reveal_entry import runtime_dependencies as shrine_reveal_entry_dependencies
+from ..rules.dack_fayden_helping_hand import runtime_dependencies as dack_fayden_helping_hand_dependencies
+from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakener_vivid_dependencies
+
+from ..rules.tribal_sacrifice import dependencies as tribal_sacrifice_dependencies
 
 _DECODERS = (
+    (tribal_sacrifice_dependencies, "tribal_sacrifice"),
+    (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
     (first_main_named_copy_dependencies, "first_main_named_copy"),
     (opponent_total_free_cast_dependencies, "opponent_total_free_cast"),
@@ -44,9 +53,11 @@ _DECODERS = (
     (owned_subtype_turn_death_dependencies, "owned_subtype_turn_death"),
     (first_cast_reveal_dependencies, "first_cast_reveal"),
     (level_up_granted_attack_dependencies, "level_up_granted_attack"),
+    (combat_override_dependencies, "combat_declaration_override"),
     (opponent_block_control_dependencies, "opponent_block_control"),
     (mythos_keep_types_dependencies, "mythos_keep_types"),
     (narset_loyalty_mana_dependencies, "narset_loyalty_mana"),
+    (nonland_discard_dependencies, "nonland_discard_counters"),
     (narset_discard_reflexive_dependencies, "narset_discard_reflexive"),
     (ertai_entry_modes_dependencies, "ertai_entry_modes"),
     (token_attack_play_dependencies, "token_attack_play"),
@@ -63,6 +74,8 @@ _DECODERS = (
     (player_turn_life_dependencies, 'player_turn_life_repeat'),
     (saga_treasure_sacrifice_dependencies, 'saga_treasure_sacrifice'),
     (shrine_reveal_entry_dependencies, 'shrine_reveal_entry'),
+    (dack_fayden_helping_hand_dependencies, 'dack_fayden_helping_hand'),
+    (aurora_awakener_vivid_dependencies, 'aurora_awakener_vivid'),
 )
 
 

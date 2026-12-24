@@ -1,35 +1,26 @@
+import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.equipped_death_reveal import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class EquippedDeathLibraryRevealTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "equipped-death-library-reveal.sqlite3"
-        build_fixture_database([
-            ROOT / "tests/fixtures/bound-effect-program-cards.json",
-            ROOT / "tests/fixtures/equipped-death-library-reveal-cards.json",
-        ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        commander = "Isamaru, Hound of Konda"
-        cls.deck = DeckDefinition("Equipped death creature types", [
-            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], [commander])
+    setUpClass = native_database_setup(
+        filename="equipped-death-library-reveal.sqlite3",
+        sources=(
+            "bound-effect-program-cards.json",
+            "equipped-death-library-reveal-cards.json",
+        ),
+        deck_name="Equipped death creature types",
+        land="Generic Bound Plains",
+    )
 
     def test_pinned_death_trigger_depends_on_the_native_optional_reveal(self):
         record = self.db.lookup("Heirloom Blade", fuzzy=False)
@@ -61,9 +52,7 @@ class EquippedDeathLibraryRevealTests(InheritedNativeFixture, unittest.TestCase)
                 library = game.state.players["A"].zones["library"]
                 library[:] = [identity for identity in library if identity not in original_ids]
                 library.extend(card.object_id for card in reversed(cards))
-                self.assert_closed(game, blade)
-                self.prepare(game, mana={"C": 2, "B": 2})
-                self.checkpoint(game)
+                scenario.prepare_checkpoint(self, game, blade, mana={"C": 2, "B": 2})
 
                 rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                 equip, = (row for row in rows if row["id"].startswith(f"activate:{blade.ref}:"))
@@ -88,8 +77,7 @@ class EquippedDeathLibraryRevealTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertFalse(game.act("pilot:B", choice).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 first, match, later = (game.state.cards[card.object_id] for card in cards)
                 self.assertEqual("hand" if accept else "library", match.zone)
                 result_library = game.state.players["A"].zones["library"]

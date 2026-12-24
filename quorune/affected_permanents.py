@@ -11,6 +11,7 @@ from .object_predicate import ObjectQueryError, ObjectQuerySpec
 from .object_query import ObjectQueryResult, query_objects
 from .util import stable_json
 from .mana_value_filter import ManaValueFilter
+from .rules.influence_snapshot import in_scope
 
 
 class AffectedPermanentSetError(ValueError):
@@ -426,6 +427,7 @@ def select_affected_permanents(
     active_seats: Iterable[str],
     apnap_order: Iterable[str],
     source_ref: str | None = None,
+    reached_seats: tuple[str, ...] | None = None,
 ) -> tuple[ObjectQueryResult, ...]:
     """Select and canonically APNAP-order one immutable public set."""
 
@@ -451,7 +453,18 @@ def select_affected_permanents(
     if spec.mana_value_filter is not None:
         try:spec.mana_value_filter.resolved_value
         except ValueError as exc:raise AffectedPermanentSetError(str(exc)) from exc
-    selected = query_objects(tuple(rows), spec.query)
+    if reached_seats is not None and (
+        type(reached_seats) is not tuple or actor not in reached_seats
+        or any(type(seat) is not str or not seat for seat in reached_seats)
+        or len(set(reached_seats)) != len(reached_seats)
+    ):
+        raise AffectedPermanentSetError("Invalid effect controller reach")
+    candidates = tuple(rows)
+    if reached_seats is not None:
+        if any(row.zone == "battlefield" and row.controller not in order_index for row in candidates):
+            raise AffectedPermanentSetError("Unknown permanent controller")
+        candidates = tuple(row for row in candidates if row.zone != "battlefield" or in_scope(row, reached_seats))
+    selected = query_objects(candidates, spec.query)
     if spec.missing_color_version is not None:
         from _quorune_rules_native import native_creature_missing_a_color
 

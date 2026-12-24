@@ -1,0 +1,3407 @@
+{
+  "$schema": "../schemas/ui-interactions.schema.json",
+  "version": 1,
+  "operation_groups": {
+    "automatic": "platform/ui-automatic-families.json",
+    "objects": "platform/ui-object-families.json",
+    "scalar": "platform/ui-scalar-families.json"
+  },
+  "source_review": "7e609b1c827e28339bac282d6a618270803bd655",
+  "seed_revision": "a203797a6e6776ade86ebfdbcadf124c19bf026f",
+  "snapshot": "rules/manifest.json",
+  "ui_card_denominator": null,
+  "boundary_profile": {
+    "cardinality": [
+      "0",
+      "1",
+      "minimum",
+      "maximum",
+      "over-bound rejection",
+      "viewport overflow",
+      "representative stress"
+    ],
+    "actors": [
+      "issued chooser",
+      "affected player",
+      "other seats",
+      "spectator",
+      "controlled seat where supported",
+      "companion"
+    ],
+    "transport": [
+      "rejection",
+      "stale view",
+      "uncertain submit",
+      "idempotent retry",
+      "reconnect",
+      "history gap"
+    ],
+    "display": [
+      "1366x768",
+      "1920x1080",
+      "short/narrow",
+      "zoom/text scaling",
+      "keyboard",
+      "reduced motion",
+      "no WebGL"
+    ],
+    "lifecycle": [
+      "source leaves",
+      "player leaves",
+      "pause",
+      "rewind/timeline change",
+      "game over"
+    ],
+    "minimum_evidence": [
+      "issued contract",
+      "accepted command where input exists",
+      "authorized result",
+      "recovery",
+      "visible constraints",
+      "scale/accessibility"
+    ],
+    "test_sizes_are_rules_limits": false
+  },
+  "owners": {
+    "issuance": "quorune/permissions.py#CapabilityManager",
+    "completion": "quorune/decision_completion.py#dispatch_completed_decision",
+    "form": "quorune/choice_forms.py#build_action_form",
+    "renderer": "web/src/ChoiceForm.tsx#ChoiceControl",
+    "priority": "web/src/useTablePriority.ts#pass_turn_sequence",
+    "submission": "web/src/choices.ts#prepareChoicesForSubmission",
+    "session": "web/src/useDecisionInteraction.ts#useDecisionInteraction",
+    "persistent": "quorune/projection.py#StateProjector",
+    "activity": "quorune/event_log_projection.py#activity_event_page",
+    "reader": "web/src/RecentActivity.tsx#RecentActivity",
+    "result": "quorune/outcome_projection.py#public_outcome",
+    "tray": "web/src/OutcomeTray.tsx#OutcomeTray",
+    "history": "web/src/usePublicEventHistory.ts#usePublicEventHistory",
+    "session_reader": "web/src/SessionOutcomes.tsx#SessionOutcomes"
+  },
+  "defaults": {
+    "actor": "Issued pilot for the rules seat. Never infer authority from ownership or stack controller. Arbiter resolution requires separate authorization.",
+    "audience": "Principal-specific projection only. Reissue after seat or control changes. No raw continuation or private candidates to observers.",
+    "form_version": 1,
+    "identity": "Use issued action, option and exact object references. Repeated labels are not interchangeable.",
+    "barrier": "Only submit fields from the current action and variant. Resume from the next authorized projection after acceptance.",
+    "recovery": "Retain command ID and original envelope on uncertain transport. Recover state from authorized snapshots. Activity is not proof of typed result support.",
+    "evidence": "Source mappings are bounded examples. Lab IDs and declared tests are candidates until a separate passing witness is recorded.",
+    "evidence_revision": "Local changes on source_review. Witnesses apply only to the stated scopes at execution, no commit or continued pass implied."
+  },
+  "controls": {
+    "mana_pool_payment": "ManaPoolPayment",
+    "mana_modes": "ManaModes",
+    "refs": "RefOptions",
+    "ordered_partition": "OrderedPartition",
+    "targets": "TargetControl",
+    "assignment_map": "AssignmentMap",
+    "damage_assignments": "DamageAssignments",
+    "object_map": "ObjectMap",
+    "quantity_map": "QuantityMap",
+    "boolean": "ChoiceControl",
+    "integer": "ChoiceControl",
+    "text": "ChoiceControl",
+    "select": "ChoiceControl",
+    "ref": "ChoiceControl",
+    "copy_targets": "CopyTargets",
+    "turn_pass_scope": "pass_turn_sequence",
+    "turn_pass_ignored_activations": "ignored_activation_ids"
+  },
+  "contract_reviews": {
+    "p2_b2_41_lunar_hatchling_basic_landcycling": {
+      "family": "F17",
+      "wire": "p2_b2_41.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_54.py#test_lunar_hatchling_basic_landcycling_and_privacy_p2_sb_54",
+      "scope": "Direct intent only. Local test setup failed on duplicate capability in the cloned registry.",
+      "gate": "With an eligible basic land the request uses actor, kind and selection bounds without a choice descriptor. The empty search uses explicit auto-continuation.",
+      "repair": "Repair the cloned-registry test and issue a private optional reference through the existing search owner."
+    },
+    "p2_b3_11_sparkshaper_visionary_animate": {
+      "family": "F01",
+      "wire": "p2_b3_11.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_71.py#test_sparkshaper_animates_planeswalker_and_grants_flying_hexproof_scry_p2_sb_71",
+      "scope": "Runtime animation intent only, bypasses request construction.",
+      "gate": "With an eligible planeswalker, ObjectChoice receives unsupported min_count and lacks field_name and zones. The surrounding request also passes kind and actor. No candidates auto-continue.",
+      "repair": "Reconcile target announcement timing and use the existing target group and revalidation owner."
+    },
+    "p2_b3_34_necron_overlord": {
+      "family": "F15",
+      "wire": "p2_b3_34.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_94.py#test_necron_overlord_activate_and_resolve_x_2_p2_sb_94",
+      "scope": "Direct activation helper, no issued form.",
+      "gate": "Handler expects a host and a mapping. SemanticChoiceContext has no get. The request also supplies options and metadata without a choice.",
+      "repair": "Reconcile the activation cost and target announcement with the existing X, tap and target controls before offering the action."
+    },
+    "p2_b3_47_jailbreak": {
+      "family": "F01",
+      "wire": "p2_b3_47.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_107.py#test_p2_sb_107_jailbreak_returns_opponent_and_reflexive_controller_permanent",
+      "scope": "Stub query with mutable state yields a target_ref field.",
+      "gate": "Snapshot query has no state. The helper returns no candidates even with a graveyard permanent. AutoContinue embedded as choice cannot serialize.",
+      "repair": "Use projected opponent graveyard rows and a legal target announcement. Keep any automatic continuation outside the request."
+    },
+    "p2_b3_47_jailbreak_reflexive": {
+      "family": "F22",
+      "wire": "p2_b3_47.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_107.py#test_p2_sb_107_jailbreak_returns_opponent_and_reflexive_controller_permanent",
+      "scope": "Stub query yields optional target_ref. This follow-up depends on the blocked parent.",
+      "gate": "Entered permanent detection expects mutable state. The missing and empty branches wrap AutoContinue as a choice.",
+      "repair": "Check the entered incarnation through the snapshot. Separate the reflexive trigger and optional target from automatic continuation.",
+      "parent": "p2_b3_47_jailbreak",
+      "continuation": {
+        "_entered_ref": "A3"
+      }
+    },
+    "p2_b3_47_kamiz_attack": {
+      "family": "F01",
+      "wire": "p2_b3_47.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_107.py#test_p2_sb_107_kamiz_nonland_connive_enables_equal_base_power_double_strike",
+      "scope": "Stub query produces target_ref.",
+      "gate": "Attacker lookup reads query.state, unavailable on snapshots. The empty branch wraps AutoContinue as a choice.",
+      "repair": "Use snapshot attacking facts and the trigger target owner before entering the discard stage."
+    },
+    "p2_b3_47_kamiz_connive_discard": {
+      "family": "F02",
+      "wire": "p2_b3_47.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_107.py#test_p2_sb_107_kamiz_nonland_connive_enables_equal_base_power_double_strike",
+      "scope": "Stub query produces discard_ref. This follow-up depends on the blocked attack.",
+      "gate": "Hand lookup uses zone instead of zones on the snapshot. The empty branch also wraps AutoContinue as a choice.",
+      "repair": "Use the existing private connive discard and counter sequence.",
+      "parent": "p2_b3_47_kamiz_attack",
+      "continuation": {
+        "_connive_target_ref": "A3"
+      }
+    },
+    "p2_b3_47_kamiz_double_strike": {
+      "family": "F02",
+      "wire": "p2_b3_47.json",
+      "status": "blocked_producer",
+      "witness": "tests/test_p2_sb_107.py#test_p2_sb_107_kamiz_nonland_connive_enables_equal_base_power_double_strike",
+      "scope": "Stub query produces second_target_ref. This follow-up depends on the blocked attack.",
+      "gate": "Power lookup uses query.state, unavailable on snapshots. The empty branch wraps AutoContinue as a choice.",
+      "repair": "Read current attacking and power facts after connive, with a genuine no-candidate continuation.",
+      "parent": "p2_b3_47_kamiz_attack",
+      "continuation": {
+        "_connive_target_ref": "A3"
+      }
+    },
+    "p2_b3_55_impulsive_maneuvers_attack": {
+      "family": "F46",
+      "wire": "p2_b3_55.json",
+      "status": "missing_capability",
+      "witness": "tests/test_p2_sb_115.py#test_impulsive_maneuvers_win_doubles_once_p2_sb_115",
+      "scope": "Bound trigger helper and direct coin execution only.",
+      "gate": "Capability absent. Wire does not supply required source and attacker references. Supplying both still wraps AutoContinue as a choice.",
+      "repair": "Bind each attack event, execute through an authorized automatic continuation and emit a public flip receipt.",
+      "bound_fields": {
+        "_source_ref": "A3",
+        "_stack_ref": "S1",
+        "_attacking_creature_ref": "A3"
+      }
+    },
+    "p2_b4_12_berserkers_frenzy": {
+      "family": "F45",
+      "wire": "p2_b4_12.json",
+      "status": "missing_capability",
+      "witness": "tests/test_p2_sb_132.py#test_berserkers_frenzy_low_roll_must_block_p2_sb_132",
+      "scope": "Engine passed directly as context can produce selected_refs on a low roll with candidates.",
+      "gate": "Capability absent. Wire lacks the required source reference. Empty or high-roll branches wrap AutoContinue as a choice. The snapshot lacks the mutable state used by the roll helper.",
+      "repair": "Enable authoritative retained-roll handling before selection. Project only retained public facts and keep ignored samples private.",
+      "bound_fields": {
+        "_source_ref": "A3",
+        "_stack_ref": "S1"
+      }
+    },
+    "p2_b4_12_chaos_channeler_attack": {
+      "family": "F45",
+      "wire": "p2_b4_12.json",
+      "status": "missing_capability",
+      "witness": "tests/test_p2_sb_132.py#test_chaos_channeler_exile_table_and_execution_p2_sb_132",
+      "scope": "Direct engine roll and exile helper only.",
+      "gate": "Capability absent. Wire lacks the required source reference. Bound preparation wraps AutoContinue as a choice.",
+      "repair": "Route the roll and resulting exile permission through an authorized automatic continuation.",
+      "bound_fields": {
+        "_source_ref": "A3",
+        "_stack_ref": "S1"
+      }
+    }
+  },
+  "context_probes": {
+    "plunge_sacrifice_creatures_gain_life": {
+      "field": "sacrifice",
+      "context": {
+        "candidates": [
+          "A1"
+        ],
+        "life_per_creature": 3
+      }
+    },
+    "slaughter_the_strong_keep_power": {
+      "field": "keep",
+      "context": {
+        "creature_powers": {
+          "A1": 1
+        },
+        "power_limit": 4
+      }
+    },
+    "plunge_pay_life_look_pick_exile": {
+      "field": "life_payment",
+      "context": {
+        "stage": "pay_life",
+        "max_payable": 20
+      }
+    },
+    "thousand_moons_smithy_tap_five_transform": {
+      "field": "tap_refs",
+      "context": {
+        "candidates": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5"
+        ],
+        "required_count": 5
+      },
+      "legal_values": [
+        "decline",
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5"
+      ]
+    }
+  },
+  "native_producers": {
+    "choose_countered_death_land": {
+      "owner": "rust/rules-runtime/src/python_countered_death_land.rs#prepare",
+      "fields": {
+        "card": "refs"
+      },
+      "scope": "Optional hand or graveyard land. Private candidates, zero or one reference.",
+      "automatic_only": false
+    },
+    "choose_optional_attachment_reassignment": {
+      "owner": "rust/rules-runtime/src/python_attachment_reassignment.rs#prepare",
+      "fields": {
+        "order": "refs",
+        "card": "refs"
+      },
+      "scope": "Order the attachments, then optionally choose for each.",
+      "automatic_only": false
+    },
+    "choose_own_graveyard_return": {
+      "owner": "rust/rules-runtime/src/python_graveyard_choice_runtime.rs#prepare_owned",
+      "fields": {
+        "card": "ref",
+        "cards": "refs",
+        "choice": "select"
+      },
+      "scope": "Alternative layouts. Required or optional card is scalar. Cards is a collection with exact committed counts, name or combined-value constraints. Paired opponent and hand return steps use issued choice IDs.",
+      "automatic_only": false
+    },
+    "choose_sacrificed_source_equipment": {
+      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "fields": {
+        "objects": "refs"
+      },
+      "scope": "Select one of several eligible attachments. Zero or one eligible attachment continues automatically.",
+      "automatic_only": false
+    },
+    "place_controller_power_above_base_counters": {
+      "owner": "rust/rules-runtime/src/python_current_base_power_counters.rs#prepare",
+      "fields": {},
+      "scope": "Automatic counter placement.",
+      "automatic_only": true
+    },
+    "place_sacrificed_source_counters": {
+      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "fields": {},
+      "scope": "Counter placement continues to the separate equipment instruction.",
+      "automatic_only": true
+    },
+    "sacrificed_source_counter_equipment_inheritance": {
+      "owner": "rust/rules-runtime/src/python_c10_zack.rs#prepare_choice",
+      "fields": {},
+      "scope": "Automatic continuation before equipment selection.",
+      "automatic_only": true
+    }
+  },
+  "response_shapes": {
+    "boolean": "Explicit boolean",
+    "integer": "Safe integer within issued bounds",
+    "text": "String, including exact decimal digits for secret numbers",
+    "select": "One issued option value, retaining the JSON type",
+    "ref": "One issued reference",
+    "refs": "Reference array respecting ordered and distinct facets",
+    "ordered_partition": "Destination to ordered reference array",
+    "targets": "Issued target groups or modes and associated choices",
+    "copy_targets": "Copy target assignments with issued retention choices",
+    "object_map": "Object or slot ID to issued value",
+    "quantity_map": "Recipient reference to integer quantity",
+    "assignment_map": "Source reference to issued assignment",
+    "damage_assignments": "Damage allocations per source and legal recipient",
+    "mana_modes": "Issued color quantities or bundle",
+    "mana_pool_payment": "Available mana units spent",
+    "turn_pass_scope": "Current turn sequence",
+    "turn_pass_ignored_activations": "Activation ID array"
+  },
+  "families": [
+    {
+      "id": "F01",
+      "title": "Target groups",
+      "priority": "P1",
+      "extremes": [
+        "0 targets",
+        "overlapping groups",
+        "same-name instances",
+        "many legal targets",
+        "target leaves"
+      ],
+      "reusable_general_controls": [
+        "targets",
+        "ref",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.target"
+      ],
+      "controls": [
+        "targets"
+      ],
+      "source": "quorune/choice_forms.py#_target_field",
+      "reader": "web/src/ChoiceForm.tsx#TargetControl",
+      "operations": [],
+      "scope": "Announce legal groups, retain separate group IDs",
+      "response": "Issued target group IDs map to exact references; sibling modes/allocation only when issued",
+      "result": "unclassified",
+      "lab": "targets",
+      "next": "Map every admitted target-schema facet and verify group constraints through the browser"
+    },
+    {
+      "id": "F02",
+      "title": "Non-target entity choices",
+      "priority": "P1",
+      "extremes": [
+        "One object in several roles",
+        "no eligible object",
+        "chooser differs from owner",
+        "hidden selection"
+      ],
+      "reusable_general_controls": [
+        "ref",
+        "refs",
+        "object_map"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "refs"
+      ],
+      "source": "quorune/choice_forms.py#_ref_field",
+      "reader": "web/src/CardChoiceGrid.tsx#CardChoiceGrid",
+      "operations": [
+        "choose_objects",
+        "choose_own_graveyard_return",
+        "slaughter_the_strong_keep_power"
+      ],
+      "scope": "Only issued objects, no targeting implied",
+      "response": "Issued reference(s) or role-to-option mapping",
+      "result": "unclassified",
+      "lab": "references",
+      "next": "Audit semantic labels and legal cross-role reuse; add a Tragic Arrogance candidate witness"
+    },
+    {
+      "id": "F03",
+      "title": "Modes and option multiplicities",
+      "priority": "P1",
+      "extremes": [
+        "Repeat one mode three times",
+        "independent targets",
+        "mode changes invalidate dependent fields"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "targets"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [
+        "targets"
+      ],
+      "source": "quorune/pawprint_modes.py#PawprintModeBudget",
+      "reader": "web/src/ChoiceForm.tsx#TargetControl",
+      "operations": [],
+      "scope": "Mode occurrences share a budget, keep occurrence identity",
+      "response": "Issued cost/mode variant and occurrence-specific mode IDs with separate target slots",
+      "result": "unclassified",
+      "lab": "modes",
+      "next": "Keep existing repeated-mode representation; verify discoverability and browser round trip"
+    },
+    {
+      "id": "F04",
+      "title": "Numbers and variables",
+      "priority": "P0",
+      "extremes": [
+        "0",
+        "blank edit",
+        "min/max",
+        "above 2^53",
+        "large decimal input",
+        "rejected value"
+      ],
+      "reusable_general_controls": [
+        "integer",
+        "text"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [
+        "integer"
+      ],
+      "source": "quorune/choice_forms.py#_integer_field",
+      "reader": "web/src/QuantityField.tsx#QuantityField",
+      "operations": [],
+      "scope": "Enforce issued bounds, exact text belongs to F24",
+      "response": "Safe integers for integer controls; exact decimal strings where the server issues text",
+      "result": "unclassified",
+      "lab": "number",
+      "next": "Audit decimal-string presentation and bounds; do not coerce secret numbers into JS Number"
+    },
+    {
+      "id": "F05",
+      "title": "Rules vocabularies",
+      "priority": "P2",
+      "extremes": [
+        "Hundreds of types",
+        "absent battlefield values",
+        "colorless vs colors",
+        "stale vocabulary"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "text"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/choice_forms.py#_select_value_field",
+      "reader": "web/src/ChoiceForm.tsx#EntryCreatureTypePicker",
+      "operations": [
+        "choose_creature_type"
+      ],
+      "scope": "Choose from legal types at entry",
+      "response": "Issued vocabulary option or approved string field",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Map allowed domains and searchable presentation by admitted semantic handler"
+    },
+    {
+      "id": "F06",
+      "title": "Card-name lookup",
+      "priority": "P1",
+      "extremes": [
+        "Accents",
+        "multiple faces",
+        "similar names",
+        "missing art",
+        "large name corpus"
+      ],
+      "reusable_general_controls": [
+        "text"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "text"
+      ],
+      "source": "quorune/choice_forms.py#_field",
+      "reader": "web/src/CardNameInput.tsx#CardNameInput",
+      "operations": [
+        "choose_card_name"
+      ],
+      "scope": "Name string subject to issued scope",
+      "response": "Issued card_name string with canonical spelling",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify split and alternate card names, face restrictions and copy changes against a current snapshot."
+    },
+    {
+      "id": "F07",
+      "title": "Optional participation and alternatives",
+      "priority": "P1",
+      "extremes": [
+        "Optional vs mandatory",
+        "valid empty choice",
+        "one legal action",
+        "cancel draft vs decline effect"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/choice_forms.py#_select_value_field",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [
+        "choose_option"
+      ],
+      "scope": "Only server-listed alternatives",
+      "response": "Issued boolean or explicit option ID",
+      "result": "unclassified",
+      "lab": "confirm",
+      "next": "Audit explicit decline labels and remove unnecessary extra confirmation"
+    },
+    {
+      "id": "F08",
+      "title": "Ordering sequences",
+      "priority": "P1",
+      "extremes": [
+        "0/1/100 objects",
+        "duplicate art",
+        "hidden order",
+        "random-order instruction"
+      ],
+      "reusable_general_controls": [
+        "refs",
+        "ordered_partition"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "trigger.order",
+        "permanent.timestamp_order",
+        "permanent.composition_order",
+        "draw.team_order",
+        "draw.library_bottom",
+        "graveyard.order"
+      ],
+      "controls": [
+        "refs"
+      ],
+      "source": "quorune/turn_step_owner.py#complete_team_draw_order",
+      "reader": "web/src/ChoiceForm.tsx#TriggerOrderCards",
+      "operations": [],
+      "scope": "Triggers, drawing teammates in draw order, revealed library remainders and graveyard groups. Both card groups use bottom-to-top order.",
+      "response": "Ordered exact-reference arrays under issued groups",
+      "result": "unclassified",
+      "lab": "order",
+      "next": "Check physical component order, relative-order effects and group boundaries on the live table."
+    },
+    {
+      "id": "F09",
+      "title": "Partitioning into piles",
+      "priority": "P1",
+      "extremes": [
+        "5/0 piles",
+        "empty pile selected",
+        "different splitter/chooser",
+        "secret piles",
+        "more than two piles"
+      ],
+      "reusable_general_controls": [
+        "ordered_partition",
+        "object_map"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "ordered_partition"
+      ],
+      "source": "quorune/semantic_choices/public_library_piles.py#PublicLibraryPilesHandler",
+      "reader": "web/src/DestinationPiles.tsx#DestinationPiles",
+      "operations": [
+        "public_library_piles"
+      ],
+      "scope": "Opponent selection, pile membership, then pile choice and remaining order",
+      "response": "Named pile arrays or issued per-object destination map",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit two-pile coverage separately from arbitrary piles and multi-stage secrecy"
+    },
+    {
+      "id": "F10",
+      "title": "Distributing quantities",
+      "priority": "P1",
+      "extremes": [
+        "0",
+        "exact vs maximum total",
+        "per-recipient minimum",
+        "huge totals",
+        "frozen allocation"
+      ],
+      "reusable_general_controls": [
+        "quantity_map",
+        "damage_assignments",
+        "targets"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.target"
+      ],
+      "controls": [
+        "quantity_map",
+        "targets"
+      ],
+      "source": "quorune/choice_forms.py#_field",
+      "reader": "web/src/ChoiceForm.tsx#QuantityMap",
+      "operations": [],
+      "scope": "Allocate to exact references under issued sum",
+      "response": "Reference-to-amount map or source/target/amount rows",
+      "result": "unclassified",
+      "lab": "allocation",
+      "next": "Exercise simultaneous mixed allocations and alternatives that change the available budget"
+    },
+    {
+      "id": "F11",
+      "title": "Relations and role assignments",
+      "priority": "P1",
+      "extremes": [
+        "Many-to-many",
+        "repeated object across roles",
+        "owner/controller differ",
+        "missing role"
+      ],
+      "reusable_general_controls": [
+        "assignment_map",
+        "object_map",
+        "targets"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "combat.attackers",
+        "combat.blockers"
+      ],
+      "controls": [
+        "assignment_map",
+        "object_map"
+      ],
+      "source": "quorune/choice_forms.py#_special_fields",
+      "reader": "web/src/ChoiceForm.tsx#AssignmentMap",
+      "operations": [],
+      "scope": "Fights require an exact number of distinct pairs. Public keep-by-type decisions can reuse a permanent across roles.",
+      "response": "Issued relation map with exact entity references",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Map graph constraints by workflow instead of globally deduplicating all selections"
+    },
+    {
+      "id": "F12",
+      "title": "Mana production and payment",
+      "priority": "P1",
+      "extremes": [
+        "Mixed colors",
+        "colorless",
+        "restricted units",
+        "equivalent-looking sources",
+        "cost changes"
+      ],
+      "reusable_general_controls": [
+        "mana_modes",
+        "mana_pool_payment",
+        "select",
+        "integer"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority",
+        "cast.assist"
+      ],
+      "controls": [
+        "mana_pool_payment",
+        "mana_modes"
+      ],
+      "source": "quorune/choice_forms.py#_mana_pool_field",
+      "reader": "web/src/ChoiceForm.tsx#ManaPoolPayment",
+      "operations": [
+        "choose_mana"
+      ],
+      "scope": "Issuer specifies payment rows or mana bundle",
+      "response": "Pool row quantities or issued color/composition object",
+      "result": "unclassified",
+      "lab": "pool",
+      "next": "Review strategically distinct payments and automatic suggestions using existing staging"
+    },
+    {
+      "id": "F13",
+      "title": "Nonmana and composite costs",
+      "priority": "P1",
+      "extremes": [
+        "Same resource twice",
+        "minimum total power/value",
+        "legal overpayment",
+        "source leaves",
+        "rejection"
+      ],
+      "reusable_general_controls": [
+        "refs",
+        "quantity_map",
+        "boolean",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [
+        "assignment_map"
+      ],
+      "source": "quorune/choice_forms.py#_phyrexian_declaration_payment_field",
+      "reader": "web/src/PublicActionDraft.tsx#PublicActionDraft",
+      "operations": [
+        "plunge_sacrifice_creatures_gain_life",
+        "plunge_pay_life_look_pick_exile",
+        "thousand_moons_smithy_tap_five_transform"
+      ],
+      "scope": "Phyrexian declarations at payment",
+      "response": "Only issued cost references, amounts and alternatives",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Build composition witnesses for supported costs and avoid blanket autofill"
+    },
+    {
+      "id": "F14",
+      "title": "Inspect, look, and reveal",
+      "priority": "P0",
+      "extremes": [
+        "0/1/full library",
+        "private preview",
+        "spectator",
+        "companion window",
+        "reveal expires"
+      ],
+      "reusable_general_controls": [
+        "ref",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "draw.reveal",
+        "draw.miracle_reveal"
+      ],
+      "controls": [],
+      "source": "quorune/event_log_projection.py#_look",
+      "reader": "web/src/tabletop/LibraryResults.tsx#LibraryResults",
+      "operations": [],
+      "scope": "Respect viewer-specific look and reveal visibility",
+      "response": "No response for inspection-only state; references only if a decision is issued",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify transport-to-DOM privacy and separate inspection from selection"
+    },
+    {
+      "id": "F15",
+      "title": "Cast/activate transaction",
+      "priority": "P0",
+      "extremes": [
+        "X/mode changes",
+        "uncertain submit",
+        "double click",
+        "rejection",
+        "reconnect"
+      ],
+      "reusable_general_controls": [
+        "targets",
+        "refs",
+        "select",
+        "integer",
+        "mana_pool_payment"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [
+        "targets"
+      ],
+      "source": "quorune/choice_forms.py#build_action_form",
+      "reader": "web/src/PublicActionDraft.tsx#PublicActionDraft",
+      "operations": [],
+      "scope": "Announce cost and targets in the issued variant",
+      "response": "One valid issued action with staged dependent choices",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Join staged browser fixtures with real server acceptance and result witnesses"
+    },
+    {
+      "id": "F16",
+      "title": "Casting methods and alternate forms",
+      "priority": "P1",
+      "extremes": [
+        "Incompatible alternatives",
+        "transformed face",
+        "copy",
+        "mode costs",
+        "hidden origin"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "targets",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "selection.splice_cast",
+        "priority"
+      ],
+      "controls": [],
+      "source": "quorune/choice_forms.py#_variant_form",
+      "reader": "web/src/PublicActionDraft.tsx#PublicActionDraft",
+      "operations": [],
+      "scope": "Cast or cost options may depend on another issued field",
+      "response": "Issued cost/form option and dependent fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit every emitted casting variant and label in the local branch"
+    },
+    {
+      "id": "F17",
+      "title": "Search and find",
+      "priority": "P0",
+      "extremes": [
+        "0/1/full library",
+        "legal fail-to-find only",
+        "denied search",
+        "controlled searching player"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "ref",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "search.fetch",
+        "semantic.search"
+      ],
+      "controls": [],
+      "source": "quorune/event_log_projection.py#_public_search_result",
+      "reader": "web/src/tabletop/LibraryResults.tsx#LibraryResults",
+      "operations": [],
+      "scope": "Search result may be private or empty",
+      "response": "Issued optional-search choice followed by permitted references",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Check multiple retained finds and changing search control between elections."
+    },
+    {
+      "id": "F18",
+      "title": "Look/select/rearrange libraries",
+      "priority": "P1",
+      "extremes": [
+        "0/1/2 cards",
+        "all one pile",
+        "100 cards",
+        "fewer than instructed",
+        "hidden follow-up"
+      ],
+      "reusable_general_controls": [
+        "ordered_partition",
+        "refs",
+        "boolean"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "ordered_partition"
+      ],
+      "source": "quorune/choice_forms.py#_ordered_partition_field",
+      "reader": "web/src/LibraryLookDecision.tsx#LibraryLookDecision",
+      "operations": [
+        "scry",
+        "surveil"
+      ],
+      "scope": "Actor orders permitted library references",
+      "response": "Issued ordered top/bottom or top/graveyard arrays",
+      "result": "unclassified",
+      "lab": "scry",
+      "next": "Keep scry/surveil specialization and add composite look/select boundary witnesses"
+    },
+    {
+      "id": "F19",
+      "title": "Cast/play during resolution",
+      "priority": "P1",
+      "extremes": [
+        "No eligible card",
+        "source leaves",
+        "costs in resolution",
+        "no added priority",
+        "chains"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "select",
+        "targets",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "selection.exile_cast",
+        "selection.cascade_action",
+        "battle.siege_defeated"
+      ],
+      "controls": [],
+      "source": "quorune/cascade.py#_offer_action",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [],
+      "scope": "Cascade action carries the issued choice, validate window before resuming",
+      "response": "Issued cast/play opportunity or decline, then nested actions",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit continuation visibility and distinguish immediate opportunity from timed permission"
+    },
+    {
+      "id": "F20",
+      "title": "Copies and retargeting",
+      "priority": "P1",
+      "extremes": [
+        "0/1/1000 copies",
+        "repeated modes",
+        "inherited allocations",
+        "retained defaults",
+        "illegal old target"
+      ],
+      "reusable_general_controls": [
+        "copy_targets",
+        "targets"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.storm",
+        "semantic.choice"
+      ],
+      "controls": [
+        "copy_targets"
+      ],
+      "source": "quorune/choice_forms.py#_copy_target_form_field",
+      "reader": "web/src/ChoiceForm.tsx#CopyTargets",
+      "operations": [
+        "copy_stack_item",
+        "retarget_stack_item"
+      ],
+      "scope": "Single copy and multi-copy forms use separate target slots",
+      "response": "Per-copy slots with retained originals or replacement target references",
+      "result": "unclassified",
+      "lab": "copies",
+      "next": "Verify mode-indexed copies with multiple target groups and retained unavailable originals"
+    },
+    {
+      "id": "F21",
+      "title": "Replacement and prevention decisions",
+      "priority": "P0",
+      "extremes": [
+        "Multiple replacements",
+        "prevention allocation",
+        "optional replacement",
+        "event changes",
+        "source leaves"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "refs",
+        "quantity_map",
+        "text"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "replacement.order",
+        "draw.replacement"
+      ],
+      "controls": [],
+      "source": "quorune/replacement_decisions.py#complete_replacement_order_choice",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [],
+      "scope": "Pick the next applicable replacement. Allocate finite shields across eligible hits only when the selected effect requires it.",
+      "response": "Issued replacement option plus conditional dependent fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Show iterative application; do not replace with a static reorder-only UI"
+    },
+    {
+      "id": "F22",
+      "title": "Trigger assembly and resolution",
+      "priority": "P1",
+      "extremes": [
+        "Identical sources",
+        "many triggers",
+        "APNAP",
+        "reflexive/delayed trigger",
+        "departed source"
+      ],
+      "reusable_general_controls": [
+        "refs",
+        "targets",
+        "select",
+        "boolean"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "trigger.order",
+        "trigger.nominate"
+      ],
+      "controls": [
+        "refs"
+      ],
+      "source": "quorune/trigger_processing.py#complete_trigger_order_decision",
+      "reader": "web/src/ChoiceForm.tsx#TriggerOrderCards",
+      "operations": [],
+      "scope": "Order the current actor's trigger batch. Nominate a surviving player before their separate target choice.",
+      "response": "Ordered trigger instance references and issued mode/target fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify order direction and batch summary while preserving distinct instances"
+    },
+    {
+      "id": "F23",
+      "title": "Ordered decisions by multiple players",
+      "priority": "P1",
+      "extremes": [
+        "Caster differs from active player",
+        "2/4/more players",
+        "shrinking pool",
+        "concession"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "select",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "choice.apnap",
+        "semantic.choice"
+      ],
+      "controls": [],
+      "source": "quorune/semantic_choices/model.py#SemanticChoiceContinuation",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [
+        "commit_apnap_object_choices"
+      ],
+      "scope": "Commit in issued order and defer the effect to the continuation",
+      "response": "Only the current issued participant's response",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Check player departure between public choices and additional ordered offer families."
+    },
+    {
+      "id": "F24",
+      "title": "Secret commitment and reveal",
+      "priority": "P0",
+      "extremes": [
+        "All tied",
+        "large numbers",
+        "reconnect before/after reveal",
+        "controlled seat",
+        "observer",
+        "departure"
+      ],
+      "reusable_general_controls": [
+        "text",
+        "integer",
+        "select",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "text"
+      ],
+      "source": "quorune/semantic_choices/secret_number.py#SecretNumberExtremesHandler",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [
+        "secret_number_extremes"
+      ],
+      "scope": "All active seats submit number as exact decimal text privately. Reveal after final submission, then apply extreme effects",
+      "response": "Wheel path sends exact decimal string under number; other secrets need issued contracts",
+      "result": "secret_numbers",
+      "lab": "secret",
+      "next": "Exercise reveal after delegated seat changes and ordinary secret choices separately"
+    },
+    {
+      "id": "F25",
+      "title": "Auctions and negotiated offers",
+      "priority": "P2",
+      "extremes": [
+        "Repeated raises",
+        "no affordable bid",
+        "ties",
+        "no invented timer",
+        "departure"
+      ],
+      "reusable_general_controls": [
+        "integer",
+        "text",
+        "boolean",
+        "select"
+      ],
+      "status": "unclassified",
+      "decisions": [],
+      "controls": [],
+      "source": "",
+      "reader": "",
+      "operations": [],
+      "scope": "No admitted bid or counteroffer mechanism found. Assist payments and voting are distinct operations.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Discover admitted auction handlers first; derive workflow from actual contract"
+    },
+    {
+      "id": "F26",
+      "title": "Repetition and stop/continue",
+      "priority": "P1",
+      "extremes": [
+        "0/1/many",
+        "optional stop",
+        "changing state",
+        "no batching across decision barriers"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "select",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [],
+      "source": "quorune/semantic_choices/model.py#AutoContinue",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [
+        "repeat_blight_punisher_choice"
+      ],
+      "scope": "Follow only the next issued offer",
+      "response": "One issued continue/stop/selection answer per legal stage",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Inventory repeat owners and supported shortcut semantics before batch actions"
+    },
+    {
+      "id": "F27",
+      "title": "Delegated decision authority",
+      "priority": "P0",
+      "extremes": [
+        "Owner/controller/chooser differ",
+        "authority begins/ends",
+        "companion",
+        "reconnect"
+      ],
+      "reusable_general_controls": [
+        "ref",
+        "refs",
+        "select",
+        "targets"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "search.exile_replacement"
+      ],
+      "controls": [
+        "ref"
+      ],
+      "source": "quorune/selection/controlled_search.py#complete_controlled_search_election",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [],
+      "scope": "Search controller and library owner can differ. Track election before applying finds. A pilot can hold successive grants for distinct actors on one simultaneous decision. Reinitialize each actor's choices.",
+      "response": "Original envelope from authenticated acting principal for issued rules-player choice",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify changes of controller between sequential finds, including a departing player."
+    },
+    {
+      "id": "F28",
+      "title": "Attack declarations",
+      "priority": "P1",
+      "extremes": [
+        "Multiple defenders",
+        "planeswalker/battle",
+        "requirements",
+        "zero attackers",
+        "many creatures"
+      ],
+      "reusable_general_controls": [
+        "assignment_map",
+        "refs",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "combat.attackers",
+        "semantic.choice"
+      ],
+      "controls": [
+        "assignment_map",
+        "object_map"
+      ],
+      "source": "quorune/choice_forms.py#_special_fields",
+      "reader": "web/src/CombatAssignment.tsx#CombatAssignment",
+      "operations": [],
+      "scope": "Ordinary attacker rows and separate entering-token destinations. Optional Myriad copies precede their seat-scoped destinations.",
+      "response": "Issued attacker-to-defender map and payment fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Review multiplayer Battle protectors, detached boards and large replacement-expanded token batches."
+    },
+    {
+      "id": "F29",
+      "title": "Block declarations",
+      "priority": "P1",
+      "extremes": [
+        "Menace",
+        "permitted many-to-many",
+        "several defenders",
+        "block costs",
+        "zero legal blocks"
+      ],
+      "reusable_general_controls": [
+        "assignment_map",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "combat.blockers",
+        "combat.block_payment",
+        "combat.block_entry"
+      ],
+      "controls": [
+        "assignment_map",
+        "boolean",
+        "ref"
+      ],
+      "source": "quorune/choice_forms.py#_special_fields",
+      "reader": "web/src/CombatAssignment.tsx#CombatAssignment",
+      "operations": [],
+      "scope": "Entering controller chooses one attacker if unspecified. Separate payment submits pay",
+      "response": "Issued blocker-to-attacker relation(s)",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Test complete declaration constraints and crowded relation lines"
+    },
+    {
+      "id": "F30",
+      "title": "Combat damage assignment",
+      "priority": "P1",
+      "extremes": [
+        "First/double strike",
+        "trample/deathtouch",
+        "many blockers",
+        "zero damage",
+        "changed assigner"
+      ],
+      "reusable_general_controls": [
+        "damage_assignments",
+        "quantity_map"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "combat.damage"
+      ],
+      "controls": [
+        "damage_assignments"
+      ],
+      "source": "quorune/choice_forms.py#_special_fields",
+      "reader": "web/src/ChoiceForm.tsx#DamageAssignments",
+      "operations": [],
+      "scope": "Submit assignments for issued damage sources",
+      "response": "Source/target/amount rows from issued damage step",
+      "result": "unclassified",
+      "lab": "combat",
+      "next": "Verify current rules; omit obsolete blocker damage-order phase"
+    },
+    {
+      "id": "F31",
+      "title": "Special actions",
+      "priority": "P1",
+      "extremes": [
+        "Turn face up",
+        "unlock vs level",
+        "hidden identity",
+        "no invented response window"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "refs",
+        "boolean"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [],
+      "source": "quorune/permissions.py#CapabilityManager",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [],
+      "scope": "Special-action families need per-action admission",
+      "response": "Only issued special action and cost fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Inventory special actions and compare discoverability/result labels"
+    },
+    {
+      "id": "F32",
+      "title": "Turn-based and state-based choices",
+      "priority": "P1",
+      "extremes": [
+        "Only one choice",
+        "simultaneous legends",
+        "cleanup loop",
+        "commander paths",
+        "zero candidates"
+      ],
+      "reusable_general_controls": [
+        "ref",
+        "refs",
+        "boolean",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "cleanup.discard",
+        "untap.optional_source",
+        "state.legend",
+        "state.sector",
+        "state.battle_protector",
+        "battle.enter_protector",
+        "draw.discard",
+        "draw.library_kind",
+        "draw.library_bottom"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/rules/sectors.py#coordinate_sectors",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [],
+      "scope": "Sector pilot submits one choice. state.sector.space_sculptor absent from capability shards. Other state prompts require individual witnesses",
+      "response": "Issued survivor/discard/commander/untap choice",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Build per-family witnesses and prevent ordinary priority controls mid-choice"
+    },
+    {
+      "id": "F33",
+      "title": "Priority, stack and action results",
+      "priority": "P0",
+      "extremes": [
+        "Deep stack",
+        "event gap",
+        "rewind",
+        "two windows",
+        "waiting vs priority",
+        "auto-pass exclusions"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [
+        "priority"
+      ],
+      "controls": [
+        "turn_pass_scope",
+        "turn_pass_ignored_activations"
+      ],
+      "source": "quorune/choice_forms.py#_priority_pass_fields",
+      "reader": "web/src/useTablePriority.ts#useTablePriority",
+      "operations": [],
+      "scope": "Pass turn sequence and ignored activation IDs are scoped to the offered turn",
+      "response": "Priority uses specialized issued fields; result display needs no response",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit result completeness while preserving the shared priority owner"
+    },
+    {
+      "id": "F34",
+      "title": "Global and player designations",
+      "priority": "P2",
+      "extremes": [
+        "Multiple designations",
+        "reached threshold",
+        "holder changes",
+        "source leaves",
+        "reconnect"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/semantic_runtime/player_designation_projection.py#public_player_designations",
+      "reader": "web/src/TableFacts.tsx#TableFacts",
+      "operations": [],
+      "scope": "Public monarch, initiative, day and night, city's blessing and enduring story. Empty status takes no space.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify transitions between holders and simultaneous public designations"
+    },
+    {
+      "id": "F35",
+      "title": "Counters and consumable resources",
+      "priority": "P1",
+      "extremes": [
+        "Many kinds",
+        "huge counts",
+        "removal/transfer",
+        "player vs permanent",
+        "accessible labels"
+      ],
+      "reusable_general_controls": [
+        "quantity_map",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/projection.py#_generic_player_counter_rows",
+      "reader": "web/src/PlayerBoard.tsx#PlayerCounters",
+      "operations": [],
+      "scope": "Player counters, poison and energy are separate from permanent counters",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit resource kinds and avoid flattening every numeric state into one counter"
+    },
+    {
+      "id": "F36",
+      "title": "Commander identity and accounting",
+      "priority": "P1",
+      "extremes": [
+        "Partners",
+        "stolen commander",
+        "zone changes",
+        "independent damage",
+        "reconnect"
+      ],
+      "reusable_general_controls": [
+        "boolean",
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "state.commander_zone"
+      ],
+      "controls": [],
+      "source": "quorune/projection.py#_commander_damage_rows",
+      "reader": "web/src/PlayerBoard.tsx#CommanderDamage",
+      "operations": [],
+      "scope": "Damage rows stay tied to commander identity, return choice is separate",
+      "response": "Issued commander-zone choice where applicable",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Inspect accounting and distinguish current commander-return mechanisms"
+    },
+    {
+      "id": "F37",
+      "title": "Dungeons and paths",
+      "priority": "P2",
+      "extremes": [
+        "Branch",
+        "completion",
+        "dungeon vs initiative",
+        "several players",
+        "repeated venture"
+      ],
+      "reusable_general_controls": [
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/dungeon_runtime.py#validate_venture_room_offers",
+      "reader": "web/src/TableFacts.tsx#TableFacts",
+      "operations": [
+        "choose_option"
+      ],
+      "scope": "The public map names the active room and outgoing paths. The issued choice alone supplies destinations.",
+      "response": "One offered dungeon and room identifier under choice",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify final-room completion and multiple simultaneous dungeon histories"
+    },
+    {
+      "id": "F38",
+      "title": "Card progression and activation history",
+      "priority": "P2",
+      "extremes": [
+        "Thresholds",
+        "copy",
+        "zone reset",
+        "once-only usage",
+        "trigger vs special action"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "integer"
+      ],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/projection.py#_project_permanent_designations",
+      "reader": "web/src/CardDesignations.tsx#cardDesignations",
+      "operations": [],
+      "scope": "Inspector shows current-face public designations, class level, solved cases, room doors and saddle payment counts. Controller-only activation rows remain separate.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify live ability-history labels after target/controller changes"
+    },
+    {
+      "id": "F39",
+      "title": "Faces, halves and alternative characteristics",
+      "priority": "P1",
+      "extremes": [
+        "Split/DFC/Adventure/prototype",
+        "transformed copy",
+        "zone-dependent value",
+        "missing art"
+      ],
+      "reusable_general_controls": [
+        "select"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "permanent.transform_opponent"
+      ],
+      "controls": [],
+      "source": "quorune/transform_timestamp_order.py#complete_transform_timestamp_order",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [],
+      "scope": "Opponent transform ordering distinct from choosing a casting face",
+      "response": "Issued form/face option and dependent fields",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Audit admitted forms against Oracle and actual projected identity"
+    },
+    {
+      "id": "F40",
+      "title": "Attachments, merged objects and linked cards",
+      "priority": "P2",
+      "extremes": [
+        "Deep attachments",
+        "merged zone change",
+        "copies",
+        "different owners",
+        "expiring links"
+      ],
+      "reusable_general_controls": [
+        "assignment_map",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "aura.entry"
+      ],
+      "controls": [],
+      "source": "quorune/aura/decisions.py#complete_aura_entry_choice",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceFormView",
+      "operations": [],
+      "scope": "Linked exile, attachment entry, pairings, public pile counts and live printed component slots. A slot without projected sides reveals no identity.",
+      "response": "Issued attachment/merge/order selection if any",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify printed component updates across live zone changes and controller transitions"
+    },
+    {
+      "id": "F41",
+      "title": "Face-down objects and knowledge history",
+      "priority": "P0",
+      "extremes": [
+        "Nonstandard face-down stats",
+        "stolen object",
+        "repeated reveal",
+        "shuffle",
+        "spectator"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/projection.py#_face_down_exile_viewers",
+      "reader": "web/src/PlayerBoard.tsx#PlayerBoard",
+      "operations": [],
+      "scope": "Authorized knowledge, held draws and face-down ordering within each projected zone. Unknown or stale positions omit ranks.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Verify face-down ordering and deferred reveals across control changes"
+    },
+    {
+      "id": "F42",
+      "title": "Permissions, delayed effects and remembered choices",
+      "priority": "P1",
+      "extremes": [
+        "Source leaves",
+        "next vs current turn",
+        "overlapping permissions",
+        "reconnect"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/projection.py#current_fixed_zone_cast_designation",
+      "reader": "web/src/CardDesignations.tsx#cardDesignations",
+      "operations": [],
+      "scope": "Inspector reads authorized foretell price and unearthed status. Other delayed permissions need separate readers",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Make admitted lasting effects inspectable with source and expiry"
+    },
+    {
+      "id": "F43",
+      "title": "Auxiliary decks and external game objects",
+      "priority": "P2",
+      "extremes": [
+        "Empty/exhausted deck",
+        "many objects",
+        "outside-game scope",
+        "format differences"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "ref",
+        "refs"
+      ],
+      "status": "profile_dependent",
+      "decisions": [
+        "scheme.bottom"
+      ],
+      "controls": [
+        "refs"
+      ],
+      "source": "quorune/schemes.py#_bottom_groups",
+      "reader": "web/src/ChoiceRows.tsx#RefOptions",
+      "operations": [],
+      "scope": "Public chosen sticker sheets and companion names when issued. Other auxiliary zones depend on the profile. Private scheme supplements issue an ordered list of face-up schemes.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Set profile boundaries and check current legality; do not exclude by set name"
+    },
+    {
+      "id": "F44",
+      "title": "Turn/game structure transitions",
+      "priority": "P1",
+      "extremes": [
+        "Concession mid-choice",
+        "restart",
+        "extra combats",
+        "elimination during playback",
+        "subgame profile"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [
+        "mulligan.declare",
+        "mulligan.bottom",
+        "opening.hand",
+        "arbiter.resolve"
+      ],
+      "controls": [],
+      "source": "quorune/opening_hand.py#complete_opening_hand_action",
+      "reader": "web/src/ContextualDecision.tsx#ContextualDecision",
+      "operations": [],
+      "scope": "Opening action follows the issued seat. Arbiter resolution has a separate authority boundary",
+      "response": "Existing issued match/rules action only",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Separate ordinary transitions from opt-in variants; invalidate obsolete drafts/motion"
+    },
+    {
+      "id": "F45",
+      "title": "Dice outcomes and staged roll choices",
+      "priority": "P0",
+      "extremes": [
+        "0/1/12/48/100/1000 dice",
+        "ties",
+        "replacements",
+        "changing state",
+        "reconnect",
+        "no WebGL"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "boolean",
+        "refs"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/rules/retained_die_roll.py#_choice_offer",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [
+        "choose_option"
+      ],
+      "scope": "Tied samples use issued die IDs. Paid adjustment is a later option. Never infer natural faces from effective values. A disclosed net modifier may include a signed step paid for with life.",
+      "response": "Issued die/reroll/adjustment selection only; never client-computed result",
+      "result": "die",
+      "lab": "dice",
+      "next": "Collect server witnesses for ignored boundary ties and grouped rolls"
+    },
+    {
+      "id": "F46",
+      "title": "Coin outcomes and flip continuations",
+      "priority": "P1",
+      "extremes": [
+        "Many flips",
+        "repeat-until",
+        "forced face and win",
+        "source leaves",
+        "win-only history"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "boolean"
+      ],
+      "status": "source_found",
+      "decisions": [],
+      "controls": [],
+      "source": "quorune/rules/random_selection.py#bind_coin_receipt",
+      "reader": "",
+      "operations": [],
+      "scope": "Random receipt, no browser answer. A win does not identify a face",
+      "response": "No direct submission mapped",
+      "result": "coin",
+      "lab": "coin",
+      "next": "Verify called faces and continuations through a live decision chain"
+    },
+    {
+      "id": "F47",
+      "title": "Voting and ballot resolution",
+      "priority": "P0",
+      "extremes": [
+        "Extra optional ballots",
+        "tied maximum",
+        "3-1-1",
+        "zero votes",
+        "controlled seat",
+        "departure"
+      ],
+      "reusable_general_controls": [
+        "select",
+        "refs",
+        "quantity_map"
+      ],
+      "status": "source_found",
+      "decisions": [
+        "semantic.choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/semantic_choices/planar_vote.py#PlanarVoteHandler",
+      "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
+      "operations": [
+        "public_planar_vote"
+      ],
+      "scope": "Resolving controller first, one choice per seat with prior ballots public. Native winner after all ballots",
+      "response": "Bounded path uses choice=planeswalk or chaos; others require issued contracts",
+      "result": "public_vote",
+      "lab": "vote",
+      "next": "Verify Sail's embark path and remaining public vote outcomes separately from secret creature ballots"
+    },
+    {
+      "id": "F48",
+      "title": "Random selection and randomization results",
+      "priority": "P1",
+      "extremes": [
+        "Empty/single pool",
+        "random order vs shuffle",
+        "private result",
+        "large batch",
+        "reconnect"
+      ],
+      "reusable_general_controls": [],
+      "status": "source_found",
+      "decisions": [
+        "exile.pile_choice"
+      ],
+      "controls": [
+        "select"
+      ],
+      "source": "quorune/rules/random_selection.py#sample_identity_rows",
+      "reader": "",
+      "operations": [],
+      "scope": "No input for sampling. Never expose a hidden permutation. A chooser can select an exile pile before the server samples.",
+      "response": "No direct submission mapped",
+      "result": "unclassified",
+      "lab": null,
+      "next": "Inventory non-dice random events without projecting seed or hidden permutation"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "NP-FX-001",
+      "title": "Manifest dread with zero, one, or two cards",
+      "family_ids": [
+        "F02",
+        "F14",
+        "F18",
+        "F41"
+      ],
+      "boundaries": [
+        "0 cards",
+        "1 creature card",
+        "1 noncreature card",
+        "2 cards including one noncreature"
+      ],
+      "expected_outcomes": [
+        "Zero cards produces a completed no-movement outcome, without a selection deadlock.",
+        "One card is manifested; the interface does not offer putting it into the graveyard instead.",
+        "Two cards permits the authorized player to choose the manifested card and routes the other to the graveyard.",
+        "Other seats do not learn a face-down identity from labels, previews, or the completion log."
+      ],
+      "scope": "Zero, one and two cards verified in live games with hidden face checks.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-002",
+      "title": "One permanent fills several non-target roles",
+      "family_ids": [
+        "F02",
+        "F11",
+        "F23",
+        "F33"
+      ],
+      "boundaries": [
+        "same object in two roles",
+        "different objects in each role",
+        "missing role",
+        "hexproof candidate"
+      ],
+      "expected_outcomes": [
+        "An object may satisfy multiple roles when each role predicate is met.",
+        "The interface labels these as choices, and hexproof alone does not remove an eligible candidate.",
+        "A missing role does not require an invented placeholder permanent.",
+        "Selected role-to-object associations stay reviewable through commitment."
+      ],
+      "scope": "Cataclysm repeats a permanent across roles. Tragic Arrogance keeps an opposing hexproof creature without targeting it.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-003",
+      "title": "Repeated modal instances and constrained copy editing",
+      "family_ids": [
+        "F01",
+        "F03",
+        "F08",
+        "F15",
+        "F20"
+      ],
+      "boundaries": [
+        "two different creatures",
+        "same creature for both instances",
+        "no legal target for a proposed mode",
+        "copied spell"
+      ],
+      "expected_outcomes": [
+        "Both repeated instances retain separate target and order data.",
+        "Legal repetition is not collapsed into a single Boolean checkbox.",
+        "The copy retains its selected modes; target editing exposes only permitted changes.",
+        "The UI presents the rules-defined mode order and chosen relative order of repeated instances."
+      ],
+      "scope": "Mode and copy fixtures separate, combined constraints unverified",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-004",
+      "title": "Empty piles remain real choices",
+      "family_ids": [
+        "F02",
+        "F09",
+        "F14",
+        "F23"
+      ],
+      "boundaries": [
+        "5/0 split",
+        "0/5 split",
+        "3/2 split",
+        "fewer than five library cards"
+      ],
+      "expected_outcomes": [
+        "The splitter can complete either extreme partition.",
+        "An empty pile remains identifiable and selectable by the final chooser.",
+        "All cards retain stable identities while moving between piles.",
+        "The completed result identifies which pile went to which destination."
+      ],
+      "scope": "0/5, 5/0 and 3/2 verified in live games. Three-card split covered by service test.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-005",
+      "title": "Declining a search differs from finding nothing",
+      "family_ids": [
+        "F07",
+        "F14",
+        "F17",
+        "F48"
+      ],
+      "boundaries": [
+        "decline search",
+        "search and find zero",
+        "empty library",
+        "quantity-only search with one available card"
+      ],
+      "expected_outcomes": [
+        "Declining Path to Exile's search neither opens the private library chooser nor produces a shuffle.",
+        "Searching and legally finding none remains distinct from declining.",
+        "The quantity-only contract does not offer a generic fail-to-find option when the required card exists.",
+        "Shuffle presentation confirms completion without disclosing the resulting hidden order."
+      ],
+      "scope": "Live decline, legal zero, empty library and required quantity-one cases. Service replay verifies the public count and shuffle.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-006",
+      "title": "Ordered public decisions before simultaneous effects",
+      "family_ids": [
+        "F07",
+        "F23",
+        "F33"
+      ],
+      "boundaries": [
+        "no acceptances",
+        "one acceptance",
+        "all accept",
+        "mixed acceptances"
+      ],
+      "expected_outcomes": [
+        "Each later opponent sees earlier public choices in the required order.",
+        "Opponent Treasure creation is deferred until the decision sequence completes.",
+        "The source controller's resulting Treasure count matches accepted choices.",
+        "Waiting seats see who must act without being offered a duplicate decision."
+      ],
+      "scope": "Tempting Contract has native none, one, mixed and all acceptances. Live mixed offers verify prior choices and the creation barrier.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-007",
+      "title": "Hidden card identity through an ordered multiplayer choice",
+      "family_ids": [
+        "F02",
+        "F07",
+        "F14",
+        "F23",
+        "F24",
+        "F41"
+      ],
+      "boundaries": [
+        "first player chooses",
+        "last player chooses",
+        "one decline",
+        "all decline"
+      ],
+      "expected_outcomes": [
+        "Choices follow the required seat order without exposing chosen card identities early.",
+        "Only information permitted by the protocol is shown while other seats are choosing.",
+        "Committed eligible cards enter together after the selection sequence.",
+        "Declining does not reveal unrelated hand contents."
+      ],
+      "scope": "Both tested multiplayer hand-entry instructions remain unresolved in the compiler. The admitted controller-only action cannot demonstrate this sequence.",
+      "status": "design_only"
+    },
+    {
+      "id": "NP-FX-008",
+      "title": "Exact decimal integer choices beyond JavaScript safe integers",
+      "family_ids": [
+        "F04",
+        "F24",
+        "F33"
+      ],
+      "boundaries": {
+        "valid_decimal_integer_strings": [
+          "0",
+          "1",
+          "9007199254740991",
+          "9007199254740992",
+          "9007199254740993",
+          "18446744073709551616"
+        ],
+        "invalid_for_this_choice": [
+          "-1",
+          "1.5",
+          "NaN",
+          "Infinity"
+        ],
+        "tie_cases": [
+          "all equal",
+          "two highest",
+          "two lowest"
+        ]
+      },
+      "expected_outcomes": [
+        "The three adjacent large values remain distinct after input, submission, reload, reveal, and history rendering.",
+        "Highest/lowest membership and ties use exact values, without floating-point rounding or saturation.",
+        "Decimal here means base-10 integer text, not permission to choose a fractional number.",
+        "Secret values remain unavailable to other seats until the reveal barrier."
+      ],
+      "scope": "Exact number submission and reveal only",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-009",
+      "title": "Search authority differs from card ownership",
+      "family_ids": [
+        "F14",
+        "F17",
+        "F27",
+        "F41",
+        "F42"
+      ],
+      "boundaries": [
+        "one eligible card",
+        "many eligible cards",
+        "legal no-find choice",
+        "search completes"
+      ],
+      "expected_outcomes": [
+        "The controlling seat receives the decision and authorized inspection rights.",
+        "The interface distinguishes library owner from the seat currently choosing.",
+        "The observing seat receives no private candidate identities.",
+        "The UI represents the resolved exile/play permission and restores ordinary decision authority after the search."
+      ],
+      "scope": "One controlled find and explicit exile election verified. Many candidates and decline remain separate.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-010",
+      "title": "d20 band endpoints and optional repeat",
+      "family_ids": [
+        "F01",
+        "F07",
+        "F26",
+        "F28",
+        "F33",
+        "F45"
+      ],
+      "boundaries": [
+        "natural result 1",
+        "14",
+        "15",
+        "20",
+        "choose stop after 15",
+        "choose repeat after 20"
+      ],
+      "expected_outcomes": [
+        "The lower band includes 14; the repeat-capable band begins at 15 and includes 20.",
+        "A repeat-capable result offers the legal stop/repeat choice without generating a roll locally.",
+        "The target was already chosen before the result was known.",
+        "Skipping or replaying the small animation does not repeat the game event or create another token."
+      ],
+      "scope": "Native rolls 1 and 14 stop. Rolls 15 and 20 offer a decision. Browser tests cover stop and repeat after 15.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-011",
+      "title": "Natural, ignored, and modified die results stay distinct",
+      "family_ids": [
+        "F04",
+        "F21",
+        "F22",
+        "F33",
+        "F45"
+      ],
+      "boundaries": [
+        "rolls 3 and 17",
+        "tied rolls 17 and 17",
+        "natural 20 plus 1 gives final 21",
+        "invalid d20 natural 0 or 21"
+      ],
+      "expected_outcomes": [
+        "Ignored records are visibly marked without being counted as effective rolls.",
+        "A required tie choice uses stable individual roll identities.",
+        "Natural 20 and modified 21 remain distinct; the display never clamps the final value to the die's face range.",
+        "Malformed natural values are rejected or surfaced as a protocol error, never repaired by a browser-generated reroll.",
+        "Result-band highlighting and downstream outcomes follow the authoritative result record.",
+        "If natural provenance is absent in a historical result, show only the known effective result with a clear limitation; do not fabricate a face."
+      ],
+      "scope": "Retain a tied 17 before adjustment. Public receipts omit ignored samples. Native tests include 20 plus one and an unmodified retained result.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-012",
+      "title": "Called coin flip versus literal heads/tails effect",
+      "family_ids": [
+        "F05",
+        "F07",
+        "F33",
+        "F46"
+      ],
+      "boundaries": [
+        "call matches result",
+        "call differs",
+        "literal heads",
+        "literal tails"
+      ],
+      "expected_outcomes": [
+        "The called contract captures its call before consuming the authoritative outcome.",
+        "A face-only contract without a win-setting effect does not invent a winner/loser or a call prompt; a win-only receipt does not invent a face.",
+        "Animation, text result, and history agree on the server-provided outcome.",
+        "Duplicate event delivery does not resolve a second flip.",
+        "A server-supplied forced win remains authoritative even when the underlying card normally uses heads/tails only."
+      ],
+      "scope": "Win receipt and explicit face paths separate",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-013",
+      "title": "Public votes, ties, and a second multiplayer decision order",
+      "family_ids": [
+        "F02",
+        "F07",
+        "F23",
+        "F33",
+        "F47"
+      ],
+      "boundaries": [
+        "2-2 tie",
+        "return wins",
+        "embark wins",
+        "extra vote slots",
+        "zero graveyard choices"
+      ],
+      "expected_outcomes": [
+        "Voting starts with the caster, with earlier public votes visible to later voters.",
+        "A tie selects embark; the interface does not apply a generic majority-only rule.",
+        "Subsequent branch choices use their required order, including an active player different from the caster.",
+        "Multiple allowed vote slots survive serialization and tally separately.",
+        "The ordinary vote has no abstain option unless the actual effect permits one.",
+        "All required and chosen optional ballots for one player are completed at that player's voting point before advancing."
+      ],
+      "scope": "Planar vote only, subsequent choice chain unverified",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-014",
+      "title": "Secret vote reveal followed by public creature choices",
+      "family_ids": [
+        "F02",
+        "F11",
+        "F23",
+        "F24",
+        "F33",
+        "F47"
+      ],
+      "boundaries": [
+        "all aid",
+        "mixed votes",
+        "same creature for two fellowship votes",
+        "observer joins before reveal"
+      ],
+      "expected_outcomes": [
+        "Actual votes remain hidden until all required commitments are ready.",
+        "After reveal, the correct voters receive their creature choices in the prescribed order.",
+        "The same eligible creature can fill that player's repeated fellowship choices.",
+        "Transfers precede the aid-counter result; reconnect does not reveal a partial tally early."
+      ],
+      "scope": "No admitted aid or fellowship ballot followed by public creature choices was identified. Vault 11 has a separate creature ballot.",
+      "status": "design_only"
+    },
+    {
+      "id": "NP-FX-015",
+      "title": "Candidate and allocation overflow without identity loss",
+      "family_ids": [
+        "F01",
+        "F08",
+        "F10",
+        "F14",
+        "F18",
+        "F33",
+        "F48"
+      ],
+      "boundaries": [
+        "0 items",
+        "1 item",
+        "just below/at/above visible capacity",
+        "500 items",
+        "2000 items",
+        "large decimal-string allocation total"
+      ],
+      "expected_outcomes": [
+        "Every allowed item remains reachable using pointer and keyboard controls.",
+        "Scrolling, filtering, or pagination does not drop selections, allocations, or order.",
+        "Objects with equal display names remain independently identifiable by stable instance IDs.",
+        "Displayed totals remain exact and the commit state explains any unassigned remainder.",
+        "A shuffle-completed display reveals no hidden post-shuffle ordering."
+      ],
+      "scope": "Live private library choices cover 512 and 2000 identical cards. Target overflow and decimal allocation remain separate fixtures.",
+      "status": "fixture_slice"
+    },
+    {
+      "id": "NP-FX-016",
+      "title": "Reconnect before commitment and during a result animation",
+      "family_ids": [
+        "F15",
+        "F24",
+        "F27",
+        "F33",
+        "F45",
+        "F46",
+        "F47",
+        "F48"
+      ],
+      "boundaries": [
+        "duplicate submit",
+        "late acknowledgement",
+        "duplicate result event",
+        "another seat still pending",
+        "authorized chooser differs from owner"
+      ],
+      "expected_outcomes": [
+        "The current authoritative continuation is restored without inventing an additional decision.",
+        "An acknowledged secret commitment remains committed and concealed until the proper reveal.",
+        "An already resolved die/coin/random event is displayed consistently after reconnection; it is never sampled again by the client.",
+        "Duplicate delivery neither repays a cost nor repeats a vote, roll, token creation, or shuffle.",
+        "Animation preference or completion is independent of game-state commitment."
+      ],
+      "scope": "Synthetic retry and reconnect, no complete transport fault campaign",
+      "status": "fixture_slice"
+    }
+  ],
+  "witnesses": [
+    {
+      "file": "web/tests/interaction-overflow-live.spec.ts",
+      "test": "keyboard search preserves the last issued identity among",
+      "status": "browser_server_verified",
+      "families": [
+        "F14",
+        "F18",
+        "F48"
+      ],
+      "scope": "Private 512 and 2000 copy selections retain exact identity through filtering, resizing, duplicate delivery and reconnect. Other seats see neither candidates nor private order."
+    },
+    {
+      "file": "web/tests/interaction-entry-name-live.spec.ts",
+      "test": "Siege faction survives reconnect",
+      "status": "browser_server_verified",
+      "families": [
+        "F21",
+        "F38"
+      ],
+      "scope": "Citadel Siege enters with Dragons via an issued replacement choice. Actor and opposing projections agree with the spectator inspector after reload."
+    },
+    {
+      "file": "web/tests/public-log-history.spec.ts",
+      "test": "recovers older results from the game menu",
+      "status": "browser_verified",
+      "families": [
+        "F33",
+        "F45",
+        "F46"
+      ],
+      "scope": "Recover older projected history without opening the log. The transport fixture supplies the historical events."
+    },
+    {
+      "file": "web/tests/adaptive-interactions.spec.ts",
+      "test": "Home and End move focus",
+      "status": "browser_verified",
+      "families": [
+        "F01"
+      ],
+      "scope": "Keyboard boundary navigation through 500 mobile targets retains the prior selection."
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "history fills a multi-page gap once and resets on timeline replacement",
+      "status": "browser_verified",
+      "families": [
+        "F45",
+        "F46"
+      ],
+      "scope": "Chromium and Firefox session history with overlapping pages, keyboard focus restoration and replacement timeline"
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "bounded dice animation settles without changing the ledger",
+      "status": "browser_verified",
+      "families": [
+        "F45"
+      ],
+      "scope": "Chromium and Firefox headless playback, exact summary preserved"
+    },
+    {
+      "file": "web/tests/interaction-lab.spec.ts",
+      "test": "private retry preserves the entire command and releases no draft to spectators",
+      "status": "browser_verified",
+      "families": [
+        "F24"
+      ],
+      "scope": "Chromium private exact-text retry and spectator draft isolation"
+    },
+    {
+      "file": "web/tests/interaction-lab.spec.ts",
+      "test": "rejection permits a fresh identity and public ballots remain distinct",
+      "status": "browser_verified",
+      "families": [
+        "F47"
+      ],
+      "scope": "Chromium rejection with new command ID and completed planar tally"
+    },
+    {
+      "file": "web/tests/interaction-lab.spec.ts",
+      "test": "adaptive control fixtures and repeated mode identities",
+      "status": "browser_verified",
+      "families": [
+        "F03"
+      ],
+      "scope": "Chromium repeated mode submission. Only panel presence for targets, scry, allocation, copies and number"
+    },
+    {
+      "file": "web/tests/interaction-lab.spec.ts",
+      "test": "piles, allocations, copy slots and large integers submit typed answers",
+      "status": "browser_verified",
+      "families": [
+        "F18",
+        "F10",
+        "F20",
+        "F04"
+      ],
+      "scope": "Chromium typed answers in local command preview, no server acceptance inferred"
+    },
+    {
+      "file": "web/tests/interaction-lab.spec.ts",
+      "test": "short keyboard overflow and review snapshots",
+      "status": "browser_verified",
+      "families": [
+        "F01"
+      ],
+      "scope": "Chromium keyboard selection and submission of A81 at short height"
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "exact overflow, keyboard paging and reduced motion",
+      "status": "browser_verified",
+      "families": [
+        "F45"
+      ],
+      "scope": "Chromium and Firefox reduced motion, keyboard and effective-only overflow pages"
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "reconnect deduplicates receipts and leaves replay local",
+      "status": "browser_verified",
+      "families": [
+        "F45",
+        "F46"
+      ],
+      "scope": "Chromium and Firefox synthetic reconnect deduplication, win-only coin and local replay"
+    },
+    {
+      "file": "tests/test_interaction_results.py",
+      "test": "test_modified_die_and_issued_followup",
+      "status": "server_verified",
+      "families": [
+        "F45"
+      ],
+      "scope": "GameActor Reversal modified roll and issued follow-up"
+    },
+    {
+      "file": "tests/test_interaction_results.py",
+      "test": "test_retained_die",
+      "status": "server_verified",
+      "families": [
+        "F45"
+      ],
+      "scope": "GameActor Hammer retained die"
+    },
+    {
+      "file": "tests/test_interaction_results.py",
+      "test": "test_win_only_coin",
+      "status": "server_verified",
+      "families": [
+        "F46"
+      ],
+      "scope": "GameActor Ral win-only receipt"
+    },
+    {
+      "file": "tests/test_interaction_results.py",
+      "test": "test_planar_tie",
+      "status": "server_verified",
+      "families": [
+        "F47"
+      ],
+      "scope": "GameActor Enigma public planar tie"
+    },
+    {
+      "file": "tests/test_interaction_results.py",
+      "test": "test_private_until_reveal",
+      "status": "server_verified",
+      "families": [
+        "F24"
+      ],
+      "scope": "GameActor Wheel private commitments and public reveal"
+    },
+    {
+      "file": "web/tests/interaction-random-live.spec.ts",
+      "test": "adjust a die with an issued option, then resolve the follow-up",
+      "status": "browser_server_verified",
+      "families": [
+        "F45",
+        "F20",
+        "F33"
+      ],
+      "scope": "Wyll resolution and adjustment, lost HTTP acknowledgement, identical retry, follow-up and spectator history"
+    },
+    {
+      "file": "web/tests/interaction-random-live.spec.ts",
+      "test": "ordinary passes resolve a win-only flip once",
+      "status": "browser_server_verified",
+      "families": [
+        "F46",
+        "F33"
+      ],
+      "scope": "Ral trigger through priority passes, duplicate HTTP delivery, exact win-only receipt and reconnect"
+    },
+    {
+      "file": "web/tests/interaction-voting-live.spec.ts",
+      "test": "planar ballots advance by seat and recover the server's tied outcome",
+      "status": "browser_server_verified",
+      "families": [
+        "F47",
+        "F23"
+      ],
+      "scope": "Native four-seat planar vote, individual issued ballots, duplicate and reconnected spectator tally"
+    },
+    {
+      "file": "web/tests/interaction-voting-live.spec.ts",
+      "test": "keeps commitments private through reconnect and reveals submitted digits once",
+      "status": "browser_server_verified",
+      "families": [
+        "F24",
+        "F27"
+      ],
+      "scope": "Ordinary and delegated Wheel cases. Pilot B receives grants for B then A. Distinct IDs and empty drafts. Pre-reveal network, history and DOM checks."
+    },
+    {
+      "file": "web/tests/interaction-vault-live.spec.ts",
+      "test": "hidden votes, abstention, collective tie and authorized recovery",
+      "status": "browser_server_verified",
+      "families": [
+        "F24",
+        "F47"
+      ],
+      "scope": "Vault chapter II secret creature ballot, two abstentions, tie, duplicate and simultaneous destruction"
+    },
+    {
+      "file": "web/tests/interaction-graveyard-live.spec.ts",
+      "test": "keep the top card private until movement and return one land tapped",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F14",
+        "F18"
+      ],
+      "scope": "Surveil then optional scalar return, top card hidden from opponents and spectator until moved, tapped state after reconnect"
+    },
+    {
+      "file": "web/tests/adaptive-interactions.spec.ts",
+      "test": "compact decisions expand for wrapped targets and shrink when more rows fit",
+      "status": "browser_verified",
+      "families": [
+        "F01",
+        "F04"
+      ],
+      "scope": "Synthetic compact scalar and target list at two viewport sizes"
+    },
+    {
+      "file": "web/tests/adaptive-interactions.spec.ts",
+      "test": "short and narrow views keep actions reachable while scrolling to the final option",
+      "status": "browser_verified",
+      "families": [
+        "F01"
+      ],
+      "scope": "Keyboard selection after resizing a dense target list"
+    },
+    {
+      "file": "web/tests/scalar-options.spec.ts",
+      "test": "huge lists page and filter locally, with no command on Enter",
+      "status": "browser_verified",
+      "families": [
+        "F05",
+        "F07"
+      ],
+      "scope": "Synthetic enumerated values with paging, search, keyboard and explicit confirmation"
+    },
+    {
+      "file": "web/tests/interaction-status-live.spec.ts",
+      "test": "appears only after the resolving pass and survives reload",
+      "status": "browser_server_verified",
+      "families": [
+        "F34",
+        "F37"
+      ],
+      "scope": "Monarch and initiative from real triggers, duplicate and reloaded spectator. Undercity Secret Entrance and exits."
+    },
+    {
+      "file": "web/tests/interaction-status-live.spec.ts",
+      "test": "issued dungeon route updates the map without making the map an action",
+      "status": "browser_server_verified",
+      "families": [
+        "F37"
+      ],
+      "scope": "Undercity branch choice and public map recovery. Exits are descriptive."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "current card designations stay compact and follow the active face",
+      "status": "browser_verified",
+      "families": [
+        "F38",
+        "F39",
+        "F40"
+      ],
+      "scope": "Narrow inspector, current face and pairing."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "room and case information uses only authorized fields",
+      "status": "browser_verified",
+      "families": [
+        "F38"
+      ],
+      "scope": "Room locks, class level and solved status in projected display."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "a concealed card displays only its explicitly projected foretell price",
+      "status": "browser_verified",
+      "families": [
+        "F41",
+        "F42"
+      ],
+      "scope": "No name from cached identity or invented price."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "public disguise facts never read hidden printed markers",
+      "status": "browser_verified",
+      "families": [
+        "F38",
+        "F41"
+      ],
+      "scope": "Only face-down method and public mask, visible sticker and saddle facts on face-up instance."
+    },
+    {
+      "file": "web/tests/choice-rows.spec.ts",
+      "test": "object map enforces minimum across pages and preserves first and last identities",
+      "status": "browser_verified",
+      "families": [
+        "F11"
+      ],
+      "scope": "Selection minimum enforced across pages on a phone."
+    },
+    {
+      "file": "web/tests/choice-rows.spec.ts",
+      "test": "assignment map excludes helpers already used on another page",
+      "status": "browser_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "A helper used on another page becomes unavailable."
+    },
+    {
+      "file": "web/tests/choice-rows.spec.ts",
+      "test": "quantity map keeps its exact total across pages and short layouts",
+      "status": "browser_verified",
+      "families": [
+        "F10",
+        "F35"
+      ],
+      "scope": "Quantities on separate pages share an exact budget."
+    },
+    {
+      "file": "web/tests/choice-rows.spec.ts",
+      "test": "multi-target copy keeps both selected targets at capacity",
+      "status": "browser_verified",
+      "families": [
+        "F01",
+        "F20"
+      ],
+      "scope": "A third choice cannot silently discard an existing target."
+    },
+    {
+      "file": "web/tests/choice-rows.spec.ts",
+      "test": "paged copies preserve original target slots and absolute copy order",
+      "status": "browser_verified",
+      "families": [
+        "F20"
+      ],
+      "scope": "First and last retargeted slots keep their indices across 65 copies."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "face-down order uses only current peers in the same projected zone",
+      "status": "browser_verified",
+      "families": [
+        "F41"
+      ],
+      "scope": "Relative ordering including large sets, stale and ambiguous stamps."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "held draws distinguish deferred reveals without exposing identity",
+      "status": "browser_verified",
+      "families": [
+        "F14",
+        "F41"
+      ],
+      "scope": "Deferred reveal status respects authorized owner slot and masked identities."
+    },
+    {
+      "file": "web/tests/card-conditions.spec.ts",
+      "test": "merged printed sides preserve component positions and expire with the live carrier",
+      "status": "browser_verified",
+      "families": [
+        "F39",
+        "F40",
+        "F41"
+      ],
+      "scope": "Merged card side disclosures omit stale identities and preserve empty slots."
+    },
+    {
+      "file": "web/tests/interaction-distribution-live.spec.ts",
+      "test": "split Glissa's removal across counter kinds and persist one batch",
+      "status": "browser_server_verified",
+      "families": [
+        "F10",
+        "F35"
+      ],
+      "scope": "Mixed counter amounts, per-kind stock, keyboard, duplicate delivery and three reloaded or live views."
+    },
+    {
+      "file": "web/tests/interaction-copy-live.spec.ts",
+      "test": "retarget one copy, retain the other and recover their independent damage",
+      "status": "browser_server_verified",
+      "families": [
+        "F01",
+        "F20",
+        "F33"
+      ],
+      "scope": "Replicate, changed and retained slots, one idempotent result and distinct life changes for two seats."
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "a split roll is labelled partial until its exact group is recovered",
+      "status": "browser_verified",
+      "families": [
+        "F45"
+      ],
+      "scope": "History split across six server-shaped pages. Bounded backfill, exact totals and no automatic replay on recovery."
+    },
+    {
+      "file": "web/tests/outcome-tray.spec.ts",
+      "test": "recovery retries the correct cursor on both sides of history",
+      "status": "browser_verified",
+      "families": [
+        "F45",
+        "F46"
+      ],
+      "scope": "A transient failure on first read, backward fetch and forward refresh retries the original cursor."
+    },
+    {
+      "file": "web/tests/interaction-controls.spec.ts",
+      "test": "decline, scalar reference and ordered references",
+      "status": "browser_verified",
+      "families": [
+        "F02",
+        "F07",
+        "F08"
+      ],
+      "scope": "Keyboard submission of Boolean, scalar, subset and ordered references."
+    },
+    {
+      "file": "web/tests/interaction-controls.spec.ts",
+      "test": "mana output and selected pool lots",
+      "status": "browser_verified",
+      "families": [
+        "F12"
+      ],
+      "scope": "Output bundle and paged pool retain distinct counts."
+    },
+    {
+      "file": "web/tests/interaction-controls.spec.ts",
+      "test": "large combat splits retain",
+      "status": "browser_verified",
+      "families": [
+        "F30"
+      ],
+      "scope": "Paged sources preserve allocations and prevent excess damage."
+    },
+    {
+      "file": "web/tests/current-turn-pass.spec.ts",
+      "test": "Pass turn honors",
+      "status": "browser_server_verified",
+      "families": [
+        "F33"
+      ],
+      "scope": "Chromium server pass duration and ignored activation stops."
+    },
+    {
+      "file": "web/tests/interaction-mode-live.spec.ts",
+      "test": "cast the second mode twice",
+      "status": "browser_server_verified",
+      "families": [
+        "F03",
+        "F15",
+        "F01"
+      ],
+      "scope": "Repeated priced mode, separate targets and private draws."
+    },
+    {
+      "file": "web/tests/interaction-privacy-live.spec.ts",
+      "test": "companion windows respect",
+      "status": "browser_server_verified",
+      "families": [
+        "F24"
+      ],
+      "scope": "Delayed spectator, detached log, private commitments and public release."
+    },
+    {
+      "file": "web/tests/interaction-replacement-live.spec.ts",
+      "test": "Nesting Grounds waits",
+      "status": "browser_server_verified",
+      "families": [
+        "F21"
+      ],
+      "scope": "Affected player chooses replacement order after reload, transfer applies once."
+    },
+    {
+      "file": "web/tests/interaction-graveyard-order-live.spec.ts",
+      "test": "each owner orders privately",
+      "status": "browser_server_verified",
+      "families": [
+        "F08",
+        "F23"
+      ],
+      "scope": "Explicit simultaneous movement hook, two owners then public arrival. Card reach unverified."
+    },
+    {
+      "file": "web/tests/interaction-nomination-live.spec.ts",
+      "test": "the trigger controller nominates",
+      "status": "browser_server_verified",
+      "families": [
+        "F22",
+        "F01"
+      ],
+      "scope": "Surviving nominee chooses a target, original controller retains trigger."
+    },
+    {
+      "file": "web/tests/interaction-pile-live.spec.ts",
+      "test": "equally sized face-down exile piles",
+      "status": "browser_server_verified",
+      "families": [
+        "F48"
+      ],
+      "scope": "Choose a pile by issued ID. Membership stays hidden, server samples once."
+    },
+    {
+      "file": "tests/test_ui_scheme_order.py",
+      "test": "test_order_is_owner_scoped_and_accepted_once",
+      "status": "server_verified",
+      "families": [
+        "F43",
+        "F08"
+      ],
+      "scope": "Live actor reconnect only. The private supplement refuses checkpoints."
+    },
+    {
+      "file": "web/tests/interaction-controls.spec.ts",
+      "test": "jump through a long order",
+      "status": "browser_verified",
+      "families": [
+        "F08"
+      ],
+      "scope": "65 references at 390 px. Keyboard jump to the end, move across a page boundary and preserve focus and all IDs."
+    },
+    {
+      "file": "web/tests/interaction-library-order-live.spec.ts",
+      "test": "Abundance orders the revealed remainder",
+      "status": "browser_server_verified",
+      "families": [
+        "F08",
+        "F18",
+        "F21"
+      ],
+      "scope": "Native replacement, land choice, bottom-to-top order, duplicate and next draw."
+    },
+    {
+      "file": "web/tests/interaction-pair-live.spec.ts",
+      "test": "the first graveyard card supplies",
+      "status": "browser_server_verified",
+      "families": [
+        "F08",
+        "F21",
+        "F20"
+      ],
+      "scope": "Native trial fixture, reorder copy and power roles. Only selected cards leave graveyards."
+    },
+    {
+      "file": "web/tests/interaction-pair-live.spec.ts",
+      "test": "declining after selection",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F21"
+      ],
+      "scope": "Switching to decline removes the ordered answer and both costs."
+    },
+    {
+      "file": "web/tests/interaction-entry-name-live.spec.ts",
+      "test": "entry replacement chooses a nonland name",
+      "status": "browser_server_verified",
+      "families": [
+        "F06",
+        "F21",
+        "F38"
+      ],
+      "scope": "Meddling Mage rejects a land. Keyboard autocomplete, matching restriction and spectator journal after reload."
+    },
+    {
+      "file": "tests/test_ui_team_order.py",
+      "test": "test_private_order_rejects_intrusion_and_draws_in_reverse_once",
+      "status": "server_verified",
+      "families": [
+        "F08",
+        "F23"
+      ],
+      "scope": "Private two-headed Giant server session. Both orders precede all draws. Intrusion, invalid order and duplicate checked."
+    },
+    {
+      "file": "web/tests/interaction-election-live.spec.ts",
+      "test": "the search controller may elect another Agent",
+      "status": "browser_server_verified",
+      "families": [
+        "F17",
+        "F21",
+        "F27"
+      ],
+      "scope": "Controller makes the library choice and elects a different Agent. Public exile and the selected controller’s cast permission survive reload."
+    },
+    {
+      "file": "web/tests/interaction-combat-live.spec.ts",
+      "test": "two blockers receive a single split",
+      "status": "browser_server_verified",
+      "families": [
+        "F28",
+        "F29",
+        "F30"
+      ],
+      "scope": "Declare attackers and blockers, then split one damage batch. Duplicate delivery and spectator recovery."
+    },
+    {
+      "file": "web/tests/interaction-map-live.spec.ts",
+      "test": "assign independent defenders",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "Warleader and its pending Cats share the creature row. Drag to assign, cancel or retarget with the keyboard, and confirm once."
+    },
+    {
+      "file": "web/tests/interaction-map-live.spec.ts",
+      "test": "compact table retains a dragged destination",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "Portrait and landscape preserve both assignments with offscreen defenders."
+    },
+    {
+      "file": "web/tests/interaction-payment-live.spec.ts",
+      "test": "storage counters fund an announced split",
+      "status": "browser_server_verified",
+      "families": [
+        "F04",
+        "F12"
+      ],
+      "scope": "X controls the mana split. Explicit snow lot spent once and verified on reload."
+    },
+    {
+      "file": "web/tests/interaction-scalar-live.spec.ts",
+      "test": "Minds Aglow takes bounded integer contributions",
+      "status": "browser_server_verified",
+      "families": [
+        "F04",
+        "F23"
+      ],
+      "scope": "Four integer contributions before simultaneous private draws."
+    },
+    {
+      "file": "web/tests/interaction-scalar-live.spec.ts",
+      "test": "Esper Sentinel accepts an explicit false",
+      "status": "browser_server_verified",
+      "families": [
+        "F07"
+      ],
+      "scope": "Opponent declines an issued optional payment, allowing one private draw."
+    },
+    {
+      "file": "web/tests/interaction-manifest-live.spec.ts",
+      "test": "preserves private faces through recovery",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F14",
+        "F18",
+        "F41"
+      ],
+      "scope": "Zero, one and two cards including both one-card types. Only the chooser sees the private faces."
+    },
+    {
+      "file": "web/tests/interaction-public-piles-live.spec.ts",
+      "test": "Fact or Fiction keeps both piles selectable",
+      "status": "browser_server_verified",
+      "families": [
+        "F09",
+        "F08"
+      ],
+      "scope": "Both empty-pile directions and a 3/2 split with ordered graveyard arrivals."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "declining all creates no copies",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F28"
+      ],
+      "scope": "Declining every opponent ends the offer without a copy or a destination prompt."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "keep two destination offers separate",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "Myriad copies appear beside the equipped creature while assigning defenders. Resolve, then recover the two tapped tokens on the battlefield."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "decline the first copy",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F11",
+        "F28"
+      ],
+      "scope": "One declined copy leaves the other opponent’s exact destination slot."
+    },
+    {
+      "file": "web/tests/interaction-apnap-live.spec.ts",
+      "test": "Tempting Contract waits for every opponent",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F23",
+        "F33"
+      ],
+      "scope": "Earlier choices remain public to later participants. The mixed result applies after the final answer, with the replacement and creator reward counted separately."
+    },
+    {
+      "file": "web/tests/interaction-search-outcomes-live.spec.ts",
+      "test": "Path to Exile",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F14",
+        "F17",
+        "F48"
+      ],
+      "scope": "Declining skips the search. Starting and choosing no card shuffles once even with an empty library. Other viewers see no private identities."
+    },
+    {
+      "file": "web/tests/interaction-search-outcomes-live.spec.ts",
+      "test": "Demonic Tutor requires the only available card",
+      "status": "browser_server_verified",
+      "families": [
+        "F14",
+        "F17"
+      ],
+      "scope": "One available card for a quantity-only search. The authorized seat must take it."
+    },
+    {
+      "file": "tests/test_ui_apnap.py",
+      "test": "test_all_accept",
+      "status": "server_verified",
+      "families": [
+        "F07",
+        "F23",
+        "F33"
+      ],
+      "scope": "No, one, mixed and all acceptances through GameService. Prior answers, wrong-seat denials, simultaneous token creation and later rewards survive verified replay."
+    },
+    {
+      "file": "tests/test_ui_search_outcomes.py",
+      "test": "test_path_decline_find_none_and_empty_library",
+      "status": "server_verified",
+      "families": [
+        "F07",
+        "F14",
+        "F17",
+        "F48"
+      ],
+      "scope": "Replay restores public search counts and shuffle summaries without the private result list."
+    },
+    {
+      "file": "tests/test_ui_attacker_previews.py",
+      "test": "test_warleader_previews_two_independent_cats",
+      "status": "server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "The projected art key matches both created tokens, including after verified replay."
+    },
+    {
+      "file": "tests/test_ui_attacker_previews.py",
+      "test": "test_myriad_copy_preview_uses_only_public_source_and_copiable_stats",
+      "status": "server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "The source printing is public. Live counters are excluded, and a hidden source has no preview."
+    },
+    {
+      "file": "tests/test_ui_myriad_lifecycle.py",
+      "test": "test_public_targets_and_end_combat_exile_survive_replay",
+      "status": "server_verified",
+      "families": [
+        "F01",
+        "F28",
+        "F42"
+      ],
+      "scope": "An opponent casts Verdant Rebirth on a Myriad token after entry. Delayed exile removes both copies at end of combat, leaving the original. Verified record reload at each boundary."
+    },
+    {
+      "file": "web/tests/interaction-fights-live.spec.ts",
+      "test": "only the original Beasts",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F01"
+      ],
+      "scope": "Choose eligible fighters on the battlefield, edit distinct opposing pairs, verify lifelink, deaths and surviving damage after reload."
+    },
+    {
+      "file": "web/tests/interaction-roles-live.spec.ts",
+      "test": "Cataclysm keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F11",
+        "F23",
+        "F33"
+      ],
+      "scope": "One artifact creature fills two non-target roles. A missing type is skipped."
+    },
+    {
+      "file": "web/tests/interaction-roles-live.spec.ts",
+      "test": "Tragic Arrogance keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F11",
+        "F23",
+        "F33"
+      ],
+      "scope": "The controller keeps another seat’s hexproof creature alongside its other selected permanents."
+    },
+    {
+      "file": "web/tests/interaction-prevention-live.spec.ts",
+      "test": "B divides two shields",
+      "status": "browser_server_verified",
+      "families": [
+        "F21",
+        "F10"
+      ],
+      "scope": "Switch shields, split simultaneous damage by public source and submit typed amounts. One damage remains."
+    },
+    {
+      "file": "web/tests/interaction-commander-live.spec.ts",
+      "test": "only the owner can choose",
+      "status": "browser_server_verified",
+      "families": [
+        "F36",
+        "F32"
+      ],
+      "scope": "Commander owner can leave the card in the graveyard or return it to the command zone. Both branches reload."
+    },
+    {
+      "file": "web/tests/interaction-cost-live.spec.ts",
+      "test": "pay one life and exile",
+      "status": "browser_server_verified",
+      "families": [
+        "F13",
+        "F16",
+        "F01"
+      ],
+      "scope": "An alternate price requires life and one selected blue card, separately from the stack target."
+    },
+    {
+      "file": "web/tests/interaction-method-live.spec.ts",
+      "test": "cast the owned Think Twice",
+      "status": "browser_server_verified",
+      "families": [
+        "F16",
+        "F42"
+      ],
+      "scope": "Only the authorized copy can be cast for flashback. Costs, private draw and exile verified."
+    },
+    {
+      "file": "web/tests/interaction-resolution-live.spec.ts",
+      "test": "recover the caster",
+      "status": "browser_server_verified",
+      "families": [
+        "F19",
+        "F16"
+      ],
+      "scope": "Cascading into Sol Ring offers a separate decision during resolution. Duplicate cast, stack order and reconnect verified."
+    },
+    {
+      "file": "web/tests/interaction-vocabulary-live.spec.ts",
+      "test": "creature type search grants",
+      "status": "browser_server_verified",
+      "families": [
+        "F05",
+        "F38"
+      ],
+      "scope": "Rally the Ranks uses a keyboard-selected creature type and affects only matching creatures."
+    },
+    {
+      "file": "web/tests/interaction-special-live.spec.ts",
+      "test": "foretell spends two",
+      "status": "browser_server_verified",
+      "families": [
+        "F31",
+        "F41"
+      ],
+      "scope": "Foretell retains priority and a masked face through reload, with one payment."
+    },
+    {
+      "file": "web/tests/interaction-state-live.spec.ts",
+      "test": "each controller keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F23"
+      ],
+      "scope": "Two controllers make legend choices before simultaneous departures."
+    },
+    {
+      "file": "web/tests/interaction-faces-live.spec.ts",
+      "test": "cast the second half",
+      "status": "browser_server_verified",
+      "families": [
+        "F39",
+        "F15"
+      ],
+      "scope": "Select the second half of a split spell with its own price and result."
+    },
+    {
+      "file": "web/tests/interaction-attachment-live.spec.ts",
+      "test": "Gift of Immortality reattaches",
+      "status": "browser_server_verified",
+      "families": [
+        "F40",
+        "F02"
+      ],
+      "scope": "Select the eligible creature for Aura entry during resolution. Verify attachment after reload."
+    },
+    {
+      "file": "web/tests/interaction-companion-live.spec.ts",
+      "test": "Zirda moves to hand",
+      "status": "browser_server_verified",
+      "families": [
+        "F43",
+        "F31"
+      ],
+      "scope": "The issued special action pays once, moves the companion into hand and disappears."
+    },
+    {
+      "file": "web/tests/interaction-mulligan-live.spec.ts",
+      "test": "a free and a paid redraw",
+      "status": "browser_server_verified",
+      "families": [
+        "F44",
+        "F08"
+      ],
+      "scope": "Two redraws, then one privately chosen bottom card. The controller selects directly in hand."
+    },
+    {
+      "file": "web/tests/interaction-permission-live.spec.ts",
+      "test": "recover both impulse offers",
+      "status": "browser_server_verified",
+      "families": [
+        "F42",
+        "F31"
+      ],
+      "scope": "Only the grantee can use the exiled cards. A land play consumes one permission."
+    },
+    {
+      "file": "web/tests/interaction-repeat-live.spec.ts",
+      "test": "reconnect after the first copy",
+      "status": "browser_server_verified",
+      "families": [
+        "F26",
+        "F45",
+        "F07"
+      ],
+      "scope": "Choose Stop or Roll again after a 15. A second roll waits for its own destination choice, with the first receipt accessible through history."
+    },
+    {
+      "file": "web/tests/interaction-ignored-live.spec.ts",
+      "test": "keep the second 17",
+      "status": "browser_server_verified",
+      "families": [
+        "F45",
+        "F21"
+      ],
+      "scope": "Choose the second tied 17, pay one life to change the retained face to 18, and recover the authorized breakdown once."
+    },
+    {
+      "file": "web/tests/interaction-assist-live.spec.ts",
+      "test": "invite one helper",
+      "status": "browser_server_verified",
+      "families": [
+        "F12",
+        "F15"
+      ],
+      "scope": "The helper and caster finish separate mana windows. Verify both contributions and final spell target."
+    },
+    {
+      "file": "web/tests/interaction-battle-live.spec.ts",
+      "test": "the controller chooses an opponent",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F02"
+      ],
+      "scope": "Select the protector on the battlefield before Siege entry. Reload shows the protected permanent and defense."
+    },
+    {
+      "file": "web/tests/interaction-trigger-live.spec.ts",
+      "test": "keyboard ordering puts the draw",
+      "status": "browser_server_verified",
+      "families": [
+        "F22",
+        "F08"
+      ],
+      "scope": "Resolution order is the reverse of placement order. Draw before win check, with one accepted order."
+    },
+    {
+      "file": "web/tests/interaction-cleanup-live.spec.ts",
+      "test": "discard exactly two cards",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F14"
+      ],
+      "scope": "Choose two cards directly in hand. Seven remaining cards stay private."
+    },
+    {
+      "file": "web/tests/interaction-transform-live.spec.ts",
+      "test": "Moonmist waits",
+      "status": "browser_server_verified",
+      "families": [
+        "F39",
+        "F23"
+      ],
+      "scope": "Distinct controllers designate opponents before either card transforms. Both new faces survive reconnect."
+    }
+  ],
+  "variants": [
+    {
+      "family": "F47",
+      "operation": "p2_b3_16_plea_for_power_vote",
+      "scope": "A public result reader exists. Strict admission omits the cast because the legacy runtime operation is unregistered.",
+      "result": "public_vote"
+    },
+    {
+      "family": "F47",
+      "operation": "p2_b3_16_sail_into_the_west_vote",
+      "scope": "Strict play withholds the spell. Arbiter resolution accepts a vote but reissues the first voter with empty ballots. Only the return branch has a terminal tally site.",
+      "result": "public_vote"
+    },
+    {
+      "family": "F47",
+      "operation": "p2_b3_19_travel_through_caradhras_vote",
+      "scope": "The exile sibling fails program generation before voting. No command reach or complete outcome projection verified.",
+      "result": "missing"
+    },
+    {
+      "family": "F47",
+      "operation": "p2_b2_03_vault_11_secret_vote",
+      "scope": "Secret ballots, simultaneous private creature reference or abstention, reveal then draw or destroy",
+      "result": "secret_vote"
+    },
+    {
+      "family": "F24",
+      "operation": "p2_b2_45_prisoners_dilemma_secret_choice",
+      "scope": "Private scalar choice, not a ballot",
+      "result": "unclassified"
+    },
+    {
+      "family": "F47",
+      "operation": "cast_vote",
+      "scope": "Isolated VOTE_REGISTRY only. DecisionMapChoice requires every vote slot together. Unsupported by default routing",
+      "result": "unsupported"
+    }
+  ],
+  "capabilities": {
+    "F45": [
+      "random.die.controller_extra_ignore_lowest",
+      "random.die.pay_life_adjust_one"
+    ],
+    "F46": [
+      "random.coin.source_damage_or_transformed_return",
+      "random.coin.target_spell_control_or_counter"
+    ]
+  }
+}

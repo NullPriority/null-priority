@@ -1,20 +1,16 @@
 """Rising Waters authorizes the actual upkeep participant to untap one legal land."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.untargeted_untap_model import scheduled_land_untap_effect
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -25,16 +21,11 @@ class ScheduledPlayerLandUntapTests(InheritedNativeFixture, unittest.TestCase):
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
     activate = untap_fixture.NextPlayerUntapRestrictionTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "scheduled-player-land-untap.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/scheduled-player-land-untap-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("The actual scheduled player untaps", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="scheduled-player-land-untap.sqlite3",
+        sources=("scheduled-player-land-untap-cards.json",),
+        deck_name="The actual scheduled player untaps",
+    )
 
     def test_complete_original_keeps_separate_static_and_mandatory_upkeep_results(self):
         admitted, semantics = register_card(self.db, self.registry, ORIGINAL)
@@ -72,8 +63,7 @@ class ScheduledPlayerLandUntapTests(InheritedNativeFixture, unittest.TestCase):
         outsider.tapped = True
         for card in (source, ice, removal, arbor, ring):
             self.assert_closed(game, card)
-        self.prepare(game, mana={"C": 5, "U": 2})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 5, "U": 2})
         self.cast_for(game, "A", ice, [arbor.ref], reserve={"C": 3, "U": 1})
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[arbor.object_id].tapped)
@@ -114,9 +104,7 @@ class ScheduledPlayerLandUntapTests(InheritedNativeFixture, unittest.TestCase):
         game = self.playing(70126062)
         source = self.add(game.engine, ORIGINAL)
         island = self.add(game.engine, "Island", seat="B")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         self.opponent_upkeep(game, source)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.cards[island.object_id].tapped)

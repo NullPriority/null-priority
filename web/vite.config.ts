@@ -53,7 +53,9 @@ export default defineConfig({
     open: false,
     fs: {
       allow: [searchForWorkspaceRoot(fileURLToPath(new URL(".", import.meta.url))), ...designAssets,
-        fileURLToPath(new URL("../server/commander-brackets.json", import.meta.url))],
+        fileURLToPath(new URL("../server/commander-brackets.json", import.meta.url)),
+        ...["ui-interactions", "ui-object-families", "ui-scalar-families", "ui-automatic-families"]
+          .map(name => fileURLToPath(new URL("../platform/" + name + ".json", import.meta.url)))],
     },
     proxy: {
       "/api": {

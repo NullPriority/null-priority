@@ -1,4 +1,7 @@
 """CR122.1/608.2d and original rulings: choose a present kind at resolution."""
+import scenario_protocol_fixture as scenario
+import native_database_fixture as native_fixture
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -28,6 +31,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.chosen_counter_removal import chosen_counter_removal_node_capabilities
 from quorune.semantic_choices.chosen_counter_removal import ChosenCounterRemovalHandler
 from quorune.semantic_choices.model import SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/chosen-counter-removal-cards.json'
 CAPABILITY = 'counter.removal.chosen_kind'
@@ -173,7 +177,7 @@ class ChosenCounterRemovalCompilerTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         self.assertEqual(record.oracle_text[node.span.start:node.span.end], node.text)
         for missing in (CAPABILITY, 'counter.removal.fixed_effect', 'target.revalidate_resolution'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['counter choice authority withdrawn'])
             registry = CapabilityRegistry(raw)
             registry.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -192,20 +196,13 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = tempfile.TemporaryDirectory()
-        path = Path(cls.temporary.name) / 'chosen-counter.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Chosen counter removal', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+    setUpClass = native_fixture.bound_native_database_setup(
+        filename='chosen-counter.sqlite3',
+        sources=('bound-effect-program-cards.json', 'chosen-counter-removal-cards.json'),
+        deck_name='Chosen counter removal',
+    )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, name='Medicine Runner', *, zone='hand', counters=None, responses=()):
         session = self.session(seed)
@@ -221,8 +218,7 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
 
     def reject(self, session, command, seat='A'):
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:' + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def cast_offered(self, session, card, *, targets=(), seat='A'):
@@ -231,12 +227,10 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
         command = {'action_id': offered['id'], 'pay': 'auto'}
         if targets:command['targets'] = list(targets)
         if offered.get('cost_options'):command['cost_option'] = offered['cost_options'][0]['id']
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def choose(self, session, **fields):
-        result = session.act('pilot:A', {'action_id': 'choose', **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', **fields})
 
     def target_optional(self, session, target, *, apply=True):
         self.assertEqual('semantic.target', self.resolve(session).kind)
@@ -305,9 +299,8 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
     def test_original_spinal_parasite_pays_source_counters_before_removing_one(self):
         session, source, target, private, _ = self.world(301120, 'Spinal Parasite')
         offered = next(a for a in self.actions(session) if a['id'] == 'cast:' + source.ref)
-        result = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'manual',
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offered['id'], 'pay': 'manual',
             'payment': {color: 1 for color in 'WUBRG'}})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(5, session.state.cards[source.object_id].counters['+1/+1'])
         self.activate(session, source, target)
@@ -344,8 +337,7 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
             else:
                 self.assertEqual('priority', decision.kind)
                 command = {'action_id': 'pass'}
-            result = session.act(session.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         self.assertEqual(39, session.state.players['B'].life)
         self.target_optional(session, target)
         self.kind(session)

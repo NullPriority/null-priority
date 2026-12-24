@@ -13,15 +13,14 @@ from ..semantic_runtime.intents import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
+from .model import automatic_preparation, intent_completion, requested_preparation
 
 
 def _artifacts(
@@ -77,29 +76,26 @@ class DarettiExchangeChoiceHandler:
             controlled=True,
         )
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no artifact to sacrifice"),
+                reason="no artifact to sacrifice",
             )
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Choose an artifact you control to sacrifice.",
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=refs,
-                    zones=("battlefield",),
-                    controller_relation="actor",
-                    predicates=FrozenMap({"types": ["artifact"]}),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": refs,
-                    }
-                ),
+        return requested_preparation(
+            prompt="Choose an artifact you control to sacrifice.",
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=refs,
+                zones=("battlefield",),
+                controller_relation="actor",
+                predicates=FrozenMap({"types": ["artifact"]}),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "objects": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -249,10 +245,9 @@ class TransmuteArtifactChoiceHandler:
                 controlled=True,
             )
             if not rows:
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    auto_continue=AutoContinue(reason="no artifact to sacrifice"),
+                    reason="no artifact to sacrifice",
                 )
             if stage in _TRANSMUTE_ORDERED_STAGES:
                 rows = tuple(sorted(rows, key=lambda row: row.ref))
@@ -272,11 +267,10 @@ class TransmuteArtifactChoiceHandler:
         elif phase == "search":
             use_canonical_scope = transmute_search_uses_canonical_scope(effect)
             if use_canonical_scope and not context.query.library_search_allowed(context.actor):
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(self._shuffle(context.actor),),
-                    auto_continue=AutoContinue(reason="library search is prohibited"),
+                    intent=self._shuffle(context.actor),
+                    reason="library search is prohibited",
                 )
             rows = _artifacts(context.query, context.actor, zone="library")
             if use_canonical_scope:
@@ -316,10 +310,9 @@ class TransmuteArtifactChoiceHandler:
             if not context.query.cost_is_affordable(
                 context.actor, requirements
             ):
-                return SemanticChoicePreparation(
-                    request=None,
+                return automatic_preparation(
                     continuation_effect=FrozenMap(effect),
-                    preparation_intents=(
+                    intents=(
                         ZoneMoveIntent(
                             actor=context.actor,
                             object_ref=card.ref,
@@ -334,7 +327,7 @@ class TransmuteArtifactChoiceHandler:
                             reason="Transmute Artifact resolved",
                         ),
                     ),
-                    auto_continue=AutoContinue(reason="payment is unavailable"),
+                    reason="payment is unavailable",
                 )
             refs = ()
             prompt = (
@@ -363,17 +356,15 @@ class TransmuteArtifactChoiceHandler:
             continuation_effect["_legal_refs"] = refs
         if phase == "pay":
             continuation_effect["_requirements"] = requirements
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=prompt,
-                choice=choice,
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        **public,
-                    }
-                ),
+        return requested_preparation(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    **public,
+                }
             ),
             continuation_effect=FrozenMap(continuation_effect),
         )
@@ -394,17 +385,15 @@ class TransmuteArtifactChoiceHandler:
             row = query.object(selected, zones=("battlefield",))
             if selected not in legal or row is None or "artifact" not in row.types:
                 raise SemanticChoiceError("Choose a legal artifact to sacrifice")
-            return SemanticChoiceCompletion(
-                intents=(
-                    ZoneMoveIntent(
-                        actor=actor,
-                        object_ref=row.ref,
-                        expected_zones=("battlefield",),
-                        destination="graveyard",
-                        reason=str(effect["_stack_label"]),
-                        controlled_only=True,
-                        required_types=("artifact",),
-                    ),
+            return intent_completion(
+                intent=ZoneMoveIntent(
+                    actor=actor,
+                    object_ref=row.ref,
+                    expected_zones=("battlefield",),
+                    destination="graveyard",
+                    reason=str(effect["_stack_label"]),
+                    controlled_only=True,
+                    required_types=("artifact",),
                 ),
                 prepend_effects=(
                     self._next(
@@ -427,7 +416,7 @@ class TransmuteArtifactChoiceHandler:
             if selected is not None and selected not in legal:
                 raise SemanticChoiceError("Selected artifact is not legal")
             if selected is None:
-                return SemanticChoiceCompletion(intents=(self._shuffle(actor),))
+                return intent_completion(intent=self._shuffle(actor))
             row = query.object(selected, zones=("library",))
             if row is None or row.owner != actor or "artifact" not in row.types:
                 raise SemanticChoiceError("The selected artifact is unavailable")
@@ -557,33 +546,30 @@ class ModifiedTokenCopyChoiceHandler:
             if "creature" not in row.types
         )
         if not rows:
-            return SemanticChoicePreparation(
-                request=None,
+            return automatic_preparation(
                 continuation_effect=FrozenMap(effect),
-                auto_continue=AutoContinue(reason="no noncreature artifact"),
+                reason="no noncreature artifact",
             )
         refs = tuple(row.ref for row in rows)
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Choose a noncreature artifact you control to copy."
+        return requested_preparation(
+            prompt=(
+                "Choose a noncreature artifact you control to copy."
+            ),
+            choice=ObjectChoice(
+                field_name="card",
+                legal_refs=refs,
+                zones=("battlefield",),
+                controller_relation="actor",
+                predicates=FrozenMap(
+                    {"types": ["artifact"], "excluded_types": ["creature"]}
                 ),
-                choice=ObjectChoice(
-                    field_name="card",
-                    legal_refs=refs,
-                    zones=("battlefield",),
-                    controller_relation="actor",
-                    predicates=FrozenMap(
-                        {"types": ["artifact"], "excluded_types": ["creature"]}
-                    ),
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "options": refs,
-                    }
-                ),
+            ),
+            public_context=FrozenMap(
+                {
+                    "stack": context.stack_ref,
+                    "operation": self.operation,
+                    "options": refs,
+                }
             ),
             continuation_effect=FrozenMap(
                 {
@@ -613,27 +599,25 @@ class ModifiedTokenCopyChoiceHandler:
         ):
             raise SemanticChoiceError("Selected artifact is not legal")
         actor = str(effect["_choice_actor"])
-        return SemanticChoiceCompletion(
-            intents=(
-                CreateTokenIntent(
-                    actor=actor,
-                    controller=actor,
-                    name=str(effect.get("name") or ""),
-                    quantity=1,
-                    copy_of=row.ref,
-                    characteristics=FrozenMap(
-                        effect.get("characteristics") or {}
-                    ),
-                    temporary_keywords=tuple(
-                        str(value)
-                        for value in effect.get("temporary_keywords", ())
-                    ),
-                    sacrifice_on_controller_end_step=bool(
-                        effect.get("sacrifice_on_controller_end_step", False)
-                    ),
-                    reason=str(effect["_stack_label"]),
+        return intent_completion(
+            intent=CreateTokenIntent(
+                actor=actor,
+                controller=actor,
+                name=str(effect.get("name") or ""),
+                quantity=1,
+                copy_of=row.ref,
+                characteristics=FrozenMap(
+                    effect.get("characteristics") or {}
                 ),
-            )
+                temporary_keywords=tuple(
+                    str(value)
+                    for value in effect.get("temporary_keywords", ())
+                ),
+                sacrifice_on_controller_end_step=bool(
+                    effect.get("sacrifice_on_controller_end_step", False)
+                ),
+                reason=str(effect["_stack_label"]),
+            ),
         )
 
 

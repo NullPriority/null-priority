@@ -10,13 +10,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_player_untap_restrictions as untap_cases
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.counter_paid_wizard import CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PaidWizardCounterWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -44,10 +42,7 @@ class PaidWizardCounterWitnesses(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
                                 ROOT / "tests/fixtures/stack-mana-value-counter-followups-cards.json",
                                 ROOT / "tests/fixtures/mana-sculpt-original-card.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid mana not mana value", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Paid mana not mana value")
 
     def test_reduced_spell_schedules_actual_paid_mana_then_replays(self):
         game = self.playing(904116)

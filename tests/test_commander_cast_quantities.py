@@ -1,4 +1,5 @@
 """CR903.8/608.2h: game-wide commander casts at live and resolution timing."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -23,6 +24,7 @@ from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectA
 from quorune.semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COPY_KEY
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 NAMES = ["Commander's Insignia", 'Vanguard of the Restless', 'Captain Vargus Wrath', 'Jirina Kudro',
     'Jyoti, Moag Ancient', 'Empyrial Storm', 'Echo Storm', 'Fury Storm', 'Hatut Zeraze Strike Force']
@@ -43,6 +45,28 @@ class CommanderCastQuantityModelTests(unittest.TestCase):
                 {'counter_name': 'charge'}, {'terms': []}, {'invented': True}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 CharacteristicQuantitySpec.from_dict({**value.to_dict(), **change})
+
+    def test_tax_is_per_oracle_actor_and_origin_and_rejects_corrupt_counts(self):
+        from quorune.commander_cast_counts import command_zone_tax
+
+        state = SimpleNamespace(players={
+            "A": SimpleNamespace(commander_casts={"first": 2, "second": 1}),
+            "B": SimpleNamespace(commander_casts={"first": 3}),
+        })
+        card = SimpleNamespace(oracle_id="first", is_commander=True, zone="command")
+        for actor, identity, amount in (("A", "first", 4), ("A", "second", 2),
+                                        ("B", "first", 6), ("B", "second", 0)):
+            card.oracle_id = identity
+            self.assertEqual(amount, command_zone_tax(state, actor, card))
+        for zone, designated in (("hand", True), ("graveyard", True), ("command", False)):
+            card.zone, card.is_commander = zone, designated
+            self.assertEqual(0, command_zone_tax(state, "A", card))
+        card.is_commander = True
+        for value in (True, -1, 2.5, "1"):
+            state.players["A"].commander_casts["second"] = value
+            with self.assertRaises(ValueError):
+                command_zone_tax(state, "A", card)
+            self.assertEqual(value, state.players["A"].commander_casts["second"])
 
     def test_commander_reader_sums_partners_and_rejects_corrupt_ledger_values(self):
         player = SimpleNamespace(commander_casts={'partner-one': 2, 'partner-two': 1})
@@ -125,8 +149,7 @@ class CommanderCastQuantityCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name) / 'commander-casts.sqlite3'
         build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_nine_originals_have_complete_normal_admission_and_source_spans(self):
         from quorune.semantics import SemanticRegistry
@@ -163,7 +186,7 @@ class CommanderCastQuantityCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for owner, names in ((COMMANDER_CAST_COUNT_CAPABILITY, NAMES), (COMMANDER_CAST_COPY_CAPABILITY, NAMES[5:])):

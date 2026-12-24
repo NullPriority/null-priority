@@ -1,5 +1,6 @@
 """Titania permits Forest land plays from the controller's own graveyard."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -54,9 +55,7 @@ class TitaniaNaturesForceTests(InheritedNativeFixture, unittest.TestCase):
         dual = self.add(game.engine, "Tropical Island", zone="graveyard", ref="titania-dual-forest")
         wrong = self.add(game.engine, "Island", zone="graveyard", ref="titania-nonforest")
         foreign = self.add(game.engine, "Forest", seat="B", zone="graveyard", ref="titania-opponent-forest")
-        self.assert_closed(game, source)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, source)
         offered = self._land_actions(game)
         self.assertTrue({basic.ref, dual.ref} <= offered.keys())
         self.assertNotIn(wrong.ref, offered)
@@ -65,8 +64,7 @@ class TitaniaNaturesForceTests(InheritedNativeFixture, unittest.TestCase):
         forged = {"action_id": f"play-land:{wrong.ref}", "from": "graveyard"}
         self.assertFalse(game.act("pilot:A", forged).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": offered[dual.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered[dual.ref]})
         self.assertEqual("battlefield", game.state.cards[dual.object_id].zone)
         self.assertEqual(1, self.trigger_count(game, source))
         game = self.replay(game, load=True)

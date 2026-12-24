@@ -7,10 +7,11 @@ from .model import (
     COUNTER_REPLACEMENT_GENERATED_FIELD,
     ReplaceableEvent,
     ReplacementChoice,
+    ReplacementClass,
     ReplacementEffect,
     ReplacementEffectError,
 )
-from .damage_redirection import DAMAGE_RECIPIENT_TYPES_FIELD
+from .damage_redirection import DAMAGE_RECIPIENT_TYPES_FIELD, prevention_in_range
 
 DAMAGE_SOURCE_RED_OR_ARTIFACT_FIELD = "damage_source_red_or_artifact_v1"
 COUNTER_RECIPIENT_TYPES_FIELD = "counter_recipient_types_v1"
@@ -177,8 +178,11 @@ def replacement_choice(
     effects: Iterable[ReplacementEffect],
 ) -> ReplacementChoice | None:
     from ..counter_permission_events import counter_event_is_prohibited
-    if event.payload.get(COUNTER_PLACEMENT_ROUNDED_TO_ZERO_FIELD) is True or counter_event_is_prohibited(event):
+    if event.payload.get(COUNTER_PLACEMENT_ROUNDED_TO_ZERO_FIELD) is True:
         return None
+    # CR 614.17c: a prohibited event can only be replaced by a self-replacement
+    # effect; other replacement and prevention effects cannot modify or replace it.
+    event_is_prohibited = counter_event_is_prohibited(event)
     values=canonical_effects(effects)
     from .amplify import AmplifyEntryOperation
     from .operations import GraveyardCopyEntryOperation, LinkedGraveyardEntryOperation
@@ -194,7 +198,9 @@ def replacement_choice(
         if effect.event_kind == event.kind
         and effect.effect_id not in event.applied_effects
         and (effect.occurrence_id is None or effect.occurrence_id not in used_occurrences)
+        and (not event_is_prohibited or effect.replacement_class is ReplacementClass.SELF_REPLACEMENT)
         and matches(effect)
+        and prevention_in_range(event, effect)
         and entry_land_discard_applicable(event, effect.operations)
         and all(not isinstance(operation,GraveyardCopyEntryOperation) or len(operation.eligible_cards(event)) >= 2
                 for operation in effect.operations)

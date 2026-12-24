@@ -1,22 +1,18 @@
 """Sleep restrains the original creature incarnations in the original player's untap."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.affected_permanents import TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exert_model import EXERT_PLAYER_ANNOTATION
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -24,16 +20,11 @@ class TappedCreaturePlayerUntapSnapshotTests(InheritedNativeFixture, unittest.Te
     playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
     activate = untap_fixture.NextPlayerUntapRestrictionTests.activate
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "tapped-creature-player-untap-snapshot.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/tapped-creature-player-untap-snapshot-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original player and creatures", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="tapped-creature-player-untap-snapshot.sqlite3",
+        sources=("tapped-creature-player-untap-snapshot-cards.json",),
+        deck_name="Original player and creatures",
+    )
 
     def test_complete_sleep_binds_all_original_creatures_to_one_announced_player(self):
         admitted, semantics = register_card(self.db, self.registry, "Sleep")
@@ -77,8 +68,7 @@ class TappedCreaturePlayerUntapSnapshotTests(InheritedNativeFixture, unittest.Te
             self.assert_closed(game, card)
         for elf in (departing, newcomer):
             elf.acquired_control_turn_count = -1
-        self.prepare(game, mana={"C": 6, "U": 3})
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, mana={"C": 6, "U": 3})
         self.cast_for(game, "A", spell, ["C"], reserve={"C": 4, "U": 1})
         self.activate(game, "B", newcomer)
         self.activate(game, "C", departing)
@@ -136,8 +126,7 @@ class TappedCreaturePlayerUntapSnapshotTests(InheritedNativeFixture, unittest.Te
         self.cast_for(game, "B", retap, [returned.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        accepted = game.act("pilot:B", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "tap"})
         self.assertTrue(self.state_for(game, creature).tapped)
         game = self.replay(game, load=True)
         self.upkeep(game, "B")

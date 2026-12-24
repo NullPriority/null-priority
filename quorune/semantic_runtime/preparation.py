@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from ..preparation_model import (
-    PrepareSpellSpec, PrepareSourceIntent, PREPARATION_HANDLER, PREPARATION_CAPABILITY,
+    PrepareSpellSpec, PrepareSourceIntent, UnprepareSourceIntent,
+    PREPARATION_HANDLER, PREPARATION_CAPABILITY, UNPREPARE_SOURCE_OPERATION,
     PREPARE_ENTRY_FIELD, PREPARATION_RESULT_OPERATION, PREPARATION_RESULT_CAPABILITY,
     PREPARATION_RESULT_RULES, preparation_result_spell,
 )
@@ -33,6 +34,35 @@ class PrepareSourceHandler:
         if source is None:
             raise SemanticNodeError("Source preparation requires a stack source")
         intent = PrepareSourceIntent(source.object_id, source.logical_object_id)
+        return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
+
+
+@dataclass(frozen=True, slots=True)
+class UnprepareSourceHandler:
+    """Source-only instruction. Neither the subject nor an inset is supplied by the effect."""
+
+    operation: str = UNPREPARE_SOURCE_OPERATION
+    handler_id: str = "permanent.preparation.unprepare_source.v1"
+    schema_version: int = 1
+    family: str = "permanent.preparation"
+    rule_references: tuple[str, ...] = ("400.7", "723.3b", "723.3c")
+    capability_dependencies: tuple[str, ...] = (PREPARATION_RESULT_CAPABILITY,)
+
+    def lower(self, effect, context: ReadOnlyHandlerContext) -> IntentPlan:
+        exact_fields(effect, {"op", "schema_version", "source_identity"}, field="Source unprepare")
+        if (effect["op"] != self.operation or type(effect["schema_version"]) is not int
+                or effect["schema_version"] != self.schema_version):
+            raise SemanticNodeError("Source unprepare requires its exact version-one operation")
+        source = context.source
+        if source is None:
+            raise SemanticNodeError("Source unprepare requires a stack source")
+        if (type(effect["source_identity"]) is not str
+                or effect["source_identity"] != source.logical_object_id):
+            raise SemanticNodeError("Source unprepare lost its captured incarnation")
+        try:
+            intent = UnprepareSourceIntent(source.object_id, source.logical_object_id)
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
         return IntentPlan(operation=self.operation, handler_id=self.handler_id, intents=(intent,))
 
 

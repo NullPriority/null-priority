@@ -1,24 +1,20 @@
 """Folio mills each opponent's own current hand size in the shared batch."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_setup
 from quorune import milling
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import OPPONENT_HAND_MILL_CAPABILITY, OpponentHandMillCount
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -28,16 +24,11 @@ CAPABILITY = OPPONENT_HAND_MILL_CAPABILITY
 
 
 class OpponentHandSizeBatchMillTests(InheritedNativeFixture, unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.temporary = TemporaryDirectory()
-        path = Path(cls.temporary.name) / "opponent-current-hand-mill.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/opponent-hand-size-batch-mill-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Per-opponent hand size Mill", [
-            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
-        ], ["Isamaru, Hound of Konda"])
+    setUpClass = native_database_setup(
+        filename="opponent-current-hand-mill.sqlite3",
+        sources=("opponent-hand-size-batch-mill-cards.json",),
+        deck_name="Per-opponent hand size Mill",
+    )
 
     def programs(self):
         card = self.db.lookup(NAME, fuzzy=False)
@@ -108,9 +99,7 @@ class OpponentHandSizeBatchMillTests(InheritedNativeFixture, unittest.TestCase):
             leyline = self.add(engine, "Leyline of the Void", seat="B")
             self.assert_closed(game, leyline)
             self.assert_closed(game, response)
-        self.assert_closed(game, folio)
-        self.prepare(game)
-        self.checkpoint(game)
+        scenario.prepare_checkpoint(self, game, folio)
         self.cast_for(game, "A", folio)
         self.resolve_top(game)
         return game, folio, hidden, response
@@ -132,8 +121,7 @@ class OpponentHandSizeBatchMillTests(InheritedNativeFixture, unittest.TestCase):
         lands = [card.object_id for card in game.state.cards.values()
                  if card.controller == "A" and card.zone == "battlefield" and card.printed_name == "Island"]
         untapped = sum(not game.state.cards[identity].tapped for identity in lands)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[folio.object_id].tapped)
         self.assertEqual(3 if x is None else 2 * x,
                          untapped - sum(not game.state.cards[identity].tapped for identity in lands))

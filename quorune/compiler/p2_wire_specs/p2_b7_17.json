@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-17-rookie-mistake",
+      "card_name": "Rookie Mistake",
+      "face_name": "Rookie Mistake",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Until end of turn, target creature gets +0/+2 and another target creature gets -2/-0."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-17-rookie-mistake-v1",
+          "effects": [
+            {
+              "op": "p2_b7_17_rookie_mistake",
+              "p2_b7_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-17",
+            "cr-115-1a",
+            "cr-115-3",
+            "cr-608-2b",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "spell.rookie_mistake.dual_target_creature_plus0_2_minus2_0_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RookieMistakeChoiceHandler: until end of turn, target creature gets +0/+2 and another target creature gets -2/-0."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-17-ironscale-hydra",
+      "card_name": "Ironscale Hydra",
+      "face_name": "Ironscale Hydra",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If a creature would deal combat damage to this creature, prevent that damage and put a +1/+1 counter on this creature."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "damage.would_be_dealt",
+          "template_id": "p2-b7-17-ironscale-hydra-v1",
+          "effects": [
+            {
+              "op": "p2_b7_17_ironscale_hydra",
+              "p2_b7_17_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-17",
+            "cr-122-1a",
+            "cr-615-1",
+            "cr-615-12"
+          ],
+          "capability_deps": [
+            "replacement.ironscale_hydra.prevent_creature_combat_damage_add_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via IronscaleHydraChoiceHandler: if a creature would deal combat damage to this creature, prevent that damage and put a +1/+1 counter on this creature."
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -40,6 +42,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -69,10 +73,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
         cls.loot = cls.db.lookup("Loot, the Pathfinder")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def record(
         self,
@@ -220,7 +221,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
             "counter.producer.fixed_effect",
         }.issubset(set(node.capability_dependencies)))
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         row = next(
             value
             for value in payload["capabilities"]
@@ -389,7 +390,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
                 self.assertNotIn(SOURCE_SEQUENCE_CAPABILITY, dependencies)
                 self.assertNotIn("counter.producer.fixed_effect", dependencies)
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         for blocked in (SOURCE_SEQUENCE_CAPABILITY, "counter.producer.fixed_effect"):
             mutated = json.loads(json.dumps(payload))
             row = next(
@@ -415,10 +416,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -534,8 +532,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
             for action in packet["decision"]["ctx"]["legal"]["actions"]
         }
         self.assertIn(action_id, offered)
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
         return source
 
     def test_exhaust_mana_activation_is_explicit_nonreversible_and_replays(self):
@@ -565,7 +562,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "a": "activate",
@@ -574,7 +571,6 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
                 "mana_output": {"B": 3},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(source.tapped)
         self.assertEqual(0, session.state.players["A"].mana_pool["G"])
         self.assertEqual(3, session.state.players["A"].mana_pool["B"])
@@ -593,11 +589,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
         self.assertTrue(any(row.get("reason") == "Already tapped" for row in rows))
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "exhaust-mana-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "exhaust-mana-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_exhaust_usage_commit_mutant_is_killed(self):
@@ -653,11 +645,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
             ("ab1",), tuple(source.annotations["exhaust_activations"])
         )
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "source-sequence-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-sequence-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_sequence_rejects_stale_source_identity_without_partial_mutation(self):

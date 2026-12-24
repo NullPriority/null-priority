@@ -1,7 +1,9 @@
 """CR702.24a: per-age color choices and one complete payment vector."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_alternative_mana_upkeep import CumulativeAlternativeManaSpec,compile_alternative_mana_upkeep
+from native_database_fixture import native_database_teardown
 
 class CumulativeAlternativeManaModelTests(unittest.TestCase):
     def test_four_printed_pairs_roundtrip_and_preserve_old_wrapper_rejection(self):
@@ -179,8 +181,7 @@ class CumulativeAlternativeManaCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'alternative-upkeep-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-alternative-mana-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_four_whole_parents_close_normally_with_both_life_siblings_and_data_owned_price(self):
         from dataclasses import replace
@@ -208,7 +209,7 @@ class CumulativeAlternativeManaCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_cumulative_upkeep_counter_placement import cumulative_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_alternative_mana').update(status='blocked',blockers=['alternative price owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_alternative_mana').update(status='blocked',blockers=['alternative price owner withdrawn'])
         reg=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(index,registry=reg))
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Earthen Goo'),capability_registry=reg,capability_profile='commander_review').status)
         for card in (self.db.lookup('Phyrexian Soulgorger'),self.db.lookup('Aboroth'),self.db.lookup('Memnite'),cumulative_record('Cumulative upkeep {1}',61),cumulative_record('Cumulative upkeep—Pay 1 life.',62)):

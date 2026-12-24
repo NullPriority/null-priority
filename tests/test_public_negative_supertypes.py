@@ -1,6 +1,7 @@
 """Pinned CR 205.4/604.3/613: absent supertype differs from subtype or designation."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -8,13 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicNegativeSupertypeCompilerTests(unittest.TestCase):
@@ -67,15 +66,9 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-characteristic-enchant-cards.json',
             ROOT/'tests/fixtures/public-negative-supertype-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Negative supertype',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Negative supertype', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def private_and_replay(self,session,private):
         for viewer in 'ABD':
@@ -93,8 +86,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         keyword=self.add(session.engine,'Generic Nonlegendary Vigilance',zone='hand')
         remove_keyword=self.add(session.engine,'Disenchant',zone='hand',ref='negative-remove-keyword')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'W':5,'U':5,'C':8})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'W':5,'U':5,'C':8})
         for card in (source,control,remove,keyword):
             self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         before=authoritative_state_hash(session.state)
@@ -137,8 +129,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         self.add(session.engine,'Forest')
         orb=self.add(session.engine,'Zuran Orb')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'U':3,'C':5})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'U':3,'C':5})
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         libraries={seat:len(player.zones['library']) for seat,player in session.state.players.items()}
         self.cast(session,'A',first)
@@ -154,8 +145,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B',command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted=session.act('pilot:A',command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',command)
         session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[taiga.object_id].zone)
@@ -176,8 +166,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         last_destroy=self.add(session.engine,'Stone Rain',zone='hand',ref='negative-second-rain')
         bounce=self.add(session.engine,'Unsummon',zone='hand')
         private=self.add(session.engine,'Generic Bound Growth',seat='C',zone='hand')
-        self.prepare(session,mana={'R':5,'G':4,'U':3,'C':12})
-        self.checkpoint(session)
+        scenario.prepare_checkpoint(self, session, mana={'R':5,'G':4,'U':3,'C':12})
         for card in (source,moon,destroy,bounce,taiga):
             self.assertTrue(self.binding(session,card)['strict_capability_ready'])
         self.assertEqual(2,session.engine._numeric_stat(source.object_id,'power'))

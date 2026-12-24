@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -8,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, make_rules_fixture_session, load_fixture_decks, add_fixture_permanent
+from common import minimal_card_record
 from scripts.build_test_database import build_fixture_database
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
@@ -43,6 +46,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_runtime import prepare_zone_change_replacement_batch
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class IntrinsicEntryCounterTests(unittest.TestCase):
@@ -66,10 +71,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -151,7 +153,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
             if loyalty is not None
             else 310_400_000_001 if defense is not None else 110_000_000_001
         )
-        return CardRecord(
+        return minimal_card_record(
             oracle_id=(
                 "00000000-0000-4000-8000-" f"{suffix:012d}"
             ),
@@ -160,19 +162,9 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
             mana_value=2.0,
             type_line=type_line,
             oracle_text="Lifelink",
-            power=None,
-            toughness=None,
             loyalty=loyalty,
             defense=defense,
-            colors=(),
-            color_identity=(),
             keywords=("Lifelink",),
-            produced_mana=(),
-            layout="normal",
-            released_at="2026-01-01",
-            legalities={"commander": "legal"},
-            faces=(),
-            raw={},
         )
 
     def test_intrinsic_card_form_compiler_declares_exact_typed_capability(self):
@@ -235,10 +227,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
 
     def test_intrinsic_card_form_dependency_fails_closed(self):
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             row
             for row in registry_value["capabilities"]
@@ -518,23 +507,18 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         selection = projected_a["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("battlefield", walker.zone)
         self.assertIn(walker.counters["loyalty"], {9, 10})
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "intrinsic-entry-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "intrinsic-entry-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_counter_child_tracks_a_later_destination_replacement(self):
@@ -734,14 +718,13 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         for seat in ("B", "C", "D"):
             self.assertIsNone(projector._decision(f"pilot:{seat}"))
         first_selection = first["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": first_selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         entry_event = engine.state.pending_decision.continuation[
             "replacement_batch"
         ]["events"][0]
@@ -753,14 +736,13 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
         second = StateProjector(self.db, engine.state)._decision("pilot:A")
         second_selection = second["ctx"]["options"][0]["id"]
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": second_selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         walkers = [
             card
             for card in engine.state.cards.values()
@@ -782,11 +764,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "token-entry-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "token-entry-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_token_entry_counter_owner_mutant_is_killed(self):

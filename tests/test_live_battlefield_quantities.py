@@ -1,4 +1,6 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from dataclasses import replace
@@ -12,6 +14,7 @@ from test_public_query_effect_amounts import _query_amount_descriptors, query_am
 from quorune.live_battlefield_quantities import LiveBattlefieldQuantitySpec, current_live_battlefield_count
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
+from native_database_fixture import native_database_teardown
 
 
 class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
@@ -31,7 +34,7 @@ class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
         import json
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'quantity_expression.live_battlefield_count').update(
             status='blocked', blockers=['Current battlefield producer withdrawn'])
         card = query_amount_record('Draw a card for each attacking creature.', suffix=365200199)
@@ -181,10 +184,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Live quantities', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -238,8 +238,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         self.assertEqual(1, len(session.state.stack))
         session = self.replay(session, load=True)
         before = authoritative_state_hash(session.state)
-        denied = session.act('pilot:D', {'action_id': 'pass'})
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, session.act, 'pilot:D', {'action_id': 'pass'})
         self.assertEqual(before, authoritative_state_hash(session.state))
         hand = set(session.state.players['A'].zones['hand'])
         self.resolve(session)
@@ -286,8 +285,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         self.assertEqual('trigger.order', session.state.pending_decision.kind)
         decision = session.packet('pilot:A', full=True)['decision']
         order = [row['id'] for row in decision['ctx']['triggers']]
-        accepted = session.act('pilot:A', {'action_id': 'order', 'triggers': order})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order', 'triggers': order})
         session = self.replay(session, load=True)
         self.resolve(session)
         for card in (source, goblin):
@@ -305,11 +303,9 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         offer = self.ready(session, source, {})
         self.checkpoint(session)
         before = authoritative_state_hash(session.state)
-        denied = session.act('pilot:B', {'action_id': offer['id']})
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, session.act, 'pilot:B', {'action_id': offer['id']})
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', {'action_id': offer['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id']})
         self.assertEqual(2, session.state.players['A'].mana_pool['G'])
         self.assertEqual([], session.state.stack)
         self.assertTrue(session.state.cards[source.object_id].tapped)
@@ -324,8 +320,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         snake = self.add(engine, 'Snakeform', zone='hand')
         offer = self.ready(session, source, {'W': 1, 'G': 1, 'C': 6})
         self.checkpoint(session)
-        accepted = session.act('pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': offer['id'], 'pay': 'auto'})
         for _ in range(4):
             self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
         self.assertEqual('battlefield', session.state.cards[source.object_id].zone)

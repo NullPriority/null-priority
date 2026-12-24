@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-52-marath-will-of-the-wild",
+      "card_name": "Marath, Will of the Wild",
+      "face_name": "Marath, Will of the Wild",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Marath enters with a number of +1/+1 counters on it equal to the amount of mana spent to cast it."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "enters_battlefield",
+          "template_id": "p2-b4-52-marath-etb-counters-v1",
+          "effects": [
+            {
+              "op": "p2_b4_52_marath_etb_counters",
+              "p2_b4_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-52",
+            "cr-107-3",
+            "cr-122-6",
+            "cr-601-2f",
+            "cr-614-1c"
+          ],
+          "capability_deps": [
+            "static.etb.marath_counters_equal_mana_spent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MarathEtbCountersChoiceHandler and MarathEtbCountersIntent: Marath enters the battlefield with a number of +1/+1 counters equal to the total mana spent to cast it (CR 122.6, CR 614.1c), or 0 counters if put onto the battlefield without being cast."
+        },
+        {
+          "match": {
+            "exact_material": "{X}, Remove X +1/+1 counters from Marath: Choose one —\n• Put X +1/+1 counters on target creature. X can't be 0.\n• Marath deals X damage to any target. X can't be 0.\n• Create an X/X green Elemental creature token. X can't be 0."
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activated",
+          "template_id": "p2-b4-52-marath-activated-v1",
+          "effects": [
+            {
+              "op": "p2_b4_52_marath_activated",
+              "p2_b4_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-52",
+            "cr-107-3",
+            "cr-111-1",
+            "cr-120-3",
+            "cr-122-1a",
+            "cr-602-2",
+            "cr-700-2"
+          ],
+          "capability_deps": [
+            "activated.marath_remove_x_counters_modal"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MarathActivatedChoiceHandler and MarathActivatedIntent: pays {X} and removes X +1/+1 counters from Marath (X >= 1) to put X +1/+1 counters on target creature, deal X damage to any target, or create an X/X green Elemental creature token (CR 107.3, CR 111.1, CR 120.3, CR 700.2)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-52-mayael-the-anima",
+      "card_name": "Mayael the Anima",
+      "face_name": "Mayael the Anima",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}{R}{G}{W}, {T}: Look at the top five cards of your library. You may put a creature card with power 5 or greater from among them onto the battlefield. Put the rest on the bottom of your library in any order."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activated",
+          "template_id": "p2-b4-52-mayael-activated-v1",
+          "effects": [
+            {
+              "op": "p2_b4_52_mayael_activated",
+              "p2_b4_52_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-52",
+            "cr-401-2",
+            "cr-602-2",
+            "cr-608-2c",
+            "cr-701-1",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "activated.mayael_top_five_creature_power5"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MayaelActivatedChoiceHandler and MayaelActivatedIntent: pays {3}{R}{G}{W} and taps Mayael to look at the top five cards of controller's library, optionally put one creature card with power 5 or greater onto the battlefield, and put the rest on the bottom of the library in any order."
+        }
+      ]
+    }
+  ]
+}

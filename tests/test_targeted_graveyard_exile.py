@@ -1,4 +1,6 @@
 """Independent affected-player choices for public graveyard exile."""
+import scenario_protocol_fixture as scenario
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -263,6 +265,29 @@ class TargetedGraveyardExileNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual('graveyard', s.state.cards[other.object_id].zone)
         self.assertEqual(hand + 1, len(s.state.players['A'].zones['hand'])); self.finish(s, private)
 
+    def test_all_members_move_and_later_arrivals_stay(self):
+        game, private = self.start(400120)
+        source = self.add(game.engine, "Relic of Progenitus", zone="hand")
+        members = [
+            self.add(game.engine, name, seat=owner, zone="graveyard", ref="member-" + str(index))
+            for index, (owner, name) in enumerate((("A", "Swamp"), ("B", "Grizzly Bears"), ("B", "Plains")))
+        ]
+        other = self.add(game.engine, "Memnite", seat="B", zone="hand", ref="later-member")
+        scenario.prepare_checkpoint(self, game, mana={"C": 2})
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.activate_other(game, source, "Exile all graveyards")
+        self.assertIsNone(self.resolve(game))
+        for member in members:
+            zones = game.state.players[member.owner].zones
+            self.assertIn(member.object_id, zones["exile"])
+            self.assertNotIn(member.object_id, zones["graveyard"])
+        self.assertIn(other.object_id, game.state.players["B"].zones["hand"])
+        self.finish(game, private)
+        game.engine.move_card(other.object_id, "graveyard", log=False)
+        self.assertEqual([other.object_id], game.state.players["B"].zones["graveyard"])
+        self.assertEqual("graveyard", game.state.cards[other.object_id].zone)
+
     def test_actual_relic_required_choice_then_second_ability_exiles_itself_and_all_current_graveyards_before_draw(self):
         s, private = self.start(735011); source = self.add(s.engine, 'Relic of Progenitus', zone='hand')
         chosen = self.add(s.engine, 'Grizzly Bears', seat='B', zone='graveyard', ref='relic-chosen')
@@ -509,7 +534,7 @@ class TargetedGraveyardExileNativeTests(InheritedNativeFixture, unittest.TestCas
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         def binding(name, registry):

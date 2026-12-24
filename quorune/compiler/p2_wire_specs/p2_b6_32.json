@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-32-nimble-hobbit",
+      "card_name": "Nimble Hobbit",
+      "face_name": "Nimble Hobbit",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, you may sacrifice a Food or pay {2}{W}. When you do, tap target creature an opponent controls."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "attack",
+          "template_id": "p2-b6-32-nimble-hobbit-v1",
+          "effects": [
+            {
+              "op": "p2_b6_32_nimble_hobbit",
+              "p2_b6_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-32",
+            "cr-111-10b",
+            "cr-400-7",
+            "cr-603-12",
+            "cr-701-17",
+            "cr-701-21"
+          ],
+          "capability_deps": [
+            "triggered.nimble_hobbit.attack_sac_food_or_pay_tap_opponent_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via NimbleHobbitChoiceHandler, NimbleHobbitTapChoiceHandler, NimbleHobbitCostIntent, and NimbleHobbitTapIntent: when this creature attacks, optionally sacrifice a Food or pay {2}{W}; when you do, reflexively tap target creature an opponent controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-32-pippins-bravery",
+      "card_name": "Pippin's Bravery",
+      "face_name": "Pippin's Bravery",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may sacrifice a Food. If you do, target creature gets +4/+4 until end of turn. Otherwise, that creature gets +2/+2 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-32-pippins-bravery-v1",
+          "effects": [
+            {
+              "op": "p2_b6_32_pippins_bravery",
+              "p2_b6_32_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-32",
+            "cr-111-10b",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.pippins_bravery.optional_sac_food_pump_4_or_2"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PippinsBraveryChoiceHandler, PippinsBraveryFoodChoiceHandler, and PippinsBraveryIntent: targets a creature and optionally sacrifices a Food; if a Food is sacrificed it gets +4/+4 until end of turn, otherwise +2/+2 until end of turn."
+        }
+      ]
+    }
+  ]
+}
